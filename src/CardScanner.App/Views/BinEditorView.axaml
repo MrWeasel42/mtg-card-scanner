@@ -157,6 +157,17 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
 
+          <StackPanel Spacing="6" IsVisible="{Binding IsDeck}">
+            <TextBox Text="{Binding DeckText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="200" Width="460" HorizontalAlignment="Left"
+                     Watermark="Paste a deck list (Moxfield, Arena, ManaBox, MTGO, plain text):&#10;4 Lightning Bolt&#10;1 Sol Ring (CMM) 400" />
+            <TextBlock Classes="muted" FontSize="12" Text="{Binding DeckInfo}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <RadioButton GroupName="deckprint" Content="Any printing" IsChecked="{Binding AnyPrinting}" />
+              <RadioButton GroupName="deckprint" Content="Only the printing in the list" IsChecked="{Binding ExactPrinting}" />
+            </StackPanel>
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Takes the cards the deck still needs, ahead of every other bin, until it has the copies the list asks for; extras carry on to the other bins. Lines with no set named take any printing." />
+          </StackPanel>
           <TextBlock IsVisible="{Binding IsAnything}" Classes="muted" FontSize="12" TextWrapping="Wrap"
                      Text="Takes every card that reached it (bins closer to the feeder get first pick)." />
           <TextBlock IsVisible="{Binding IsEmpty}" Classes="muted" FontSize="12" TextWrapping="Wrap"

@@ -34,6 +34,43 @@ def test_letters_and_colors():
     assert rules.first_letter("Æther Vial") == "A"
 
 
+def _deck_setup(text, exact=False):
+    s = rules.normalize({"by": "Price", "priceBreaks": [1]}, 4)
+    s["rules"] = [rules._rule({"kind": "Deck", "deckList": text, "exactPrinting": exact}), rules._rule({"kind": "Price", "max": 1}),
+                  rules._rule({"kind": "Anything"}), None, None, None, None, None]
+    return s
+
+
+def test_deck_list_parse():
+    d = rules.parse_deck("Deck\n4 Lightning Bolt\n1x Sol Ring (CMM) 400 *F*\nCounterspell\n// note\nSideboard\n2 Lightning Bolt\nMaybeboard\n1 Black Lotus")
+    assert [(e["name"], e["qty"], e["set"], e["num"]) for e in d] == [
+        ("Lightning Bolt", 6, None, None), ("Sol Ring", 1, "CMM", "400"), ("Counterspell", 1, None, None)]
+    assert rules.parse_deck("1 Fire / Ice")[0]["name"] == "Fire // Ice"
+
+
+def test_deck_bin_any_printing_and_counts():
+    s = _deck_setup("2 Lightning Bolt\n1 Fire // Ice")
+    bolt = {"name": "Lightning Bolt", "price": 50, "setCode": "LEA", "collectorNumber": "161"}
+    found = {}
+    for want in (1, 1, 3):                        # two copies wanted, the third goes on to the normal bins
+        r = rules.choose(s, bolt, deck_found=found)
+        assert r["bin"] == want, r
+        if r["deckLine"] >= 0:
+            found[(r["deckBin"], r["deckLine"])] = found.get((r["deckBin"], r["deckLine"]), 0) + 1
+    assert rules.choose(s, {"name": "Fire", "price": 0.2}, deck_found={})["bin"] == 1     # front face of a split card
+    assert rules.choose(s, {"name": "Shock", "price": 0.2})["bin"] == 2                    # not in the deck: price bin
+
+
+def test_deck_bin_exact_printing():
+    s = _deck_setup("1 Sol Ring (CMM) 400\n1 Counterspell", exact=True)
+    sol = lambda st, n: {"name": "Sol Ring", "price": 3, "setCode": st, "collectorNumber": n}
+    assert rules.choose(s, sol("CMM", "400"))["bin"] == 1
+    assert rules.choose(s, sol("C21", "263"))["bin"] != 1                                  # wrong printing
+    assert rules.choose(s, {"name": "Counterspell", "price": 3, "setCode": "ZZZ"})["bin"] == 1   # list names no printing
+    s2 = _deck_setup("1 Sol Ring (CMM) 400", exact=False)
+    assert rules.choose(s2, sol("C21", "263"))["bin"] == 1
+
+
 def test_session_flow():
     with tempfile.TemporaryDirectory() as d:
         st = Store(d)

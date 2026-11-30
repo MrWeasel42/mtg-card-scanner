@@ -20,8 +20,8 @@ public partial class RuleOption : ObservableObject
 /// <summary>One bin in the picture of the machine, and the rule it's edited with.</summary>
 public partial class BinSlot : ObservableObject
 {
-    public static readonly string[] KindList = ["Empty (takes nothing)", "Price range", "Color", "Name starts with", "Rarity", "Set", "Card type", "Everything else"];
-    private static readonly RuleKind?[] KindOf = [null, RuleKind.Price, RuleKind.Color, RuleKind.Letters, RuleKind.Rarity, RuleKind.Set, RuleKind.Type, RuleKind.Anything];
+    public static readonly string[] KindList = ["Empty (takes nothing)", "Price range", "Color", "Name starts with", "Rarity", "Set", "Card type", "Everything else", "Deck list (build a deck)"];
+    private static readonly RuleKind?[] KindOf = [null, RuleKind.Price, RuleKind.Color, RuleKind.Letters, RuleKind.Rarity, RuleKind.Set, RuleKind.Type, RuleKind.Anything, RuleKind.Deck];
 
     private readonly BinEditorViewModel _owner;
     private bool _loading;
@@ -42,6 +42,9 @@ public partial class BinSlot : ObservableObject
     [ObservableProperty] private string _maxText = "";
     [ObservableProperty] private string _letters = "";
     [ObservableProperty] private string _setsText = "";
+    [ObservableProperty] private string _deckText = "";
+    [ObservableProperty] private bool _exactPrinting;
+    [ObservableProperty] private string _deckInfo = "";
     public ObservableCollection<RuleOption> Colors { get; } = [];
     public ObservableCollection<RuleOption> Rarities { get; } = [];
     public ObservableCollection<RuleOption> Types { get; } = [];
@@ -53,6 +56,8 @@ public partial class BinSlot : ObservableObject
     public bool IsSet => Kind == KindList[5];
     public bool IsType => Kind == KindList[6];
     public bool IsAnything => Kind == KindList[7];
+    public bool IsDeck => Kind == KindList[8];
+    public bool AnyPrinting { get => !ExactPrinting; set { if (value) ExactPrinting = false; } }
     public bool IsEmpty => Kind == KindList[0];
     /// <summary>The rule editor shows (not the end bin).</summary>
     public bool ShowRule => !IsEnd && CanHaveRule;
@@ -68,7 +73,7 @@ public partial class BinSlot : ObservableObject
 
     partial void OnKindChanged(string value)
     {
-        foreach (var p in new[] { nameof(IsPrice), nameof(IsColor), nameof(IsLetters), nameof(IsRarity), nameof(IsSet), nameof(IsType), nameof(IsAnything), nameof(IsEmpty) })
+        foreach (var p in new[] { nameof(IsPrice), nameof(IsColor), nameof(IsLetters), nameof(IsRarity), nameof(IsSet), nameof(IsType), nameof(IsAnything), nameof(IsDeck), nameof(IsEmpty) })
             OnPropertyChanged(p);
         Changed();
     }
@@ -77,6 +82,13 @@ public partial class BinSlot : ObservableObject
     partial void OnMaxTextChanged(string value) => Changed();
     partial void OnLettersChanged(string value) => Changed();
     partial void OnSetsTextChanged(string value) => Changed();
+    partial void OnDeckTextChanged(string value)
+    {
+        var d = DeckList.Parse(value);
+        DeckInfo = d.Count == 0 ? "No cards read yet." : $"{DeckList.TotalCards(d)} cards, {d.Count} different lines.";
+        Changed();
+    }
+    partial void OnExactPrintingChanged(bool value) { OnPropertyChanged(nameof(AnyPrinting)); Changed(); }
     partial void OnIsEndChanged(bool value) => OnPropertyChanged(nameof(ShowRule));
 
     private void Changed()
@@ -101,6 +113,8 @@ public partial class BinSlot : ObservableObject
         MaxText = r?.Max?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
         Letters = r?.Letters ?? "";
         SetsText = r is null ? "" : string.Join(", ", r.Sets);
+        DeckText = r?.DeckList ?? "";
+        ExactPrinting = r?.ExactPrinting ?? false;
         foreach (var o in Colors) o.IsOn = r?.Colors.Contains(o.Code) == true;
         foreach (var o in Rarities) o.IsOn = r?.Rarities.Contains(o.Code) == true;
         foreach (var o in Types) o.IsOn = r?.Types.Contains(o.Code) == true;
@@ -126,6 +140,8 @@ public partial class BinSlot : ObservableObject
             Colors = Colors.Where(o => o.IsOn).Select(o => o.Code).ToList(),
             Rarities = Rarities.Where(o => o.IsOn).Select(o => o.Code).ToList(),
             Types = Types.Where(o => o.IsOn).Select(o => o.Code).ToList(),
+            DeckList = kind == RuleKind.Deck ? DeckText : "",
+            ExactPrinting = kind == RuleKind.Deck && ExactPrinting,
         };
     }
 }

@@ -312,10 +312,10 @@ async function pickSource(k) {
 }
 
 function editBin(b) {
-  const r = JSON.parse(JSON.stringify(ST.setup.rules[b - 1] || { kind: "Price", name: "", min: null, max: null, colors: [], letters: "", rarities: [], sets: [], types: [] }));
+  const r = JSON.parse(JSON.stringify(ST.setup.rules[b - 1] || { kind: "Price", name: "", min: null, max: null, colors: [], letters: "", rarities: [], sets: [], types: [], deckList: "", exactPrinting: false }));
   const o = ST.opts;
   const draw = () => {
-    const kinds = o.kinds.map(k => `<button class="${r.kind === k ? "on" : ""}" data-k="${k}">${{ Anything: "Everything", Letters: "Alphabetical" }[k] || k}</button>`).join("");
+    const kinds = o.kinds.map(k => `<button class="${r.kind === k ? "on" : ""}" data-k="${k}">${{ Anything: "Everything", Letters: "Alphabetical", Deck: "Deck list" }[k] || k}</button>`).join("");
     let body = "";
     if (r.kind === "Price") body = `<div class="row"><div class="field grow"><h3>From $</h3><input id="pmin" class="input" inputmode="decimal" value="${r.min ?? ""}" data-kbd="num" placeholder="no minimum"></div>
         <div class="field grow"><h3>To $</h3><input id="pmax" class="input" inputmode="decimal" value="${r.max ?? ""}" data-kbd="num" placeholder="no maximum"></div></div>`;
@@ -324,6 +324,9 @@ function editBin(b) {
     if (r.kind === "Type") body = `<div class="toggles">${o.types.map(x => `<button class="${r.types.includes(x) ? "on" : ""}" data-t="types" data-v="${x}">${x}</button>`).join("")}</div>`;
     if (r.kind === "Letters") body = `<div class="field"><h3>First letters</h3><input id="letters" class="input" value="${esc(r.letters)}" data-kbd placeholder="e.g. A-F, Q   (# = numbers)"></div>`;
     if (r.kind === "Set") body = `<div class="field"><h3>Set codes</h3><input id="sets" class="input" value="${esc(r.sets.join(", "))}" data-kbd placeholder="e.g. MH3, MH2"></div>`;
+    if (r.kind === "Deck") body = `<div class="field"><h3>Deck list (paste from Moxfield, Arena, ManaBox… or send it from the Windows app)</h3><textarea id="deck" class="input" rows="8" data-kbd placeholder="4 Lightning Bolt&#10;1 Sol Ring (CMM) 400">${esc(r.deckList || "")}</textarea></div>
+        <div class="toggles" style="margin-bottom:14px"><button class="${!r.exactPrinting ? "on" : ""}" data-p="any">Any printing</button><button class="${r.exactPrinting ? "on" : ""}" data-p="exact">Only the printing in the list</button></div>
+        <p class="muted">Takes the cards the deck still needs, ahead of every other bin, until it has the copies the list asks for. Lines with no set named take any printing.</p>`;
     if (r.kind === "Anything") body = `<p class="muted">Takes every card that reaches it.</p>`;
     $("#sheet").innerHTML = `<div class="shead"><h1>Bin ${b}</h1><button class="btn" data-b="cancel">✕ Cancel</button></div><div class="toggles" style="margin-bottom:14px">${kinds}</div>${body}
       <div class="field"><h3>Name on the screen (optional)</h3><input id="rname" class="input" value="${esc(r.name)}" data-kbd placeholder="described from the rule"></div>
@@ -333,6 +336,7 @@ function editBin(b) {
     const v = id => $("#" + id)?.value;
     if (r.kind === "Price") { const lo = parseFloat(v("pmin")), hi = parseFloat(v("pmax")); r.min = isNaN(lo) ? null : lo; r.max = isNaN(hi) ? null : hi; }
     if (r.kind === "Letters") r.letters = v("letters") || "";
+    if (r.kind === "Deck") r.deckList = v("deck") || "";
     if (r.kind === "Set") r.sets = (v("sets") || "").split(/[ ,;/]+/).filter(Boolean).map(x => x.toUpperCase());
     r.name = v("rname") || "";
   };
@@ -341,6 +345,7 @@ function editBin(b) {
   $("#sheet").onclick = async e => {
     const t = e.target.closest("button"); if (!t) return;
     if (t.dataset.k) { read(); r.kind = t.dataset.k; draw(); }
+    else if (t.dataset.p) { read(); r.exactPrinting = t.dataset.p === "exact"; draw(); }
     else if (t.dataset.t) { const a = r[t.dataset.t], v = t.dataset.v; const i = a.indexOf(v); i >= 0 ? a.splice(i, 1) : a.push(v); read(); draw(); }
     else if (t.dataset.b === "save" || t.dataset.b === "empty") {
       read();

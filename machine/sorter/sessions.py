@@ -115,8 +115,15 @@ class Session:
         c["flagReason"] = why
         facts = {"name": (card or {}).get("name", ""), "price": c["price"], "colors": (card or {}).get("colors", ""),
                  "typeLine": (card or {}).get("typeLine", ""), "rarity": (card or {}).get("rarity", ""),
-                 "setCode": (card or {}).get("setCode", "")}
-        choice = rules.choose(self.setup, facts, c["flagged"], why)
+                 "setCode": (card or {}).get("setCode", ""), "collectorNumber": (card or {}).get("number", "")}
+        # copies already given to each deck bin by the other cards (a deck only takes as many as its list needs)
+        found: dict = {}
+        for o in self.cards:
+            if o is not c and o.get("deckLine", -1) >= 0:
+                k = (o["deckBin"], o["deckLine"])
+                found[k] = found.get(k, 0) + 1
+        choice = rules.choose(self.setup, facts, c["flagged"], why, found)
+        c["deckBin"], c["deckLine"] = choice["deckBin"], choice["deckLine"]
         if c.get("bin") is None:                     # the bin it physically went to never changes
             c["bin"] = choice["bin"]
         c["wanted"] = choice["wanted"]

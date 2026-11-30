@@ -199,8 +199,12 @@ public partial class IdentifyViewModel
         bool listNoPrice = card.IsListReprint && item.Price is null;
         bool flagged = !item.IsPinned || (_session.Catalog && item.FinishUnsure) || listNoPrice;
         string? why = !item.IsPinned ? "not sure of the printing" : listNoPrice ? "List card with no price" : flagged ? "foil or not?" : null;
+        // copies the deck bins already hold, from the cards sorted so far (a deck only takes what its list needs)
+        var deck = new DeckProgress();
+        foreach (var o in _sessionItems)
+            if (!ReferenceEquals(o, item) && o.Bin is { IsDeckHit: true } b) deck.Add(b.DeckBin, b.DeckLine);
         return BinSorter.Choose(bins, new CardFacts(card.Name, item.Price, card.Colors, card.TypeLine, card.Rarity,
-                                                    card.SetCode, card.CollectorNumber, flagged, why));
+                                                    card.SetCode, card.CollectorNumber, flagged, why), deck);
     }
 
     private void Recount()

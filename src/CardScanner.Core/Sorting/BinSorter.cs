@@ -9,7 +9,7 @@ public enum SortBy { Price, Alphabet, Color, Rarity, Set, Type }
 
 /// <summary>What one bin's rule looks at.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum RuleKind { Price, Color, Letters, Rarity, Set, Type, Anything }
+public enum RuleKind { Price, Color, Letters, Rarity, Set, Type, Anything, Deck }
 
 /// <summary>
 /// The rule for one bin: which cards it takes. Bins are tried in order from the feeder (bin 1 first); the first
@@ -34,6 +34,12 @@ public sealed class BinRule
     public List<string> Sets { get; set; } = [];
     /// <summary>Card types on the front face: Creature, Instant, Sorcery, Artifact, Enchantment, Planeswalker, Land, Battle.</summary>
     public List<string> Types { get; set; } = [];
+    /// <summary>Deck bin: the pasted deck list (any common text format). The bin takes the cards the deck needs, ahead
+    /// of every other bin, until it has as many copies as the list says.</summary>
+    public string DeckList { get; set; } = "";
+    /// <summary>Deck bin: false = any printing of a listed card counts; true = only the printing the list names
+    /// (set + collector number). Lines with no printing named still take any printing.</summary>
+    public bool ExactPrinting { get; set; }
 
     public static readonly string[] ColorCodes = ["W", "U", "B", "R", "G", "M", "C", "L"];
     public static readonly string[] ColorNames = ["White", "Blue", "Black", "Red", "Green", "Multicolor", "Colorless", "Lands"];
@@ -43,7 +49,7 @@ public sealed class BinRule
     public BinRule Clone() => new()
     {
         Kind = Kind, Name = Name, Min = Min, Max = Max, Colors = [.. Colors], Letters = Letters,
-        Rarities = [.. Rarities], Sets = [.. Sets], Types = [.. Types],
+        Rarities = [.. Rarities], Sets = [.. Sets], Types = [.. Types], DeckList = DeckList, ExactPrinting = ExactPrinting,
     };
 
     [JsonIgnore] public string Label => Name.Trim() is { Length: > 0 } n ? n : Describe();
@@ -74,6 +80,11 @@ public sealed class BinRule
                 return Sets.Count == 0 ? "No sets listed" : string.Join(", ", Sets.Select(s => s.ToUpperInvariant()));
             case RuleKind.Type:
                 return Types.Count == 0 ? "No types picked" : string.Join(" + ", TypeNames.Where(Types.Contains));
+            case RuleKind.Deck:
+            {
+                var d = Sorting.DeckList.Parse(DeckList);
+                return d.Count == 0 ? "Empty deck list" : $"Deck ({Sorting.DeckList.TotalCards(d)} cards)";
+            }
             default:
                 return "Everything else";
         }
@@ -111,6 +122,9 @@ public sealed class BinRule
                 var front = c.TypeLine.Split(" // ")[0].Split('—')[0];
                 return Types.Any(t => front.Contains(t, StringComparison.OrdinalIgnoreCase));
             }
+            case RuleKind.Deck:
+                // without a progress count (preview) a listed card just matches; Choose does the counting
+                return Sorting.DeckList.Parse(DeckList).Any(e => e.Matches(c, ExactPrinting));
             default:
                 return true;
         }
@@ -187,8 +201,10 @@ public sealed record CardFacts(
     string? FlagReason = null);
 
 /// <summary>Where a card goes. <see cref="WantedBin"/> is the bin whose rule took it, with every bin on (0 = Flagged).</summary>
-public sealed record BinChoice(int Bin, string Label, int WantedBin, string Reason)
+public sealed record BinChoice(int Bin, string Label, int WantedBin, string Reason, int DeckBin = 0, int DeckLine = -1)
 {
+    /// <summary>The card went to a deck bin and filled this line of its list (so the session can count it).</summary>
+    public bool IsDeckHit => DeckLine >= 0;
     public bool Rerouted => WantedBin != 0 && WantedBin != Bin;
 }
 
@@ -214,15 +230,33 @@ public static class BinSorter
         return labels;
     }
 
-    public static BinChoice Choose(BinSetup s, CardFacts c)
+    public static BinChoice Choose(BinSetup s, CardFacts c, DeckProgress? deck = null)
     {
         int end = s.FlaggedBin;
         if (c.Flagged) return new BinChoice(end, "Flagged", 0, c.FlagReason ?? "flagged");
         var rules = s.EffectiveRules();
+        // Deck bins go first, whatever their number: a card the deck still needs wins over any other bin.
         for (int i = 0; i < rules.Count; i++)
         {
             var rule = rules[i];
-            if (rule is null || !rule.Matches(c)) continue;
+            if (rule is not { Kind: RuleKind.Deck }) continue;
+            int wanted = i + 1;
+            var lines = DeckList.Parse(rule.DeckList);
+            for (int l = 0; l < lines.Count; l++)
+            {
+                if (!lines[l].Matches(c, rule.ExactPrinting)) continue;
+                int have = deck?.Found(wanted, l) ?? 0;
+                if (have >= lines[l].Qty) continue;          // this line is full; maybe another printing's line isn't
+                string why = $"{lines[l].Name} ({have + 1} of {lines[l].Qty})";
+                if (wanted < end) return new BinChoice(wanted, rule.Label, wanted, why, wanted, l);
+                string note = wanted == end ? "shares the end bin with Flagged" : $"bin {wanted} is off";
+                return new BinChoice(end, rule.Label, wanted, $"{why} · {note}", wanted, l);
+            }
+        }
+        for (int i = 0; i < rules.Count; i++)
+        {
+            var rule = rules[i];
+            if (rule is null || rule.Kind == RuleKind.Deck || !rule.Matches(c)) continue;
             int wanted = i + 1;
             string why = Why(rule, c);
             if (wanted < end) return new BinChoice(wanted, rule.Label, wanted, why);

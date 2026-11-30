@@ -721,4 +721,58 @@ public class BinSorterTests
         Assert.Equal(4, BinSorter.Choose(t, Card(type: "Artifact")).Bin);
         Assert.Equal(7, BinSorter.Choose(t, Card(type: "Basic Land — Forest")).Bin);
     }
+
+    private static BinSetup DeckSetup(string list, bool exact) => new()
+    {
+        BinsInUse = 4,
+        Rules =
+        [
+            new BinRule { Kind = RuleKind.Deck, DeckList = list, ExactPrinting = exact },
+            new BinRule { Kind = RuleKind.Price, Max = 1m },
+            new BinRule { Kind = RuleKind.Anything },
+        ],
+    };
+
+    [Fact]
+    public void DeckList_Parses_Common_Text_Formats()
+    {
+        var d = DeckList.Parse("Deck\n4 Lightning Bolt\n1x Sol Ring (CMM) 400 *F*\nCounterspell\n// note\nSideboard\n2 Lightning Bolt\nMaybeboard\n1 Black Lotus");
+        Assert.Equal(3, d.Count);
+        Assert.Equal(new DeckEntry("Lightning Bolt", 6), d[0]);
+        Assert.Equal(new DeckEntry("Sol Ring", 1, "CMM", "400"), d[1]);
+        Assert.Equal(new DeckEntry("Counterspell", 1), d[2]);
+        Assert.Equal("Fire // Ice", DeckList.Parse("1 Fire / Ice")[0].Name);
+    }
+
+    [Fact]
+    public void DeckBin_Takes_Only_The_Copies_The_List_Needs_And_Goes_First()
+    {
+        var st = DeckSetup("2 Lightning Bolt\n1 Fire // Ice", exact: false);
+        var progress = new DeckProgress();
+        var bolt = Card(price: 50m);
+        for (int n = 0; n < 2; n++)
+        {
+            var c = BinSorter.Choose(st, bolt, progress);
+            Assert.Equal(1, c.Bin);                         // beats the price bins even though $50 would go elsewhere
+            Assert.True(c.IsDeckHit);
+            progress.Add(c.DeckBin, c.DeckLine);
+        }
+        var third = BinSorter.Choose(st, bolt, progress);
+        Assert.Equal(3, third.Bin);                         // deck is full: on to "everything else"
+        Assert.False(third.IsDeckHit);
+        Assert.Equal(1, BinSorter.Choose(st, Card(name: "Fire", price: 0.2m), progress).Bin);   // front face of a split card
+        Assert.Equal(2, BinSorter.Choose(st, Card(name: "Shock", price: 0.2m), progress).Bin);  // not in the deck
+    }
+
+    [Fact]
+    public void DeckBin_Any_Printing_Or_Exact_Printing()
+    {
+        var sol = Card(name: "Sol Ring", price: 3m, type: "Artifact", set: "cmm") with { CollectorNumber = "400" };
+        var other = sol with { SetCode = "c21", CollectorNumber = "263" };
+        var exact = DeckSetup("1 Sol Ring (CMM) 400\n1 Counterspell", exact: true);
+        Assert.Equal(1, BinSorter.Choose(exact, sol).Bin);
+        Assert.NotEqual(1, BinSorter.Choose(exact, other).Bin);
+        Assert.Equal(1, BinSorter.Choose(exact, Card(name: "Counterspell", set: "zzz")).Bin);   // list names no printing
+        Assert.Equal(1, BinSorter.Choose(DeckSetup("1 Sol Ring (CMM) 400", exact: false), other).Bin);
+    }
 }
