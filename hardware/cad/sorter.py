@@ -348,7 +348,7 @@ def feeder_base():
         b = b.cut(cyl_z(x, y, 3.1, PATH - 3.2, PATH + 1)).cut(cyl_z(x, y, 1.5, PATH - 6, PATH))
     return b
 
-def tower(kind="raw"):
+def tower(kind="raw", sacrificial=False):
     """L-shaped open hopper: back wall (+Y) and exit wall (+X) only. Raw: inside 89.5 x 64.5 mm (~550 cards);
     single-sleeved 92.5 x 67.5; double-sleeved 93.5 x 68.5. The exit wall's inside face is always at X 109.5 (the
     gate), so the stack lines up with the feed roller and the guides whatever is fitted. Leans 3 degrees back and
@@ -370,6 +370,13 @@ def tower(kind="raw"):
     # stiffening stays OUTSIDE the card space: a top rim and a rib along each free edge, on the outer faces
     walls = walls.union(box(x0 + 6, xo1 + 3, yo1, yo1 + 3, PATH + TOWER_H - 8, PATH + TOWER_H))         # back rim
     walls = walls.union(box(xo1, xo1 + 3, yo0 + 6, yo1 + 3, PATH + TOWER_H - 8, PATH + TOWER_H))       # exit rim
+    # 45 degree chamfer under both rims: they stick out 3 mm with a flat underside (a small overhang the slicer's
+    # tree supports skip), which printed as strings and droop. A wedge makes them self-supporting.
+    zr = PATH + TOWER_H - 8
+    walls = walls.union(cq.Workplane("YZ").polyline([(yo1, zr), (yo1 + 3, zr), (yo1, zr - 3)]).close()
+                        .extrude(xo1 + 3 - (x0 + 6)).translate((x0 + 6, 0, 0)))
+    walls = walls.union(cq.Workplane("XZ").polyline([(xo1, zr), (xo1 + 3, zr), (xo1, zr - 3)]).close()
+                        .extrude(-(yo1 + 3 - (yo0 + 6))).translate((0, yo0 + 6, 0)))
     walls = walls.union(box(x0 + 6, x0 + 10, yo1, yo1 + 4, PATH + 12, PATH + TOWER_H))                 # back wall free edge
     walls = walls.union(box(xo1, xo1 + 4, yo0 + 6, yo0 + 10, PATH + 42, PATH + TOWER_H))               # exit wall free edge
     # gate track on the exit face (+X): a closed slot the gate slides in from below (it can't tip out), the underside
@@ -401,7 +408,15 @@ def tower(kind="raw"):
     lbl = {"raw": "RAW", "single": "1 SLV", "double": "2 SLV"}[kind]
     skirt = skirt.union(cq.Workplane("XY").text(lbl, 6.0, 0.6, halign="center", valign="center", kind="bold")
                         .rotate((0, 0, 0), (0, 0, 1), 90).translate(((TOWER_SKIRT_X0 + x0) / 2, 0.0, PATH + 9)))
-    return walls.union(skirt)
+    t = walls.union(skirt)
+    if sacrificial:
+        # print-only: the card slot under the exit wall is 64 mm wide with the wall as its roof, a bridge far past
+        # what PETG spans (it drooped into a blob). Five 1 mm ribs stand on the bed up to the roof and cut the
+        # span to ~10 mm. Snap them out with pliers before use: the slot must be clear for the cards.
+        for k in range(1, 6):
+            yk = -in_y / 2 + in_y * k / 6
+            t = t.union(box(xi1 - 0.5, xo1 + 0.5, yk - 0.5, yk + 0.5, PATH + 0.2, PATH + 7.4))
+    return t
 
 def raw_tower():
     return tower("raw")
@@ -698,6 +713,13 @@ def side_frame(x0, x1, side, bin_opening=True, rails=True, bay=False, tie_hole=T
     yl0, yl1 = sorted((s * 44.0, s * WALL_IN_UP))
     f = f.union(box(x0, x1, yl0, yl1, BELT_BACK_LOW - 2, BELT_BACK_LOW))
     f = f.union(box(x0, x1, yl0, yl1, BELT_TEETH_HIGH - 2, BELT_TEETH_HIGH))
+    # 45 degree chamfer under each ledge: they stick out 4.5 mm from the wall with a flat underside, and the walls
+    # print upright (the feeder base's ledge got the same wedge). Nothing is in the way: the belt runs above each
+    # ledge's top face, and the end module's pulley cut-out removes the wedges where the pulley flanges are.
+    for zl in (BELT_BACK_LOW - 2, BELT_TEETH_HIGH - 2):
+        d = WALL_IN_UP - 44.0
+        f = f.union(cq.Workplane("YZ").polyline([(s * 44.0, zl), (s * WALL_IN_UP, zl), (s * WALL_IN_UP, zl - d)]).close()
+                    .extrude(x1 - x0).translate((x0, 0, 0)))
     if rails:
         f = f.union(guide_rail(x0, x1, s, xoff=0.0 if x0 > 0 else 1e4))   # bin modules (built at x 0) are past the taper
     for xc in (top_inserts if top_inserts is not None else (x0 + 8, x1 - 8)):   # hood inserts in the wall top
@@ -1597,9 +1619,9 @@ def shell_parts(length=660.0):
 PRINTED = {
     "fit_coupon":      (fit_coupon, "PETG", "PRINT FIRST (done). Hole sizes are tuned to it."),
     "feeder_base":     (feeder_base, "PETG", "v4. Upright, 15% gyroid, 4 walls, 5 top layers, ~28 h. Tree supports ON (build plate only, 40°), blocked inside the bearing seats; the supported print came out cleaner."),
-    "raw_tower":       (raw_tower, "PETG", "Upright, 3 walls. Magnet in position 1 (front), south pole down."),
-    "single_tower":    (lambda: tower("single"), "PETG", "Single-sleeved cards (inside 92.5 x 67.5). Magnet in position 2 (back)."),
-    "double_tower":    (lambda: tower("double"), "PETG", "Double-sleeved cards (inside 93.5 x 68.5). Magnets in both positions."),
+    "raw_tower":       (lambda: tower("raw", sacrificial=True), "PETG", "Upright, 3 walls. Magnet in position 1 (front), south pole down. Five thin ribs in the card slot at the foot of the exit wall prop its 64 mm roof: snap them out with pliers (the slot must be clear)."),
+    "single_tower":    (lambda: tower("single", sacrificial=True), "PETG", "Single-sleeved cards (inside 92.5 x 67.5). Magnet in position 2 (back). Snap out the five ribs in the card slot (see raw_tower)."),
+    "double_tower":    (lambda: tower("double", sacrificial=True), "PETG", "Double-sleeved cards (inside 93.5 x 68.5). Magnets in both positions. Snap out the five ribs in the card slot (see raw_tower)."),
     "gate_plate":      (gate_plate, "PETG", "v4 (reprint: the v3 gate can't be adjusted). On its outer (+X) face, no supports. 1 M3 insert in the top; 1.5 mm silicone pad under the foot. Fits all three towers."),
     "feed_roller":     (feed_roller, "PETG", "On its end, 100% infill. Three 16 ID x 3.5 O-rings."),
     "exit_roller":     (exit_roller, "PETG", "On its end, 100% infill. Two 16 ID x 3.5 O-rings each (one is the pressure roller)."),
