@@ -551,7 +551,7 @@ def fin_gauge():
         g = g.cut(box(5.5, 10.5, y0, y1, PATH, PATH + RAIL_H + 7))      # notch for the fin leg (5 wide)
     return g
 
-def track_pulley(drive=False):
+def track_pulley(drive=False, comp=0.15):
     """Printed 30-tooth GT2 pulley for the 10 mm belt, with a 4.5 x 2 mm groove round the middle for the fin
     screw heads. Idler: two 685ZZ bearings (5 x 11 x 5) pressed in, spins on a fixed 5 mm stub.
     Drive: 5 mm bore, inner hub with an M3 x 4 grub screw (captive nut). Axis along Y, centred at the origin."""
@@ -562,8 +562,8 @@ def track_pulley(drive=False):
     for k in range(PUL_T):
         a = 2 * math.pi * k / PUL_T
         cx, cz = (r_od - 0.195) * math.cos(a), (r_od - 0.195) * math.sin(a)
-        g = cyl_y(cx, cz, 0.555, -face, face)
-        neck = (box(-0.5, 0.5, -face, face, 0, 1.2).rotate((0, 0, 0), (0, 1, 0), -math.degrees(a) + 90)
+        g = cyl_y(cx, cz, 0.555 + comp, -face, face)     # comp widens/deepens the grooves to offset print shrink
+        neck = (box(-0.5 - comp, 0.5 + comp, -face, face, 0, 1.2).rotate((0, 0, 0), (0, 1, 0), -math.degrees(a) + 90)
                 .translate((cx, 0, cz)))
         p = p.cut(g).cut(neck)
     p = p.cut(cyl_y(0, 0, r_od + 1, -2.25, 2.25).cut(cyl_y(0, 0, r_od - 2.0, -3, 3)))   # screw-head groove
