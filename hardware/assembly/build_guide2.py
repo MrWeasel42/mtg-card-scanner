@@ -104,7 +104,10 @@ for i, st in enumerate(STEPS):
     n += 1
     src = os.path.join(HERE, "img2", f"{i:03d}.jpg")
     ext = "jpg"
-    if st.get("img"):
+    card = os.path.join(HERE, "cards", f"{i:03d}.png")
+    if os.path.exists(card):
+        shutil.copy(card, os.path.join(out_dir, "img", f"{i:03d}.png")); ext = "png"
+    elif st.get("img"):
         wsrc = os.path.join(HERE, "..", st["img"])
         shutil.copy(wsrc, os.path.join(out_dir, "img", f"{i:03d}.png")); ext = "png"
     elif os.path.exists(src): shutil.copy(src, os.path.join(out_dir, "img", f"{i:03d}.jpg"))

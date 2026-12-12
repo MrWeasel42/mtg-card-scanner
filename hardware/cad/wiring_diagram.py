@@ -181,25 +181,46 @@ def pi():
 
 # ------------------------------------------------------------------------------------------------ 4. bin hub
 def hub():
-    sh = Sheet(2000, 1260, "4 · Bin hub (back panel of bin module 2) and each bin's four parts",
-               "One 4-wire bus from the bay feeds the hub. Each bin's parts plug in on that bin's channel: channel N = bin N+1.")
-    sh.board(700, 140, 520, 1000, "Bin hub",
-             "PCA9685 servo board (0x40)\nMCP23017 inputs (0x20)\nTCA9548A #1 (0x71) + #2 (0x72)\n3.3 V regulator D24V5F3", fill="#7c2d12")
-    side_devices(sh, "left", 700, [
-        ("bus in: 6 V  GND", ["6V", "GND"], "6 V step-down (servos)", "in the bay, from the 24 V supply\n22 AWG red + black", "#ffedd5", "674 mm run"),
-        ("bus in: SDA  SCL", ["SDA", "SCL"], "Pi 5 pins 3 + 5", "via the bay junction\ntwist each with a GND", "#dbeafe", "blue + yellow"),
-        ("3.3 V out", ["3V3", "GND"], "All sensors + emitters", "from the regulator (6 V in)", "#fce7f3", "logic power"),
-    ], 50, 300, 300, 220)
-    side_devices(sh, "right", 1220, [
-        ("PCA9685 ch N", ["SIG", "6V", "GND"], "Door servo, bin N+1", "EMAX ES08MA II, under the back strip\n25 cm lead + servo extension", "#fef3c7", "servo plug: signal, 6 V, GND"),
-        ("3.3 V + GND", ["3V3", "GND"], "Beam emitter, bin N+1", "IR LED, back pocket at the bin mouth\nDupont crimped on its leads", "#fce7f3", "always on"),
-        ("MCP23017 GPA N", ["SIG", "3V3", "GND"], "Beam receiver, bin N+1", "front pocket at the bin mouth\nunder the front strip → tie bar", "#ede9fe", "input, pull-up on"),
-        ("TCA #1 SDN / SCN", ["SDA", "SCL", "3V3", "GND"], "Bin-level sensor, bin N+1", "VL53L1X under the front strip\nheaders: VIN GND SDA SCL", "#dbeafe", "alone on its channel (0x29)"),
-        ("TCA #2 SD0 / SC0", ["SDA", "SCL", "3V3", "GND"], "Bin-level sensor, bin 9", "the end bin (no door)", "#dbeafe", "bin 9 only"),
-    ], 1600, 280, 370, 190)
-    sh.text(50, 1200, "Example: bin 1 = PCA9685 ch 0, MCP23017 GPA0, TCA #1 channel 0.   Bin 8 = ch 7, GPA7, channel 7.", 15, 700)
-    sh.text(50, 1226, "Stage A (3-bin build): bins 1, 2 and the end bin 9. Bins 3-8 plug in the same way later.", 14, 400, "#334155")
-    sh.legend(50, 860)
+    sh = Sheet(2000, 2150, "4 \u00b7 Back-panel boards of bin module 2: what plugs into which board",
+               "Five separate boards share module 2's back panel. Bin N uses servo channel N-1, MCP23017 pin GPA(N-1) and TCA9548A #1 channel N-1 (bin 9: TCA9548A #2, channel 0).")
+    BUS6 = ("6 V bus (red + black)", "from the 6 V step-down in the bay\n22 AWG red 6 V, black GND", "#ffedd5")
+    BUSI = ("I2C bus (blue + yellow)", "from the Pi pins 3 + 5 via the bay junction\ntwisted with a GND", "#dbeafe")
+    R33 = ("3.3 V from the regulator", "short jumpers from the regulator's\n3.3 V OUT + GND pads", "#fce7f3")
+    def left(y, lab, wires, dev):
+        sh.link("left", 700, y, 350, lab, wires)
+        sh.device(50, y - 38, 300, 76, dev[0], dev[1], dev[2])
+    def right(y, lab, wires, title, sub, fill, note):
+        sh.link("right", 1220, y, 1600, lab, wires, note)
+        sh.device(1600, y - 38, 280, 76, title, sub, fill)
+    # 1 regulator
+    sh.board(700, 130, 520, 240, "Pololu D24V5F3 3.3 V regulator (#2842)", "makes 3.3 V from the 6 V bus\npowers the other boards, the distance sensors and the beam emitters", fill="#7c2d12")
+    left(300, "VIN  GND", ["6V", "GND"], BUS6)
+    right(300, "3.3 V OUT  GND", ["3V3", "GND"], "Beam emitters, bins 1-8", "red 3.3 V, black GND\nall eight share this output", "#fce7f3", "always on")
+    # 2 PCA9685
+    sh.board(700, 410, 520, 380, "PCA9685 servo board (HiLetgo), 0x40", "door servos, channels 0-7\nV+ screw terminal = 6 V, NOT 3.3 V", fill="#1e3a8a")
+    left(550, "V+  GND terminal", ["6V", "GND"], BUS6)
+    left(640, "SDA  SCL", ["SDA", "SCL"], BUSI)
+    left(730, "VCC  GND (3.3 V)", ["3V3", "GND"], R33)
+    right(620, "CH N-1 (3-pin)", ["SIG", "6V", "GND"], "Door servo, bin N", "EMAX ES08MA II\nplug: signal, 6 V, GND", "#fef3c7", "servo plug")
+    # 3 MCP23017
+    sh.board(700, 830, 520, 300, "MCP23017 I/O expander (CQRobot), 0x27", "beam receivers on GPA0-7\ninputs with pull-ups on", fill="#065f46")
+    left(980, "SDA  SCL", ["SDA", "SCL"], BUSI)
+    left(1070, "VCC  GND (3.3 V)", ["3V3", "GND"], R33)
+    right(1010, "GPA N-1", ["SIG", "3V3", "GND"], "Beam receiver, bin N", "front pocket at the bin mouth\nsignal, 3.3 V, GND", "#ede9fe", "input")
+    # 4 TCA 1
+    sh.board(700, 1170, 520, 300, "TCA9548A I2C switch #1 (AITRIP), 0x71", "bridge pad A0\nbins 1-8: channels 0-7", fill="#581c87")
+    left(1320, "SDA  SCL (upstream)", ["SDA", "SCL"], BUSI)
+    left(1410, "VIN  GND (3.3 V)", ["3V3", "GND"], R33)
+    right(1350, "SDN SCN VIN GND", ["SDA", "SCL", "3V3", "GND"], "Bin-level sensor, bin N", "VL53L1X under the front strip\nVIN GND SDA SCL", "#dbeafe", "channel N-1, alone on it")
+    # 5 TCA 2
+    sh.board(700, 1510, 520, 280, "TCA9548A I2C switch #2 (AITRIP), 0x72", "bridge pad A1\nbin 9 only: channel 0", fill="#6b21a8")
+    left(1640, "SDA  SCL (upstream)", ["SDA", "SCL"], BUSI)
+    left(1730, "VIN  GND (3.3 V)", ["3V3", "GND"], R33)
+    right(1680, "SD0 SC0 VIN GND", ["SDA", "SCL", "3V3", "GND"], "Bin-level sensor, bin 9", "the end bin (no door)", "#dbeafe", "bin 9 only")
+    sh.text(50, 1850, "Example: bin 1 = PCA9685 channel 0, MCP23017 GPA0, TCA9548A #1 channel 0.   Bin 8 = channel 7, GPA7, channel 7.", 15, 700)
+    sh.text(50, 1876, "3-bin build: bins 1 and 2 plug in, plus the end bin 9. Bins 3-8 plug in the same way later.", 14, 400, "#334155")
+    sh.text(50, 1902, "Check after power-up: i2cdetect -y 1 must list 0x27, 0x40, 0x71, 0x72.", 14, 400, "#334155")
+    sh.legend(50, 1940)
     sh.save("4-bin-hub")
 
 

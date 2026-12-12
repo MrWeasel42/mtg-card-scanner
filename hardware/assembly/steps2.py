@@ -67,7 +67,7 @@ S("Drill the GT2 track belts", [
 S("Cut the braided sleeves", [
     f"The CAD has no sleeve length; these lengths are my recommendation, worked out from the wire routes. Seal every cut end with a lighter (the braid melts together) or tape.",
     f"Pi loom sleeve: 200 mm (7.9 in) of 1/4 in braided sleeve (Alex Tech). The loom hangs free 123 mm between the pod's bottom notch and the bay-cover slot; the sleeve covers that plus about 35 mm each side.",
-    f"Bin-bus sleeve: {BUS_SLEEVE} mm ({BUS_SLEEVE / 25.4:.1f} in). The trunk runs inside the back wire channel (channel is 28 mm tall) for about 462 mm to the hub window of module 2; the rest of the run (bay and hub) stays bare. Leave the sleeves on the spool end for now: slide each one onto its wires BEFORE you put a connector or solder joint on the far end (section B).",
+    f"Bin-bus sleeve: {BUS_SLEEVE} mm ({BUS_SLEEVE / 25.4:.1f} in). The trunk runs inside the back wire channel (channel is 28 mm tall) for about 462 mm to the window of module 2's back panel, where the five boards sit; the rest of the run (bay end and board end) stays bare. Leave the sleeves on the spool end for now: slide each one onto its wires BEFORE you put a connector or solder joint on the far end (section B).",
     "Everything else (door servos, beam sensors, distance sensors, motor cables) uses ready-made cables that stay bare; they are pushed into the channel one at a time."],
   tools=["scissors", "lighter", "tape measure"], need=["1/4 in braided sleeve (Alex Tech)"], img="wiring/4-bin-hub.png")
 
@@ -97,7 +97,7 @@ S("Bin-bus trunk and its sleeve", [
     f"Cut 4 wires of 22 AWG silicone wire (Tuofeng): red (6 V), black (GND), blue (SDA), yellow (SCL), each {_RUNS['Bin bus (6 V, GND, SDA, SCL)']['need']} mm ({_RUNS['Bin bus (6 V, GND, SDA, SCL)']['need'] / 25.4:.1f} in).",
     "Twist SDA with GND and SCL with GND (about one twist every 2 cm) to cut noise on the I2C pair.",
     f"Slide the {BUS_SLEEVE} mm braided sleeve onto the bundle now, about 120 mm in from one end (that end goes to the bay), while both ends are still bare. Strip 5 mm from each end and tin the ends with solder.",
-    "Connectors get added later, at the bay and at the hub."],
+    "Connectors and splices come later: at the bay junction, and at the five boards on module 2's back panel."],
   img="wiring/4-bin-hub.png", tools=["wire strippers", "flush cutters", "soldering iron and solder"], need=["22 AWG silicone wire: red, black, blue, yellow", f"braided sleeve, {BUS_SLEEVE} mm"])
 S("5 V converter leads", [
     "The 24 V to 5 V USB-C converter has its own red and black input leads. Solder a pair of 22 AWG red and black wires to them (solder + heat-shrink): " + cab("24 V -> 5 V") + " Cut the wire to length when you run it (the pod section); for now just splice a short stub (about 100 mm).",
@@ -416,40 +416,55 @@ def module(k):
         "Time-of-flight distance sensor (Pololu VL53L1X carrier, #3415, header pins soldered on) into its pocket under the front strip."],
       parts=[f"tof_{k}"], hide=hide, az=-30, el=35, focus=(x0 + 45, -42, 185), dist=220)
     last = k == 7
+    LATER = " The boards on module 2's back panel are not mounted yet: coil the plug end loosely inside module 2's window. It gets plugged in at the step 'Plug in modules 1 and 2'." if k <= 1 else ""
     S(f"Module {n}: servo wire", [
-        "Down the back wall into the window, out into the back channel and along to the hub on module 2. Push the cable into the channel (28 mm tall) with a small flat screwdriver. " + cab(f"Door servo, bin {n}")],
+        "Down the back wall into the window, out into the back channel and along to module 2's back panel. Push the cable into the channel (28 mm tall) with a small flat screwdriver. " + cab(f"Door servo, bin {n}"),
+        f"Goes to: PCA9685 servo board (HiLetgo), channel {n-1}, the 3-pin row marked {n-1}. Match the plug to the printed GND / V+ / PWM labels; the dark brown or black wire is GND." + LATER],
       wires=[f"Door servo, bin {n}"], hide=hide + [f"bin_side_front_{k}"], az=150, el=30, focus=(cx, 45, 130), dist=420)
     S(f"Module {n}: emitter wire", [
-        "Emitter lead in through the lead slot, down the back wall into the window and the back channel to the hub. " + cab(f"Beam emitter, bin {n}")],
+        "Emitter lead in through the lead slot, down the back wall into the window and the back channel to module 2's back panel. " + cab(f"Beam emitter, bin {n}"),
+        "Goes to: the 3.3 V regulator (Pololu D24V5F3): red lead to its 3.3 V OUT pad, black lead to its GND OUT pad. All eight emitters share these two pads, so twist the red leads together and the black leads together, or use a small terminal block." + LATER],
       wires=[f"Beam emitter, bin {n}"], hide=hide + [f"bin_side_front_{k}"], az=150, el=30, focus=(cx, 45, 130), dist=420)
     S(f"Module {n}: receiver wire", [
-        "Receiver lead along the front wall's inner face under the strip's gusset to the module start, across UNDER the tie bar (clear of both doors), then down the back wall into the window and the channel. " + cab(f"Beam receiver, bin {n}")],
+        "Receiver lead along the front wall's inner face under the strip's gusset to the module start, across UNDER the tie bar (clear of both doors), then down the back wall into the window and the channel. " + cab(f"Beam receiver, bin {n}"),
+        f"Goes to: MCP23017 I/O expander (CQRobot): the white signal lead to pin GPA{n-1}, the red lead to VCC (3.3 V), the black lead to GND, all on the same board." + LATER],
       wires=[f"Beam receiver, bin {n}"], hide=hide, az=-30, el=35, focus=(cx, 0, 150), dist=520)
     S(f"Module {n}: distance-sensor wire", [
-        "The jumper set you prepared in section B (VIN, GND, SDA, SCL), the same route as the receiver wire, to the I2C multiplexer (TCA9548A) on the hub. " + cab(f"Bin-level sensor (VL53L1X), bin {n}")],
+        "The jumper set you prepared in section B (VIN, GND, SDA, SCL), the same route as the receiver wire, to module 2's back panel. " + cab(f"Bin-level sensor (VL53L1X), bin {n}"),
+        f"Goes to: TCA9548A I2C switch #1 (AITRIP, address 0x71), channel {n-1}: blue SDA to SD{n-1}, yellow SCL to SC{n-1}, red VIN to the board's VIN pin and black GND to its GND pin (3.3 V)." + LATER],
       wires=[f"Bin-level sensor (VL53L1X), bin {n}"], hide=hide, az=-30, el=35, focus=(cx, 0, 150), dist=520)
     if k == 1:
-        S("Hub: servo driver board", [
-            "Hub boards go on module 2's back panel. First clip the header solder tails flush under every hub board (or use two layers of foam tape) so they sit flat.",
+        S("Back panel: PCA9685 servo board", [
+            "The five boards go on module 2's back panel. First clip the header solder tails flush under every board (or use two layers of foam tape) so they sit flat.",
             "Servo driver board (PCA9685, HiLetgo, I2C address 0x40): on its 4 bosses with 4 x M2 x 8 screws."],
           parts=["hub_pca9685", "v_pca_pcb"], hide=hide + ["back_panel_1"], az=175, el=10, focus=(535, 45, 95), dist=330)
-        S("Hub: I/O expander", [
+        S("Back panel: MCP23017 I/O expander", [
             "I/O expander (MCP23017, CQRobot, address 0x27) on the pads: foam tape plus a zip tie through each slot pair. It reads the 8 break-beam receivers."],
           parts=["hub_mcp23017"], hide=hide + ["back_panel_1"], az=175, el=10, focus=(535, 45, 95), dist=330)
-        S("Hub: two I2C multiplexers", [
+        S("Back panel: two TCA9548A I2C switches", [
             "Two I2C multiplexers (TCA9548A, AITRIP): bridge pad A0 on the first (address 0x71), A1 on the second (0x72). Foam tape + zip tie each. They give each distance sensor its own channel."],
           parts=["hub_tca9548a_1", "hub_tca9548a_2"], hide=hide + ["back_panel_1"], az=175, el=10, focus=(535, 45, 95), dist=330)
-        S("Hub: 3.3 V regulator", [
+        S("Back panel: Pololu 3.3 V regulator", [
             "3.3 V step-down regulator (Pololu D24V5F3, #2842) on its pads, foam tape + zip tie. It powers the logic, sensors and beam emitters from the 6 V bus."],
           parts=["hub_reg_3v3"], hide=hide + ["back_panel_1"], az=175, el=10, focus=(535, 45, 95), dist=330)
         S("Bin bus: 6 V, ground, SDA, SCL", [
             "Take the trunk you made in section B (red 6 V, black GND, blue SDA, yellow SCL, sleeve already on). Lay the sleeved part in the back wire channel from the bay-side wall of module 1 to the window of module 2; the bare ends stay outside the sleeve. " + cab("Bin bus"),
             "Bay end: join to the 6 V step-down output (6 V, GND) and to the Pi loom's SDA, SCL and GND jumpers (pins 3, 5, 9) at a small junction in the bay: solder + heat-shrink, or a small terminal block.",
-            "Hub end: 6 V and GND to the 3.3 V regulator input and the PCA9685 V+ terminal; SDA and SCL to the first I2C multiplexer, the PCA9685 and the MCP23017."],
+            "Board end. One bus wire has to reach several boards, so splice short Dupont jumpers (20 cm, from your kit) onto each bus wire with solder + heat-shrink. This splice scheme is my recommendation, not from the CAD.",
+            "6 V (red): to the Pololu regulator's VIN pad and to the PCA9685's V+ screw terminal. GND (black): to the regulator's GND (input side) and to the PCA9685's GND terminal.",
+            "SDA (blue) and SCL (yellow): to the PCA9685, the MCP23017, TCA9548A #1 and TCA9548A #2 (the pins on their upstream side: SDA, SCL).",
+            "3.3 V: short jumpers from the regulator's 3.3 V OUT and GND OUT pads to VCC and GND on the PCA9685 and the MCP23017, and to VIN and GND on both TCA9548A boards. The picture at the end of this step list ('Close module 2's back panel') shows every connection."],
           wires=["Bin bus", "I2C to the bay junction"], hide=hide + ["back_panel_1"], az=160, el=30, focus=(330, 50, 100), dist=800)
+        S("Plug in modules 1 and 2", [
+            "Bin 1 and bin 2 wires, from the coils in module 2's window. Door servos: PCA9685 channel 0 and channel 1.",
+            "Beam receivers: MCP23017 GPA0 (bin 1) and GPA1 (bin 2), plus VCC and GND.",
+            "Beam emitters: the regulator's 3.3 V OUT and GND OUT pads.",
+            "Distance sensors: TCA9548A #1 channel 0 (SD0, SC0) and channel 1 (SD1, SC1), plus VIN and GND.",
+            "Tug each wire once. From here on, every module's wires are plugged in at their own step."],
+          img="wiring/4-bin-hub.png", tools=["small flat screwdriver"], need=["the coiled wires of modules 1 and 2"])
     if k == 1:
-        S("Module 2: leave the hub panel loose for now", [
-            "Module 2's back panel carries the hub boards and the window is where every later module's wires arrive. Leave the panel off until the last module's wires are plugged in; it is screwed on in the last section."],
+        S("Module 2: leave the back panel loose for now", [
+            "Module 2's back panel carries the five boards and the window is where every later module's wires arrive. Leave the panel off until the last module's wires are plugged in; it is screwed on in the last section."],
           hide=hide, az=155, el=25, focus=(cx, 50, 120), dist=440)
     else:
       S(f"Module {n}: back panel", [
@@ -496,7 +511,7 @@ S("Track motor cable", [
     "Plug the motor's own cable into the XH2.54 4-pin stepper extension and run it down the end module, along the back channel and through the bay to the Y driver on the motor board. " + cab("Track motor")],
   wires=["Track motor"], hide=NOHOOD + TOWER, az=160, el=30, focus=(700, 60, 120), dist=1500)
 S("End bin, its distance sensor and the end cap", [
-    "The end bin (bin 9) only has a bin-level distance sensor, no door. Put the VL53L1X (header already soldered) into its pocket under the front strip and run its jumper set along the same route as the other bins to the multiplexer on the hub. " + cab("Bin-level sensor (VL53L1X), bin 9"),
+    "The end bin (bin 9) only has a bin-level distance sensor, no door. Put the VL53L1X (header already soldered) into its pocket under the front strip and run its jumper set along the same route as the other bins to the second I2C switch on module 2's back panel (TCA9548A #2, address 0x72, channel 0): blue to SD0, yellow to SC0, red to VIN, black to GND. " + cab("Bin-level sensor (VL53L1X), bin 9"),
     "End bin in from the front. End cap on the end: 4 x M3 x 8 into the inserts in both walls' end faces."],
   parts=["bin_8", "tof_8", "end_cap"], screws=["end cap"], wires=["Bin-level sensor (VL53L1X), bin 9"], hide=NOHOOD + TOWER, az=-60, el=30, focus=(1420, 0, 200), dist=420)
 S("Fins on the belts", [
@@ -507,8 +522,8 @@ S("Belts round the start idlers: tension", [
     "Lift each belt over its start idler pulley, then tension with the two M3 x 20 screws in the post faces: turn each equally until the belt doesn't flap.",
     "Fin gauge: both fins of a pair must drop into their notches together. If not, loosen one drive pulley's grub screw, turn it, and tighten."],
   hide=NOHOOD + TOWER, az=-35, el=35, focus=(160, 0, 220), dist=420, tools=["2.5 mm hex key"])
-S("Close the hub panel", [
-    "Every module's wires are now plugged into the hub. Check the connections against the hub diagram, tug each wire once, then screw the hub panel on: 4 x M3 x 8 screws."],
+S("Close module 2's back panel (the board panel)", [
+    "Every module's wires are now plugged into the boards. Check each connection against the board diagram, tug each wire once, then screw the hub panel on: 4 x M3 x 8 screws."],
   parts=["back_panel_1"], screws=["bin 2: back panel"], hide=NOHOOD + TOWER, img="wiring/4-bin-hub.png", az=155, el=25, focus=(535, 50, 120), dist=500)
 
 # ====================================================================================================== pod
