@@ -82,6 +82,10 @@ def need(st):
             for t in tl:
                 if t not in tools: tools.append(t)
     if st["wires"] and "wire strippers" not in tools: tools += ["wire strippers", "flush cutters"]
+    for t in st.get("tools", []):
+        if t not in tools: tools.append(t)
+    for x in st.get("need", []):
+        if x not in lines: lines.append(x)
     return lines, tools
 
 esc = html.escape
@@ -99,7 +103,11 @@ for i, st in enumerate(STEPS):
         nav.append((cur, sc["title"]))
     n += 1
     src = os.path.join(HERE, "img2", f"{i:03d}.jpg")
-    if os.path.exists(src): shutil.copy(src, os.path.join(out_dir, "img", f"{i:03d}.jpg"))
+    ext = "jpg"
+    if st.get("img"):
+        wsrc = os.path.join(HERE, "..", st["img"])
+        shutil.copy(wsrc, os.path.join(out_dir, "img", f"{i:03d}.png")); ext = "png"
+    elif os.path.exists(src): shutil.copy(src, os.path.join(out_dir, "img", f"{i:03d}.jpg"))
     lines, tools = need(st)
     box = ""
     if lines or tools:
@@ -107,7 +115,7 @@ for i, st in enumerate(STEPS):
               ('<div><h4>Tools</h4><ul>' + "".join(f"<li>{esc(x)}</li>" for x in tools) + '</ul></div>' if tools else "") + '</div>'
     warn = f'<div class="warn"><b>Careful:</b> {esc(st["warn"])}</div>' if st["warn"] else ""
     rows.append(f'''<section class="step" id="n{n}"><label class="chk"><input type="checkbox" data-k="n{n}"><span>Step {n}</span></label>
-<h3>{esc(st["title"])}</h3><img loading="lazy" src="img/{i:03d}.jpg" alt="{esc(st["title"])}">{box}<ol>{"".join(f"<li>{md(t)}</li>" for t in st["text"])}</ol>{warn}</section>''')
+<h3>{esc(st["title"])}</h3><img loading="lazy" src="img/{i:03d}.{ext}" alt="{esc(st["title"])}">{box}<ol>{"".join(f"<li>{md(t)}</li>" for t in st["text"])}</ol>{warn}</section>''')
 
 CSS = """:root{--bg:#f6f7f8;--card:#fff;--ink:#14212b;--mut:#5a6a75;--line:#d6dde1;--acc:#e8660b;--warn:#fdf0dc;--wt:#8a4b08}
 @media(prefers-color-scheme:dark){:root{--bg:#0d1319;--card:#141d26;--ink:#e6edf1;--mut:#9aa9b3;--line:#26333e;--acc:#ff8a3d;--warn:#2e2210;--wt:#f2b36a}}

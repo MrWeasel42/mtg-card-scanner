@@ -1,0 +1,1601 @@
+[
+ {
+  "step": 7,
+  "title": "Cut and lay out the three rails",
+  "part": "rail_-62",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+y",
+   "-y",
+   "+z",
+   "-z"
+  ]
+ },
+ {
+  "step": 7,
+  "title": "Cut and lay out the three rails",
+  "part": "rail_62",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+y",
+   "-y",
+   "+z",
+   "-z"
+  ]
+ },
+ {
+  "step": 7,
+  "title": "Cut and lay out the three rails",
+  "part": "rail2",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+y",
+   "-y",
+   "+z",
+   "-z"
+  ]
+ },
+ {
+  "step": 9,
+  "title": "Set the feeder base on the rails",
+  "part": "feeder_base",
+  "interferes": [],
+  "free_dirs": [
+   "+z"
+  ]
+ },
+ {
+  "step": 11,
+  "title": "Hall sensor 1 (tower ID, front)",
+  "part": "hall_leads",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 13,
+  "title": "Feed shaft: bearings in",
+  "part": "shaft_feed",
+  "interferes": [],
+  "free_dirs": [
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 14,
+  "title": "Feed roller and O-rings",
+  "part": "feed_roller",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 15,
+  "title": "Exit shaft and exit roller",
+  "part": "shaft_exit",
+  "interferes": [],
+  "free_dirs": [
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 15,
+  "title": "Exit shaft and exit roller",
+  "part": "exit_roller",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "+z"
+  ]
+ },
+ {
+  "step": 16,
+  "title": "20-tooth pulleys and the 122 mm belt loop",
+  "part": "loop_pulleys_122",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 17,
+  "title": "Feed-motor standoff",
+  "part": "motor_standoff_feed",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 18,
+  "title": "Feed motor on the standoff",
+  "part": "nema_feed",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 19,
+  "title": "Shaft coupler",
+  "part": "coupler_feed",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 20,
+  "title": "Start idler slider (back post)",
+  "part": "idler_slider_back",
+  "interferes": [],
+  "free_dirs": [
+   "+z"
+  ]
+ },
+ {
+  "step": 21,
+  "title": "Start idler pulley (back post)",
+  "part": "idler_b",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 21,
+  "title": "Start idler pulley (back post)",
+  "part": "idler_stub_b",
+  "interferes": [],
+  "free_dirs": [
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 23,
+  "title": "Start idler (front post): slider, pulley, rod, screw",
+  "part": "idler_slider_front",
+  "interferes": [],
+  "free_dirs": [
+   "+z"
+  ]
+ },
+ {
+  "step": 23,
+  "title": "Start idler (front post): slider, pulley, rod, screw",
+  "part": "idler_f",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 23,
+  "title": "Start idler (front post): slider, pulley, rod, screw",
+  "part": "idler_stub_f",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 24,
+  "title": "Card-clear sensor",
+  "part": "card_clear_tcrt",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 25,
+  "title": "Motor board on the electronics tray",
+  "part": "electronics_tray",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 25,
+  "title": "Motor board on the electronics tray",
+  "part": "skr",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 25,
+  "title": "Motor board on the electronics tray",
+  "part": "v_skr_pcb",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 27,
+  "title": "6 V step-down for the door servos",
+  "part": "conv6",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 31,
+  "title": "Bay cover with its fan",
+  "part": "bay_cover",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 31,
+  "title": "Bay cover with its fan",
+  "part": "bay_fan",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 32,
+  "title": "Pressure bridge: shaft and roller",
+  "part": "shaft_pressure",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+z"
+  ]
+ },
+ {
+  "step": 32,
+  "title": "Pressure bridge: shaft and roller",
+  "part": "exit_roller_top",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+z"
+  ]
+ },
+ {
+  "step": 33,
+  "title": "Pressure bridge on the post tops",
+  "part": "pressure_bridge",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 34,
+  "title": "Tower: magnets",
+  "part": "raw_tower",
+  "interferes": [],
+  "free_dirs": [
+   "-x",
+   "+z"
+  ]
+ },
+ {
+  "step": 35,
+  "title": "Gate on the tower",
+  "part": "gate_plate",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 37,
+  "title": "Scan module sides on the rails",
+  "part": "scan_side_front",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 37,
+  "title": "Scan module sides on the rails",
+  "part": "scan_side_back",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 38,
+  "title": "PSU cradle (front wall)",
+  "part": "psu_cradle_186",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-z"
+  ]
+ },
+ {
+  "step": 39,
+  "title": "PSU cradle (back wall)",
+  "part": "psu_cradle_292",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-z"
+  ]
+ },
+ {
+  "step": 40,
+  "title": "Power supply onto the cradles",
+  "part": "psu",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 40,
+  "title": "Power supply onto the cradles",
+  "part": "psu_body",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 41,
+  "title": "Mains inlet into its plate",
+  "part": "inlet_plate",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 41,
+  "title": "Mains inlet into its plate",
+  "part": "iec_inlet",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 45,
+  "title": "Belt-home sensor",
+  "part": "home_tcrt",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 45,
+  "title": "Belt-home sensor",
+  "part": "v_home_pcb",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 46,
+  "title": "Scan floor",
+  "part": "scan_floor",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 46,
+  "title": "Scan floor",
+  "part": "tie_bar_0",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 50,
+  "title": "LED strips in their channels",
+  "part": "led_channel_f",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+y",
+   "-y",
+   "+z"
+  ]
+ },
+ {
+  "step": 50,
+  "title": "LED strips in their channels",
+  "part": "led_channel_b",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+y",
+   "-y",
+   "+z"
+  ]
+ },
+ {
+  "step": 51,
+  "title": "Hood onto the scan module",
+  "part": "hood",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 52,
+  "title": "Sheen LED cap",
+  "part": "sheen_cap",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 54,
+  "title": "Camera on its plate",
+  "part": "camera_plate",
+  "interferes": [],
+  "free_dirs": [
+   "+z"
+  ]
+ },
+ {
+  "step": 54,
+  "title": "Camera on its plate",
+  "part": "camera",
+  "interferes": [],
+  "free_dirs": [
+   "+z"
+  ]
+ },
+ {
+  "step": 54,
+  "title": "Camera on its plate",
+  "part": "v_cam_pcb",
+  "interferes": [],
+  "free_dirs": [
+   "+z"
+  ]
+ },
+ {
+  "step": 55,
+  "title": "Camera plate onto the lid",
+  "part": "hood_lid",
+  "interferes": [],
+  "free_dirs": [
+   "+z"
+  ]
+ },
+ {
+  "step": 56,
+  "title": "Module 1: back side on the rails",
+  "part": "bin_side_back_0",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 57,
+  "title": "Module 1: tie bar and front side",
+  "part": "tie_bar_1",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 57,
+  "title": "Module 1: tie bar and front side",
+  "part": "bin_side_front_0",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 58,
+  "title": "Module 1: door",
+  "part": "door_0",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 59,
+  "title": "Module 1: servo into its bracket",
+  "part": "servo_0",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 59,
+  "title": "Module 1: servo into its bracket",
+  "part": "v_servo_tab_0",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 60,
+  "title": "Module 1: servo horn",
+  "part": "horn_0",
+  "interferes": [],
+  "free_dirs": [
+   "-x"
+  ]
+ },
+ {
+  "step": 61,
+  "title": "Module 1: link to the door lever",
+  "part": "servo_link_0",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 63,
+  "title": "Module 1: break-beam emitter (back)",
+  "part": "beam_tx_0",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 64,
+  "title": "Module 1: break-beam receiver (front)",
+  "part": "beam_rx_0",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 65,
+  "title": "Module 1: bin-level distance sensor",
+  "part": "tof_0",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 70,
+  "title": "Module 1: back panel",
+  "part": "back_panel_0",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 71,
+  "title": "Module 1: joint plates (front and back)",
+  "part": "joint_plate_f1",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 71,
+  "title": "Module 1: joint plates (front and back)",
+  "part": "joint_plate_b1",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 72,
+  "title": "Module 1: bin",
+  "part": "bin_0",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 73,
+  "title": "Module 2: back side on the rails",
+  "part": "bin_side_back_1",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 74,
+  "title": "Module 2: tie bar and front side",
+  "part": "tie_bar_2",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 74,
+  "title": "Module 2: tie bar and front side",
+  "part": "bin_side_front_1",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 75,
+  "title": "Module 2: door",
+  "part": "door_1",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 76,
+  "title": "Module 2: servo into its bracket",
+  "part": "servo_1",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 76,
+  "title": "Module 2: servo into its bracket",
+  "part": "v_servo_tab_1",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 77,
+  "title": "Module 2: servo horn",
+  "part": "horn_1",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 78,
+  "title": "Module 2: link to the door lever",
+  "part": "servo_link_1",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 80,
+  "title": "Module 2: break-beam emitter (back)",
+  "part": "beam_tx_1",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 81,
+  "title": "Module 2: break-beam receiver (front)",
+  "part": "beam_rx_1",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 82,
+  "title": "Module 2: bin-level distance sensor",
+  "part": "tof_1",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 87,
+  "title": "Hub: servo driver board",
+  "part": "hub_pca9685",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 87,
+  "title": "Hub: servo driver board",
+  "part": "v_pca_pcb",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 88,
+  "title": "Hub: I/O expander",
+  "part": "hub_mcp23017",
+  "interferes": [],
+  "free_dirs": [
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 89,
+  "title": "Hub: two I2C multiplexers",
+  "part": "hub_tca9548a_1",
+  "interferes": [],
+  "free_dirs": [
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 89,
+  "title": "Hub: two I2C multiplexers",
+  "part": "hub_tca9548a_2",
+  "interferes": [],
+  "free_dirs": [
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 90,
+  "title": "Hub: 3.3 V regulator",
+  "part": "hub_reg_3v3",
+  "interferes": [],
+  "free_dirs": [
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 92,
+  "title": "Module 2: back panel",
+  "part": "back_panel_1",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 93,
+  "title": "Module 2: joint plates (front and back)",
+  "part": "joint_plate_f2",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 93,
+  "title": "Module 2: joint plates (front and back)",
+  "part": "joint_plate_b2",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 94,
+  "title": "Module 2: bin",
+  "part": "bin_1",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 95,
+  "title": "Module 3: back side on the rails",
+  "part": "bin_side_back_2",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 96,
+  "title": "Module 3: tie bar and front side",
+  "part": "tie_bar_3",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 96,
+  "title": "Module 3: tie bar and front side",
+  "part": "bin_side_front_2",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 97,
+  "title": "Module 3: door",
+  "part": "door_2",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 98,
+  "title": "Module 3: servo into its bracket",
+  "part": "servo_2",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 99,
+  "title": "Module 3: servo horn",
+  "part": "horn_2",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 100,
+  "title": "Module 3: link to the door lever",
+  "part": "servo_link_2",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 102,
+  "title": "Module 3: break-beam emitter (back)",
+  "part": "beam_tx_2",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 103,
+  "title": "Module 3: break-beam receiver (front)",
+  "part": "beam_rx_2",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 104,
+  "title": "Module 3: bin-level distance sensor",
+  "part": "tof_2",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 109,
+  "title": "Module 3: back panel",
+  "part": "back_panel_2",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 110,
+  "title": "Module 3: joint plates (front and back)",
+  "part": "joint_plate_f3",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 110,
+  "title": "Module 3: joint plates (front and back)",
+  "part": "joint_plate_b3",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 111,
+  "title": "Module 3: bin",
+  "part": "bin_2",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 112,
+  "title": "Module 4: back side on the rails",
+  "part": "bin_side_back_3",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 113,
+  "title": "Module 4: tie bar and front side",
+  "part": "tie_bar_4",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 113,
+  "title": "Module 4: tie bar and front side",
+  "part": "bin_side_front_3",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 114,
+  "title": "Module 4: door",
+  "part": "door_3",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 115,
+  "title": "Module 4: servo into its bracket",
+  "part": "servo_3",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 116,
+  "title": "Module 4: servo horn",
+  "part": "horn_3",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 117,
+  "title": "Module 4: link to the door lever",
+  "part": "servo_link_3",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 119,
+  "title": "Module 4: break-beam emitter (back)",
+  "part": "beam_tx_3",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 120,
+  "title": "Module 4: break-beam receiver (front)",
+  "part": "beam_rx_3",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 121,
+  "title": "Module 4: bin-level distance sensor",
+  "part": "tof_3",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 126,
+  "title": "Module 4: back panel",
+  "part": "back_panel_3",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 127,
+  "title": "Module 4: joint plates (front and back)",
+  "part": "joint_plate_f4",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 127,
+  "title": "Module 4: joint plates (front and back)",
+  "part": "joint_plate_b4",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 128,
+  "title": "Module 4: bin",
+  "part": "bin_3",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 129,
+  "title": "Module 5: back side on the rails",
+  "part": "bin_side_back_4",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 130,
+  "title": "Module 5: tie bar and front side",
+  "part": "tie_bar_5",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 130,
+  "title": "Module 5: tie bar and front side",
+  "part": "bin_side_front_4",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 131,
+  "title": "Module 5: door",
+  "part": "door_4",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 132,
+  "title": "Module 5: servo into its bracket",
+  "part": "servo_4",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 133,
+  "title": "Module 5: servo horn",
+  "part": "horn_4",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 134,
+  "title": "Module 5: link to the door lever",
+  "part": "servo_link_4",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 136,
+  "title": "Module 5: break-beam emitter (back)",
+  "part": "beam_tx_4",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 137,
+  "title": "Module 5: break-beam receiver (front)",
+  "part": "beam_rx_4",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 138,
+  "title": "Module 5: bin-level distance sensor",
+  "part": "tof_4",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 143,
+  "title": "Module 5: back panel",
+  "part": "back_panel_4",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 144,
+  "title": "Module 5: joint plates (front and back)",
+  "part": "joint_plate_f5",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 144,
+  "title": "Module 5: joint plates (front and back)",
+  "part": "joint_plate_b5",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 145,
+  "title": "Module 5: bin",
+  "part": "bin_4",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 146,
+  "title": "Module 6: back side on the rails",
+  "part": "bin_side_back_5",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 147,
+  "title": "Module 6: tie bar and front side",
+  "part": "tie_bar_6",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 147,
+  "title": "Module 6: tie bar and front side",
+  "part": "bin_side_front_5",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 148,
+  "title": "Module 6: door",
+  "part": "door_5",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 149,
+  "title": "Module 6: servo into its bracket",
+  "part": "servo_5",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 150,
+  "title": "Module 6: servo horn",
+  "part": "horn_5",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 151,
+  "title": "Module 6: link to the door lever",
+  "part": "servo_link_5",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 153,
+  "title": "Module 6: break-beam emitter (back)",
+  "part": "beam_tx_5",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 154,
+  "title": "Module 6: break-beam receiver (front)",
+  "part": "beam_rx_5",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 155,
+  "title": "Module 6: bin-level distance sensor",
+  "part": "tof_5",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 160,
+  "title": "Module 6: back panel",
+  "part": "back_panel_5",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 161,
+  "title": "Module 6: joint plates (front and back)",
+  "part": "joint_plate_f6",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 161,
+  "title": "Module 6: joint plates (front and back)",
+  "part": "joint_plate_b6",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 162,
+  "title": "Module 6: bin",
+  "part": "bin_5",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 163,
+  "title": "Module 7: back side on the rails",
+  "part": "bin_side_back_6",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 164,
+  "title": "Module 7: tie bar and front side",
+  "part": "tie_bar_7",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 164,
+  "title": "Module 7: tie bar and front side",
+  "part": "bin_side_front_6",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 165,
+  "title": "Module 7: door",
+  "part": "door_6",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 166,
+  "title": "Module 7: servo into its bracket",
+  "part": "servo_6",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 167,
+  "title": "Module 7: servo horn",
+  "part": "horn_6",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 168,
+  "title": "Module 7: link to the door lever",
+  "part": "servo_link_6",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 170,
+  "title": "Module 7: break-beam emitter (back)",
+  "part": "beam_tx_6",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 171,
+  "title": "Module 7: break-beam receiver (front)",
+  "part": "beam_rx_6",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 172,
+  "title": "Module 7: bin-level distance sensor",
+  "part": "tof_6",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 177,
+  "title": "Module 7: back panel",
+  "part": "back_panel_6",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 178,
+  "title": "Module 7: joint plates (front and back)",
+  "part": "joint_plate_f7",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 178,
+  "title": "Module 7: joint plates (front and back)",
+  "part": "joint_plate_b7",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 179,
+  "title": "Module 7: bin",
+  "part": "bin_6",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 180,
+  "title": "Module 8: back side on the rails",
+  "part": "bin_side_back_7",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 181,
+  "title": "Module 8: tie bar and front side",
+  "part": "tie_bar_8",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 181,
+  "title": "Module 8: tie bar and front side",
+  "part": "bin_side_front_7",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 182,
+  "title": "Module 8: door",
+  "part": "door_7",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 183,
+  "title": "Module 8: servo into its bracket",
+  "part": "servo_7",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 183,
+  "title": "Module 8: servo into its bracket",
+  "part": "v_servo_tab_7",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 184,
+  "title": "Module 8: servo horn",
+  "part": "horn_7",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 185,
+  "title": "Module 8: link to the door lever",
+  "part": "servo_link_7",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 187,
+  "title": "Module 8: break-beam emitter (back)",
+  "part": "beam_tx_7",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 188,
+  "title": "Module 8: break-beam receiver (front)",
+  "part": "beam_rx_7",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 189,
+  "title": "Module 8: bin-level distance sensor",
+  "part": "tof_7",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 194,
+  "title": "Module 8: back panel",
+  "part": "back_panel_7",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 195,
+  "title": "Module 8: bin",
+  "part": "bin_7",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 196,
+  "title": "End module: sides, tie bar, joint plates",
+  "part": "end_side_back",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 196,
+  "title": "End module: sides, tie bar, joint plates",
+  "part": "end_side_front",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 196,
+  "title": "End module: sides, tie bar, joint plates",
+  "part": "tie_bar_8",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 196,
+  "title": "End module: sides, tie bar, joint plates",
+  "part": "joint_plate_f8",
+  "interferes": [],
+  "free_dirs": [
+   "-y"
+  ]
+ },
+ {
+  "step": 196,
+  "title": "End module: sides, tie bar, joint plates",
+  "part": "joint_plate_b8",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 197,
+  "title": "Drive shaft and pulleys",
+  "part": "shaft_track",
+  "interferes": [],
+  "free_dirs": [
+   "+y",
+   "-y"
+  ]
+ },
+ {
+  "step": 197,
+  "title": "Drive shaft and pulleys",
+  "part": "drive_f",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 197,
+  "title": "Drive shaft and pulleys",
+  "part": "drive_b",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 198,
+  "title": "Track motor standoff",
+  "part": "motor_standoff_track",
+  "interferes": [],
+  "free_dirs": [
+   "+y"
+  ]
+ },
+ {
+  "step": 199,
+  "title": "Track motor and coupler",
+  "part": "nema_track",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 199,
+  "title": "Track motor and coupler",
+  "part": "coupler_track",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 201,
+  "title": "End ramp and end cap",
+  "part": "end_ramp",
+  "interferes": [],
+  "free_dirs": [
+   "-z"
+  ]
+ },
+ {
+  "step": 201,
+  "title": "End ramp and end cap",
+  "part": "end_cap",
+  "interferes": [],
+  "free_dirs": [
+   "+x"
+  ]
+ },
+ {
+  "step": 201,
+  "title": "End ramp and end cap",
+  "part": "bin_8",
+  "interferes": [],
+  "free_dirs": [
+   "-y",
+   "-z"
+  ]
+ },
+ {
+  "step": 205,
+  "title": "Screen cradle with the display",
+  "part": "screen_cradle",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "-y",
+   "+z",
+   "-z"
+  ]
+ },
+ {
+  "step": 205,
+  "title": "Screen cradle with the display",
+  "part": "screen_block",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x",
+   "-y",
+   "+z",
+   "-z"
+  ]
+ },
+ {
+  "step": 206,
+  "title": "GoPro standoff on the pod cover",
+  "part": "pod_cover",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 206,
+  "title": "GoPro standoff on the pod cover",
+  "part": "pod_standoff",
+  "interferes": [],
+  "free_dirs": [
+   "+x",
+   "-x"
+  ]
+ },
+ {
+  "step": 207,
+  "title": "5 V converter in the pod",
+  "part": "conv5",
+  "interferes": [],
+  "free_dirs": []
+ },
+ {
+  "step": 209,
+  "title": "Wall mount on the scan module",
+  "part": "mount_wall_gap",
+  "interferes": [],
+  "free_dirs": []
+ }
+]

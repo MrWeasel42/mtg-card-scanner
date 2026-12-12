@@ -1,0 +1,597 @@
+{
+ "runs": [
+  {
+   "cable": "Mains (IEC inlet -> PSU)",
+   "frm": "IEC inlet, back of scan module",
+   "to": "PSU L / N / earth",
+   "route": "inside the scan module",
+   "run": 90,
+   "need": 110,
+   "have": 150,
+   "use": "the inlet's own pre-wired 18 AWG leads",
+   "stage": "A"
+  },
+  {
+   "cable": "24 V -> SKR Pico",
+   "frm": "PSU +V / -V",
+   "to": "SKR Pico VIN screw terminal",
+   "route": "PSU -> pass-through -> bay",
+   "run": 127,
+   "need": 150,
+   "have": null,
+   "use": "22 AWG red + black (your spools), cut to length",
+   "stage": "A"
+  },
+  {
+   "cable": "24 V -> 6 V step-down (servos)",
+   "frm": "PSU +V / -V",
+   "to": "6 V step-down (servos) red/black leads",
+   "route": "PSU -> pass-through -> bay",
+   "run": 191,
+   "need": 220,
+   "have": null,
+   "use": "22 AWG red + black (your spools), cut to length",
+   "stage": "A"
+  },
+  {
+   "cable": "24 V -> 5 V USB-C converter (in the screen pod)",
+   "frm": "PSU +V / -V",
+   "to": "converter red/black leads",
+   "route": "PSU -> pass-through -> bay -> bay-cover slot -> hangs free with the Pi's loom -> pod notch",
+   "run": 337,
+   "need": 390,
+   "have": null,
+   "use": "22 AWG red + black spliced onto the converter's leads (solder + heat-shrink), in the loom's braided sleeve",
+   "stage": "A"
+  },
+  {
+   "cable": "USB-C power (Pi)",
+   "frm": "5 V USB-C converter (in the pod)",
+   "to": "Pi 5 USB-C",
+   "route": "inside the pod (coil the spare beside the converter)",
+   "run": 76,
+   "need": 90,
+   "have": 280,
+   "use": "the converter's own 12 in (305 mm) lead",
+   "stage": "A"
+  },
+  {
+   "cable": "Camera ribbon",
+   "frm": "Pi 5 CAM/DISP 0",
+   "to": "HQ camera (connector facing left)",
+   "route": "out the pod's back -> back across the gap above the conveyor -> up beside the hood (one long twist) -> under the L-rails -> through the slot straight into the camera",
+   "run": 337,
+   "need": 390,
+   "have": 500,
+   "use": "Pi 5 camera cable, 500 mm (22-pin mini -> 15-pin standard)",
+   "stage": "A"
+  },
+  {
+   "cable": "Display ribbon + power",
+   "frm": "Pi 5 CAM/DISP 1 + pins 2/6",
+   "to": "Touch Display 2",
+   "route": "inside the pod",
+   "run": 60,
+   "need": 70,
+   "have": 100,
+   "use": "the cables in the display box",
+   "stage": "A"
+  },
+  {
+   "cable": "USB to the motor board",
+   "frm": "Pi USB-A port",
+   "to": "SKR Pico USB-C",
+   "route": "pod -> notch -> bay-cover slot -> tray",
+   "run": 261,
+   "need": 300,
+   "have": 500,
+   "use": "USB-A to USB-C data cable, 50 cm (in the black braided sleeve with the I2C wires)",
+   "stage": "A"
+  },
+  {
+   "cable": "I2C to the bay junction (SDA, SCL, GND)",
+   "frm": "Pi pins 3, 5, 9",
+   "to": "bay junction (joins the bin bus)",
+   "route": "same loom",
+   "run": 304,
+   "need": 350,
+   "have": 400,
+   "use": "female-female jumpers, 40 cm",
+   "stage": "A"
+  },
+  {
+   "cable": "Bin bus (6 V, GND, SDA, SCL)",
+   "frm": "6 V step-down + bay junction",
+   "to": "bin hub: PCA9685 V+/GND, 3.3 V regulator in, I2C in",
+   "route": "bay -> back window -> back channel -> up into the hub's window",
+   "run": 608,
+   "need": 700,
+   "have": null,
+   "use": "22 AWG: red 6 V, black GND, blue SDA, yellow SCL (twist SDA with GND and SCL with GND), cut to length",
+   "stage": "A"
+  },
+  {
+   "cable": "Feed motor",
+   "frm": "feeder base back wall (NEMA 17)",
+   "to": "SKR Pico X driver",
+   "route": "down the back of the base -> back window -> tray",
+   "run": 191,
+   "need": 230,
+   "have": 1000,
+   "use": "the motor's own 1 m cable (coil the spare)",
+   "stage": "A"
+  },
+  {
+   "cable": "Track motor",
+   "frm": "end module back (NEMA 17)",
+   "to": "SKR Pico Y driver",
+   "route": "down the end module -> back channel -> back window -> tray",
+   "run": 1553,
+   "need": 1790,
+   "have": 2000,
+   "use": "its 1 m cable + a 1 m 4-pin stepper extension (BUY)",
+   "stage": "A"
+  },
+  {
+   "cable": "Card-clear sensor (TCRT5000)",
+   "frm": "under the floor at the feeder exit",
+   "to": "SKR X-STOP (3.3 V, GND, signal)",
+   "route": "inside the feeder base",
+   "run": 184,
+   "need": 220,
+   "have": 300,
+   "use": "female-female jumpers, 30 cm",
+   "stage": "A"
+  },
+  {
+   "cable": "Belt-home sensor (TCRT5000)",
+   "frm": "under the scan module's back strip",
+   "to": "SKR Y-STOP",
+   "route": "out the back wall -> down -> back channel -> back window",
+   "run": 360,
+   "need": 420,
+   "have": 500,
+   "use": "female-female jumpers, 50 cm",
+   "stage": "A"
+  },
+  {
+   "cable": "Tower-ID hall sensor 1 (A3144)",
+   "frm": "pocket in the hopper floor (leads down the 3 mm hole)",
+   "to": "SKR Z-STOP signal + GND; 5 V from the probe header's 5 V pin",
+   "route": "straight down into the bay",
+   "run": 170,
+   "need": 200,
+   "have": 300,
+   "use": "female-female jumpers, 30 cm (the A3144 legs plug straight in; heat-shrink each leg)",
+   "stage": "A"
+  },
+  {
+   "cable": "Tower-ID hall sensor 2 (A3144)",
+   "frm": "pocket in the hopper floor (leads down the 3 mm hole)",
+   "to": "SKR E0-STOP signal + GND; 5 V from the probe header's 5 V pin",
+   "route": "straight down into the bay",
+   "run": 178,
+   "need": 210,
+   "have": 300,
+   "use": "female-female jumpers, 30 cm (the A3144 legs plug straight in; heat-shrink each leg)",
+   "stage": "A"
+  },
+  {
+   "cable": "Hood LED strips (2 x COB channels)",
+   "frm": "SKR HE0 (24 V switched)",
+   "to": "COB strips on the front + back ledges, joined inside the hood",
+   "route": "tray -> back window -> back channel -> up the back of the scan module -> hood's LED hole",
+   "run": 736,
+   "need": 850,
+   "have": null,
+   "use": "22 AWG red + black (+ 15 cm jumper to the front strip)",
+   "stage": "A"
+  },
+  {
+   "cable": "Sheen LED (50 mm of COB strip)",
+   "frm": "SKR FAN2 (jumper on 24 V)",
+   "to": "sheen_cap on the hood's back wall",
+   "route": "with the LED pair, last 7 cm outside the hood back",
+   "run": 639,
+   "need": 740,
+   "have": null,
+   "use": "22 AWG white + green pair",
+   "stage": "A"
+  },
+  {
+   "cable": "Bay fan (30 mm)",
+   "frm": "bay cover",
+   "to": "SKR FAN3 (24 V fan)",
+   "route": "inside the bay",
+   "run": 80,
+   "need": 100,
+   "have": 150,
+   "use": "fan's own leads",
+   "stage": "A"
+  },
+  {
+   "cable": "Door servo, bin 1",
+   "frm": "inside bin module 1, under the back strip",
+   "to": "PCA9685 channel 0",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 265,
+   "need": 310,
+   "have": 550,
+   "use": "servo's 25 cm lead + 30 cm servo extension",
+   "stage": "A"
+  },
+  {
+   "cable": "Beam emitter, bin 1",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 331,
+   "need": 390,
+   "have": 550,
+   "use": "its 25 cm leads + 30 cm servo extension (Dupont crimped on the leads)",
+   "stage": "A"
+  },
+  {
+   "cable": "Beam receiver, bin 1",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPA0 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 535,
+   "need": 620,
+   "have": 750,
+   "use": "its 25 cm leads + 50 cm servo extension (Dupont crimped on the leads)",
+   "stage": "A"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 1",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 1 channel 0 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 554,
+   "need": 640,
+   "have": 1000,
+   "use": "4 Dupont jumpers, 2 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "A"
+  },
+  {
+   "cable": "Door servo, bin 2",
+   "frm": "inside bin module 2, under the back strip",
+   "to": "PCA9685 channel 1",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 141,
+   "need": 170,
+   "have": 250,
+   "use": "servo's 25 cm lead",
+   "stage": "A"
+  },
+  {
+   "cable": "Beam emitter, bin 2",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 87,
+   "need": 110,
+   "have": 250,
+   "use": "its 25 cm leads",
+   "stage": "A"
+  },
+  {
+   "cable": "Beam receiver, bin 2",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPA1 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 252,
+   "need": 290,
+   "have": 550,
+   "use": "its 25 cm leads + 30 cm servo extension (Dupont crimped on the leads)",
+   "stage": "A"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 2",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 1 channel 1 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 222,
+   "need": 260,
+   "have": 500,
+   "use": "4 Dupont jumpers, 1 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "A"
+  },
+  {
+   "cable": "Door servo, bin 3",
+   "frm": "inside bin module 3, under the back strip",
+   "to": "PCA9685 channel 2",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 361,
+   "need": 420,
+   "have": 550,
+   "use": "servo's 25 cm lead + 30 cm servo extension",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam emitter, bin 3",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 346,
+   "need": 400,
+   "have": 550,
+   "use": "its 25 cm leads + 30 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam receiver, bin 3",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPA2 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 475,
+   "need": 550,
+   "have": 550,
+   "use": "its 25 cm leads + 30 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 3",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 1 channel 2 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 494,
+   "need": 570,
+   "have": 1000,
+   "use": "4 Dupont jumpers, 2 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "B"
+  },
+  {
+   "cable": "Door servo, bin 4",
+   "frm": "inside bin module 4, under the back strip",
+   "to": "PCA9685 channel 3",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 483,
+   "need": 560,
+   "have": 750,
+   "use": "servo's 25 cm lead + 50 cm servo extension",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam emitter, bin 4",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 468,
+   "need": 540,
+   "have": 550,
+   "use": "its 25 cm leads + 30 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam receiver, bin 4",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPA3 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 597,
+   "need": 690,
+   "have": 750,
+   "use": "its 25 cm leads + 50 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 4",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 1 channel 3 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 616,
+   "need": 710,
+   "have": 1000,
+   "use": "4 Dupont jumpers, 2 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "B"
+  },
+  {
+   "cable": "Door servo, bin 5",
+   "frm": "inside bin module 5, under the back strip",
+   "to": "PCA9685 channel 4",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 605,
+   "need": 700,
+   "have": 750,
+   "use": "servo's 25 cm lead + 50 cm servo extension",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam emitter, bin 5",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 590,
+   "need": 680,
+   "have": 750,
+   "use": "its 25 cm leads + 50 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam receiver, bin 5",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPA4 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 719,
+   "need": 830,
+   "have": 1250,
+   "use": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 5",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 1 channel 4 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 738,
+   "need": 850,
+   "have": 1000,
+   "use": "4 Dupont jumpers, 2 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "B"
+  },
+  {
+   "cable": "Door servo, bin 6",
+   "frm": "inside bin module 6, under the back strip",
+   "to": "PCA9685 channel 5",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 727,
+   "need": 840,
+   "have": 1250,
+   "use": "servo's 25 cm lead + 100 cm servo extension",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam emitter, bin 6",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 712,
+   "need": 820,
+   "have": 1250,
+   "use": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam receiver, bin 6",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPA5 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 841,
+   "need": 970,
+   "have": 1250,
+   "use": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 6",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 1 channel 5 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 860,
+   "need": 990,
+   "have": 1000,
+   "use": "4 Dupont jumpers, 2 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "B"
+  },
+  {
+   "cable": "Door servo, bin 7",
+   "frm": "inside bin module 7, under the back strip",
+   "to": "PCA9685 channel 6",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 849,
+   "need": 980,
+   "have": 1250,
+   "use": "servo's 25 cm lead + 100 cm servo extension",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam emitter, bin 7",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 834,
+   "need": 960,
+   "have": 1250,
+   "use": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam receiver, bin 7",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPA6 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 963,
+   "need": 1110,
+   "have": 1250,
+   "use": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 7",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 1 channel 6 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 982,
+   "need": 1130,
+   "have": 1500,
+   "use": "4 Dupont jumpers, 3 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "B"
+  },
+  {
+   "cable": "Door servo, bin 8",
+   "frm": "inside bin module 8, under the back strip",
+   "to": "PCA9685 channel 7",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 971,
+   "need": 1120,
+   "have": 1250,
+   "use": "servo's 25 cm lead + 100 cm servo extension",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam emitter, bin 8",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 956,
+   "need": 1100,
+   "have": 1250,
+   "use": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam receiver, bin 8",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPA7 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 1085,
+   "need": 1250,
+   "have": 1250,
+   "use": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 8",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 1 channel 7 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 1104,
+   "need": 1280,
+   "have": 1500,
+   "use": "4 Dupont jumpers, 3 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "B"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 9",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 2 channel 0 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 1223,
+   "need": 1410,
+   "have": 1500,
+   "use": "4 Dupont jumpers, 3 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "A"
+  }
+ ],
+ "sleeves": {
+  "pi_loom": {
+   "path": 123,
+   "cut": 200
+  },
+  "bin_bus": {
+   "path_total": 608,
+   "path_channel": 462,
+   "cut": 510
+  },
+  "hood_leds": {
+   "path": 736
+  }
+ },
+ "shafts": {
+  "shaft_feed": 132.5,
+  "shaft_exit": 116.0,
+  "shaft_track": 124.5,
+  "shaft_pressure": 40.0,
+  "idler_stub_b": 23.2
+ }
+}
