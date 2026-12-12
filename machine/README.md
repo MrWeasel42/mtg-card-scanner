@@ -133,3 +133,12 @@ then review the flagged cards on the screen (or any browser) and **Finish** writ
 The red **STOP** in the bottom-right corner is the emergency stop (motors off at once); **Reset** brings it back.
 
 Each run also writes `~/sorter_logs/sort_<date>.csv` (card, bin, bin label, wanted bin, why, name, set, number, price).
+
+## Card prices from several sellers
+
+Settings -> Card price source picks the price each scan is marked with: TCGplayer (default), Card Kingdom, Cardmarket,
+Mana Pool, or the market average of the sellers ticked below it. Every scan stores all the sellers' prices, the average
+and the time, and the General CSV has a column for each (`Price USD` is the marked price). TCGplayer is its market
+price (sales-based), so TCGplayer Direct prices are never read. Card Kingdom and Mana Pool come from their public price
+lists (Settings -> Update prices); Cardmarket (EUR) is looked up per scan and converted with the day's euro rate. The
+Card Kingdom / Mana Pool list formats and the rate API are not yet tested against the live sites. Code: `sorter/pricing.py`.

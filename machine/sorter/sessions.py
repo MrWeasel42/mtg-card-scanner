@@ -24,6 +24,7 @@ import zipfile
 
 import exports
 import rules
+import pricing
 from identify import price_for
 
 LANG_NAMES = {"en": "English", "ja": "Japanese", "de": "German", "fr": "French", "it": "Italian", "es": "Spanish",
@@ -69,7 +70,7 @@ class Session:
         return os.path.join(self.folder, "photos", f"{n:04d}.jpg")
 
     # ------------------------------------------------------------ cards
-    def add_card(self, jpeg: bytes, ident: dict) -> dict:
+    def add_card(self, jpeg: bytes, ident: dict, price_fn=None) -> dict:
         """Saves the photo and the identifier's answer, picks the bin. Returns the card record."""
         with self.lock:
             n = len(self.cards) + 1
@@ -83,6 +84,8 @@ class Session:
                  "finishUnsure": bool(ident.get("finishUnsure")), "card": ident.get("card"),
                  "verdict": "", "note": "", "condition": "Near Mint", "altered": False, "misprint": False,
                  "bin": None, "dropped": None}
+            # the price at the moment of scanning, from every source, kept for the CSV (and never changed afterwards)
+            c["priceSnapshot"] = (price_fn or (lambda card: pricing.snapshot(card, None, None)))(ident.get("card"))
             self._decide(c, ident.get("flagReason"))
             self.cards.append(c)
             self.save()
@@ -91,7 +94,7 @@ class Session:
     def _decide(self, c: dict, pc_flag: str | None = None) -> None:
         """Flagged? Then the bin. Reviewed cards are never flagged."""
         card = c.get("card")
-        c["price"] = price_for(card, c["finish"])
+        c["price"] = pricing.marked(c.get("priceSnapshot"), c["finish"]) if c.get("priceSnapshot") else price_for(card, c["finish"])
         why = None
         if c["verdict"] in ("ok", "picked"):
             why = None

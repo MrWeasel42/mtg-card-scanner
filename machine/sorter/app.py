@@ -37,6 +37,7 @@ sys.path.insert(0, HERE)
 import exports                # noqa: E402
 import hw                     # noqa: E402
 import identify               # noqa: E402
+import pricing                # noqa: E402
 import rules                  # noqa: E402
 import sessions               # noqa: E402
 import sorter as sorter_mod   # noqa: E402
@@ -56,6 +57,8 @@ DEFAULT_SETTINGS = {
     "exportFormats": ["ManaBox", "Moxfield"],   # written at Finish (same six formats as the Windows app)
     "assumeNonFoil": False,          # photo can't tell foil from non-foil: call it non-foil instead of flagging
     "theme": "dark",                 # dark | light | system (same choice as the Windows app)
+    "priceSource": "tcgplayer",      # tcgplayer | cardkingdom | cardmarket | manapool | average  (the price a scan is marked with)
+    "priceAverage": ["tcgplayer", "cardkingdom", "cardmarket", "manapool"],   # what "average" averages
 }
 
 
@@ -75,6 +78,7 @@ class Machine:
         self.data_dir = data_dir
         os.makedirs(data_dir, exist_ok=True)
         self.store = sessions.Store(os.path.join(data_dir, "sessions"))
+        self.pricebook = pricing.PriceBook(os.path.join(data_dir, "prices.sqlite"))
         self.settings_path = os.path.join(data_dir, "settings.json")
         self.settings = copy.deepcopy(DEFAULT_SETTINGS)
         try:
@@ -168,6 +172,22 @@ class Machine:
         r = loc.identify(jpeg, sets=sets, turn=turn) if sets or turn else loc.identify(jpeg)
         r.setdefault("source", loc.label)
         return r
+
+    def price_snapshot(self, card: dict | None) -> dict | None:
+        """Every source's price for this card right now, marked with the selected source (stored on the scan)."""
+        if not card:
+            return None
+        try:
+            extra = self.pricebook.scan_extra(card["id"])
+            rate = self.pricebook.rate()
+        except Exception:
+            extra, rate = {}, None
+        return pricing.snapshot(card, extra, self.settings, rate)
+
+    def refresh_prices(self) -> dict:
+        """Downloads Card Kingdom's and Mana Pool's price lists and today's euro rate (each can fail on its own)."""
+        return {"cardkingdom": self.pricebook.refresh_cardkingdom(), "manapool": self.pricebook.refresh_manapool(),
+                "usdPerEur": self.pricebook.refresh_rate()}
 
     def identify_card(self, jpeg: bytes, sets=None, turn: bool = False) -> dict:
         """One photo -> the identifier's answer. The PC is asked first while it's connected; if it drops out (an
@@ -584,7 +604,7 @@ class Machine:
 
     def settings_public(self) -> dict:
         return {k: self.settings[k] for k in ("identifyOn", "priceShow", "sleepMinutes", "brightness", "lastMode", "lastName",
-                                              "exportFormats", "assumeNonFoil", "theme", "lastSetLock")}
+                                              "exportFormats", "assumeNonFoil", "theme", "lastSetLock", "priceSource", "priceAverage")}
 
     # ------------------------------------------------------------------ updates
     def _git(self, *args, timeout=60) -> str:
@@ -662,7 +682,7 @@ class Brain:
         if m.paused:
             return {"paused": True}
         ident = m.identify_card(jpeg, m.session.d.get("setLock"))
-        c = m.session.add_card(jpeg, ident)
+        c = m.session.add_card(jpeg, ident, m.price_snapshot)
         m.last_card = c
         return {"ok": bool(c.get("card")) and not c["noCard"], "n": c["n"],
                 "name": (c.get("card") or {}).get("name") or ident.get("error"),
@@ -885,7 +905,7 @@ class Handler(BaseHTTPRequestHandler):
                 if len(jpeg) < 1000:
                     return self.json({"ok": False, "error": "No photo in the request."})
                 jpeg = to_jpeg(jpeg)
-                c = s.add_card(jpeg, m.identify_card(jpeg, s.d.get("setLock")))
+                c = s.add_card(jpeg, m.identify_card(jpeg, s.d.get("setLock")), m.price_snapshot)
                 return self.json({"ok": True, "card": sessions.card_brief(c), "session": s.summary()})
             if method == "POST" and rest == ["finish"]:
                 return self.json(m.finish(s.id))
@@ -941,8 +961,14 @@ class Handler(BaseHTTPRequestHandler):
         # ---- settings, screen, updates
         if method == "POST" and a == ["settings"]:
             b = self.body()
-            for k in ("identifyOn", "priceShow", "sleepMinutes", "brightness", "exportFormats", "assumeNonFoil", "theme"):
+            for k in ("identifyOn", "priceShow", "sleepMinutes", "brightness", "exportFormats", "assumeNonFoil", "theme",
+                      "priceSource", "priceAverage"):
                 if k in b:
+                    if k in ("priceSource", "priceAverage"):
+                        ns = pricing.normalize_settings({"priceSource": b.get("priceSource", m.settings["priceSource"]),
+                                                         "priceAverage": b.get("priceAverage", m.settings["priceAverage"])})
+                        m.settings[k] = ns[k]
+                        continue
                     if k == "identifyOn" and b[k] not in ("auto", "pc", "machine"):
                         continue
                     if k == "theme" and b[k] not in ("dark", "light", "system"):
@@ -956,6 +982,8 @@ class Handler(BaseHTTPRequestHandler):
             if "brightness" in b:
                 set_backlight(int(b["brightness"]))
             return self.json({"ok": True, "settings": m.settings_public()})
+        if method == "POST" and a == ["prices", "refresh"]:
+            return self.json({"ok": True, **m.refresh_prices()})
         if method == "POST" and a == ["screen"]:
             on = bool(self.body().get("on", True))
             set_backlight(m.settings["brightness"] if on else 0)

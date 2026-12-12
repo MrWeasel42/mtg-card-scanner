@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import csv
 import io
+import pricing
 
 LANG_NAMES = {"en": "English", "ja": "Japanese", "de": "German", "fr": "French", "it": "Italian", "es": "Spanish",
               "pt": "Portuguese", "ru": "Russian", "ko": "Korean", "zhs": "Chinese Simplified",
@@ -151,16 +152,19 @@ def roca(cards: list[dict]) -> str:
 def general(cards: list[dict]) -> str:
     b = io.StringIO(); w = _writer(b)
     w.writerow(["Scan", "Name", "Set code", "Set name", "Collector number", "Finish", "Rarity", "Language", "Condition",
-                "Altered", "Misprint", "Price USD", "Colors", "Type", "Bin", "Bin label", "Bin reason", "Pinned by",
+                "Altered", "Misprint", "Price USD", "Price source", "Average USD", "TCGplayer USD", "Card Kingdom USD",
+                "Cardmarket USD", "Mana Pool USD", "Price time", "Colors", "Type", "Bin", "Bin label", "Bin reason", "Pinned by",
                 "Flagged", "Reviewed", "Scryfall ID", "Photo"])
     for c in sorted(cards, key=lambda c: c["n"]):
         if not _usable(c):
             continue
         card = c["card"]
+        pc = pricing.columns(c.get("priceSnapshot"), c.get("finish") or "nonfoil")
         w.writerow([c["n"], card["name"], card["setCode"].upper(), card.get("setName", ""), card["number"],
                     c.get("finish") or "nonfoil", card.get("rarity", ""), _lang(card), c.get("condition") or "Near Mint",
                     _tf(c.get("altered")), _tf(c.get("misprint")),
-                    "" if c.get("price") is None else f"{c['price']:.2f}", card.get("colors", ""),
+                    "" if c.get("price") is None else f"{c['price']:.2f}", pc["marked source"], pc["average"],
+                    pc["TCGplayer"], pc["Card Kingdom"], pc["Cardmarket"], pc["Mana Pool"], pc["time"], card.get("colors", ""),
                     card.get("typeLine", ""), c.get("dropped") or c.get("bin") or "", c.get("binLabel") or "",
                     c.get("binReason") or "", (c.get("ident") or {}).get("pinReason") or "",
                     c.get("flagReason") or "" if c.get("flagged") else "", _tf(bool(c.get("verdict"))), card["id"],

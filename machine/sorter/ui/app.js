@@ -236,6 +236,10 @@ const VIEWS = {
         <span>Assume non-foil when the photo can't tell<div class="muted small">Off: those cards are flagged "foil or not?" in a Catalog session. Turn on once the camera can see foil sheen.</div></span></label></div></div>
       <div class="panel"><h3>Export formats</h3><p class="muted small" style="margin-top:0">Finish writes these for Catalog sessions (Sessions → a session → Export writes any of them again).</p>
         <div class="checks">${FORMATS.map(f => `<label><input type="checkbox" data-fmt="${f.key}" ${st.exportFormats.includes(f.key) ? "checked" : ""}><span>${esc(f.title)}<div class="muted small">${esc(f.about)}</div></span></label>`).join("")}</div></div>
+      <div class="panel"><h3>Card price source</h3>${seg("priceSource", [["tcgplayer", "TCGplayer"], ["cardkingdom", "Card Kingdom"], ["cardmarket", "Cardmarket"], ["manapool", "Mana Pool"], ["average", "Market average"]])}
+        <p class="muted small">Every scan keeps all four sellers' prices and the average, and is marked with the one chosen here (the marked price also sorts cards into price bins). TCGplayer is its market price, so TCGplayer Direct prices don't count.</p>
+        <div class="checks">${[["tcgplayer", "TCGplayer"], ["cardkingdom", "Card Kingdom"], ["cardmarket", "Cardmarket"], ["manapool", "Mana Pool"]].map(([k, l]) => `<label><input type="checkbox" data-avg="${k}" ${(st.priceAverage || []).includes(k) ? "checked" : ""}><span>Include ${l} in the market average</span></label>`).join("")}</div>
+        <div class="row" style="margin-top:8px"><div class="grow muted small">Card Kingdom, Mana Pool and the euro rate need a download (internet). Cardmarket is looked up per scan.</div><button class="btn" data-act="prices">Update prices</button></div></div>
       <div class="panel"><h3>Price shown while sorting</h3>${seg("priceShow", [["last", "Last card"], ["top", "Highest so far"], ["both", "Both"]])}</div>
       <div class="panel"><h3>Look</h3>${seg("theme", [["dark", "Dark"], ["light", "Light"], ["system", "System"]])}
         <p class="muted small" style="margin-bottom:0">System follows this device's light / dark setting.</p></div>
@@ -661,6 +665,7 @@ const ACT = {
   delsetup: async () => { const i = +ST.src.slice(6); const r = await api("setups/delete", { name: ST.opts.saved[i].name }); ST.opts.saved = r.saved; ST.src = "custom"; render(true); },
   update: async () => { if (await confirmBox("Update now?", "The machine restarts its software (about 30 seconds).", "Update")) { toast("Updating… the screen comes back by itself.", 8000); return api("update/install", {}); } },
   checkupdate: async () => { await api("update/check", {}); },
+  prices: async () => { toast("Downloading prices…", 6000); const r = await api("prices/refresh", {}); toast(r.ok ? `Card Kingdom ${r.cardkingdom} · Mana Pool ${r.manapool} · euro rate ${r.usdPerEur || "not available"}` : "Couldn't update prices.", 6000); return r; },
   shutdown: async () => { if (await confirmBox("Shut down the Pi?", "Wait 20 seconds after the screen goes dark before unplugging.", "Shut down")) return api("shutdown", {}); },
   lights: async () => { lightsOn = !lightsOn; await api("lights", { on: lightsOn }); $("#toolout").textContent = "Lights " + (lightsOn ? "on" : "off"); },
   "rv-prev": () => { RV.i = Math.max(0, RV.i - 1); clearCard(); render(true); },
@@ -686,6 +691,11 @@ const ACT = {
 document.addEventListener("change", async e => {
   const t = e.target;
   if (t.dataset.check) { const v = t.checked; await api("settings", { [t.dataset.check]: v }); S.settings[t.dataset.check] = v; }
+  if (t.dataset.avg) {
+    const v = [...document.querySelectorAll("[data-avg]")].filter(x => x.checked).map(x => x.dataset.avg);
+    const r = await api("settings", { priceAverage: v }); if (r.ok) S.settings.priceAverage = r.settings.priceAverage;
+    render(true);
+  }
   if (t.dataset.fmt) {
     const fm = [...document.querySelectorAll("[data-fmt]")].filter(x => x.checked).map(x => x.dataset.fmt);
     const r = await api("settings", { exportFormats: fm }); if (r.ok) S.settings.exportFormats = r.settings.exportFormats;
