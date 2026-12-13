@@ -37,6 +37,8 @@ sys.path.insert(0, HERE)
 import exports                # noqa: E402
 import hw                     # noqa: E402
 import identify               # noqa: E402
+import inventory              # noqa: E402
+import ops                    # noqa: E402
 import pricing                # noqa: E402
 import rules                  # noqa: E402
 import sessions               # noqa: E402
@@ -59,7 +61,17 @@ DEFAULT_SETTINGS = {
     "theme": "dark",                 # dark | light | system (same choice as the Windows app)
     "priceSource": "tcgplayer",      # tcgplayer | cardkingdom | cardmarket | manapool | average  (the price a scan is marked with)
     "priceAverage": ["tcgplayer", "cardkingdom", "cardmarket", "manapool"],   # what "average" averages
+    "alertSound": True,              # a beep on the screen for a valuable card, a watch-list card, a full lot, a stoppage
+    "notifyKinds": ["stop"],         # which events also send an email / phone message: stop valuable watch lot done
+    "notifyEmail": "", "smtpHost": "", "smtpPort": 587, "smtpUser": "", "smtpPassword": "", "smtpStartTls": True,
+    "notifyNtfy": "",                # ntfy.sh topic: a push message on a phone with the ntfy app
+    "cardLists": {},                 # saved card lists {name: "4 Lightning Bolt\n..."} to use in a bin or the watch list
+    "defaultStore": "", "defaultLocation": "",
 }
+PUBLIC_KEYS = ("identifyOn", "priceShow", "sleepMinutes", "brightness", "lastMode", "lastName", "exportFormats",
+               "assumeNonFoil", "theme", "lastSetLock", "priceSource", "priceAverage", "alertSound", "notifyKinds",
+               "notifyEmail", "smtpHost", "smtpPort", "smtpUser", "smtpStartTls", "notifyNtfy", "cardLists",
+               "defaultStore", "defaultLocation")
 
 
 def log(msg: str) -> None:
@@ -79,6 +91,9 @@ class Machine:
         os.makedirs(data_dir, exist_ok=True)
         self.store = sessions.Store(os.path.join(data_dir, "sessions"))
         self.pricebook = pricing.PriceBook(os.path.join(data_dir, "prices.sqlite"))
+        self.collection = inventory.Inventory(os.path.join(data_dir, "inventory.sqlite"))
+        self.notices: list[dict] = []          # beeps for the screen: valuable card, watch list, full lot, stoppage
+        self._notice_id = 0
         self.settings_path = os.path.join(data_dir, "settings.json")
         self.settings = copy.deepcopy(DEFAULT_SETTINGS)
         try:
@@ -137,6 +152,15 @@ class Machine:
         log(text)
         self.messages.append({"t": time.time(), "text": text, "kind": kind})
         del self.messages[:-60]
+
+    def notice(self, kind: str, text: str, **extra) -> None:
+        """Something to show (and beep for) on every screen, and to send out if the settings ask for it."""
+        self._notice_id += 1
+        self.notices.append({"id": self._notice_id, "t": time.time(), "kind": kind, "text": text, **extra})
+        del self.notices[:-20]
+        title = {"stop": "Card sorter stopped", "valuable": "Valuable card", "watch": "Watch-list card",
+                 "lot": "Lot complete", "done": "Session finished"}.get(kind, "Card sorter")
+        ops.notify(self.settings, kind, title, f"{text}\n{self.session.name if self.session else ''}".strip(), log)
 
     # ------------------------------------------------------------------ identifiers
     def identifier(self):
@@ -440,17 +464,20 @@ class Machine:
                 with self.lock:
                     self.state = "estop"
                     self.error = str(e)
+                self.notice("stop", f"Emergency stop: {e}")
             except sorter_mod.Stop as e:
                 with self.lock:
                     self.state = "error"
                     self.error = str(e)
                 self.say(f"Stopped: {e}", "error")
+                self.notice("stop", f"Stopped: {e}")
             except Exception as e:
                 traceback.print_exc()
                 with self.lock:
                     self.state = "estop" if self.sorter and self.sorter.estop else "error"
                     self.error = str(e) if not (self.sorter and self.sorter.estop) else "Emergency stop pressed."
                 self.say(f"Problem: {e}", "error")
+                self.notice("stop", f"Problem: {e}")
         self.thread = threading.Thread(target=work, daemon=True)
         self.thread.start()
 
@@ -558,6 +585,7 @@ class Machine:
                 self.state = "idle"
                 self.last_card = None
         self.say(f"Session finished: {s.name}" + (f" ({', '.join(files)})" if files else "."))
+        self.notice("done", f"Session finished: {s.name} ({len(s.cards)} cards)")
         return {"ok": True, "exports": files}
 
     def close_view(self) -> dict:
@@ -600,11 +628,52 @@ class Machine:
             "machineId": self.local.status(),
             "hw": self.hw_status, "settings": self.settings_public(), "update": self.update,
             "version": self.version(), "messages": self.messages[-8:], "sim": self.sim,
+            "notices": self.notices[-6:],
         }
 
     def settings_public(self) -> dict:
-        return {k: self.settings[k] for k in ("identifyOn", "priceShow", "sleepMinutes", "brightness", "lastMode", "lastName",
-                                              "exportFormats", "assumeNonFoil", "theme", "lastSetLock", "priceSource", "priceAverage")}
+        d = {k: self.settings.get(k) for k in PUBLIC_KEYS}
+        d["smtpPasswordSet"] = bool(self.settings.get("smtpPassword"))
+        return d
+
+    # ------------------------------------------------------------------ collection, history, bins
+    def empty_bin(self, bin_no: int) -> dict:
+        """Someone emptied a bin by hand: its count (and its lot) starts from 0. Works while sorting."""
+        s = self.session
+        if not s:
+            return {"ok": False, "error": "No session is open."}
+        if not 1 <= int(bin_no) <= int(s.setup["binsInUse"]):
+            return {"ok": False, "error": "No such bin."}
+        s.empty_bin(int(bin_no))
+        if self.sorter and int(bin_no) in self.sorter.bin_counts:
+            self.sorter.bin_counts[int(bin_no)] = 0
+        self.say(f"Bin {int(bin_no)} emptied: counting from 0.")
+        return {"ok": True, "session": s.summary()}
+
+    def rerun_settings(self, sid: str) -> dict:
+        """Run again with an old session's settings (name, mode, bins, set lock): fills in the start screen."""
+        old = self.store.get(sid)
+        if not old:
+            return {"ok": False, "error": "No such session."}
+        self.settings.update({"lastMode": old.d["mode"], "lastSetup": copy.deepcopy(old.setup), "lastName": old.name,
+                              "lastSetLock": list(old.d.get("setLock") or [])})
+        self.save_settings()
+        return {"ok": True}
+
+    def commit_to_collection(self, sid: str, store: str = "", location: str = "", tags=None) -> dict:
+        s = self.store.get(sid)
+        if not s:
+            return {"ok": False, "error": "No such session."}
+        store = (store or self.settings.get("defaultStore") or "").strip()
+        location = (location or self.settings.get("defaultLocation") or "").strip()
+        r = self.collection.commit_session(s, store, location, tags)
+        self.say(f"Added {r['added']} cards to the collection" + (f" ({r['needsReview']} still need review)" if r["needsReview"] else "") + ".")
+        return {"ok": True, **r, "collection": self.collection.stats()}
+
+    def systems_check(self) -> dict:
+        rows = ops.systems_check(self)
+        return {"ok": True, "checks": rows, "problems": sum(1 for r in rows if r["status"] == "fail"),
+                "warnings": sum(1 for r in rows if r["status"] == "warn")}
 
     # ------------------------------------------------------------------ updates
     def _git(self, *args, timeout=60) -> str:
@@ -684,6 +753,8 @@ class Brain:
         ident = m.identify_card(jpeg, m.session.d.get("setLock"))
         c = m.session.add_card(jpeg, ident, m.price_snapshot)
         m.last_card = c
+        for a in c.get("alerts") or []:
+            m.notice(a["kind"], a["text"], n=c["n"])
         return {"ok": bool(c.get("card")) and not c["noCard"], "n": c["n"],
                 "name": (c.get("card") or {}).get("name") or ident.get("error"),
                 "bin": c["bin"], "binLabel": c["binLabel"], "binWanted": c["wanted"], "binReason": c["binReason"],
@@ -800,6 +871,8 @@ class Handler(BaseHTTPRequestHandler):
                                 for x in (pc or {}).get("saved") or [] if x.get("setup")],
                     "presets": {by: rules.apply_preset(last, by, m.letter_counts()) for by in rules.SORT_BY},
                     "kinds": rules.KINDS, "colors": list(zip(rules.COLOR_CODES, rules.COLOR_NAMES)),
+                    "finishes": rules.FINISH_NAMES, "formats": rules.FORMAT_NAMES, "setTypes": rules.SET_TYPE_NAMES,
+                    "conditions": rules.CONDITIONS, "lists": m.settings.get("cardLists", {}),
                     "rarities": rules.RARITY_CODES, "types": rules.TYPE_NAMES,
                     "lastSetLock": m.settings.get("lastSetLock", []),
                     "unfinished": [x.summary() for x in m.store.all() if x.d["state"] == "stopped"][:6],
@@ -850,7 +923,7 @@ class Handler(BaseHTTPRequestHandler):
 
         # ---- sessions list, review, downloads
         if method == "GET" and a == ["sessions"]:
-            return self.json({"ok": True, "sessions": [s.summary() for s in m.store.all()]})
+            return self.json({"ok": True, "sessions": [s.summary() for s in filter_sessions(m.store.all(), q)]})
         if len(a) >= 2 and a[0] == "sessions":
             s = m.store.get(a[1])
             if not s:
@@ -888,7 +961,8 @@ class Handler(BaseHTTPRequestHandler):
                 c = s.replace_ident(n, m.identify_card(jpeg, s.d.get("setLock"), bool(b.get("turn"))))
                 return self.json({"ok": True, "card": c, "session": s.summary()})
             if method == "POST" and rest == ["confirm-pinned"]:
-                k = s.confirm_pinned()
+                mp = self.body().get("maxPrice")
+                k = s.confirm_pinned(float(mp) if mp not in (None, "") else None)
                 return self.json({"ok": True, "marked": k, "session": s.summary()})
             if method == "POST" and rest == ["export"]:
                 fm = [f for f in (self.body().get("formats") or m.settings["exportFormats"]) if f in exports.KEYS]
@@ -909,6 +983,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"ok": True, "card": sessions.card_brief(c), "session": s.summary()})
             if method == "POST" and rest == ["finish"]:
                 return self.json(m.finish(s.id))
+            if method == "POST" and rest == ["commit"]:
+                b = self.body()
+                return self.json(m.commit_to_collection(s.id, b.get("store", ""), b.get("location", ""), b.get("tags")))
+            if method == "POST" and rest == ["rerun"]:
+                return self.json(m.rerun_settings(s.id))
+            if method == "POST" and rest == ["empty-bin"]:
+                if s is not m.session:
+                    s.empty_bin(int(self.body().get("bin", 0)))
+                    return self.json({"ok": True, "session": s.summary()})
+                return self.json(m.empty_bin(int(self.body().get("bin", 0))))
             if method == "POST" and rest == ["rename"]:
                 s.d["name"] = (self.body().get("name") or s.name).strip()
                 s.save()
@@ -958,11 +1042,62 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and len(a) == 2 and a[0] == "tools":
             return self.json(tool(m, a[1], self.body()))
 
+        # ---- bins emptied by hand, systems check, collection, saved lists, test message
+        if method == "POST" and a == ["bins", "empty"]:
+            return self.json(m.empty_bin(int(self.body().get("bin", 0))))
+        if method == "GET" and a == ["systems-check"]:
+            return self.json(m.systems_check())
+        if method == "GET" and a == ["collection"]:
+            r = m.collection.query(query_filter(q))
+            return self.json({"ok": True, **r, "total": m.collection.stats()})
+        if method == "GET" and a == ["collection", "facets"]:
+            return self.json({"ok": True, **m.collection.facets()})
+        if method == "POST" and a == ["collection", "names"]:
+            b = self.body()
+            m.collection.add_name(b.get("kind", ""), b.get("name", ""))
+            return self.json({"ok": True, **m.collection.facets()})
+        if method == "POST" and a == ["collection", "edit"]:
+            b = self.body()
+            f = b.get("filter") or {}
+            if not (f.get("ids") or any(v not in (None, "", []) for v in f.values())) and not b.get("all"):
+                return self.json({"ok": False, "error": "Pick some cards (or a filter) first: this would change everything."})
+            n = m.collection.bulk_edit(f, b.get("changes") or {})
+            return self.json({"ok": True, "changed": n, "total": m.collection.stats()})
+        if method == "GET" and len(a) == 3 and a[:2] == ["collection", "export"]:
+            if a[2] not in exports.KEYS:
+                return self.json({"ok": False, "error": "Unknown format"}, 404)
+            out = m.collection.export(query_filter(q), [a[2]])
+            if not out:
+                return self.json({"ok": False, "error": "Nothing to export (or not a collection format)."}, 404)
+            suffix, text = out[0]
+            return self._send(200, text.encode("utf-8"), "text/plain; charset=utf-8",
+                              {"Content-Disposition": f'attachment; filename="Collection - {suffix}"'})
+        if method == "POST" and a == ["lists", "save"]:
+            b = self.body()
+            name = (b.get("name") or "").strip()
+            if not name:
+                return self.json({"ok": False, "error": "Give the list a name."})
+            m.settings.setdefault("cardLists", {})[name] = b.get("text", "")
+            m.save_settings()
+            return self.json({"ok": True, "lists": m.settings["cardLists"]})
+        if method == "POST" and a == ["lists", "delete"]:
+            m.settings.get("cardLists", {}).pop(self.body().get("name", ""), None)
+            m.save_settings()
+            return self.json({"ok": True, "lists": m.settings["cardLists"]})
+        if method == "POST" and a == ["notify", "test"]:
+            probs = ops.notify({**m.settings, "notifyKinds": ops.NOTIFY_KINDS}, "stop", "Card sorter test",
+                               "This is a test message from your card sorter.", log, wait=True)
+            has = (m.settings.get("notifyEmail") and m.settings.get("smtpHost")) or m.settings.get("notifyNtfy")
+            if not has:
+                return self.json({"ok": False, "error": "Nothing is set up yet: add an email (with its SMTP server) or an ntfy topic."})
+            return self.json({"ok": not probs, "error": " ".join(probs)})
+
         # ---- settings, screen, updates
         if method == "POST" and a == ["settings"]:
             b = self.body()
             for k in ("identifyOn", "priceShow", "sleepMinutes", "brightness", "exportFormats", "assumeNonFoil", "theme",
-                      "priceSource", "priceAverage"):
+                      "priceSource", "priceAverage", "alertSound", "notifyKinds", "notifyEmail", "smtpHost", "smtpPort",
+                      "smtpUser", "smtpPassword", "smtpStartTls", "notifyNtfy", "defaultStore", "defaultLocation"):
                 if k in b:
                     if k in ("priceSource", "priceAverage"):
                         ns = pricing.normalize_settings({"priceSource": b.get("priceSource", m.settings["priceSource"]),
@@ -975,9 +1110,20 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     if k == "exportFormats":
                         b[k] = [f for f in b[k] if f in exports.KEYS] or list(exports.DEFAULT)
-                    if k == "assumeNonFoil":
+                    if k in ("assumeNonFoil", "alertSound", "smtpStartTls"):
                         b[k] = bool(b[k])
+                    if k == "notifyKinds":
+                        b[k] = [x for x in b[k] if x in ops.NOTIFY_KINDS]
+                    if k == "smtpPort":
+                        try:
+                            b[k] = int(b[k])
+                        except (TypeError, ValueError):
+                            continue
+                    if k == "smtpPassword" and not b[k]:
+                        continue                          # blank = keep the one that's saved
                     m.settings[k] = b[k]
+            if b.get("smtpPasswordClear"):
+                m.settings["smtpPassword"] = ""
             m.save_settings()
             if "brightness" in b:
                 set_backlight(int(b["brightness"]))
@@ -1001,6 +1147,37 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"ok": False, "error": err})
             return self.json({"ok": True})
         return self.json({"ok": False, "error": "Unknown request"}, 404)
+
+
+def query_filter(q: dict) -> dict:
+    """?q=bolt&set=m10,lea&minPrice=2&sort=price&dir=desc&limit=50&offset=0 -> the collection filter."""
+    f = {k: v[0] for k, v in q.items() if v and v[0] != ""}
+    for k in ("set", "rarity", "finish", "condition", "store", "location", "lang"):
+        if k in f and "," in f[k]:
+            f[k] = [x for x in f[k].split(",") if x]
+    if "ids" in f:
+        f["ids"] = [int(x) for x in f["ids"].split(",") if x.strip().isdigit()]
+    return f
+
+
+def filter_sessions(sessions_, q: dict) -> list:
+    """Sort history: ?q=text in the name &mode=Catalog|Sort &state=finished &from=2026-12-01 &to=2026-12-31."""
+    text = (q.get("q") or [""])[0].lower()
+    mode, state = (q.get("mode") or [""])[0], (q.get("state") or [""])[0]
+    lo, hi = (q.get("from") or [""])[0], (q.get("to") or [""])[0]
+    out = []
+    for s in sessions_:
+        day = (s.d.get("started") or "")[:10]
+        if text and text not in s.name.lower():
+            continue
+        if mode and s.d["mode"] != mode:
+            continue
+        if state and s.d["state"] != state:
+            continue
+        if (lo and day < lo) or (hi and day > hi):
+            continue
+        out.append(s)
+    return out
 
 
 SHUTDOWN = "/usr/sbin/shutdown"

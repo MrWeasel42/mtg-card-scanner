@@ -38,3 +38,21 @@ Only on one side, because of the hardware:
   sleep and brightness, the on-screen keyboard.
 
 When you add a feature to one side, add it to the other (or to the list just above, with the reason).
+
+## New in the machine app: rules, run options, collection, alerts
+
+These live in the machine's touchscreen/web app (Python). The Windows app does not have them yet; setups sent from the PC still work.
+
+**Bin rules.** Besides Price, Color, Letters, Rarity, Set, Type and Deck, a bin can now match Mana value, Finish (foil/etched), Release year, Set type, Format legality, Reserved List, Duplicates (copy N of the same printing or name), a saved Card list, Overflow, or Everything. Under "More" on a bin you can add AND conditions, OR groups, invert a rule (NOT), make it a priority bin (tried first), and set a lot size (the bin takes N cards, then spills to the next fitting bin, then an Overflow bin, then the end bin). "Emptied" on the sorting screen restarts a bin's count.
+
+**Presets.** By mana value, By finish, and "Sift, then sort" (pull out cards worth at least $X, then sort the rest by any key).
+
+**Run options.** Scan only (identify and record, don't sort), price to use when a card has none, price by condition (multipliers per condition), default condition, beep above $X, and a watch list.
+
+**Collection.** A persistent inventory (inventory.sqlite in the data folder). "Add to collection" on a Catalog session stores its cards with store, location and tags (once per card, safe to repeat). Search, filter, sort, bulk edit/delete, and export to ManaBox, Moxfield, Deckbox or TCGplayer.
+
+**History.** Filter sessions by name, mode, state and date; "Run again with these settings"; "Mark pinned correct" with an optional price ceiling.
+
+**Systems check.** One screen testing software, storage, Pi temperature, card reader, PC link, motor board, servo and beam boards, level sensors, camera and lights (hardware is skipped while sorting).
+
+**Alerts.** Beeps and toasts for stoppages, valuable cards, watch-list hits, completed lots and finished sessions, plus optional phone push (ntfy topic) and email (SMTP) for the same events.

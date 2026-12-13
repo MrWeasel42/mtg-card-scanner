@@ -7,19 +7,35 @@ card. The last bin in use is the end of the line: it takes Flagged cards and any
 A setup is plain JSON (also what the Windows app saves):
     {"binsInUse": 3, "by": "Price", "priceBreaks": [1, 5, 10, 25, 50], "alphaRanges": ["A-F", ...],
      "setGroups": [], "rules": [ {rule for bin 1}, {bin 2}, ..., null, ... ]}
-A rule: {"kind": "Price"|"Color"|"Letters"|"Rarity"|"Set"|"Type"|"Anything", "name": "", "min": 1, "max": 5,
+A rule: {"kind": "Price"|"Color"|"Letters"|"Rarity"|"Set"|"Type"|"ManaValue"|"Foil"|"Released"|"SetType"|"Legal"|
+                  "Reserved"|"Copies"|"List"|"Overflow"|"Anything"|"Deck", "name": "", "min": 1, "max": 5,
          "colors": ["W", "U"], "letters": "A-F, Q", "rarities": ["rare"], "sets": ["MH3"], "types": ["Creature"],
-         "deckList": "4 Lightning Bolt\n1 Sol Ring (CMM) 400", "exactPrinting": false}   (Deck: see parse_deck)
+         "finishes": ["foil"], "setTypes": ["masters"], "formats": ["modern"], "dupeBy": "exact"|"name",
+         "deckList": "4 Lightning Bolt\n1 Sol Ring (CMM) 400", "exactPrinting": false,   (Deck: see parse_deck)
+         "not": false,        # the rule fits when the conditions below do NOT (a "False" bin)
+         "trump": false,      # tried before every other bin, whatever its number
+         "limit": null,       # lot size: the bin takes this many, then it is full (Empty bin starts it again)
+         "also": [cond, ...], # every one of these must fit as well (AND); a cond is a rule's fields + "not"
+         "orGroups": [[cond, ...], ...]}   # or any one of these groups (each group is an AND)
+Extra setup keys: scanOnly, missingPrice, conditionPricing, conditionMultipliers, alertAbove, watch, defaultCondition,
+siftMin / thenBy (the "Sift" preset).
 """
 from __future__ import annotations
 
 import copy
+import functools
 import re
 import unicodedata
 
 MAX_BINS = 9
-SORT_BY = ["Price", "Alphabet", "Color", "Rarity", "Set", "Type"]
-KINDS = ["Price", "Color", "Letters", "Rarity", "Set", "Type", "Anything", "Deck"]
+SORT_BY = ["Price", "Alphabet", "Color", "Rarity", "Set", "Type", "Mana value", "Finish", "Sift"]
+KINDS = ["Price", "Color", "Letters", "Rarity", "Set", "Type", "ManaValue", "Foil", "Released", "SetType", "Legal",
+         "Reserved", "Copies", "List", "Overflow", "Anything", "Deck"]
+FINISH_NAMES = ["nonfoil", "foil", "etched"]
+FORMAT_NAMES = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper"]
+SET_TYPE_NAMES = ["core", "expansion", "masters", "commander", "draft_innovation", "funny", "promo", "token", "memorabilia"]
+CONDITIONS = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"]
+CONDITION_MULTIPLIERS = {"Near Mint": 1.0, "Lightly Played": 0.85, "Moderately Played": 0.7, "Heavily Played": 0.5, "Damaged": 0.35}
 COLOR_CODES = ["W", "U", "B", "R", "G", "M", "C", "L"]
 COLOR_NAMES = ["White", "Blue", "Black", "Red", "Green", "Multicolor", "Colorless", "Lands"]
 RARITY_CODES = ["common", "uncommon", "rare", "mythic", "special"]
@@ -67,11 +83,23 @@ def _money(d: float) -> str:
     return f"${d:.0f}" if float(d) == int(d) else f"${d:.2f}".rstrip("0").rstrip(".")
 
 
+SETUP_DEFAULTS = {"scanOnly": False, "missingPrice": None, "conditionPricing": False, "alertAbove": None, "watch": "",
+                  "defaultCondition": "Near Mint", "siftMin": 10, "thenBy": "Color"}
+
+
 def default_setup(bins_in_use: int = 3) -> dict:
     s = {"binsInUse": bins_in_use, "by": "Price", "priceBreaks": [1, 5, 10, 25, 50],
-         "alphaRanges": ["A-F", "G-K", "L-R", "S-Z"], "setGroups": [], "rules": []}
+         "alphaRanges": ["A-F", "G-K", "L-R", "S-Z"], "setGroups": [], "rules": [],
+         "conditionMultipliers": dict(CONDITION_MULTIPLIERS), **SETUP_DEFAULTS}
     s["rules"] = preset_rules(s)
     return s
+
+
+def _num(v):
+    try:
+        return None if v in (None, "") else float(v)
+    except (TypeError, ValueError):
+        return None
 
 
 def normalize(s: dict | None, bins_in_use: int | None = None) -> dict:
@@ -86,21 +114,54 @@ def normalize(s: dict | None, bins_in_use: int | None = None) -> dict:
     if bins_in_use is not None:
         out["binsInUse"] = bins_in_use
     out["binsInUse"] = max(2, min(MAX_BINS, int(out["binsInUse"])))
+    out["scanOnly"] = bool(out["scanOnly"])
+    out["conditionPricing"] = bool(out["conditionPricing"])
+    out["missingPrice"] = _num(out["missingPrice"])
+    out["alertAbove"] = _num(out["alertAbove"])
+    out["siftMin"] = _num(out["siftMin"]) or 10
+    if out["thenBy"] not in ("Alphabet", "Color", "Rarity", "Set", "Type", "Mana value", "Finish"):
+        out["thenBy"] = "Color"
+    if out["defaultCondition"] not in CONDITIONS:
+        out["defaultCondition"] = "Near Mint"
+    mult = dict(CONDITION_MULTIPLIERS)
+    for k, v in (out.get("conditionMultipliers") or {}).items():
+        if k in mult and _num(v) is not None and 0 < _num(v) <= 2:
+            mult[k] = _num(v)
+    out["conditionMultipliers"] = mult
+    out["watch"] = str(out["watch"] or "")
     return out
 
 
-def _rule(r) -> dict | None:
+def _cond(r) -> dict | None:
+    """One condition (a rule's own fields without the bin options)."""
     if not r:
         return None
     r = {k[:1].lower() + k[1:]: v for k, v in r.items()}
     kind = r.get("kind", "Price")
     if isinstance(kind, int):
         kind = KINDS[kind]
-    return {"kind": kind, "name": r.get("name") or "", "min": r.get("min"), "max": r.get("max"),
+    if kind not in KINDS:
+        kind = "Anything"
+    return {"kind": kind, "min": _num(r.get("min")), "max": _num(r.get("max")),
             "colors": list(r.get("colors") or []), "letters": r.get("letters") or "",
             "rarities": list(r.get("rarities") or []), "sets": [x.upper() for x in (r.get("sets") or [])],
-            "types": list(r.get("types") or []), "deckList": r.get("deckList") or "",
-            "exactPrinting": bool(r.get("exactPrinting"))}
+            "types": list(r.get("types") or []), "finishes": [x for x in (r.get("finishes") or []) if x in FINISH_NAMES],
+            "setTypes": list(r.get("setTypes") or []), "formats": [x for x in (r.get("formats") or []) if x in FORMAT_NAMES],
+            "dupeBy": "name" if r.get("dupeBy") == "name" else "exact", "deckList": r.get("deckList") or "",
+            "not": bool(r.get("not"))}
+
+
+def _rule(r) -> dict | None:
+    if not r:
+        return None
+    low = {k[:1].lower() + k[1:]: v for k, v in r.items()}
+    out = _cond(low)
+    lim = _num(low.get("limit"))
+    out.update({"name": low.get("name") or "", "exactPrinting": bool(low.get("exactPrinting")),
+                "trump": bool(low.get("trump")), "limit": int(lim) if lim and lim > 0 else None,
+                "also": [c for c in (_cond(x) for x in (low.get("also") or [])) if c],
+                "orGroups": [g for g in ([c for c in (_cond(x) for x in grp) if c] for grp in (low.get("orGroups") or [])) if g]})
+    return out
 
 
 def new_rule(kind: str = "Price") -> dict:
@@ -134,6 +195,22 @@ def preset_rules(s: dict, letter_counts: dict | None = None) -> list:
         # one bin per card type, first match wins (an Artifact Creature goes to Creature)
         for t in TYPE_NAMES:
             rules.append(_rule({"kind": "Type", "types": [t]}))
+    elif by == "Mana value":
+        rules.append(_rule({"kind": "ManaValue", "max": 1}))
+        for n in (2, 3, 4, 5):
+            rules.append(_rule({"kind": "ManaValue", "min": n, "max": n}))
+        rules.append(_rule({"kind": "ManaValue", "min": 6}))
+    elif by == "Finish":
+        for f in FINISH_NAMES:
+            rules.append(_rule({"kind": "Foil", "finishes": [f]}))
+    elif by == "Sift":
+        # the valuable cards come out first (bin 1, whatever else would take them), the rest are sorted by thenBy
+        lo = _num(s.get("siftMin")) or 10
+        rules.append(_rule({"kind": "Price", "min": lo, "trump": True, "name": f"Sift: {_money(lo)} and up"}))
+        then = s.get("thenBy") if s.get("thenBy") in ("Alphabet", "Color", "Rarity", "Set", "Type", "Mana value", "Finish") else "Color"
+        sub = dict(s, by=then, binsInUse=max(2, int(s.get("binsInUse", 3)) - 1))
+        rules.extend(preset_rules(sub, letter_counts)[:MAX_BINS - 2])
+        s["alphaRanges"] = sub.get("alphaRanges", s.get("alphaRanges"))
     elif by == "Set":
         for g in s.get("setGroups", []):
             codes = []
@@ -167,11 +244,22 @@ def letter_ranges(letters: str) -> list[str]:
     return out
 
 
-def describe(r: dict | None) -> str:
-    if r is None:
-        return "(empty)"
-    if (r.get("name") or "").strip():
-        return r["name"].strip()
+def _range_text(lo, hi, fmt) -> str:
+    if lo is None and hi is None:
+        return "any"
+    if lo is None:
+        return f"up to {fmt(hi)}"
+    if hi is None:
+        return f"{fmt(lo)}+"
+    return fmt(lo) if lo == hi else f"{fmt(lo)}–{fmt(hi)}"
+
+
+def _int(v) -> str:
+    return str(int(v))
+
+
+def describe_cond(r: dict) -> str:
+    """Words for one condition (without the rule's name / lot size)."""
     k = r["kind"]
     if k == "Price":
         lo, hi = r.get("min"), r.get("max")
@@ -196,10 +284,55 @@ def describe(r: dict | None) -> str:
     if k == "Type":
         ts = [t for t in TYPE_NAMES if t in r["types"]]
         return " + ".join(ts) if ts else "No types picked"
+    if k == "ManaValue":
+        return "Mana value " + _range_text(r.get("min"), r.get("max"), _int)
+    if k == "Foil":
+        names = {"nonfoil": "Non-foil", "foil": "Foil", "etched": "Etched foil"}
+        fs = [names[f] for f in FINISH_NAMES if f in r.get("finishes", [])]
+        return " + ".join(fs) if fs else "No finish picked"
+    if k == "Released":
+        return "Released " + _range_text(r.get("min"), r.get("max"), _int)
+    if k == "SetType":
+        return " + ".join(t.replace("_", " ").capitalize() for t in r.get("setTypes", [])) + " sets" if r.get("setTypes") else "No set type picked"
+    if k == "Legal":
+        return "Legal in " + ", ".join(f.capitalize() for f in r.get("formats", [])) if r.get("formats") else "No format picked"
+    if k == "Reserved":
+        return "Reserved List"
+    if k == "Copies":
+        lo, hi = r.get("min"), r.get("max")
+        what = "same name" if r.get("dupeBy") == "name" else "same printing"
+        if (lo, hi) == (None, 0) or (lo, hi) == (0, 0):
+            return f"First copy ({what})"
+        if hi is None:
+            return f"Copy {_int((lo or 0) + 1)}+ ({what})"
+        return f"Copies {_int((lo or 0) + 1)}–{_int(hi + 1)} ({what})"
+    if k == "List":
+        d = parse_deck(r.get("deckList"))
+        return f"On list ({len(d)} cards)" if d else "Empty card list"
+    if k == "Overflow":
+        return "Overflow"
     if k == "Deck":
         d = parse_deck(r.get("deckList"))
         return f"Deck ({sum(e['qty'] for e in d)} cards)" if d else "Empty deck list"
     return "Everything else"
+
+
+def describe(r: dict | None) -> str:
+    if r is None:
+        return "(empty)"
+    name = (r.get("name") or "").strip()
+    if name:
+        text = name
+    else:
+        main = describe_cond(r)
+        text = ("Not " if r.get("not") and r["kind"] not in ("Anything",) else "") + main
+        for x in r.get("also") or []:
+            text += " and " + ("not " if x.get("not") else "") + describe_cond(x)
+        for g in r.get("orGroups") or []:
+            text += " or " + " and ".join(("not " if x.get("not") else "") + describe_cond(x) for x in g)
+    if r.get("limit"):
+        text += f" · lot of {r['limit']}"
+    return text
 
 
 def flagged_bin(s: dict) -> int:
@@ -242,11 +375,28 @@ def _in_range(c: str, r: str) -> bool:
     return lo <= c <= hi
 
 
-def matches(r: dict, c: dict) -> bool:
+def _bounds(v, r) -> bool:
+    return (r.get("min") is None or v >= r["min"]) and (r.get("max") is None or v <= r["max"])
+
+
+@functools.lru_cache(maxsize=64)
+def _deck_names(text: str) -> tuple:
+    return tuple(parse_deck(text))
+
+
+def _kind_fits(r: dict, c: dict, ctx: dict) -> bool | None:
+    """True / False, or None when the card doesn't carry the fact (an old catalog has no mana value): that never
+    fits, not even when the condition is turned around."""
     k = r["kind"]
     if k == "Price":
         p = c.get("price")
-        return p is not None and (r.get("min") is None or p >= r["min"]) and (r.get("max") is None or p <= r["max"])
+        return None if p is None else _bounds(p, r)
+    if k == "ManaValue":
+        v = c.get("manaValue")
+        return None if v is None else _bounds(v, r)
+    if k == "Released":
+        v = c.get("releasedYear")
+        return None if v is None else _bounds(v, r)
     if k == "Color":
         return COLOR_CODES[color_index(c.get("colors", ""), c.get("typeLine", ""))] in r["colors"]
     if k == "Letters":
@@ -262,13 +412,44 @@ def matches(r: dict, c: dict) -> bool:
     if k == "Type":
         front = (c.get("typeLine") or "").split(" // ")[0].split("—")[0].lower()
         return any(t.lower() in front for t in r["types"])
+    if k == "Foil":
+        return (c.get("finish") or "nonfoil") in r.get("finishes", [])
+    if k == "SetType":
+        st = c.get("setType")
+        return None if not st else st.lower() in [t.lower() for t in r.get("setTypes", [])]
+    if k == "Legal":
+        lg = c.get("legal")
+        return None if lg is None else any(f in lg for f in r.get("formats", []))
+    if k == "Reserved":
+        v = c.get("reserved")
+        return None if v is None else bool(v)
+    if k == "Copies":
+        n = ctx.get("copiesName" if r.get("dupeBy") == "name" else "copiesExact", 0)
+        return _bounds(n, r)
+    if k == "List":
+        return any(same_card(e["name"], c.get("name", "")) for e in _deck_names(r.get("deckList") or ""))
+    if k in ("Overflow", "Deck"):
+        return False
     return True
 
 
-def _why(r: dict, c: dict) -> str:
+def cond_matches(r: dict, c: dict, ctx: dict | None = None) -> bool:
+    v = _kind_fits(r, c, ctx or {})
+    if v is None:
+        return False
+    return (not v) if r.get("not") and r["kind"] != "Anything" else v
+
+
+def matches(r: dict, c: dict, ctx: dict | None = None) -> bool:
+    """Does this bin's rule fit the card? Its own condition AND every `also`; or any one of its orGroups."""
+    groups = [[r] + list(r.get("also") or [])] + [g for g in (r.get("orGroups") or []) if g]
+    return any(all(cond_matches(x, c, ctx) for x in g) for g in groups)
+
+
+def _why(r: dict, c: dict, ctx: dict | None = None) -> str:
     k = r["kind"]
     if k == "Price":
-        return f"${c['price']:.2f}"
+        return f"${c['price']:.2f}" if c.get("price") is not None else describe(r)
     if k == "Color":
         return COLOR_NAMES[color_index(c.get("colors", ""), c.get("typeLine", ""))]
     if k == "Letters":
@@ -280,7 +461,18 @@ def _why(r: dict, c: dict) -> str:
         return (c.get("setCode") or "").upper()
     if k == "Type":
         return (c.get("typeLine") or "").split(" // ")[0]
-    return describe(r)
+    if k == "ManaValue":
+        return f"mana value {int(c['manaValue'])}" if c.get("manaValue") is not None else describe(r)
+    if k == "Foil":
+        return c.get("finish") or "nonfoil"
+    if k == "Released":
+        return f"released {c.get('releasedYear')}"
+    if k == "Copies":
+        n = (ctx or {}).get("copiesName" if r.get("dupeBy") == "name" else "copiesExact", 0)
+        return f"copy {n + 1} of {c.get('name', '')}"
+    if r.get("also") or r.get("orGroups"):
+        return describe(r)
+    return describe_cond(r)
 
 
 # ---- deck bins ----------------------------------------------------------------------------------------------------
@@ -350,13 +542,22 @@ def deck_line_matches(e: dict, c: dict, exact: bool) -> bool:
     return not e["num"] or e["num"].lstrip("0").lower() == str(c.get("collectorNumber") or "").lstrip("0").lower()
 
 
-def choose(s: dict, c: dict, flagged: bool = False, flag_reason: str | None = None, deck_found: dict | None = None) -> dict:
+def choose(s: dict, c: dict, flagged: bool = False, flag_reason: str | None = None, deck_found: dict | None = None,
+           ctx: dict | None = None) -> dict:
     """{bin, label, wanted, reason, deckBin, deckLine}; wanted 0 = Flagged. deck_found = {(bin, line): copies
     already put in that deck bin}; a deck bin takes a card only while its list still needs a copy, and is tried
-    before every other bin. deckLine is -1 unless the card went to a deck bin."""
+    before every other bin. deckLine is -1 unless the card went to a deck bin.
+    ctx = {"counts": {bin: cards in it now}, "copiesExact": n, "copiesName": n}: what the session already holds,
+    for lot sizes (a full bin passes the card on) and for the Copies condition (duplicates)."""
     end = flagged_bin(s)
+    ctx = ctx or {}
+    counts = ctx.get("counts") or {}
+    out = lambda b, label, wanted, why, db=0, dl=-1: {"bin": b, "label": label, "wanted": wanted, "reason": why,
+                                                       "deckBin": db, "deckLine": dl}
     if flagged:
-        return {"bin": end, "label": "Flagged", "wanted": 0, "reason": flag_reason or "flagged", "deckBin": 0, "deckLine": -1}
+        return out(end, "Flagged", 0, flag_reason or "flagged")
+    if s.get("scanOnly"):
+        return out(end, "Scan only", end, "scan only: nothing is sorted")
     rules = effective_rules(s)
     for i, r in enumerate(rules):
         if not r or r["kind"] != "Deck":
@@ -370,21 +571,35 @@ def choose(s: dict, c: dict, flagged: bool = False, flag_reason: str | None = No
                 continue
             why = f"{e['name']} ({have + 1} of {e['qty']})"
             if wanted < end:
-                return {"bin": wanted, "label": describe(r), "wanted": wanted, "reason": why, "deckBin": wanted, "deckLine": ln}
+                return out(wanted, describe(r), wanted, why, wanted, ln)
             note = "shares the end bin with Flagged" if wanted == end else f"bin {wanted} is off"
-            return {"bin": end, "label": describe(r), "wanted": wanted, "reason": f"{why} · {note}", "deckBin": wanted, "deckLine": ln}
-    for i, r in enumerate(rules):
-        if r is None or r["kind"] == "Deck" or not matches(r, c):
+            return out(end, describe(r), wanted, f"{why} · {note}", wanted, ln)
+    live = [i for i, r in enumerate(rules) if r and r["kind"] not in ("Deck", "Overflow")]
+    order = [i for i in live if rules[i].get("trump")] + [i for i in live if not rules[i].get("trump")]
+    full_first = None                                # the first bin that fitted but was full
+    for i in order:
+        r = rules[i]
+        if not matches(r, c, ctx):
             continue
         wanted = i + 1
-        why = _why(r, c)
+        if r.get("limit") and wanted < end and counts.get(wanted, 0) >= r["limit"]:
+            full_first = full_first or (wanted, r)
+            continue
+        why = _why(r, c, ctx)
         if wanted < end:
-            return {"bin": wanted, "label": describe(r), "wanted": wanted, "reason": why, "deckBin": 0, "deckLine": -1}
+            return out(wanted, describe(r), wanted, why)
         note = "shares the end bin with Flagged" if wanted == end else f"bin {wanted} is off"
-        return {"bin": end, "label": describe(r), "wanted": wanted, "reason": f"{why} · {note}", "deckBin": 0, "deckLine": -1}
+        return out(end, describe(r), wanted, f"{why} · {note}")
+    if full_first:
+        wanted, r = full_first
+        why = f"bin {wanted} is full (lot of {r['limit']})"
+        for j, o in enumerate(rules):
+            if o and o["kind"] == "Overflow" and j + 1 < end and not (o.get("limit") and counts.get(j + 1, 0) >= o["limit"]):
+                return out(j + 1, describe(o), j + 1, f"{why} · overflow")
+        return out(end, "Everything else", end, f"{why} · no overflow bin")
     if c.get("price") is None and any(r and r["kind"] == "Price" for r in rules):
-        return {"bin": end, "label": "Flagged", "wanted": 0, "reason": "no price", "deckBin": 0, "deckLine": -1}
-    return {"bin": end, "label": "Everything else", "wanted": end, "reason": "no bin's rule fits", "deckBin": 0, "deckLine": -1}
+        return out(end, "Flagged", 0, "no price")
+    return out(end, "Everything else", end, "no bin's rule fits")
 
 
 def parse_sets(v) -> list[str]:

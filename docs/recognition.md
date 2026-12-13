@@ -50,3 +50,7 @@ whenever the PC app isn't connected (see machine/README.md, **Identifying**). Th
 on the same photos and fails if they disagree on the card or the pin too often. Any change to the scoring here must be
 made there too.
 
+
+## Optional catalog columns
+
+Newer catalog builds also store mana value (`cmc`), Reserved List (`reserved`) and per-format legality (`legal`). The machine detects these columns at load; with an older catalog, rules that depend on them simply never match. Publish a new catalog release to enable them.

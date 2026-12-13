@@ -1,0 +1,248 @@
+"""The collection: every card you've committed from a session, kept between sessions on the machine.
+
+A session is the staging area: scan, review, then "Add to collection" (with a store, a location and tags). The same
+card (printing, finish, condition, language, store and location) is one line with a quantity. Look at it, filter it,
+change many lines at once, and export it (ManaBox, Moxfield, Deckbox, TCGplayer list) from any browser.
+
+On disk: ~/sorter_data/inventory.sqlite
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import sqlite3
+import threading
+
+import exports
+
+COLUMNS = ("id, card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, "
+           "qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, "
+           "card_json")
+SORTS = {"name": "name COLLATE NOCASE", "price": "price", "added": "added_at", "set": "set_code COLLATE NOCASE, number",
+         "qty": "qty", "value": "price * qty", "rarity": "rarity", "updated": "updated_at"}
+EDITABLE = ("condition", "finish", "store", "location", "note", "lang")
+TEXT_FILTERS = {"set": "set_code", "rarity": "rarity", "finish": "finish", "condition": "condition", "store": "store",
+                "location": "location", "lang": "lang"}
+
+
+def _now() -> str:
+    return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def _tags(v) -> list[str]:
+    if isinstance(v, str):
+        v = v.replace(";", ",").split(",")
+    out = []
+    for t in v or []:
+        t = str(t).strip()
+        if t and t.lower() not in [x.lower() for x in out]:
+            out.append(t)
+    return out
+
+
+class Inventory:
+    def __init__(self, path: str):
+        self.path = path
+        self.lock = threading.RLock()
+        self.con = sqlite3.connect(path, check_same_thread=False)
+        self.con.row_factory = sqlite3.Row
+        self.con.executescript("""
+            CREATE TABLE IF NOT EXISTS items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
+                rarity TEXT, colors TEXT, type_line TEXT, mana_value REAL, finish TEXT, condition TEXT, lang TEXT,
+                qty INTEGER, price REAL, store TEXT DEFAULT '', location TEXT DEFAULT '', tags TEXT DEFAULT '',
+                added_at TEXT, updated_at TEXT, session_id TEXT, session_name TEXT, note TEXT DEFAULT '',
+                altered INTEGER DEFAULT 0, misprint INTEGER DEFAULT 0, card_json TEXT);
+            CREATE INDEX IF NOT EXISTS idx_items_name ON items(name);
+            CREATE INDEX IF NOT EXISTS idx_items_card ON items(card_id);
+            CREATE TABLE IF NOT EXISTS lists (kind TEXT, name TEXT, PRIMARY KEY (kind, name));
+        """)
+
+    # ------------------------------------------------------------------ adding
+    def commit_session(self, session, store: str = "", location: str = "", tags=None) -> dict:
+        """Adds the session's usable cards (not 'wrong', not 'printing not listed', not still waiting for review)
+        to the collection. Cards already added by an earlier commit are skipped, so it is safe to run twice."""
+        tags = _tags(tags)
+        added = skipped = 0
+        with self.lock, session.lock:
+            for c in session.cards:
+                card = c.get("card")
+                if c.get("committed") or not card or c.get("noCard") or c.get("verdict") in exports.LEFT_OUT:
+                    continue
+                if c.get("flagged") and not c.get("verdict"):
+                    skipped += 1
+                    continue
+                self._add(card, c, store, location, tags, session)
+                c["committed"] = True
+                added += 1
+            self.con.commit()
+            if added:
+                session.d["committedAt"] = _now()
+                session.d["committedTo"] = {"store": store, "location": location, "tags": tags}
+            session.save()
+        return {"added": added, "needsReview": skipped}
+
+    def _add(self, card: dict, c: dict, store: str, location: str, tags: list[str], session) -> None:
+        finish = c.get("finish") or "nonfoil"
+        cond = c.get("condition") or "Near Mint"
+        lang = card.get("lang") or "en"
+        alt, mis = int(bool(c.get("altered"))), int(bool(c.get("misprint")))
+        row = self.con.execute("SELECT id, qty, tags FROM items WHERE card_id = ? AND finish = ? AND condition = ? AND lang = ? "
+                               "AND store = ? AND location = ? AND altered = ? AND misprint = ?",
+                               (card["id"], finish, cond, lang, store, location, alt, mis)).fetchone()
+        price = c.get("price")
+        if row:
+            merged = _tags(_tags(row["tags"]) + tags)
+            self.con.execute("UPDATE items SET qty = qty + 1, price = COALESCE(?, price), tags = ?, updated_at = ? WHERE id = ?",
+                             (price, ",".join(merged), _now(), row["id"]))
+            return
+        self.con.execute(
+            "INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, "
+            "condition, lang, qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, "
+            "altered, misprint, card_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (card["id"], card.get("name", ""), (card.get("setCode") or "").lower(), card.get("setName", ""),
+             card.get("number", ""), card.get("rarity", ""), card.get("colors", ""), card.get("typeLine", ""),
+             card.get("manaValue"), finish, cond, lang, price, store, location, ",".join(tags), _now(), _now(),
+             session.id, session.name, c.get("note") or "", alt, mis, json.dumps(card)))
+
+    # ------------------------------------------------------------------ reading
+    def _where(self, f: dict) -> tuple[str, list]:
+        sql, args = ["1=1"], []
+        q = (f.get("q") or "").strip()
+        if q:
+            sql.append("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ?)")
+            args += [f"%{q}%"] * 5
+        for key, col in TEXT_FILTERS.items():
+            v = f.get(key)
+            if v not in (None, "", []):
+                vs = v if isinstance(v, list) else [v]
+                sql.append(f"{col} COLLATE NOCASE IN ({','.join('?' * len(vs))})")
+                args += [str(x) for x in vs]
+        if f.get("tag"):
+            sql.append("(',' || LOWER(tags) || ',') LIKE ?")
+            args.append(f"%,{str(f['tag']).lower()},%")
+        if f.get("type"):
+            sql.append("type_line LIKE ?")
+            args.append(f"%{f['type']}%")
+        if f.get("color"):
+            cs = [x for x in str(f["color"]) if x in "WUBRG"]
+            if str(f["color"]).upper() == "C":
+                sql.append("(colors = '' OR colors IS NULL) AND type_line NOT LIKE '%Land%'")
+            elif str(f["color"]).upper() == "L":
+                sql.append("type_line LIKE '%Land%'")
+            else:
+                for ch in cs:
+                    sql.append("colors LIKE ?")
+                    args.append(f"%{ch}%")
+        for key, col in (("minPrice", "price >= ?"), ("maxPrice", "price <= ?"), ("minMv", "mana_value >= ?"),
+                         ("maxMv", "mana_value <= ?"), ("minQty", "qty >= ?")):
+            if f.get(key) not in (None, ""):
+                sql.append(col)
+                args.append(float(f[key]))
+        if f.get("ids"):
+            sql.append(f"id IN ({','.join('?' * len(f['ids']))})")
+            args += [int(i) for i in f["ids"]]
+        return " AND ".join(sql), args
+
+    def query(self, f: dict | None = None) -> dict:
+        f = f or {}
+        where, args = self._where(f)
+        order = SORTS.get(f.get("sort") or "name", SORTS["name"]) + (" DESC" if f.get("dir") == "desc" else " ASC")
+        limit = max(1, min(int(f.get("limit") or 100), 1000))
+        off = max(0, int(f.get("offset") or 0))
+        with self.lock:
+            total = self.con.execute(f"SELECT COUNT(*) n, COALESCE(SUM(qty),0) cards, COALESCE(SUM(price*qty),0) value "
+                                     f"FROM items WHERE {where}", args).fetchone()
+            rows = self.con.execute(f"SELECT {COLUMNS} FROM items WHERE {where} ORDER BY {order}, id LIMIT ? OFFSET ?",
+                                    args + [limit, off]).fetchall()
+        return {"items": [self._out(r) for r in rows], "lines": total["n"], "cards": total["cards"],
+                "value": round(total["value"], 2), "limit": limit, "offset": off}
+
+    @staticmethod
+    def _out(r) -> dict:
+        d = {k: r[k] for k in r.keys() if k != "card_json"}
+        d["tags"] = _tags(d["tags"])
+        d["altered"], d["misprint"] = bool(d["altered"]), bool(d["misprint"])
+        try:
+            d["imageUrl"] = json.loads(r["card_json"]).get("imageUrl", "")
+        except (TypeError, ValueError):
+            d["imageUrl"] = ""
+        return d
+
+    def facets(self) -> dict:
+        with self.lock:
+            col = lambda c: [r[0] for r in self.con.execute(f"SELECT DISTINCT {c} FROM items WHERE {c} != '' ORDER BY {c} COLLATE NOCASE")]
+            tags = sorted({t for (v,) in self.con.execute("SELECT tags FROM items WHERE tags != ''") for t in _tags(v)},
+                          key=str.lower)
+            named = {k: [r[0] for r in self.con.execute("SELECT name FROM lists WHERE kind = ? ORDER BY name COLLATE NOCASE", (k,))]
+                     for k in ("store", "location")}
+        return {"stores": sorted(set(col("store")) | set(named["store"]), key=str.lower),
+                "locations": sorted(set(col("location")) | set(named["location"]), key=str.lower),
+                "sets": col("set_code"), "tags": tags, "conditions": col("condition"), "finishes": col("finish")}
+
+    def add_name(self, kind: str, name: str) -> None:
+        """A store or location name to pick from before any card uses it."""
+        if kind in ("store", "location") and name.strip():
+            with self.lock:
+                self.con.execute("INSERT OR IGNORE INTO lists VALUES (?, ?)", (kind, name.strip()))
+                self.con.commit()
+
+    # ------------------------------------------------------------------ changing
+    def bulk_edit(self, f: dict, changes: dict) -> int:
+        """Changes every line the filter picks (or the chosen ids). changes: condition / finish / store / location /
+        note / lang (set), qty (set), priceSet, priceFactor (x), addTags, removeTags, delete (true)."""
+        where, args = self._where(f)
+        with self.lock:
+            if changes.get("delete"):
+                n = self.con.execute(f"DELETE FROM items WHERE {where}", args).rowcount
+                self.con.commit()
+                return n
+            sets, sargs = ["updated_at = ?"], [_now()]
+            for k in EDITABLE:
+                if changes.get(k) not in (None,):
+                    sets.append(f"{k} = ?")
+                    sargs.append(str(changes[k]))
+            if changes.get("qty") not in (None, ""):
+                sets.append("qty = ?")
+                sargs.append(max(0, int(changes["qty"])))
+            if changes.get("priceSet") not in (None, ""):
+                sets.append("price = ?")
+                sargs.append(float(changes["priceSet"]))
+            if changes.get("priceFactor") not in (None, ""):
+                sets.append("price = ROUND(price * ?, 2)")
+                sargs.append(float(changes["priceFactor"]))
+            n = 0
+            if len(sets) > 1:
+                n = self.con.execute(f"UPDATE items SET {', '.join(sets)} WHERE {where}", sargs + args).rowcount
+            add, rem = _tags(changes.get("addTags")), {t.lower() for t in _tags(changes.get("removeTags"))}
+            if add or rem:
+                for r in self.con.execute(f"SELECT id, tags FROM items WHERE {where}", args).fetchall():
+                    cur = [t for t in _tags(r["tags"]) if t.lower() not in rem]
+                    self.con.execute("UPDATE items SET tags = ?, updated_at = ? WHERE id = ?",
+                                     (",".join(_tags(cur + add)), _now(), r["id"]))
+                    n = max(n, 1)
+            self.con.execute("DELETE FROM items WHERE qty <= 0")
+            self.con.commit()
+            return n
+
+    # ------------------------------------------------------------------ export
+    def export(self, f: dict, formats: list[str]) -> list[tuple[str, str]]:
+        """[(file suffix, text)] for the lines the filter picks. Only the collection formats make sense here."""
+        where, args = self._where(f)
+        with self.lock:
+            rs = self.con.execute(f"SELECT {COLUMNS} FROM items WHERE {where} ORDER BY name COLLATE NOCASE", args).fetchall()
+        rows = []
+        for r in rs:
+            try:
+                card = json.loads(r["card_json"])
+            except (TypeError, ValueError):
+                continue
+            rows.append({"card": card, "finish": r["finish"], "condition": r["condition"], "altered": bool(r["altered"]),
+                         "misprint": bool(r["misprint"]), "unchecked": False, "qty": r["qty"]})
+        return exports.write_rows(rows, formats)
+
+    def stats(self) -> dict:
+        with self.lock:
+            t = self.con.execute("SELECT COUNT(*) lines, COALESCE(SUM(qty),0) cards, COALESCE(SUM(price*qty),0) value "
+                                 "FROM items").fetchone()
+        return {"lines": t["lines"], "cards": t["cards"], "value": round(t["value"], 2)}

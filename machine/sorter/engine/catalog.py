@@ -109,6 +109,10 @@ class CardInfo:
     lang: str = "en"
     tcgplayer_id: str = ""
     tcgplayer_etched_id: str = ""
+    set_type: str = ""
+    cmc: float | None = None
+    reserved: bool | None = None
+    legal: str | None = None
 
     @property
     def language_name(self) -> str:
@@ -128,7 +132,9 @@ class CardInfo:
                 "number": self.collector_number, "rarity": self.rarity, "colors": self.colors, "typeLine": self.type_line,
                 "lang": self.lang, "finishes": [x.strip() for x in self.finishes.split(",") if x.strip()],
                 "prices": {"nonfoil": self.price_usd, "foil": self.price_usd_foil, "etched": self.price_usd_etched},
-                "imageUrl": self.image_url, "tcgplayerId": self.tcgplayer_id, "tcgplayerEtchedId": self.tcgplayer_etched_id}
+                "imageUrl": self.image_url, "tcgplayerId": self.tcgplayer_id, "tcgplayerEtchedId": self.tcgplayer_etched_id,
+                "releasedAt": self.released_at, "setType": self.set_type, "manaValue": self.cmc,
+                "reserved": self.reserved, "legal": None if self.legal is None else [x for x in self.legal.split(",") if x]}
 
 
 _BASE_COLUMNS = ("id, name, set_code, set_name, collector_number, released_at, frame, finishes, promo_types, "
@@ -147,6 +153,9 @@ class CardCatalog:
         self._cols = _BASE_COLUMNS + (", lang" if has("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'lang'") else ", 'en'")
         self._cols += (", tcgplayer_id, tcgplayer_etched_id"
                        if has("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'tcgplayer_id'") else ", NULL, NULL")
+        # newer catalogs also carry what the bin rules use (set type, mana value, Reserved List, formats)
+        for col in ("set_type", "cmc", "reserved", "legal"):
+            self._cols += f", {col}" if has(f"SELECT 1 FROM pragma_table_info('cards') WHERE name = '{col}'") else ", NULL"
         self.set_sizes: dict[str, set[int]] = {}
         if has("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'set_info'"):
             for code, size in self._con.execute("SELECT set_code, printed_size FROM set_info WHERE printed_size > 0"):
@@ -158,7 +167,9 @@ class CardCatalog:
         f = lambda v: None if v is None else float(v)
         return CardInfo(r[0], r[1], r[2], r[3], r[4], s(r[5]), s(r[6]), s(r[7]), s(r[8]), s(r[9]), f(r[10]), f(r[11]),
                         f(r[12]), s(r[13]), s(r[14]), s(r[15]), s(r[16]), s(r[17]) or "en",
-                        s(r[18]) if len(r) > 18 else "", s(r[19]) if len(r) > 19 else "")
+                        s(r[18]) if len(r) > 18 else "", s(r[19]) if len(r) > 19 else "", s(r[20]) if len(r) > 20 else "",
+                        f(r[21]) if len(r) > 21 else None, None if len(r) < 23 or r[22] is None else bool(r[22]),
+                        None if len(r) < 24 or r[23] is None else s(r[23]))
 
     def get_many(self, ids) -> dict[str, CardInfo]:
         ids = list(ids)

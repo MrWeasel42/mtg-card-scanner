@@ -149,6 +149,9 @@ def sort_name(name: str) -> str:
     return front.strip()
 
 
+LEGAL_FORMATS = ("standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper")
+
+
 def _price(prices: dict, key: str) -> float | None:
     v = (prices or {}).get(key)
     try:
@@ -261,4 +264,8 @@ def to_record(card: dict, languages: set[str] = LANGUAGES, english_sets: set[str
         # TCGplayer's product IDs (what TCGplayer's own imports and the ROCA sorter match on); etched foils are a separate product
         "tcgplayer_id": str(card["tcgplayer_id"]) if card.get("tcgplayer_id") else None,
         "tcgplayer_etched_id": str(card["tcgplayer_etched_id"]) if card.get("tcgplayer_etched_id") else None,
+        # for the machine's bin rules (mana value, Reserved List, formats it may be played in)
+        "cmc": card.get("cmc"),
+        "reserved": int(bool(card.get("reserved"))),
+        "legal": ",".join(f for f in LEGAL_FORMATS if (card.get("legalities") or {}).get(f) in ("legal", "restricted")),
     }

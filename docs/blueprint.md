@@ -72,3 +72,7 @@ Sort mode with name-only rules (e.g. alphabetical) needs name-level recognition 
 - **Catalog**: built weekly in the cloud (`.github/workflows/catalog.yml`), published to the `catalog-latest` release; the app downloads it. Works fully offline after download.
 - **Machine**: Raspberry Pi 5 (brain) + microcontroller on a custom PCB (motors, LEDs, sensors). Plug-and-play: the app detects it and loads firmware.
 - **Data sources**: Scryfall bulk data (kept free; no paywall).
+
+## Software feature notes
+
+Sorting rules, run options, the collection and alerts are described in apps.md. The rules engine is in machine/sorter/rules.py, the collection in inventory.py, and notifications and the systems check in ops.py.

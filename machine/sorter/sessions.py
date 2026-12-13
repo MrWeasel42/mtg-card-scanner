@@ -82,11 +82,12 @@ class Session:
                  "pinned": bool(ident.get("pinned")), "candidates": ident.get("candidates") or [],
                  "finishes": ident.get("finishes") or [], "finish": ident.get("finish") or "nonfoil",
                  "finishUnsure": bool(ident.get("finishUnsure")), "card": ident.get("card"),
-                 "verdict": "", "note": "", "condition": "Near Mint", "altered": False, "misprint": False,
-                 "bin": None, "dropped": None}
+                 "verdict": "", "note": "", "condition": self.setup.get("defaultCondition") or "Near Mint",
+                 "altered": False, "misprint": False, "bin": None, "dropped": None, "alerts": []}
             # the price at the moment of scanning, from every source, kept for the CSV (and never changed afterwards)
             c["priceSnapshot"] = (price_fn or (lambda card: pricing.snapshot(card, None, None)))(ident.get("card"))
             self._decide(c, ident.get("flagReason"))
+            c["alerts"] = self.alerts_for(c)
             self.cards.append(c)
             self.save()
             return c
@@ -95,6 +96,14 @@ class Session:
         """Flagged? Then the bin. Reviewed cards are never flagged."""
         card = c.get("card")
         c["price"] = pricing.marked(c.get("priceSnapshot"), c["finish"]) if c.get("priceSnapshot") else price_for(card, c["finish"])
+        # a card with no price can use a stand-in price instead of being flagged
+        c["priceAssumed"] = False
+        mp = self.setup.get("missingPrice")
+        if c["price"] is None and card and mp is not None:
+            c["price"], c["priceAssumed"] = float(mp), True
+        # a worn card is worth less than a Near Mint one (the multipliers are in the setup)
+        if c["price"] is not None and not c["priceAssumed"] and self.setup.get("conditionPricing"):
+            c["price"] = round(c["price"] * (self.setup.get("conditionMultipliers") or {}).get(c.get("condition"), 1.0), 2)
         why = None
         if c["verdict"] in ("ok", "picked"):
             why = None
@@ -116,22 +125,86 @@ class Session:
             why = "right card, printing not listed"
         c["flagged"] = why is not None
         c["flagReason"] = why
-        facts = {"name": (card or {}).get("name", ""), "price": c["price"], "colors": (card or {}).get("colors", ""),
-                 "typeLine": (card or {}).get("typeLine", ""), "rarity": (card or {}).get("rarity", ""),
-                 "setCode": (card or {}).get("setCode", ""), "collectorNumber": (card or {}).get("number", "")}
+        ca = card or {}
+        year = str(ca.get("releasedAt") or "")[:4]
+        facts = {"name": ca.get("name", ""), "price": c["price"], "colors": ca.get("colors", ""),
+                 "typeLine": ca.get("typeLine", ""), "rarity": ca.get("rarity", ""),
+                 "setCode": ca.get("setCode", ""), "collectorNumber": ca.get("number", ""), "finish": c.get("finish"),
+                 "manaValue": ca.get("manaValue"), "releasedYear": int(year) if year.isdigit() else None,
+                 "setType": ca.get("setType"), "legal": ca.get("legal"), "reserved": ca.get("reserved")}
         # copies already given to each deck bin by the other cards (a deck only takes as many as its list needs)
         found: dict = {}
         for o in self.cards:
             if o is not c and o.get("deckLine", -1) >= 0:
                 k = (o["deckBin"], o["deckLine"])
                 found[k] = found.get(k, 0) + 1
-        choice = rules.choose(self.setup, facts, c["flagged"], why, found)
+        choice = rules.choose(self.setup, facts, c["flagged"], why, found, self._context(c, facts))
         c["deckBin"], c["deckLine"] = choice["deckBin"], choice["deckLine"]
         if c.get("bin") is None:                     # the bin it physically went to never changes
             c["bin"] = choice["bin"]
         c["wanted"] = choice["wanted"]
         c["binLabel"] = choice["label"]
         c["binReason"] = choice["reason"]
+
+    def _context(self, c: dict, facts: dict) -> dict:
+        """What the cards before this one already hold: cards in each bin since it was last emptied (lot sizes) and
+        copies of this same card (duplicates)."""
+        emptied = self.d.get("emptied") or {}
+        counts: dict[int, int] = {}
+        exact = byname = 0
+        me_name = rules._norm((facts.get("name") or "").split(" // ")[0])
+        me_id = (c.get("card") or {}).get("id")
+        for o in self.cards:
+            if o["n"] >= c["n"]:
+                continue
+            b = o.get("bin")
+            if b and o["n"] > int(emptied.get(str(b), 0)):
+                counts[b] = counts.get(b, 0) + 1
+            oc = o.get("card")
+            if oc and not o.get("noCard") and o.get("verdict") != "wrong":
+                if me_name and rules._norm((oc.get("name") or "").split(" // ")[0]) == me_name:
+                    byname += 1
+                    if me_id and oc.get("id") == me_id:
+                        exact += 1
+        return {"counts": counts, "copiesExact": exact, "copiesName": byname}
+
+    def alerts_for(self, c: dict) -> list[dict]:
+        """Things worth a beep when the card was scanned: a valuable card, or one from the watch list."""
+        out = []
+        card = c.get("card")
+        if not card or c.get("noCard"):
+            return out
+        above = self.setup.get("alertAbove")
+        if above is not None and c.get("price") is not None and c["price"] >= above:
+            out.append({"kind": "valuable", "n": c["n"], "name": card.get("name"), "price": c["price"],
+                        "text": f"{card.get('name')} is worth ${c['price']:.2f}"})
+        watch = rules.parse_deck(self.setup.get("watch"))
+        if watch and any(rules.same_card(e["name"], card.get("name", "")) for e in watch):
+            out.append({"kind": "watch", "n": c["n"], "name": card.get("name"), "price": c.get("price"),
+                        "text": f"Found {card.get('name')} (on your watch list)"})
+        lim = (rules.effective_rules(self.setup)[c["bin"] - 1] or {}).get("limit") if c.get("bin") and c["bin"] <= 8 else None
+        if lim and c.get("wanted") == c.get("bin"):
+            now = self.bin_now().get(c["bin"], 0) + 1
+            if now == lim:
+                out.append({"kind": "lot", "n": c["n"], "bin": c["bin"], "text": f"Bin {c['bin']} is full: lot of {lim} done"})
+        return out
+
+    def bin_now(self) -> dict[int, int]:
+        """Cards in each bin right now (since each bin was last emptied)."""
+        emptied = self.d.get("emptied") or {}
+        counts: dict[int, int] = {}
+        for c in self.cards:
+            b = c.get("dropped") or c.get("bin")
+            if b and c["n"] > int(emptied.get(str(b), 0)):
+                counts[b] = counts.get(b, 0) + 1
+        return counts
+
+    def empty_bin(self, bin_no: int) -> int:
+        """The bin was emptied by hand: its count (and its lot size) starts again from 0."""
+        with self.lock:
+            self.d.setdefault("emptied", {})[str(int(bin_no))] = len(self.cards)
+            self.save()
+            return len(self.cards)
 
     def mark_dropped(self, n: int, bin_no: int) -> None:
         with self.lock:
@@ -199,11 +272,14 @@ class Session:
             return [c for c in cs if c["flagged"]]
         return cs[::-1]
 
-    def confirm_pinned(self) -> int:
-        """Marks every pinned, unchecked card as the right printing (Windows: "Mark all pinned correct")."""
+    def confirm_pinned(self, max_price: float | None = None) -> int:
+        """Marks every pinned, unchecked card as the right printing (Windows: "Mark all pinned correct").
+        max_price: only the cards worth no more than that (the valuable ones are left to check by eye)."""
         with self.lock:
             k = 0
             for c in self.cards_for("pinned"):
+                if max_price is not None and (c.get("price") is None or c["price"] > max_price):
+                    continue
                 c["verdict"], c["reviewedAt"] = "ok", now()
                 self._decide(c)
                 k += 1
@@ -228,7 +304,9 @@ class Session:
                 "exports": self.d.get("exports", []), "folder": os.path.basename(self.folder),
                 "pinned": sum(1 for c in cards if not c["flagged"] and not c["verdict"] and c.get("card") and not c["noCard"]),
                 "reviewed": sum(1 for c in cards if c["verdict"]), "setLock": self.d.get("setLock", []),
-                "source": self.d.get("source", "machine")}
+                "source": self.d.get("source", "machine"), "binNow": self.bin_now(),
+                "lots": {i + 1: r["limit"] for i, r in enumerate(rules.effective_rules(self.setup)) if r and r.get("limit")},
+                "scanOnly": bool(self.setup.get("scanOnly"))}
 
     # ------------------------------------------------------------ export
     def export(self, formats: list[str] | None = None) -> list[str]:

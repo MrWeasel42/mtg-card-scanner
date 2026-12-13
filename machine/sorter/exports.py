@@ -172,6 +172,15 @@ def general(cards: list[dict]) -> str:
     return b.getvalue()
 
 
+def write_rows(rows: list[dict], formats: list[str]) -> list[tuple[str, str]]:
+    """The collection formats (ManaBox, Moxfield, Deckbox, TCGplayer list) for ready-made rows: {card, finish,
+    condition, altered, misprint, unchecked, qty}. The collection page uses this."""
+    if not rows:
+        return []
+    make = {"ManaBox": manabox, "Moxfield": moxfield, "Deckbox": deckbox, "TCGplayer": tcgplayer}
+    return [(suffix, make[key](rows)) for key, _, _, suffix in FORMATS if key in formats and key in make]
+
+
 def write(cards: list[dict], formats: list[str]) -> list[tuple[str, str]]:
     """[(file suffix, text)] for the chosen formats (any unknown key is ignored)."""
     rows = _rows(cards)

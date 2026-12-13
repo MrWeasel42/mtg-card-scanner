@@ -25,6 +25,7 @@ async function poll() {
   try {
     const s = await (await fetch("/api/state")).json();
     S = s;
+    if (typeof handleNotices === "function") handleNotices(s);
     applyTheme(s.settings.theme);
     if ((RUNNING.includes(s.state) || ["error", "estop"].includes(s.state)) && !["run", "review", "camera"].includes(view)) go("run");
     if (s.state === "stopped" && view === "home" && s.session) go("run");
@@ -101,6 +102,8 @@ function navFor() {
     case "camera": return { title: "Camera", back: "home" };
     case "photos": return { title: "Identify photos", back: viewArg ? "session" : "home", backArg: viewArg, home: !!viewArg };
     case "tools": return { title: "Tools", back: "home" };
+    case "collection": return { title: "Collection", back: "home" };
+    case "checks": return { title: "Systems check", back: "home" };
     case "settings": return { title: "Settings", back: "home" };
   }
   return { title: "", back: "home" };
@@ -137,13 +140,15 @@ const VIEWS = {
     const s = S;
     const last = s.session ? "" : "";
     return `<div class="home">
-      <button class="tile gohome" data-go="start"><span class="ico">▶</span><span><div class="t">Start sorting</div>
+      <button class="tile gohome" data-go="start" style="grid-row:span ${KIOSK ? 3 : 4}"><span class="ico">▶</span><span><div class="t">Start sorting</div>
         <div class="s">${esc(s.settings.lastMode)} · ${s.binsInUse} bins · identifying on ${esc(s.identifier)}</div></span></button>
-      <button class="tile" data-go="sessions"><span class="ico">🗂</span><span><div class="t">Sessions</div><div class="s">Review cards, continue a session, download CSVs</div></span></button>
+      <button class="tile" data-go="sessions"><span class="ico">🗂</span><span><div class="t">Sessions</div><div class="s">History, review cards, run again, download CSVs</div></span></button>
+      <button class="tile" data-go="collection"><span class="ico">📚</span><span><div class="t">Collection</div><div class="s">Everything you've added: search, filter, edit, export</div></span></button>
       ${KIOSK ? "" : `<button class="tile" data-go="photos"><span class="ico">🖼</span><span><div class="t">Identify photos</div><div class="s">Card photos from this phone or PC, no machine needed</div></span></button>`}
       <button class="tile" data-go="camera"><span class="ico">📷</span><span><div class="t">Camera</div><div class="s">Live view for focusing</div></span></button>
       <button class="tile" data-go="tools"><span class="ico">🛠</span><span><div class="t">Tools</div><div class="s">Home belt, test doors, bin levels</div></span></button>
-      <button class="tile" data-go="settings"><span class="ico">⚙</span><span><div class="t">Settings</div><div class="s">Identify on, exports, look, screen, updates · ${esc(s.version)}</div></span></button>
+      <button class="tile" data-go="checks"><span class="ico">🩺</span><span><div class="t">Systems check</div><div class="s">Motors, servos, sensors, camera, storage</div></span></button>
+      <button class="tile" data-go="settings"><span class="ico">⚙</span><span><div class="t">Settings</div><div class="s">Alerts, exports, prices, look, screen, updates · ${esc(s.version)}</div></span></button>
     </div>${last}`;
   },
 
@@ -156,12 +161,16 @@ const VIEWS = {
     const stopped = s.state === "stopped";
     const levels = s.levels || [];
     const counts = ss.binCounts || {};
+    const now = ss.binNow || {}, lots = ss.lots || {};
     const bins = ss.binLabels.map((label, i) => {
       const b = i + 1, lv = levels[i];
       const full = s.alert?.kind === "full" && (s.alert.bins || []).includes(b);
-      return `<div class="bin ${b === ss.binsInUse ? "end" : ""} ${full ? "full" : ""} ${lc && lc.bin === b ? "hit" : ""}">
+      const lotFull = lots[b] && (now[b] || 0) >= lots[b];
+      return `<div class="bin ${b === ss.binsInUse ? "end" : ""} ${full || lotFull ? "full" : ""} ${lc && lc.bin === b ? "hit" : ""}">
         <div class="n">BIN ${b}${b === ss.binsInUse ? " · END" : ""}</div><div class="c">${counts[b] || 0}</div>
-        <div class="l">${esc(label)}</div>${lv != null ? `<div class="lvl" style="width:${lv}%;background:${lv > 85 ? "var(--warn)" : "var(--accent)"}"></div>` : ""}</div>`;
+        <div class="l">${esc(label)}</div>${lots[b] ? `<div class="lot small">${now[b] || 0} / ${lots[b]} in the bin${lotFull ? " · FULL" : ""}</div>` : ""}
+        ${true ? `<button class="emptyb" data-act="emptybin" data-arg="${b}" title="I emptied this bin">Emptied</button>` : ""}
+        ${lv != null ? `<div class="lvl" style="width:${lv}%;background:${lv > 85 ? "var(--warn)" : "var(--accent)"}"></div>` : ""}</div>`;
     }).join("");
     const elapsed = ss.started ? Math.max(0, Math.round((Date.now() - new Date(ss.started)) / 60000)) : 0;
     const stats = [
@@ -178,7 +187,8 @@ const VIEWS = {
       : `<div class="photo"></div><div class="name muted">${s.phase === "homing" ? "Homing the belt…" : "Waiting for the first card…"}</div>`;
     const controls = stopped ? `
         <button class="btn big primary" data-go="review" data-arg="${ss.id}" ${ss.toReview ? "" : "disabled"}>⚑ Review flagged (${ss.toReview})</button>
-        <button class="btn big" data-act="finish">✓ Finish${ss.mode === "Catalog" ? " & save CSVs" : ""}</button>`
+        <button class="btn big" data-act="finish">✓ Finish${ss.mode === "Catalog" ? " & save CSVs" : ""}</button>
+        ${ss.mode === "Catalog" ? `<button class="btn big" data-act="tocollection" data-arg="${ss.id}">＋ Collection</button>` : ""}`
       : s.state === "stopping" ? `<button class="btn big" disabled>Clearing the track…</button>`
       : `<button class="btn big ${s.paused ? "primary" : "warnb"}" data-act="${s.paused ? "resume" : "pause"}">${s.paused ? "▶ Resume" : "⏸ Pause"}</button>
          <button class="btn big danger" data-act="stop">■ Stop session</button>`;
@@ -186,7 +196,7 @@ const VIEWS = {
       <div class="last panel">${lastHtml}</div>
       <div style="display:flex;flex-direction:column;gap:14px;min-height:0">
         <div class="row"><div class="grow"><h1 style="margin:0">${esc(ss.name)}</h1>
-          <div class="muted small">${esc(ss.mode)} · ${stopped ? "stopped" : s.paused ? "paused" : s.state} · ${elapsed} min · identifying on ${esc(s.identifier)}${ss.noCard ? ` · ${ss.noCard} empty photos` : ""}</div></div></div>
+          <div class="muted small">${esc(ss.mode)} · ${stopped ? "stopped" : s.paused ? "paused" : s.state} · ${elapsed} min · identifying on ${esc(s.identifier)}${ss.noCard ? ` · ${ss.noCard} empty photos` : ""}${ss.scanOnly ? " · scan only" : ""}</div></div></div>
         <div class="stats">${stats}</div>
         <div class="bins">${bins}</div>
         <div class="controls">${controls}</div>
@@ -275,7 +285,8 @@ function startView() {
   const srcs = [["last", "Last used"]].concat(o.pc ? [["pc", "My PC setup"]] : [])
     .concat(o.saved.map((x, i) => ["saved:" + i, "★ " + x.name]))
     .concat((o.pcSaved || []).map((x, i) => ["pcsaved:" + i, "★ " + x.name + " (PC)"]))
-    .concat([["Price", "By price"], ["Alphabet", "Alphabetical"], ["Color", "By color"], ["Rarity", "By rarity"], ["Set", "By set"], ["Type", "By card type"]]);
+    .concat([["Price", "By price"], ["Alphabet", "Alphabetical"], ["Color", "By color"], ["Rarity", "By rarity"], ["Set", "By set"], ["Type", "By card type"],
+      ["Mana value", "By mana value"], ["Finish", "By finish"], ["Sift", "Sift, then sort"]]);
   const bins = ST.labels.map((l, i) => {
     const b = i + 1, end = b === ST.setup.binsInUse;
     return `<div class="bin ${end ? "end" : ""}" ${end ? "" : `data-editbin="${b}"`}><div class="n">BIN ${b}${end ? " · END" : " · tap to edit"}</div><div class="l">${esc(l)}</div></div>`;
@@ -299,12 +310,14 @@ function startView() {
       <div class="binedit">${bins}</div>
       <div class="row" style="margin-top:12px"><button class="btn small" data-act="savesetup">★ Save these bins as…</button>
         ${ST.src.startsWith("saved:") ? `<button class="btn small danger" data-act="delsetup">Delete this saved setup</button>` : ""}
-        <span class="muted small grow">Bins are tried from bin 1; the END bin takes flagged cards and anything no bin takes.</span></div>
+        <span class="muted small grow">Bins are tried from bin 1 (★ priority bins first); the END bin takes flagged cards and anything no bin takes.</span></div>
+      ${runOptionsHtml()}
     </div></div>`;
 }
 
 async function pickSource(k) {
   const o = ST.opts;
+  readRunOptions();
   ST.name = $("#sname")?.value ?? ST.name; ST.sets = $("#ssets")?.value ?? ST.sets;
   ST.src = k;
   if (k === "last") ST.setup = o.last;
@@ -315,63 +328,25 @@ async function pickSource(k) {
   await relabel(); render(true);
 }
 
-function editBin(b) {
-  const r = JSON.parse(JSON.stringify(ST.setup.rules[b - 1] || { kind: "Price", name: "", min: null, max: null, colors: [], letters: "", rarities: [], sets: [], types: [], deckList: "", exactPrinting: false }));
-  const o = ST.opts;
-  const draw = () => {
-    const kinds = o.kinds.map(k => `<button class="${r.kind === k ? "on" : ""}" data-k="${k}">${{ Anything: "Everything", Letters: "Alphabetical", Deck: "Deck list" }[k] || k}</button>`).join("");
-    let body = "";
-    if (r.kind === "Price") body = `<div class="row"><div class="field grow"><h3>From $</h3><input id="pmin" class="input" inputmode="decimal" value="${r.min ?? ""}" data-kbd="num" placeholder="no minimum"></div>
-        <div class="field grow"><h3>To $</h3><input id="pmax" class="input" inputmode="decimal" value="${r.max ?? ""}" data-kbd="num" placeholder="no maximum"></div></div>`;
-    if (r.kind === "Color") body = `<div class="toggles">${o.colors.map(([c, n]) => `<button class="${r.colors.includes(c) ? "on" : ""}" data-t="colors" data-v="${c}">${n}</button>`).join("")}</div>`;
-    if (r.kind === "Rarity") body = `<div class="toggles">${o.rarities.map(x => `<button class="${r.rarities.includes(x) ? "on" : ""}" data-t="rarities" data-v="${x}">${x === "special" ? "Special / bonus" : x[0].toUpperCase() + x.slice(1)}</button>`).join("")}</div>`;
-    if (r.kind === "Type") body = `<div class="toggles">${o.types.map(x => `<button class="${r.types.includes(x) ? "on" : ""}" data-t="types" data-v="${x}">${x}</button>`).join("")}</div>`;
-    if (r.kind === "Letters") body = `<div class="field"><h3>First letters</h3><input id="letters" class="input" value="${esc(r.letters)}" data-kbd placeholder="e.g. A-F, Q   (# = numbers)"></div>`;
-    if (r.kind === "Set") body = `<div class="field"><h3>Set codes</h3><input id="sets" class="input" value="${esc(r.sets.join(", "))}" data-kbd placeholder="e.g. MH3, MH2"></div>`;
-    if (r.kind === "Deck") body = `<div class="field"><h3>Deck list (paste from Moxfield, Arena, ManaBox… or send it from the Windows app)</h3><textarea id="deck" class="input" rows="8" data-kbd placeholder="4 Lightning Bolt&#10;1 Sol Ring (CMM) 400">${esc(r.deckList || "")}</textarea></div>
-        <div class="toggles" style="margin-bottom:14px"><button class="${!r.exactPrinting ? "on" : ""}" data-p="any">Any printing</button><button class="${r.exactPrinting ? "on" : ""}" data-p="exact">Only the printing in the list</button></div>
-        <p class="muted">Takes the cards the deck still needs, ahead of every other bin, until it has the copies the list asks for. Lines with no set named take any printing.</p>`;
-    if (r.kind === "Anything") body = `<p class="muted">Takes every card that reaches it.</p>`;
-    $("#sheet").innerHTML = `<div class="shead"><h1>Bin ${b}</h1><button class="btn" data-b="cancel">✕ Cancel</button></div><div class="toggles" style="margin-bottom:14px">${kinds}</div>${body}
-      <div class="field"><h3>Name on the screen (optional)</h3><input id="rname" class="input" value="${esc(r.name)}" data-kbd placeholder="described from the rule"></div>
-      <div class="row"><button class="btn primary big grow" data-b="save">Save bin ${b}</button><button class="btn big" data-b="empty">Empty bin</button></div>`;
-  };
-  const read = () => {
-    const v = id => $("#" + id)?.value;
-    if (r.kind === "Price") { const lo = parseFloat(v("pmin")), hi = parseFloat(v("pmax")); r.min = isNaN(lo) ? null : lo; r.max = isNaN(hi) ? null : hi; }
-    if (r.kind === "Letters") r.letters = v("letters") || "";
-    if (r.kind === "Deck") r.deckList = v("deck") || "";
-    if (r.kind === "Set") r.sets = (v("sets") || "").split(/[ ,;/]+/).filter(Boolean).map(x => x.toUpperCase());
-    r.name = v("rname") || "";
-  };
-  openModal();
-  draw();
-  $("#sheet").onclick = async e => {
-    const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.k) { read(); r.kind = t.dataset.k; draw(); }
-    else if (t.dataset.p) { read(); r.exactPrinting = t.dataset.p === "exact"; draw(); }
-    else if (t.dataset.t) { const a = r[t.dataset.t], v = t.dataset.v; const i = a.indexOf(v); i >= 0 ? a.splice(i, 1) : a.push(v); read(); draw(); }
-    else if (t.dataset.b === "save" || t.dataset.b === "empty") {
-      read();
-      const rules = ST.setup.rules.slice(); while (rules.length < 8) rules.push(null);
-      rules[b - 1] = t.dataset.b === "empty" ? null : r;
-      ST.setup = Object.assign({}, ST.setup, { rules }); ST.src = "custom";
-      closeModal(); await relabel(); render(true);
-    } else if (t.dataset.b === "cancel") closeModal();
-  };
-}
-
 // --------------------------------------------------------------------------------------------- sessions
-let SL = null, SD = null;
+let SL = null, SD = null, SLF = { q: "", mode: "", state: "", from: "", to: "" };
 function sessionsView() {
-  if (!SL) { api("sessions").then(r => { SL = r.sessions; render(true); }); return `<div class="panel">Loading…</div>`; }
+  if (!SL) { api("sessions?" + new URLSearchParams(Object.fromEntries(Object.entries(SLF).filter(([, v]) => v))).toString()).then(r => { SL = r.sessions; render(true); }); return `<div class="panel">Loading…</div>`; }
   const items = SL.map(s => {
     const tag = s.state === "finished" ? `<span class="tag ok">finished</span>` : s.state === "running" ? `<span class="tag">running</span>` : `<span class="tag warn">not finished</span>`;
     return `<div class="item" data-go="session" data-arg="${s.id}"><div class="grow"><div style="font-weight:700">${s.source === "photos" ? "🖼 " : ""}${esc(s.name)}</div>
       <div class="muted small">${new Date(s.started).toLocaleString()} · ${esc(s.mode)} · ${s.cards} cards · ${money(s.total)}</div></div>
       ${s.toReview ? `<span class="tag warn">⚑ ${s.toReview} to review</span>` : ""}${tag}</div>`;
-  }).join("") || `<div class="panel muted">No sessions yet.</div>`;
-  return `<div class="row" style="margin-bottom:10px"><p class="muted small grow" style="margin:0">Download on any phone or PC on your Wi-Fi at <b>http://sorter.local:8080</b>. Your PC app also backs up every finished session automatically.</p>
+  }).join("") || `<div class="panel muted">No sessions match.</div>`;
+  const f = SLF;
+  return `<div class="panel" style="margin-bottom:12px"><div class="row" style="flex-wrap:wrap">
+      <input id="sf_q" class="input grow" style="min-width:180px" placeholder="🔍 Session name" value="${esc(f.q)}" data-kbd>
+      <select id="sf_mode" class="input" style="width:auto"><option value="">Any mode</option><option ${f.mode === "Catalog" ? "selected" : ""}>Catalog</option><option ${f.mode === "Sort" ? "selected" : ""}>Sort</option></select>
+      <select id="sf_state" class="input" style="width:auto"><option value="">Any state</option><option value="finished" ${f.state === "finished" ? "selected" : ""}>Finished</option><option value="stopped" ${f.state === "stopped" ? "selected" : ""}>Not finished</option></select>
+      <label class="muted small">From <input id="sf_from" type="date" class="input" style="width:auto" value="${esc(f.from)}"></label>
+      <label class="muted small">To <input id="sf_to" type="date" class="input" style="width:auto" value="${esc(f.to)}"></label>
+      <button class="btn" data-act="sess-filter">Filter</button><button class="btn" data-act="sess-clear">Clear</button></div></div>
+    <div class="row" style="margin-bottom:10px"><p class="muted small grow" style="margin:0">Open a session to run it again with the same settings. Download on any phone or PC on your Wi-Fi at <b>http://sorter.local:8080</b>. Your PC app also backs up every finished session automatically.</p>
       ${KIOSK ? "" : `<button class="btn primary" data-go="photos">🖼 Identify photos</button>`}</div>
     <div class="list">${items}</div>`;
 }
@@ -392,6 +367,8 @@ function sessionView() {
       ${open && s.source !== "photos" ? `<button class="btn big" data-act="keepgoing" data-arg="${s.id}">⏯ Keep scanning into it</button>` : ""}
       ${open && !KIOSK ? `<button class="btn big" data-go="photos" data-arg="${s.id}">＋ Add photos</button>` : ""}
       ${open ? `<button class="btn big" data-act="finishsess" data-arg="${s.id}">✓ Finish${s.mode === "Catalog" ? " & save CSVs" : ""}</button>` : ""}
+      ${s.mode === "Catalog" ? `<button class="btn big" data-act="tocollection" data-arg="${s.id}">＋ Add to collection</button>` : ""}
+      ${s.source !== "photos" ? `<button class="btn big" data-act="rerun" data-arg="${s.id}">↻ Run again with these settings</button>` : ""}
     </div>
     <div class="row" style="margin-top:12px;flex-wrap:wrap">${files}<a class="btn" href="/api/sessions/${s.id}/bundle.zip" download>⬇ Everything (.zip)</a>
       ${s.mode === "Catalog" ? `<button class="btn" data-act="exportsess" data-arg="${s.id}">⇩ Export…</button>` : ""}</div>
@@ -473,7 +450,7 @@ function reviewView() {
   const tabs = `<div class="row" style="margin-bottom:12px;flex-wrap:wrap"><div class="tabs">${TABS.map(([k, l]) =>
       `<button class="${RV.show === k ? "on" : ""}" data-act="rv-tab" data-arg="${k}">${l}${num[k] != null ? ` (${num[k]})` : ""}</button>`).join("")}</div>
     <input id="rvq" class="input grow" style="min-width:200px" placeholder="🔍 Search this tab: card name, set, or scan number" value="${esc(RV.q)}" data-kbd>
-    ${RV.show === "pinned" && RV.cards.length ? `<button class="btn" data-act="rv-allok">✓ Mark all pinned correct</button>` : ""}</div>`;
+    ${RV.show === "pinned" && RV.cards.length ? `<button class="btn" data-act="rv-allok">✓ Mark all pinned correct</button><button class="btn" data-act="rv-allok-under">✓ …only up to $…</button>` : ""}</div>`;
   const list = shownCards();
   if (RV.i >= list.length) RV.i = Math.max(0, list.length - 1);
   const c = list[RV.i];
@@ -609,7 +586,7 @@ document.addEventListener("click", async e => {
   if (!t) return;
   if (t.closest("#sheet") && !t.dataset.go) return;
   const d = t.dataset;
-  if (d.go) { if (d.go === "start") ST = null; if (d.go === "sessions") SL = null; if (d.go === "review") RV = null; go(d.go, d.arg); return; }
+  if (d.go) { if (d.go === "start") ST = null; if (d.go === "sessions") SL = null; if (d.go === "review") RV = null; if (d.go === "collection") COL = null; if (d.go === "checks") CK = null; go(d.go, d.arg); return; }
   if (d.src) return pickSource(d.src);
   if (d.mode) { ST.name = $("#sname").value; ST.sets = $("#ssets").value; ST.mode = d.mode; return render(true); }
   if (d.editbin) { ST.name = $("#sname").value; ST.sets = $("#ssets").value; return editBin(+d.editbin); }
@@ -630,6 +607,7 @@ document.addEventListener("click", async e => {
 let lightsOn = false;
 const ACT = {
   go: async () => {
+    readRunOptions();
     ST.name = $("#sname").value; ST.sets = $("#ssets").value;
     const r = await api("session/start", { name: ST.name, mode: ST.mode, setup: ST.setup, sets: ST.sets });
     if (r.ok) go("run"); return r;
