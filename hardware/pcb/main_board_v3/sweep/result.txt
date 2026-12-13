@@ -1,0 +1,8 @@
+ATT=0.003 W=80: min feasible H=94  (fail at 92)
+ATT=0.003 W=76: min feasible H=94  (fail at 92)
+ATT=0.003 W=72: min feasible H=94  (fail at 92)
+ATT=0 W=80: min feasible H=88  (fail at 86)
+ATT=0.003 W=68: min feasible H=94  (fail at 92)
+ATT=0 W=76: min feasible H=94  (fail at 92)
+ATT=0 W=72: min feasible H=94  (fail at 92)
+ATT=0 W=68: min feasible H=94  (fail at 92)

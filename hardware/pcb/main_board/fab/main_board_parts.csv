@@ -1,0 +1,33 @@
+Designators,Qty,Value,Footprint,Note
+C1,1,220uF 35V,CP_Radial_D8.0mm_P3.50mm,
+"C10,C11",2,100uF 35V,CP_Radial_D6.3mm_P2.50mm,
+C2,1,470uF 16V,CP_Radial_D8.0mm_P3.50mm,
+D1,1,SMBJ26A TVS,D_SMB,"SMBJ26A TVS diode (unidirectional, SMB)"
+"D2,D3,D4",3,SS34 flyback,D_SMA,SS34 Schottky 3A 40V (SMA)
+J1,1,24V IN,TerminalBlock_bornier-2_P5.08mm,
+J10,1,FEED MOTOR,JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical,
+J11,1,TRACK MOTOR,JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical,
+J2,1,LIGHTS,TerminalBlock_bornier-2_P5.08mm,
+J21,1,BELT HOME,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,
+J22,1,CARD CLEAR,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,
+J23,1,HALL 1,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,
+J24,1,HALL 2,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,
+J3,1,SHEEN,TerminalBlock_bornier-2_P5.08mm,
+J4,1,FAN,TerminalBlock_bornier-2_P5.08mm,
+J5,1,5V IN,TerminalBlock_bornier-2_P5.08mm,
+J6,1,6V IN,TerminalBlock_bornier-2_P5.08mm,
+J7,1,CHAIN OUT,JST_XH_B8B-XH-A_1x08_P2.50mm_Vertical,
+J8,1,PI LINK,JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical,
+"Q1,Q2,Q3",3,AO3400A,SOT-23,AO3400A N-MOSFET SOT-23
+R10,1,1k,R_0603_1608Metric,
+R11,1,0R,R_0603_1608Metric,
+"R21,R22,R23",3,100R,R_0603_1608Metric,
+"R26,R27,R28",3,100k,R_0603_1608Metric,
+"R12,R13,R31,R32,R33,R34",6,10k,R_0603_1608Metric,
+"R41,R42,R43,R44",4,4.7k,R_0603_1608Metric,
+XA1,1,TMC2209 A J1,PinSocket_1x08_P2.54mm_Vertical,
+XA2,1,TMC2209 A J2,PinSocket_1x08_P2.54mm_Vertical,
+XB1,1,TMC2209 B J1,PinSocket_1x08_P2.54mm_Vertical,
+XB2,1,TMC2209 B J2,PinSocket_1x08_P2.54mm_Vertical,
+XP1,1,Pico left (pins 1-20),PinSocket_1x20_P2.54mm_Vertical,"Female header socket 1x20, 2.54 mm (x2 total, for the Pico)"
+XP2,1,Pico right (pins 21-40),PinSocket_1x20_P2.54mm_Vertical,"(same, second row)"

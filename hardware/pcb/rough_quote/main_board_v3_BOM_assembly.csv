@@ -1,0 +1,60 @@
+Comment,Designator,Footprint,Quantity,Manufacturer,Manufacturer Part Number,Notes
+220uF 35V,C1,CP_Elec_8x10,1,Panasonic,EEE-FK1V221AP,
+1uF,"C10,C9",C_0603_1608Metric,2,Samsung,CL10B105KO8NNNC,
+100nF,"C11,C12,C13,C2,C20,C21,C27,C28,C3,C4,C41,C46,C5,C6,C7,C8",C_0603_1608Metric,16,Samsung,CL10B104KB8NNNC,
+15pF,"C14,C15",C_0603_1608Metric,2,Samsung,CL10C150JB8NNNC,
+10uF 16V,C16,C_0805_2012Metric,1,Samsung,CL21A106KOQNNNE,
+22nF 50V,"C17,C44",C_0603_1608Metric,2,Samsung,CL10B223KB8NNNC,
+100nF 50V,"C18,C22,C23,C25,C29,C43",C_0603_1608Metric,6,Samsung,CL10B104KB8NNNC,
+2.2uF,"C19,C26",C_0603_1608Metric,2,Samsung,CL10A225KO8NNNC,
+100uF 35V,"C24,C42",CP_Elec_8x10,2,,SPEC: 100uF 35V SMD aluminum electrolytic 8x10mm,generic spec - supplier may choose equivalent
+100uF 16V (chain 6V),C30,CP_Elec_8x10,1,,SPEC: 100uF 16V SMD aluminum electrolytic 8x10mm,generic spec - supplier may choose equivalent
+10nF,"C31,C36",C_0603_1608Metric,2,Samsung,CL10B103KB8NNNC,
+10uF 50V,"C32,C33,C37,C38",C_0805_2012Metric,4,,SPEC: 10uF 50V X5R/X7R 0805,generic spec - supplier may choose equivalent
+220uF 16V low-ESR,"C34,C39",CP_Elec_8x10,2,,SPEC: 220uF 16V low-ESR SMD aluminum electrolytic 8x10mm,generic spec - supplier may choose equivalent
+22uF 16V,"C35,C40",C_0805_2012Metric,2,,SPEC: 22uF 16V X5R 0805,generic spec - supplier may choose equivalent
+22uF 16V tantalum,C45,CP_EIA-3528-21_Kemet-B,1,KEMET,T491B226K016AT,
+SK56 60V 5A Schottky,"D1,D34",D_SMC,2,,SK56,
+SS34 flyback,"D2,D3,D4",D_SMA,3,,SS34,
+3V3 power (green),D30,LED_0603_1608Metric,1,,SPEC: green LED 0603,generic spec - supplier may choose equivalent
+status (green),D31,LED_0603_1608Metric,1,,SPEC: green LED 0603,generic spec - supplier may choose equivalent
+SMBJ26A TVS,D33,D_SMB,1,Littelfuse,SMBJ26A,
+24V IN,J1,TerminalBlock_bornier-2_P5.08mm,1,,SPEC: 2-pos screw terminal 5.08mm pitch,generic spec - supplier may choose equivalent
+FEED MOTOR,J10,JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical,1,JST,B4B-XH-A,
+TRACK MOTOR,J11,JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical,1,JST,B4B-XH-A,
+LIGHTS,J2,TerminalBlock_bornier-2_P5.08mm,1,,SPEC: 2-pos screw terminal 5.08mm pitch,generic spec - supplier may choose equivalent
+BELT HOME,J21,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,1,JST,B3B-XH-A,
+CARD CLEAR,J22,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,1,JST,B3B-XH-A,
+HALL 1,J23,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,1,JST,B3B-XH-A,
+HALL 2,J24,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,1,JST,B3B-XH-A,
+SHEEN,J3,TerminalBlock_bornier-2_P5.08mm,1,,SPEC: 2-pos screw terminal 5.08mm pitch,generic spec - supplier may choose equivalent
+SWD CLK GND DIO,J30,PinHeader_1x03_P2.54mm_Vertical,1,,SPEC: 1x3 pin header 2.54mm,generic spec - supplier may choose equivalent
+USB-C to Pi,J31,USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal,1,GCT,USB4105-GF-A,
+FAN,J4,TerminalBlock_bornier-2_P5.08mm,1,,SPEC: 2-pos screw terminal 5.08mm pitch,generic spec - supplier may choose equivalent
+Pi GPIO 2x20 socket (bottom side),J40,PinSocket_2x20_P2.54mm_Vertical,1,,"SPEC: 2x20 female header 2.54mm, 8.5mm tall, THT (mounts on bottom)",generic spec - supplier may choose equivalent
+FAN (Pi5 cooler pinout),J5,JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal,1,JST,SM04B-SRSS-TB,
+5V OUT (display),J6,PinHeader_1x02_P2.54mm_Vertical,1,,SPEC: 1x2 pin header 2.54mm,generic spec - supplier may choose equivalent
+CHAIN OUT,J7,JST_XH_B8B-XH-A_1x08_P2.50mm_Vertical,1,JST,B8B-XH-A,
+6.8uH Isat>=8A shielded,"L1,L2",L_Bourns_SRP1245A,2,Bourns,SRP1245A-6R8M,
+AO3400A,"Q1,Q2,Q3",SOT-23,3,Alpha & Omega,AO3400A,
+10k,"R1,R13,R14,R15,R18,R19,R20,R3,R33,R35,R37,R39,R42",R_0603_1608Metric,13,Yageo,RC0603FR-0710KL,
+1k,"R10,R2,R21,R4,R9",R_0603_1608Metric,5,Yageo,RC0603FR-071KL,
+0.11R 1%,"R11,R12,R16,R17",R_1206_3216Metric,4,,"SPEC: 0.11 ohm 1% 1206 resistor, rated 0.5W or more",generic spec - supplier may choose equivalent
+0R,R22,R_0603_1608Metric,1,Yageo,RC0603FR-070RL,
+470k,"R23,R26",R_0603_1608Metric,2,Yageo,RC0603FR-07470KL,
+3.65k 1%,R24,R_0603_1608Metric,1,Yageo,RC0603FR-073K65L,
+1k 1%,R25,R_0603_1608Metric,1,Yageo,RC0603FR-071KL,
+100R,"R27,R29,R31,R41",R_0603_1608Metric,4,Yageo,RC0603FR-07100RL,
+100k,"R28,R30,R32",R_0603_1608Metric,3,Yageo,RC0603FR-07100KL,
+4.7k,"R34,R36,R38,R40,R43",R_0603_1608Metric,5,Yageo,RC0603FR-074K7L,
+5.1k,"R5,R6",R_0603_1608Metric,2,Yageo,RC0603FR-075K1L,
+27R,"R7,R8",R_0603_1608Metric,2,Yageo,RC0603FR-0727RL,
+BOOTSEL,SW1,SW_SPST_B3U-1000P,1,Omron,B3U-1000P,
+RESET,SW2,SW_SPST_B3U-1000P,1,Omron,B3U-1000P,
+RP2040,U1,QFN-56-1EP_7x7mm_P0.4mm_EP3.2x3.2mm,1,Raspberry Pi,RP2040,
+LM22678TJ-ADJ,U10,TO-263-7_TabPin8,1,Texas Instruments,LM22678TJ-ADJ/NOPB,
+LM22678TJ-5.0,U11,TO-263-7_TabPin8,1,Texas Instruments,LM22678TJ-5.0/NOPB,
+AMS1117-3.3,U12,SOT-223-3_TabPin2,1,,AMS1117-3.3,
+W25Q32JVSSIQ,U2,SOIC-8_3.9x4.9mm_P1.27mm,1,Winbond,W25Q32JVSSIQ,
+TMC2209-LA,"U20,U21",QFN-28-1EP_5x5mm_P0.5mm_EP3.35x3.35mm,2,Trinamic/ADI,TMC2209-LA-T,
+12MHz 3225,Y1,Crystal_SMD_3225-4Pin_3.2x2.5mm,1,,"SPEC: 12MHz 3225 4-pin crystal, ~18pF load",generic spec - supplier may choose equivalent

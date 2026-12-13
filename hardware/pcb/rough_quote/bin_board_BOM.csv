@@ -1,0 +1,20 @@
+Comment,Designator,Footprint,Quantity
+10uF 25V,C1,C_0805_2012Metric,1
+22uF 16V tantalum,C2,CP_EIA-3528-21_Kemet-B,1
+100nF,C3,C_0603_1608Metric,1
+1uF,C4,C_0805_2012Metric,1
+100uF 16V,C5,CP_Elec_6.3x5.4,1
+green LED,D1,LED_0603_1608Metric,1
+CHAIN IN,J1,JST_XH_B8B-XH-A_1x08_P2.50mm_Vertical,1
+CHAIN OUT,J2,JST_XH_B8B-XH-A_1x08_P2.50mm_Vertical,1
+SERVO,J3,PinHeader_1x03_P2.54mm_Vertical,1
+BEAM TX,J4,PinHeader_1x02_P2.54mm_Vertical,1
+BEAM RX,J5,PinHeader_1x03_P2.54mm_Vertical,1
+DIST SENSOR,J6,PinHeader_1x04_P2.54mm_Vertical,1
+UPDI PROG,J7,PinHeader_1x03_P2.54mm_Vertical,1
+220R,R1,R_0603_1608Metric,1
+10k,R2,R_0603_1608Metric,1
+1k,R3,R_0603_1608Metric,1
+4.7k,"R4,R5",R_0603_1608Metric,2
+ATtiny1616-SU,U1,SOIC-20W_7.5x12.8mm_P1.27mm,1
+AMS1117-3.3,U2,SOT-223-3_TabPin2,1

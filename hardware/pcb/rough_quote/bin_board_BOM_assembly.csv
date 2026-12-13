@@ -1,0 +1,20 @@
+Comment,Designator,Footprint,Quantity,Manufacturer,Manufacturer Part Number,Notes
+10uF 25V,C1,C_0805_2012Metric,1,,SPEC: 10uF 25V X5R 0805,generic spec - supplier may choose equivalent
+22uF 16V tantalum,C2,CP_EIA-3528-21_Kemet-B,1,KEMET,T491B226K016AT,
+100nF,C3,C_0603_1608Metric,1,Samsung,CL10B104KB8NNNC,
+1uF,C4,C_0805_2012Metric,1,,SPEC: 1uF 16V X7R 0805,generic spec - supplier may choose equivalent
+100uF 16V,C5,CP_Elec_6.3x5.4,1,,SPEC: 100uF 16V aluminum electrolytic 6.3x5.4mm SMD,generic spec - supplier may choose equivalent
+green LED,D1,LED_0603_1608Metric,1,,SPEC: green LED 0603,generic spec - supplier may choose equivalent
+CHAIN IN,J1,JST_XH_B8B-XH-A_1x08_P2.50mm_Vertical,1,JST,B8B-XH-A,
+CHAIN OUT,J2,JST_XH_B8B-XH-A_1x08_P2.50mm_Vertical,1,JST,B8B-XH-A,
+SERVO,J3,PinHeader_1x03_P2.54mm_Vertical,1,,SPEC: 1x3 pin header 2.54mm,generic spec - supplier may choose equivalent
+BEAM TX,J4,PinHeader_1x02_P2.54mm_Vertical,1,,SPEC: 1x2 pin header 2.54mm,generic spec - supplier may choose equivalent
+BEAM RX,J5,PinHeader_1x03_P2.54mm_Vertical,1,,SPEC: 1x3 pin header 2.54mm,generic spec - supplier may choose equivalent
+DIST SENSOR,J6,PinHeader_1x04_P2.54mm_Vertical,1,,SPEC: 1x4 pin header 2.54mm,generic spec - supplier may choose equivalent
+UPDI PROG,J7,PinHeader_1x03_P2.54mm_Vertical,1,,SPEC: 1x3 pin header 2.54mm,generic spec - supplier may choose equivalent
+220R,R1,R_0603_1608Metric,1,Yageo,RC0603FR-07220RL,
+10k,R2,R_0603_1608Metric,1,Yageo,RC0603FR-0710KL,
+1k,R3,R_0603_1608Metric,1,Yageo,RC0603FR-071KL,
+4.7k,"R4,R5",R_0603_1608Metric,2,Yageo,RC0603FR-074K7L,
+ATtiny1616-SU,U1,SOIC-20W_7.5x12.8mm_P1.27mm,1,Microchip,ATTINY1616-SU,
+AMS1117-3.3,U2,SOT-223-3_TabPin2,1,,AMS1117-3.3,
