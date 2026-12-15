@@ -8,9 +8,9 @@ A setup is plain JSON (also what the Windows app saves):
     {"binsInUse": 3, "by": "Price", "priceBreaks": [1, 5, 10, 25, 50], "alphaRanges": ["A-F", ...],
      "setGroups": [], "rules": [ {rule for bin 1}, {bin 2}, ..., null, ... ]}
 A rule: {"kind": "Price"|"Color"|"Letters"|"Rarity"|"Set"|"Type"|"ManaValue"|"Foil"|"Released"|"SetType"|"Legal"|
-                  "Reserved"|"Copies"|"List"|"Overflow"|"Anything"|"Deck", "name": "", "min": 1, "max": 5,
+                  "Reserved"|"Language"|"Copies"|"List"|"Overflow"|"Anything"|"Deck", "name": "", "min": 1, "max": 5,
          "colors": ["W", "U"], "letters": "A-F, Q", "rarities": ["rare"], "sets": ["MH3"], "types": ["Creature"],
-         "finishes": ["foil"], "setTypes": ["masters"], "formats": ["modern"], "dupeBy": "exact"|"name",
+         "finishes": ["foil"], "setTypes": ["masters"], "formats": ["modern"], "languages": ["ja", "de"], "dupeBy": "exact"|"name",
          "deckList": "4 Lightning Bolt\n1 Sol Ring (CMM) 400", "exactPrinting": false,   (Deck: see parse_deck)
          "not": false,        # the rule fits when the conditions below do NOT (a "False" bin)
          "trump": false,      # tried before every other bin, whatever its number
@@ -30,7 +30,11 @@ import unicodedata
 MAX_BINS = 9
 SORT_BY = ["Price", "Alphabet", "Color", "Rarity", "Set", "Type", "Mana value", "Finish", "Sift"]
 KINDS = ["Price", "Color", "Letters", "Rarity", "Set", "Type", "ManaValue", "Foil", "Released", "SetType", "Legal",
-         "Reserved", "Copies", "List", "Overflow", "Anything", "Deck"]
+         "Reserved", "Language", "Copies", "List", "Overflow", "Anything", "Deck"]
+LANGUAGES = [("en", "English"), ("ja", "Japanese"), ("de", "German"), ("fr", "French"), ("es", "Spanish"), ("it", "Italian"),
+             ("pt", "Portuguese"), ("ru", "Russian"), ("ko", "Korean"), ("zhs", "Chinese (Simplified)"), ("zht", "Chinese (Traditional)"),
+             ("other", "Other (Hebrew, Latin, ...)")]
+LANGUAGE_CODES = [c for c, _ in LANGUAGES]
 FINISH_NAMES = ["nonfoil", "foil", "etched"]
 FORMAT_NAMES = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper"]
 SET_TYPE_NAMES = ["core", "expansion", "masters", "commander", "draft_innovation", "funny", "promo", "token", "memorabilia"]
@@ -147,6 +151,7 @@ def _cond(r) -> dict | None:
             "rarities": list(r.get("rarities") or []), "sets": [x.upper() for x in (r.get("sets") or [])],
             "types": list(r.get("types") or []), "finishes": [x for x in (r.get("finishes") or []) if x in FINISH_NAMES],
             "setTypes": list(r.get("setTypes") or []), "formats": [x for x in (r.get("formats") or []) if x in FORMAT_NAMES],
+            "languages": [x for x in (r.get("languages") or []) if x in LANGUAGE_CODES],
             "dupeBy": "name" if r.get("dupeBy") == "name" else "exact", "deckList": r.get("deckList") or "",
             "not": bool(r.get("not"))}
 
@@ -298,6 +303,10 @@ def describe_cond(r: dict) -> str:
         return "Legal in " + ", ".join(f.capitalize() for f in r.get("formats", [])) if r.get("formats") else "No format picked"
     if k == "Reserved":
         return "Reserved List"
+    if k == "Language":
+        names = dict(LANGUAGES)
+        ls = [names[x] for x in LANGUAGE_CODES if x in r.get("languages", [])]
+        return " + ".join(ls) if ls else "No language picked"
     if k == "Copies":
         lo, hi = r.get("min"), r.get("max")
         what = "same name" if r.get("dupeBy") == "name" else "same printing"
@@ -420,6 +429,9 @@ def _kind_fits(r: dict, c: dict, ctx: dict) -> bool | None:
     if k == "Legal":
         lg = c.get("legal")
         return None if lg is None else any(f in lg for f in r.get("formats", []))
+    if k == "Language":
+        lg = (c.get("lang") or "en").lower()
+        return (lg if lg in LANGUAGE_CODES else "other") in r.get("languages", [])
     if k == "Reserved":
         v = c.get("reserved")
         return None if v is None else bool(v)

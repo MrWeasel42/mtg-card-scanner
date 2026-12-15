@@ -5,14 +5,14 @@
 
 // --------------------------------------------------------------------------------------------- small helpers
 const KIND_LABEL = { Anything: "Everything", Letters: "Alphabetical", Deck: "Deck list", ManaValue: "Mana value", Foil: "Finish",
-  Released: "Release year", SetType: "Set type", Legal: "Format", Reserved: "Reserved List", Copies: "Duplicates", List: "Card list",
+  Released: "Release year", SetType: "Set type", Legal: "Format", Reserved: "Reserved List", Language: "Language", Copies: "Duplicates", List: "Card list",
   Overflow: "Overflow" };
 const kindLabel = k => KIND_LABEL[k] || k;
 const FINISH_LABEL = { nonfoil: "Non-foil", foil: "Foil", etched: "Etched foil" };
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
 const blankRule = (kind = "Price") => ({ kind, name: "", min: null, max: null, colors: [], letters: "", rarities: [], sets: [], types: [],
-  finishes: [], setTypes: [], formats: [], dupeBy: "exact", deckList: "", exactPrinting: false, not: false, trump: false, limit: null, also: [], orGroups: [] });
+  finishes: [], languages: [], setTypes: [], formats: [], dupeBy: "exact", deckList: "", exactPrinting: false, not: false, trump: false, limit: null, also: [], orGroups: [] });
 const blankCond = (kind = "Rarity") => { const c = blankRule(kind); delete c.name; delete c.exactPrinting; delete c.trump; delete c.limit; delete c.also; delete c.orGroups; return c; };
 
 // --------------------------------------------------------------------------------------------- beeps and notices
@@ -72,6 +72,8 @@ function editBin(b) {
     if (k === "Foil") return tog(p, "finishes", (o.finishes || []).map(v => [v, FINISH_LABEL[v] || v]));
     if (k === "SetType") return tog(p, "setTypes", (o.setTypes || []).map(v => [v, cap(v.replace(/_/g, " "))])) + `<p class="muted small">Needs the newer card catalog (Settings → software update).</p>`;
     if (k === "Legal") return tog(p, "formats", (o.formats || []).map(v => [v, cap(v)])) + `<p class="muted small">Legal in any of the formats picked. Needs the newer card catalog.</p>`;
+    if (k === "Language") return `<div class="row" style="margin-bottom:8px"><button class="btn small" data-langs="nonen" data-path="${p}">All non-English</button><button class="btn small" data-langs="en" data-path="${p}">English only</button></div>`
+      + tog(p, "languages", (o.languages || []).map(([v, n]) => [v, n])) + `<p class="muted small">The language of the printing the machine identified (it reads the language marker on the collector line). A Japanese showcase card printed in English packs is an English printing, so it counts as English.</p>`;
     if (k === "Reserved") return `<p class="muted">Cards on the Reserved List. Needs the newer card catalog.</p>`;
     if (k === "Letters") return `<div class="field"><h3>First letters</h3><input id="${id(p, "letters")}" class="input" value="${esc(c.letters)}" data-kbd placeholder="e.g. A-F, Q   (# = numbers)"></div>`;
     if (k === "Set") return `<div class="field"><h3>Set codes</h3><input id="${id(p, "sets")}" class="input" value="${esc((c.sets || []).join(", "))}" data-kbd placeholder="e.g. MH3, MH2"></div>`;
@@ -127,6 +129,7 @@ function editBin(b) {
     const d = t.dataset;
     if (d.k) { read(); r.kind = d.k; draw(); }
     else if (d.p) { read(); r.exactPrinting = d.p === "exact"; draw(); }
+    else if (d.langs) { read(); get(d.path).languages = d.langs === "en" ? ["en"] : (o.languages || []).map(x => x[0]).filter(x => x !== "en"); draw(); }
     else if (d.dupe) { read(); get(d.path).dupeBy = d.dupe; draw(); }
     else if (d.t) { read(); const a = get(d.path)[d.t], i = a.indexOf(d.v); i >= 0 ? a.splice(i, 1) : a.push(d.v); draw(); }
     else if (d.flag) { read(); const c = get(d.path); c[d.flag] = !c[d.flag]; draw(); }

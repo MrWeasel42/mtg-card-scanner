@@ -361,3 +361,12 @@ def test_api_end_to_end():
             assert _call(base, "/api/state")["notices"][-1]["text"].startswith("Sol Ring")
         finally:
             srv.shutdown()
+
+
+def test_language_rule():
+    s = setup([{"kind": "Language", "languages": ["ja", "de", "other"]}, {"kind": "Anything"}], bins=3)
+    assert pick(s, {"name": "X", "price": 1, "lang": "ja"})["bin"] == 1
+    assert pick(s, {"name": "X", "price": 1, "lang": "he"})["bin"] == 1        # any other language counts as "other"
+    assert pick(s, {"name": "X", "price": 1, "lang": "en"})["bin"] == 2        # an English printing (even a Japanese-art showcase)
+    assert pick(s, {"name": "X", "price": 1})["bin"] == 2                       # nothing known: English
+    assert "Japanese" in rules.describe(s["rules"][0]) if hasattr(rules, "describe") else True

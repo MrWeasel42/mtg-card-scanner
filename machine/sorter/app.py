@@ -941,7 +941,7 @@ class Handler(BaseHTTPRequestHandler):
                                 for x in (pc or {}).get("saved") or [] if x.get("setup")],
                     "presets": {by: rules.apply_preset(last, by, m.letter_counts()) for by in rules.SORT_BY},
                     "kinds": rules.KINDS, "colors": list(zip(rules.COLOR_CODES, rules.COLOR_NAMES)),
-                    "finishes": rules.FINISH_NAMES, "formats": rules.FORMAT_NAMES, "setTypes": rules.SET_TYPE_NAMES,
+                    "finishes": rules.FINISH_NAMES, "languages": rules.LANGUAGES, "formats": rules.FORMAT_NAMES, "setTypes": rules.SET_TYPE_NAMES,
                     "conditions": rules.CONDITIONS, "lists": m.settings.get("cardLists", {}),
                     "rarities": rules.RARITY_CODES, "types": rules.TYPE_NAMES,
                     "lastSetLock": m.settings.get("lastSetLock", []),
