@@ -34,6 +34,20 @@ class NativeBridge(private val app: AppActivity) {
 
     @JavascriptInterface fun version(): String = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
     @JavascriptInterface fun insets(): String = app.cssInsets
+    /** A phone notification (price alerts). Asks for the notification permission the first time on Android 13+. */
+    @JavascriptInterface fun notify(title: String, body: String) {
+        app.runOnUiThread {
+            if (android.os.Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                app.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7); return@runOnUiThread
+            }
+            val nm = app.getSystemService(android.app.NotificationManager::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(android.app.NotificationChannel("prices", "Price alerts", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+            val open = android.app.PendingIntent.getActivity(app, 0, Intent(app, AppActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), android.app.PendingIntent.FLAG_IMMUTABLE)
+            val n = androidx.core.app.NotificationCompat.Builder(app, "prices").setSmallIcon(R.mipmap.ic_launcher).setContentTitle(title).setContentText(body)
+                .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(open).setAutoCancel(true).build()
+            try { nm.notify((System.currentTimeMillis() % 100000).toInt(), n) } catch (_: SecurityException) { }
+        }
+    }
     @JavascriptInterface fun exit() { app.runOnUiThread { app.finish() } }
 
     // ---------------------------------------------------------------------------------------------- catalog

@@ -61,3 +61,6 @@ Supabase JavaScript client, Copyright (c) 2020 Supabase. MIT license.
 ## Mana and Keyrune icon fonts (phone and web app)
 
 `app/vendor/` bundles the Mana font (mana-font 1.18.0, MIT, font SIL OFL 1.1) and the Keyrune font (keyrune 3.19.0, font SIL OFL 1.1, CSS GPL-3.0) by Andrew Gioia, for mana and set symbols. See `app/vendor/README.md` and `app/vendor/LICENSE-keyrune.md`. The symbols themselves are © Wizards of the Coast.
+
+## QR Code Generator (app/vendor/qrcode.js)
+Copyright (c) 2009 Kazuhiko Arase — MIT license (http://www.opensource.org/licenses/mit-license.php). Used for the QR labels on binders, boxes and deck boxes.

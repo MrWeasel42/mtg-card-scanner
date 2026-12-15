@@ -184,9 +184,10 @@ function deckText(d, arena) {
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
-  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Missing cards → TCGplayer"], ["del", "trash", "Delete", "bad"]]);
+  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Missing cards → TCGplayer"], ["del", "trash", "Delete", "bad"]]);
   const cs = deckCards(id);
   if (k === "built") return deckBuiltToggle(id);
+  if (k === "label") return go("label", "deck:" + id);
   if (k === "edit") { const r = await deckForm("Edit deck", d, false); if (r) { Store.save("decks", { ...d, name: r.name, format: r.format, folder_id: r.folder_id }); redraw(); } }
   else if (k === "share") { const t = deckText(d, false); if (navigator.share) navigator.share({ title: d.name, text: t }).catch(() => {}); else { navigator.clipboard?.writeText(t); toast("Deck list copied."); } }
   else if (k === "export") { const v = await pick("Export", [["mox", "Copy list (Moxfield / ManaBox)"], ["arena", "Copy list (Arena)"], ["file", "Download .txt"]], ""); if (v === "file") download(`${d.name}.txt`, deckText(d, false), "text/plain"); else if (v) { navigator.clipboard?.writeText(deckText(d, v === "arena")); toast("Copied."); } }
@@ -261,6 +262,7 @@ function deckInfoTab(d, cs) {
   const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
   return `<div style="margin-top:12px">
     <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div></div>
+    ${(r => r ? `<div class="card-s" onclick="go('games')" style="cursor:pointer"><div class="row"><div class="grow"><div class="t" style="margin:0">Record</div><div class="muted small">from the life counter</div></div><b style="font-size:22px">${r.w}–${r.g - r.w}</b><span class="muted" style="margin-left:10px">${pct(r)}</span></div></div>` : "")(deckRecord(d.id))}
     ${isCmd ? `<div class="card-s"><div class="t">Bracket <small>(estimate)</small></div><div style="text-align:center;font-size:24px;font-weight:600;margin-bottom:10px">${bracket[0]} <span class="muted" style="font-weight:400">${bracket[1]}</span></div>
       <div class="otext" style="font-size:15.5px">This is just a <b>minimum</b>, from the Game Changers count (${gc.length}). Combos, mass land denial and extra turns raise it too, so decide on your deck's intent.${gc.length ? `<br><br><span class="warn">${gc.map(c => esc(c.name)).join(", ")}</span>` : ""}</div></div>` : ""}
     <div class="card-s"><div class="t">Total value <small>(${counted.reduce((t, c) => t + c.qty, 0)} cards)</small></div>

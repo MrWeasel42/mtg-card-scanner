@@ -9,7 +9,7 @@
   const [v, a] = location.hash.slice(1).split("/");
   route = { v: Sync.user ? (v && V[v] ? v : "home") : "login", arg: a ? decodeURIComponent(a) : null };
   draw();
-  if (Sync.user) Sync.run().finally?.(() => setTimeout(refreshPrices, 2000));
+  if (Sync.user) Sync.run().finally?.(() => setTimeout(() => { refreshPrices(); snapValue(); }, 2000));
   else setTimeout(() => Sync.user && refreshPrices(), 5000);
   if (LF.open && route.v === "life") lifeDraw();
 })();

@@ -82,10 +82,14 @@ class AppActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { send("back", "{}") }
         })
-        if (savedInstanceState == null) web.loadUrl("https://appassets.androidplatform.net/assets/app/index.html")
+        if (savedInstanceState == null) web.loadUrl("https://appassets.androidplatform.net/assets/app/index.html" + linkHash(intent))
         else web.restoreState(savedInstanceState)
         bridge.startup()
     }
+
+    /** A label QR (https://schmidt-tcg.vercel.app/#folder/<id>) opened with the app: go to that place. */
+    private fun linkHash(i: Intent?): String { val f = i?.data?.fragment ?: return ""; return if (Regex("^[a-z]+(/[A-Za-z0-9%_-]+)?$").matches(f)) "#$f" else "" }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); val h = linkHash(intent); if (h.isNotEmpty()) web.evaluateJavascript("location.hash=${JSONObject.quote(h)}", null) }
 
     @Volatile var cssInsets = "{\"top\":24,\"bottom\":16,\"left\":0,\"right\":0}"
     fun pushInsets() { send("insets", cssInsets) }

@@ -8,7 +8,7 @@
 const CONFIG = {
   url: "https://unfevuftxztcaaiwlimq.supabase.co",
   key: "sb_publishable_WT9YAReH6kzkFFRUsQz4Gw_LZmgqo2e",
-  tables: ["folders", "items", "decks", "deck_cards"],
+  tables: ["folders", "items", "decks", "deck_cards", "logs"],
 };
 const PHONE = !!window.NativeBridge;          // the Android app injects NativeBridge; the web app has none
 const $ = s => document.querySelector(s);
@@ -21,11 +21,11 @@ function toast(t, ms = 2600) { const el = $("#toast"); el.textContent = t; el.hi
 
 // ------------------------------------------------------------------------------------------------ local store
 const Store = {
-  db: null, data: { folders: new Map(), items: new Map(), decks: new Map(), deck_cards: new Map() }, meta: {},
+  db: null, data: { folders: new Map(), items: new Map(), decks: new Map(), deck_cards: new Map(), logs: new Map() }, meta: {},
   async open() {
     this.db = await new Promise((ok, bad) => {
-      const r = indexedDB.open("schmidt-tcg", 1);
-      r.onupgradeneeded = () => { for (const t of [...CONFIG.tables, "meta", "cache"]) r.result.createObjectStore(t); };
+      const r = indexedDB.open("schmidt-tcg", 2);
+      r.onupgradeneeded = () => { for (const t of [...CONFIG.tables, "meta", "cache"]) if (!r.result.objectStoreNames.contains(t)) r.result.createObjectStore(t); };
       r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error);
     });
     for (const t of CONFIG.tables) {

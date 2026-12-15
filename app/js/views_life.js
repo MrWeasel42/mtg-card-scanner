@@ -5,7 +5,7 @@
 
 const LF_COLORS = ["#c0392b", "#2471a3", "#1e8449", "#7d3c98", "#b9770e", "#148f77"];
 const LF_KEYS = [["poison", "Poison", "ms ms-p"], ["energy", "Energy", "ms ms-e"], ["exp", "Experience", "ms ms-x"], ["treasure", "Treasure", "ms ms-artifact"], ["tax", "Commander tax", "ms ms-commander"]];
-const lfNew = (n, start, old = []) => Array.from({ length: n }, (_, i) => ({ name: old[i]?.name || `Player ${i + 1}`, color: old[i]?.color || LF_COLORS[i], art: old[i]?.art || "", art2: old[i]?.art2 || "", partner: !!old[i]?.partner,
+const lfNew = (n, start, old = []) => Array.from({ length: n }, (_, i) => ({ name: old[i]?.name || `Player ${i + 1}`, color: old[i]?.color || LF_COLORS[i], art: old[i]?.art || "", art2: old[i]?.art2 || "", partner: !!old[i]?.partner, deck_id: old[i]?.deck_id || null, deck_name: old[i]?.deck_name || "",
   life: start, poison: 0, energy: 0, exp: 0, treasure: 0, tax: 0, cmd: {} }));
 let LF = (() => { try { const x = JSON.parse(localStorage.getItem("life") || "null"); if (x?.players) return x; } catch { /* fresh */ } return null; })()
   || { n: 4, start: 40, players: lfNew(4, 40), open: false, random: false, turn: { on: 0, num: 1, gameStart: 0, turnStart: 0 }, monarch: null, initiative: null, day: null, history: [] };
@@ -30,11 +30,13 @@ V.life = () => {
       <div class="togrow" style="font-weight:500"><span>Random seating and first player</span>${sw(LF.random, "LF.random=!LF.random;lifeSave();redraw()")}</div></div>
     <div class="hd">Who's playing</div>
     ${ps.map((p, i) => `<div class="binder" style="--c:${p.color};min-height:84px;padding:14px 14px 14px 22px;background:linear-gradient(90deg,#1c1c1cee 55%,#1c1c1c88),url('${esc(p.art)}') center/cover">
-      <div class="grow"><input value="${esc(p.name)}" onchange="LF.players[${i}].name=this.value;lifeSave()" style="background:none;border:0;padding:4px 0;font-size:19px;font-weight:700"><div class="row" style="gap:6px;margin-top:4px">
+      <div class="grow"><input value="${esc(p.name)}" onchange="LF.players[${i}].name=this.value;lifeSave()" style="background:none;border:0;padding:4px 0;font-size:19px;font-weight:700"><div class="row wrap" style="gap:6px;margin-top:4px">
         <button class="btn small tonal" onclick="lfArt(${i})">${icon("star", "s")} Art</button><button class="btn small" onclick="lfColor(${i})"><span style="width:14px;height:14px;border-radius:7px;background:${p.color};display:inline-block"></span> Color</button>
-        <button class="btn small ${p.partner ? "tonal" : ""}" onclick="LF.players[${i}].partner=!LF.players[${i}].partner;lifeSave();redraw()">Partner</button></div></div>
+        <button class="btn small ${p.partner ? "tonal" : ""}" onclick="LF.players[${i}].partner=!LF.players[${i}].partner;lifeSave();redraw()">Partner</button>
+        <button class="btn small ${p.deck_name ? "tonal" : ""}" onclick="lfDeck(${i})" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${icon("decks", "s")} ${esc(p.deck_name || "Deck")}</button></div></div>
       <button class="ib" onclick="lfLoadProfile(${i})" title="Saved players">${icon("history")}</button></div>`).join("")}
-    <div class="row" style="gap:10px;margin:16px 0 90px"><button class="btn primary big grow" onclick="lifeReset();lifeOpen()">Start game</button>${going ? `<button class="btn big grow" onclick="lifeOpen()">Resume</button>` : ""}</div>`;
+    <div class="row" style="gap:10px;margin:16px 0 10px"><button class="btn primary big grow" onclick="lifeReset();lifeOpen()">Start game</button>${going ? `<button class="btn big grow" onclick="lifeOpen()">Resume</button>` : ""}</div>
+    <button class="btn text" style="margin:0 auto 90px;display:block" onclick="go('games')">${icon("chart", "s")} Game history and win rates</button>`;
 };
 V.life.title = () => "Life counter";
 async function lfCustomLife() { const v = parseInt(await ask("Starting life", String(LF.start))); if (v > 0) { LF.start = v; lifeSave(); redraw(); } }
@@ -48,7 +50,7 @@ async function lfArt(i, second = false) {
   LF.players[i][second ? "art2" : "art"] = artCrop(pc.image); if (!second && !LF.players[i].name.match(/^Player \d$/)) {} lifeSave(); saveProfile(LF.players[i]);
   if (LF.open) lifeDraw(); else redraw();
 }
-function saveProfile(p) { if (/^Player \d$/.test(p.name)) return; const all = lfProfiles().filter(x => x.name !== p.name); all.unshift({ name: p.name, color: p.color, art: p.art, art2: p.art2, partner: p.partner }); try { localStorage.setItem("lifeProfiles", JSON.stringify(all.slice(0, 30))); } catch { /* */ } }
+function saveProfile(p) { if (/^Player \d$/.test(p.name)) return; const all = lfProfiles().filter(x => x.name !== p.name); all.unshift({ name: p.name, color: p.color, art: p.art, art2: p.art2, partner: p.partner, deck_id: p.deck_id || null, deck_name: p.deck_name || "" }); try { localStorage.setItem("lifeProfiles", JSON.stringify(all.slice(0, 30))); } catch { /* */ } }
 async function lfLoadProfile(i) {
   const all = lfProfiles(); if (!all.length) return toast("Players you set up (name + art) are saved here for next time.");
   const v = await pick("Saved players", all.map((p, k) => [String(k), esc(p.name), `<span class="thumb" style="width:52px;aspect-ratio:1.37;background:${p.color} url('${esc(p.art)}') center/cover"></span>`]), "");
@@ -131,11 +133,12 @@ function lfPlayer(i) {
 /** The center button: next turn, dice, day/night, history, reset, players. */
 async function lfHub() {
   const k = await menu(`Turn ${LF.turn.num} · ${esc(LF.players[LF.turn.on]?.name || "")}`, [["next", "chev", "Next turn"], ["dice", "dice", "Dice, coin, random player"],
-    ["day", "flash", `Day / night: ${LF.day || "not started"}`], ["hist", "history", "History"], ["reset", "sync", "Restart (same players)"], ["setup", "settings", "Players and settings"], ["close", "close", "Leave the table"]]);
+    ["day", "flash", `Day / night: ${LF.day || "not started"}`], ["win", "star", "Game over: record the winner"], ["hist", "history", "History"], ["reset", "sync", "Restart (same players)"], ["setup", "settings", "Players and settings"], ["close", "close", "Leave the table"]]);
   if (k === "next") { LF.turn.on = (LF.turn.on + 1) % LF.players.length; let guard = 0; while (lfDead(LF.players[LF.turn.on]) && guard++ < 6) LF.turn.on = (LF.turn.on + 1) % LF.players.length; if (LF.turn.on === 0 || LF.random) LF.turn.num++; LF.turn.turnStart = Date.now(); lifeSave(); lifeDraw(); }
   else if (k === "dice") lifeDice();
   else if (k === "day") { LF.day = LF.day === "day" ? "night" : "day"; lifeSave(); toast(LF.day === "day" ? "☀ It's day" : "☾ It's night"); }
   else if (k === "hist") lfHistory();
+  else if (k === "win") lfWinner();
   else if (k === "reset") { if (await confirmBox("Restart the game?", "Same players and art, life back to " + LF.start + ".", "Restart")) { lifeReset(); lifeDraw(); } }
   else if (k === "setup") { $(".life")?.remove(); LF.open = false; lifeSave(); go("life"); }
   else if (k === "close") { $(".life")?.remove(); LF.open = false; lifeSave(); go("home"); }

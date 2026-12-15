@@ -1,0 +1,239 @@
+/* Extras: binder pages, collection value history, wishlist price alerts, QR labels, extras to sell or trade,
+   trade history and game records (life counter decks + win rates). History lives in the synced "logs" table. */
+"use strict";
+
+const APP_URL = "https://schmidt-tcg.vercel.app/";
+const logs = kind => Store.rows("logs").filter(l => l.kind === kind);
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* full */ } };
+
+// ------------------------------------------------------------------------------------------------ value history
+/** Once a day (and whenever it changes): the collection's total value, so the history chart has a point per day. */
+function snapValue() {
+  const coll = Store.rows("items").filter(i => !isWish(i));
+  const cards = coll.reduce((t, i) => t + i.qty, 0); if (!cards) return;
+  const value = Math.round(coll.reduce((t, i) => t + (i.price || 0) * i.qty, 0) * 100) / 100;
+  const day = localDay(), ex = logs("value").find(l => l.day === day);
+  if (ex && Math.abs((ex.data?.value || 0) - value) < 0.01 && ex.data?.cards === cards) return;
+  Store.save("logs", { ...(ex || {}), kind: "value", day, data: { value, cards } });
+}
+function valueSeries() {
+  const m = new Map();
+  for (const l of logs("value").sort((a, b) => (a.updated_at || "").localeCompare(b.updated_at || ""))) m.set(l.day, l.data || {});
+  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, d]) => ({ day, v: d.value || 0, n: d.cards || 0 }));
+}
+let VH = { range: lsGet("vhRange", "3m") };
+function vhRange(r) { VH.range = r; lsSet("vhRange", r); redraw(); }
+function valueChart() {
+  let s = valueSeries();
+  const days = { "1m": 30, "3m": 91, "1y": 365 }[VH.range];
+  if (days) { const cut = localDay(new Date(Date.now() - days * 864e5)); s = s.filter(p => p.day >= cut); }
+  const chips = `<div class="chips" style="margin:0">${[["1m", "1M"], ["3m", "3M"], ["1y", "1Y"], ["all", "All"]].map(([k, l]) => `<button class="chip ${VH.range === k ? "on" : ""}" onclick="vhRange('${k}')">${l}</button>`).join("")}</div>`;
+  if (s.length < 2) return `<div class="card-s"><div class="row"><div class="t grow" style="margin:0">Value history</div></div><div class="muted" style="margin-top:6px">The chart starts today: there's a point every day the app updates prices, so check back tomorrow.</div></div>`;
+  const W = 320, H = 110, P = 4, vs = s.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
+  const x = i => P + (W - 2 * P) * i / (s.length - 1), y = v => H - P - (H - 2 * P) * (v - lo) / span;
+  const line = s.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
+  const ch = s.at(-1).v - s[0].v, pc = s[0].v ? ch / s[0].v * 100 : 0, md = d => new Date(d + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" });
+  return `<div class="card-s"><div class="row" style="align-items:flex-start"><div class="grow"><div class="t" style="margin:0">Value history</div>
+      <div class="${ch >= 0 ? "good" : "bad"}" style="font-weight:600">${ch >= 0 ? "+" : "−"}$${Math.abs(ch).toFixed(2)} (${ch >= 0 ? "+" : "−"}${Math.abs(pc).toFixed(1)}%)</div></div>${chips}</div>
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;margin-top:8px;display:block">
+      <path d="${line}L${x(s.length - 1).toFixed(1)},${H}L${x(0).toFixed(1)},${H}Z" fill="var(--teal)" opacity=".14"/>
+      <path d="${line}" fill="none" stroke="var(--teal)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div class="row muted small" style="margin-top:4px"><span class="grow">${md(s[0].day)} · ${moneyK(s[0].v)}</span><span>high ${moneyK(hi)} · low ${moneyK(lo)}</span><span class="grow" style="text-align:right">${md(s.at(-1).day)} · ${moneyK(s.at(-1).v)}</span></div></div>`;
+}
+
+// ------------------------------------------------------------------------------------------------ price alerts
+const priceAlerts = () => Store.rows("items").filter(i => isWish(i) && i.alert_price != null && i.price != null && i.price <= i.alert_price);
+/** After prices update: tell the user (phone notification, or a toast on the web) about wishlist cards that just hit their target. */
+function checkAlerts() {
+  const hits = priceAlerts(); let seen = {};
+  try { seen = JSON.parse(localStorage.getItem("alertSeen") || "{}"); } catch { /* fresh */ }
+  const fresh = hits.filter(i => seen[i.id] !== i.price), now = {};
+  for (const i of hits) now[i.id] = i.price;
+  lsSet("alertSeen", JSON.stringify(now));
+  if (!fresh.length) return;
+  const title = fresh.length === 1 ? `Price alert: ${fresh[0].name}` : `${fresh.length} wishlist price alerts`;
+  const body = fresh.slice(0, 5).map(i => `${i.name}: ${money(i.price)} (your target ${money(i.alert_price)})`).join("\n") + (fresh.length > 5 ? `\n+${fresh.length - 5} more` : "");
+  if (PHONE && NativeBridge.notify) NativeBridge.notify(title, body); else toast(`🔔 ${title}`, 5000);
+}
+function alertsCard() {
+  const hits = priceAlerts(); if (!hits.length) return "";
+  return `<div class="card-s" onclick="go('folder','${hits[0].folder_id}')" style="cursor:pointer"><div class="row"><div class="t grow" style="margin:0">🔔 Price alerts</div>${icon("chev")}</div>
+    ${hits.slice(0, 4).map(i => `<div class="row" style="padding:5px 0"><div class="grow">${esc(i.name)}</div><b class="good">${money(i.price)}</b><span class="muted small" style="margin-left:6px">≤ ${money(i.alert_price)}</span></div>`).join("")}
+    ${hits.length > 4 ? `<div class="muted small">+${hits.length - 4} more</div>` : ""}</div>`;
+}
+
+// ------------------------------------------------------------------------------------------------ binder pages
+const POCKETS = [["0", "Not a page binder (a box or a list)"], ["4", "2 × 2 (4 pocket)"], ["9", "3 × 3 (9 pocket)"], ["12", "4 × 3 (12 pocket)"], ["16", "4 × 4 (16 pocket)"]];
+const POCKET_COLS = { 4: 2, 9: 3, 12: 4, 16: 4 };
+const pocketLabel = n => (POCKETS.find(p => +p[0] === +(n || 0)) || POCKETS[0])[1];
+async function pickPockets(id) {
+  const f = Store.get("folders", id);
+  const v = await pick("Binder pages", POCKETS, String(f.pockets || 0)); if (v == null) return;
+  Store.save("folders", { ...f, pockets: +v || null });
+  if (+v) IB.mode = "pages"; else if (IB.mode === "pages") IB.mode = "grid";
+  redraw();
+}
+/** The binder as its real pages: every copy takes a pocket, in the binder's sort order. A search or filter lights up the
+    pockets that match instead of hiding the rest, so you can see which page to flip to. */
+function pagesView(key, f, matches) {
+  const save = [IB.q, IB.f, IB.fs]; IB.q = ""; IB.f = IF_DEFAULT(); IB.fs = null;
+  const full = ibRows(key); [IB.q, IB.f, IB.fs] = save;
+  const filtering = matches.length !== full.length || IB.q;
+  const hit = new Set(matches.map(i => i.id));
+  const slots = full.flatMap(i => Array(Math.min(i.qty, 200)).fill(i));
+  const per = f.pockets, cols = POCKET_COLS[per] || 3, pages = Math.max(1, Math.ceil(slots.length / per));
+  if (IB.page == null || IB.page >= pages) IB.page = 0;
+  const found = filtering ? [...new Set(slots.map((s, k) => hit.has(s.id) ? Math.floor(k / per) : -1).filter(p => p >= 0))] : [];
+  if (filtering && found.length && IB.pageJump) { IB.page = found[0] - (found[0] % 2); IB.pageJump = false; }
+  const spread = innerWidth > 720 ? 2 : 1, first = spread === 2 ? IB.page - (IB.page % 2) : IB.page;
+  const page = p => { const xs = slots.slice(p * per, p * per + per);
+    return `<div class="bpage" style="grid-template-columns:repeat(${cols},1fr)">${Array.from({ length: per }, (_, k) => { const i = xs[k];
+      return i ? `<div class="pk f ${filtering ? hit.has(i.id) ? "hit" : "dim" : ""}" style="background-image:url('${cardImg(i.card_id)}')" onclick="editItem('${i.id}')" title="${esc(i.name)}">${i.finish !== "nonfoil" ? `<span class="fl">${i.finish === "etched" ? "E" : "F"}</span>` : ""}</div>` : `<div class="pk"></div>`; }).join("")}
+      <div class="pno">Page ${p + 1}</div></div>`; };
+  const shown = [first, first + 1].slice(0, spread).filter(p => p < pages);
+  return `${filtering ? `<div class="chips" style="margin:4px 0 8px">${found.length ? `<span class="muted small" style="align-self:center">Found on page${found.length > 1 ? "s" : ""}:</span>${found.slice(0, 30).map(p => `<button class="chip ${shown.includes(p) ? "on" : ""}" onclick="IB.page=${p};redraw()">${p + 1}</button>`).join("")}` : `<span class="muted">No pockets match.</span>`}</div>` : ""}
+    <div class="pnav"><button class="ib" ${first <= 0 ? "disabled" : ""} onclick="IB.page=Math.max(0,${first}-${spread});redraw()">${icon("back")}</button>
+      <input type="range" min="0" max="${pages - 1}" value="${IB.page}" style="flex:1;max-width:340px" oninput="IB.page=+this.value;redraw()"><span class="muted" style="min-width:92px;text-align:center">${shown.map(p => p + 1).join("–")} of ${pages}</span>
+      <button class="ib" style="transform:scaleX(-1)" ${first + spread >= pages ? "disabled" : ""} onclick="IB.page=${first}+${spread};redraw()">${icon("back")}</button></div>
+    <div class="bpages">${shown.map(page).join("")}</div>
+    <div class="muted small" style="text-align:center;margin-top:8px">${pocketLabel(per)} · ${slots.length.toLocaleString()} cards on ${pages} pages · sorted by ${esc((IB_SORTS.find(s => s[0] === IB.sort) || ["", "price"])[1].toLowerCase())} (change it with the sort button)</div>`;
+}
+
+// ------------------------------------------------------------------------------------------------ QR labels
+const LB = { size: lsGet("labelSize", "large") };
+function qrSvg(text) { const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+function labelFor(kind, id) {
+  if (kind === "deck") { const d = Store.get("decks", id); if (!d) return null; const n = deckCards(id).filter(c => c.board !== "maybe").reduce((t, c) => t + c.qty, 0);
+    return { url: `${APP_URL}#deck/${id}`, name: d.name, sub: `${fmtLabel(d.format)} deck · ${n} cards` }; }
+  const f = Store.get("folders", id); if (!f) return null; const s = folderStats()[id] || { n: 0 };
+  return { url: `${APP_URL}#folder/${id}`, name: f.name, sub: `${KIND_LABEL[f.kind] || "Binder"}${f.pockets ? " · " + POCKET_COLS[f.pockets] + "×" + f.pockets / POCKET_COLS[f.pockets] : ""} · ${s.n.toLocaleString()} cards` };
+}
+V.label = arg => {
+  const [kind, id] = (arg || "all").split(":");
+  const list = kind === "all" ? folders().filter(f => ["binder", "box", "trade", "deckbox"].includes(f.kind)).map(f => labelFor("folder", f.id)) : [labelFor(kind, id)];
+  const ls = list.filter(Boolean);
+  return `<div class="noprint"><div class="card-s"><div class="t" style="margin:0 0 8px">Label size</div><div class="chips">${[["small", "Small · 2 × 1 in (51 × 25 mm)"], ["large", "Large · 3 × 2 in (76 × 51 mm)"]].map(([k, l]) => `<button class="chip ${LB.size === k ? "on" : ""}" onclick="LB.size='${k}';lsSet('labelSize','${k}');redraw()">${l}</button>`).join("")}</div>
+      <p class="muted small" style="margin:10px 0 0">Scan a label with any phone camera to open that ${kind === "deck" ? "deck" : "box or binder"} in the app (on Android, set Schmidt TCG to open schmidt-tcg.vercel.app links in Settings → Apps → Open by default and it opens in the app).</p>
+      ${PHONE ? `<p class="warn small">Printing works from the web app on your PC: open schmidt-tcg.vercel.app and use the same menu.</p>` : `<div class="row" style="margin-top:12px"><button class="btn primary" onclick="print()">${icon("download")} Print</button></div>`}</div></div>
+    <div class="labels ${LB.size}">${ls.map(l => `<div class="label"><div class="qr">${qrSvg(l.url)}</div><div class="lt"><div class="ln">${esc(l.name)}</div><div class="ls">${esc(l.sub)}</div><div class="lb">Schmidt TCG</div></div></div>`).join("") || `<div class="empty">Nothing to label yet.</div>`}</div>`;
+};
+V.label.title = arg => (arg || "all").startsWith("all") ? "Labels" : "Label";
+
+// ------------------------------------------------------------------------------------------------ extras to sell / trade
+let EX = (() => { try { return { keep: 1, min: 0.5, hold: true, sell: "pricey", ...JSON.parse(localStorage.getItem("extras") || "{}") }; } catch { return { keep: 1, min: 0.5, hold: true, sell: "pricey" }; } })();
+const exSave = () => { lsSet("extras", JSON.stringify(EX)); redraw(); };
+/** Copies beyond what you keep: EX.keep of each card (more if your unbuilt decks need more), never basics, never cards in
+    deck boxes or lists. EX.sell picks which printings go: the priciest copies (keep the cheap one) or the cheapest. */
+function extrasRows() {
+  const boxes = new Set(folders().filter(f => ["deckbox", "list", "wishlist"].includes(f.kind)).map(f => f.id));
+  const need = new Map();
+  if (EX.hold) for (const d of Store.rows("decks").filter(d => !d.built)) for (const c of deckCards(d.id)) if (c.board !== "maybe") need.set(c.name, (need.get(c.name) || 0) + c.qty);
+  const by = new Map();
+  for (const i of Store.rows("items")) { if (boxes.has(i.folder_id) || isBasic(i)) continue; (by.get(i.name) || by.set(i.name, []).get(i.name)).push(i); }
+  const out = [];
+  for (const [name, xs] of by) {
+    const total = xs.reduce((t, i) => t + i.qty, 0), keep = Math.max(EX.keep, need.get(name) || 0); let extra = total - keep; if (extra <= 0) continue;
+    xs.sort((a, b) => EX.sell === "pricey" ? (b.price || 0) - (a.price || 0) : (a.price || 0) - (b.price || 0));
+    for (const i of xs) { if (!extra) break; const q = Math.min(extra, i.qty); extra -= q; if ((i.price || 0) >= EX.min) out.push({ i, qty: q }); }
+  }
+  return out.sort((a, b) => (b.i.price || 0) * b.qty - (a.i.price || 0) * a.qty);
+}
+V.extras = () => {
+  const rows = extrasRows(), n = rows.reduce((t, r) => t + r.qty, 0), v = rows.reduce((t, r) => t + (r.i.price || 0) * r.qty, 0);
+  const chips = (key, opts) => `<div class="chips">${opts.map(([val, l]) => `<button class="chip ${EX[key] === val ? "on" : ""}" onclick="EX.${key}=${JSON.stringify(val).replace(/"/g, "'")};exSave()">${l}</button>`).join("")}</div>`;
+  return `<div class="card-s" style="text-align:center"><div class="muted small">Extras worth selling or trading</div><div style="font-size:30px;font-weight:700">${moneyK(v)}</div><div class="muted">${n.toLocaleString()} cards</div></div>
+    <div class="card-s"><div class="flt" style="margin-top:0"><div class="lbl">Keep this many of each card</div>${chips("keep", [[1, "1"], [2, "2"], [4, "4"]])}</div>
+      <div class="flt"><div class="lbl">Only cards worth at least</div>${chips("min", [[0, "Any"], [0.5, "$0.50"], [1, "$1"], [5, "$5"], [20, "$20"]])}</div>
+      <div class="flt"><div class="lbl">Which copy goes</div>${chips("sell", [["pricey", "Priciest (keep the cheap one)"], ["cheap", "Cheapest (keep the best one)"]])}</div>
+      <div class="togrow" style="margin:6px 0 0"><span>Hold back cards my unbuilt decks need<br><small>Cards in deck boxes, lists and basics never count</small></span>${sw(EX.hold, "EX.hold=!EX.hold;exSave()")}</div></div>
+    ${rows.length ? `<div class="list">${rows.slice(0, 400).map(r => `<div class="li" onclick="editItem('${r.i.id}')"><div class="thumb" style="background-image:url('${cardImg(r.i.card_id)}')"></div><div class="grow"><div class="t1">${esc(r.i.name)}</div>
+        <div class="t2">${setIcon(r.i.set_code)} ${esc((r.i.set_code || "").toUpperCase())} #${esc(r.i.number)}${r.i.finish !== "nonfoil" ? ` · <span class="warn">${esc(r.i.finish)}</span>` : ""} · ${esc(folderName(r.i.folder_id) || "Not in a binder")}</div></div>
+        <div class="end"><span class="qty" style="background:var(--s3)">${r.qty}</span><div class="price">${money(r.i.price)}</div></div></div>`).join("")}</div>${rows.length > 400 ? `<div class="muted small" style="text-align:center;margin:10px">Showing the top 400 of ${rows.length}.</div>` : ""}`
+    : `<div class="empty">${icon("swap")}No extras with these settings.</div>`}
+    <div style="height:90px"></div><div class="fabs"><button class="fab wide" onclick="extrasMenu()">${icon("more")} Do something</button></div>`;
+};
+V.extras.title = () => "Extras to sell or trade";
+async function extrasMenu() {
+  const rows = extrasRows(); if (!rows.length) return toast("No extras with these settings.");
+  const k = await menu("", [["move", "swap", "Move them to a trade binder"], ["tcg", "cart", "Copy TCGplayer Mass Entry list"], ["csv", "download", "Export CSV (ManaBox format)"]]);
+  if (k === "tcg") { navigator.clipboard?.writeText(rows.map(r => `${r.qty} ${r.i.name.split(" // ")[0]} [${(r.i.set_code || "").toUpperCase()}]`).join("\n")); toast("Copied: paste it at tcgplayer.com/massentry"); }
+  else if (k === "csv") exportRows(rows.map(r => ({ ...r.i, qty: r.qty })), "Extras");
+  else if (k === "move") {
+    const tb = folders("trade"), v = await pick("Move to", [...tb.map(f => [f.id, esc(f.name), icon("swap")]), ["_new", "New trade binder", icon("add")]], ""); if (!v) return;
+    const to = v === "_new" ? Store.save("folders", { name: "Trade binder", kind: "trade" }).id : v;
+    const n = rows.reduce((t, r) => t + r.qty, 0);
+    if (!await confirmBox(`Move ${n} cards?`, `They go to ${esc(folderName(to))}. You can move them back from there any time.`, "Move")) return;
+    for (const r of rows) { const cur = Store.get("items", r.i.id); if (cur) moveQty(cur, Math.min(r.qty, cur.qty), to); }
+    toast(`Moved ${n} cards.`); go("folder", to);
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ trade history
+function tradeRecord() {
+  const side = s => TR.sides[s].map(x => ({ card_id: x.c.id, name: x.c.name, set: x.c.setCode, number: x.c.number, finish: x.finish, qty: x.qty, price: trPrice(x) }));
+  Store.save("logs", { kind: "trade", day: localDay(), data: { at: nowIso(), names: [...TR.names], give: side(0), get: side(1), cash: [+TR.cash[0] || 0, +TR.cash[1] || 0], src: TR.src, give_total: trSide(0), get_total: trSide(1) } });
+}
+V.trades = () => {
+  const ts = logs("trade").sort((a, b) => (b.data?.at || "").localeCompare(a.data?.at || ""));
+  const cur = t => t.data.src === "cm" ? "€" : "$", m = (t, v) => `${cur(t)}${(v || 0).toFixed(2)}`;
+  const net = ts.reduce((s, t) => s + ((t.data.src === "cm") ? 0 : (t.data.get_total || 0) - (t.data.give_total || 0)), 0);
+  return ts.length ? `<div class="card-s" style="text-align:center"><div class="muted small">${ts.length} trade${ts.length === 1 ? "" : "s"} · net (USD trades)</div><div style="font-size:26px;font-weight:700" class="${net >= 0 ? "good" : "bad"}">${net >= 0 ? "+" : "−"}$${Math.abs(net).toFixed(2)}</div></div>
+    <div class="list">${ts.map(t => { const d = t.data, diff = (d.get_total || 0) - (d.give_total || 0);
+      return `<div class="li" onclick="tradeShow('${t.id}')"><div class="grow"><div class="t1">${esc([d.give, d.get].map(xs => xs.length ? xs.slice(0, 2).map(x => x.name).join(", ") + (xs.length > 2 ? ` +${xs.length - 2}` : "") : "cash").join(" ⇄ "))}</div><div class="t2">${new Date(d.at).toLocaleDateString()} · gave ${d.give.reduce((s, x) => s + x.qty, 0)} (${m(t, d.give_total)}) · got ${d.get.reduce((s, x) => s + x.qty, 0)} (${m(t, d.get_total)})</div></div>
+        <div class="end ${diff >= 0 ? "good" : "bad"}">${diff >= 0 ? "+" : "−"}${cur(t)}${Math.abs(diff).toFixed(2)}</div></div>`; }).join("")}</div>`
+    : `<div class="empty">${icon("history")}No trades yet. Finished trades are saved here when you tap "Do the trade".</div>`;
+};
+V.trades.title = () => "Trade history";
+function tradeShow(id) {
+  const t = Store.get("logs", id); if (!t) return; const d = t.data, cur = d.src === "cm" ? "€" : "$";
+  const side = (xs, cash) => xs.map(x => `<div class="row" style="padding:4px 0"><div class="grow">${x.qty}× ${esc(x.name)} <span class="muted small">${esc(x.set || "")}${x.finish !== "nonfoil" ? " · foil" : ""}</span></div><div>${x.price == null ? "–" : cur + (x.price * x.qty).toFixed(2)}</div></div>`).join("") + (cash ? `<div class="row"><div class="grow">Cash</div><div>${cur}${cash.toFixed(2)}</div></div>` : "");
+  sheet(`<div class="shead" style="margin:-14px -18px 10px">${new Date(d.at).toLocaleString()}</div>
+    <div class="hd">${esc(d.names?.[0] || "You")} gave · ${cur}${(d.give_total || 0).toFixed(2)}</div>${side(d.give, d.cash?.[0])}
+    <div class="hd">${esc(d.names?.[1] || "They")} gave · ${cur}${(d.get_total || 0).toFixed(2)}</div>${side(d.get, d.cash?.[1])}
+    <div class="row" style="margin-top:16px"><button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn primary" data-a="x">Close</button></div>`,
+  async e => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "x") closeSheet(); if (a === "del" && await confirmBox("Delete this trade from the history?", "Your collection isn't changed.", "Delete")) { Store.remove("logs", id); closeSheet(); redraw(); } });
+}
+
+// ------------------------------------------------------------------------------------------------ games: decks per player, winners, win rates
+async function lfDeck(i) {
+  const ds = Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name));
+  const v = await pick("Deck", [["_none", "No deck"], ["_other", "Someone else's deck (type a name)", icon("edit")], ...ds.map(d => [d.id, esc(d.name), icon("decks")])], LF.players[i].deck_id || "_none");
+  if (v == null) return;
+  const p = LF.players[i];
+  if (v === "_none") { p.deck_id = null; p.deck_name = ""; }
+  else if (v === "_other") { const n = await ask("Their deck", p.deck_id ? "" : p.deck_name, "e.g. Atraxa superfriends"); if (n == null) return; p.deck_id = null; p.deck_name = n.trim(); }
+  else { p.deck_id = v; p.deck_name = Store.get("decks", v)?.name || ""; }
+  lifeSave(); saveProfile(p); redraw();
+}
+async function lfWinner() {
+  const alive = LF.players.map((p, i) => i).filter(i => !lfDead(LF.players[i]));
+  const v = await pick("Who won?", [...LF.players.map((p, i) => [String(i), `${esc(p.name)}${p.deck_name ? ` <span class="muted">· ${esc(p.deck_name)}</span>` : ""}`, `<span style="width:14px;height:14px;border-radius:7px;background:${p.color};display:inline-block"></span>`]), ["draw", "Draw / nobody"]], alive.length === 1 ? String(alive[0]) : "");
+  if (v == null) return;
+  Store.save("logs", { kind: "game", day: localDay(), data: { at: nowIso(), start: LF.turn?.gameStart ? new Date(LF.turn.gameStart).toISOString() : null, turns: LF.turn?.num || 0, start_life: LF.start,
+    winner: v === "draw" ? null : +v, players: LF.players.map(p => ({ name: p.name, deck_id: p.deck_id || null, deck_name: p.deck_name || "", color: p.color, life: p.life })) } });
+  toast(v === "draw" ? "Saved as a draw." : `🏆 ${LF.players[+v].name} wins! Saved.`);
+  if (await confirmBox("Play again?", "Same players and decks, life back to " + LF.start + ".", "New game")) { lifeReset(); lifeDraw(); }
+}
+function gameStats() {
+  const gs = logs("game"), byP = new Map(), byD = new Map();
+  for (const g of gs) g.data.players.forEach((p, i) => {
+    const win = g.data.winner === i ? 1 : 0;
+    const a = byP.get(p.name) || byP.set(p.name, { g: 0, w: 0 }).get(p.name); a.g++; a.w += win;
+    const dk = p.deck_id || (p.deck_name ? "name:" + p.deck_name : null); if (!dk) return;
+    const b = byD.get(dk) || byD.set(dk, { g: 0, w: 0, name: p.deck_id ? Store.get("decks", p.deck_id)?.name || p.deck_name : p.deck_name, mine: !!p.deck_id }).get(dk); b.g++; b.w += win;
+  });
+  return { gs, byP, byD };
+}
+function deckRecord(id) { const s = gameStats().byD.get(id); return s ? s : null; }
+const pct = s => s.g ? Math.round(s.w / s.g * 100) + "%" : "–";
+V.games = () => {
+  const { gs, byP, byD } = gameStats();
+  if (!gs.length) return `<div class="empty">${icon("heart")}No games yet. In the life counter, open the middle menu and tap "Game over: record the winner".</div>`;
+  const table = (m, label) => `<div class="card-s"><div class="t">${label}</div>${[...m.entries()].sort((a, b) => b[1].w / b[1].g - a[1].w / a[1].g || b[1].g - a[1].g).map(([k, s]) => `<div class="row" style="padding:6px 0;border-bottom:1px solid #2a2a2a"><div class="grow">${esc(s.name || k)}${s.mine ? ` <span class="muted small">· yours</span>` : ""}</div><span class="muted" style="margin-right:12px">${s.w}–${s.g - s.w}</span><b style="min-width:44px;text-align:right">${pct(s)}</b></div>`).join("")}</div>`;
+  return `${table(byP, "Players")}${byD.size ? table(byD, "Decks") : ""}
+    <div class="hd">Recent games</div><div class="list">${gs.sort((a, b) => (b.data.at || "").localeCompare(a.data.at || "")).slice(0, 60).map(g => { const w = g.data.players[g.data.winner];
+      return `<div class="li" onclick="gameMenu('${g.id}')"><div class="grow"><div class="t1">${w ? `🏆 ${esc(w.name)}${w.deck_name ? ` <span class="muted">· ${esc(w.deck_name)}</span>` : ""}` : "Draw"}</div><div class="t2">${new Date(g.data.at).toLocaleDateString()} · ${g.data.players.length} players · ${g.data.turns} turns · ${g.data.players.map(p => esc(p.name)).join(", ")}</div></div></div>`; }).join("")}</div><div style="height:30px"></div>`;
+};
+V.games.title = () => "Games and win rates";
+async function gameMenu(id) { if (await confirmBox("Delete this game?", "It comes out of the win rates.", "Delete")) { Store.remove("logs", id); redraw(); } }

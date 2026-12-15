@@ -222,7 +222,7 @@ V.trade = () => {
     <div style="height:20px"></div></div>`;
 };
 V.trade.title = () => `Trade<span class="sub">${TR.src === "cm" ? "Cardmarket prices" : "TCGplayer prices"}</span>`;
-V.trade.actions = () => `<button class="ib" onclick="tradeNames()">${icon("edit")}</button>`;
+V.trade.actions = () => `<button class="ib" onclick="go('trades')" title="Trade history">${icon("history")}</button><button class="ib" onclick="tradeNames()">${icon("edit")}</button>`;
 async function tradeSource() {
   const v = await pick("Price source", TR_SRC.map(([k, l]) => [k, l]), TR.src); if (!v) return;
   TR.src = v; tradeSave(); redraw(); if (v === "cm") tradeFillEur();
@@ -271,8 +271,9 @@ async function tradeNames() {
 async function tradeClear() { if (await confirmBox("Clear this trade?", "Both sides and the cash are cleared.", "Clear")) { TR.sides = [[], []]; TR.cash = [0, 0]; tradeSave(); redraw(); } }
 async function tradeDone() {
   if (!TR.sides[0].length && !TR.sides[1].length) return toast("Add some cards first.");
-  const v = await pick("Do the trade", [["update", "Update my collection (remove what I give, add what I get)"], ["clear", "Just clear the trade"]], "");
+  const v = await pick("Do the trade", [["update", "Update my collection (remove what I give, add what I get)"], ["log", "Save it to the history, don't change my collection"], ["clear", "Just clear the trade"]], "");
   if (!v) return;
+  if (v !== "clear") tradeRecord();
   if (v === "update") {
     for (const x of TR.sides[0]) { let left = x.qty; for (const i of Store.rows("items").filter(i => i.card_id === x.c.id && !isWish(i)).concat(Store.rows("items").filter(i => i.card_id !== x.c.id && i.name === x.c.name && !isWish(i)))) { if (!left) break; const take = Math.min(left, i.qty); left -= take; i.qty - take ? Store.save("items", { ...i, qty: i.qty - take }) : Store.remove("items", i.id); } }
     for (const x of TR.sides[1]) addCopies(x.c, { qty: x.qty, finish: x.finish, tags: ["traded"] });
