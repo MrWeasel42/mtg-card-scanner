@@ -326,14 +326,14 @@ function download(name, text, type = "text/csv") {
 const csvCell = x => { const s = String(x ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const toCsv = rows => rows.map(r => r.map(csvCell).join(",")).join("\n");
 function parseCsv(text) {
-  const rows = []; let row = [], cell = "", q = false;
+  const rows = []; let row = [], cell = "", q = false, line = 1, start = 1;     // row.line = the file line it started on
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
-    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else { if (ch === "\n") line++; cell += ch; } }
     else if (ch === '"') q = true; else if (ch === ",") { row.push(cell); cell = ""; }
-    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); row.line = start; rows.push(row); row = []; cell = ""; start = ++line; }
     else cell += ch;
   }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
+  if (cell || row.length) { row.push(cell); row.line = start; rows.push(row); }
   return rows.filter(r => r.some(x => x.trim()));
 }

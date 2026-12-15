@@ -394,24 +394,33 @@ V.import = () => `<div class="panel"><h2 style="margin-top:0">Import</h2><p clas
   <div class="panel"><h2 style="margin-top:0">Decks</h2><p class="muted small">Paste a deck list on the Decks page (＋ New deck → Paste a list): Moxfield, ManaBox, Arena and plain "4 Card Name" lists all work.</p></div>`;
 V.import.after = () => { $("#im_file").onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => importCsv(t, $("#im_f").value || null)); }; };
 async function importCsv(text, defaultFolder) {
-  const msg = $("#im_msg"); const rows = parseCsv(text); if (rows.length < 2) return msg.textContent = "That file has no cards.";
+  const msg = $("#im_msg"); const rows = parseCsv(text); if (rows.length < 2) { msg.textContent = ""; return importReport({ added: 0, cards: 0, skipped: [], fatal: "That file has no cards in it." }); }
   const h = rows[0].map(x => x.trim().toLowerCase());
   const col = (...names) => { for (const n of names) { const i = h.indexOf(n); if (i >= 0) return i; } return -1; };
   const iName = col("name", "card name", "card"), iSet = col("set code", "edition code", "set", "edition"), iNum = col("collector number", "card number", "number", "collector_number");
   const iQty = col("quantity", "count", "qty"), iId = col("scryfall id", "scryfall_id", "scryfallid"), iFoil = col("foil", "finish", "printing"), iCond = col("condition"), iLang = col("language", "lang");
   const iBinder = col("binder name", "binder"), iBType = col("binder type"), iPP = col("purchase price");
-  if (iName < 0 && iId < 0) return msg.textContent = "Couldn't find a Name or Scryfall ID column.";
+  if (iName < 0 && iId < 0) { msg.textContent = ""; return importReport({ added: 0, cards: 0, skipped: [], fatal: `Couldn't find a "Name" or "Scryfall ID" column in the first row, so nothing was imported. The first row has: ${rows[0].slice(0, 8).join(", ")}` }); }
   msg.innerHTML = `<span class="spinner"></span> Reading ${rows.length - 1} lines…`;
   const ids = rows.slice(1).map(r => iId >= 0 ? r[iId] : null).filter(Boolean);
   msg.innerHTML = `<span class="spinner"></span> Looking up ${ids.length} cards (big files take a minute)…`;
-  const byId = await Cards.getMany(ids);
+  let byId;
+  try { byId = await Cards.getMany(ids); }
+  catch (e) { msg.textContent = ""; return importReport({ added: 0, cards: 0, skipped: [], fatal: "Couldn't reach Scryfall to look up the cards. Check your internet connection and try again. Nothing was imported." }); }
   const binders = new Map(folders().map(f => [f.name.toLowerCase(), f.id]));
-  let added = 0, missed = [];
-  for (const r of rows.slice(1)) {
+  let added = 0, cards = 0; const skipped = [];
+  const skip = (n, r, reason) => skipped.push({ line: r.line || n + 2, name: (iName >= 0 && r[iName]) || (iId >= 0 && r[iId]) || "(blank name)", reason, row: r });
+  for (const [n, r] of rows.slice(1).entries()) {
+    if (r.every(x => !String(x ?? "").trim())) continue;                                   // empty line at the end of a file
+    const nm = iName >= 0 ? (r[iName] || "").trim() : "";
+    if (/^(back of (a )?magic card|magic card back|card back)$/i.test(nm)) { skip(n, r, "Card back, not a card"); continue; }
+    if (!nm && !(iId >= 0 && r[iId])) { skip(n, r, "No card name or Scryfall ID"); continue; }
+    const qv = iQty >= 0 ? String(r[iQty] ?? "").trim() : "";
+    if (qv && !(parseInt(qv) > 0)) { skip(n, r, `Quantity is "${qv}"`); continue; }
     let c = iId >= 0 ? byId.get(r[iId]) : null;
     if (!c && iSet >= 0 && iNum >= 0 && r[iSet] && r[iNum]) c = await Cards.printingAt(r[iSet], r[iNum]).catch(() => null);
     if (!c && iName >= 0 && r[iName]) c = await Cards.named(r[iName]).catch(() => null);
-    if (!c) { missed.push(r[iName] || r[iId]); continue; }
+    if (!c) { skip(n, r, ["Not found on Scryfall", iId >= 0 && r[iId] ? "by ID" : "", iSet >= 0 && r[iSet] && iNum >= 0 && r[iNum] ? `as ${r[iSet].toUpperCase()} #${r[iNum]}` : "", nm ? "by name" : ""].filter(Boolean).join(", ").replace("Scryfall, ", "Scryfall ")); continue; }
     const fv = (iFoil >= 0 ? r[iFoil] : "").toLowerCase();
     const finish = fv.includes("etched") ? "etched" : (fv === "foil" || fv === "true" || fv === "yes" || fv.includes("foil")) && !fv.includes("non") && fv !== "normal" ? "foil" : "nonfoil";
     const cv = (iCond >= 0 ? r[iCond] : "").toLowerCase().replace(/_/g, " ");
@@ -419,14 +428,33 @@ async function importCsv(text, defaultFolder) {
     let folder_id = defaultFolder;
     const bn = iBinder >= 0 ? r[iBinder].trim() : "";
     if (bn) { if (!binders.has(bn.toLowerCase())) binders.set(bn.toLowerCase(), Store.save("folders", { name: bn, kind: (iBType >= 0 && r[iBType].toLowerCase().includes("wish")) ? "wishlist" : (iBType >= 0 && r[iBType].toLowerCase() === "list") ? "list" : (iBType >= 0 && r[iBType].toLowerCase() === "box") ? "box" : "binder" }).id); folder_id = binders.get(bn.toLowerCase()); }
-    const it = addCopies(c, { qty: Math.max(1, parseInt(iQty >= 0 ? r[iQty] : "1") || 1), finish, condition, folder_id, source: "import" });
+    const q = Math.max(1, parseInt(qv || "1") || 1); cards += q;
+    const it = addCopies(c, { qty: q, finish, condition, folder_id, source: "import" });
     const pp = iPP >= 0 ? parseFloat(r[iPP]) : NaN; if (!isNaN(pp)) Store.save("items", { ...it, purchase_price: pp });
     if (iLang >= 0 && r[iLang] && !/^en/i.test(r[iLang])) Store.save("items", { ...Store.get("items", it.id), lang: r[iLang].slice(0, 3).toLowerCase() });
     added++;
     if (added % 200 === 0) { msg.innerHTML = `<span class="spinner"></span> ${added} of ${rows.length - 1} added…`; await new Promise(ok => setTimeout(ok)); }
   }
   snapValue();
-  msg.innerHTML = `✓ Added ${added} lines.${missed.length ? ` <span class="warn">${missed.length} not found: ${missed.slice(0, 10).map(esc).join(", ")}${missed.length > 10 ? "…" : ""}</span>` : ""}`;
+  msg.innerHTML = `✓ Added ${added.toLocaleString()} lines (${cards.toLocaleString()} cards).${skipped.length ? ` <span class="warn">${skipped.length} skipped.</span>` : ""}`;
+  IMPORT_SKIPPED = { header: rows[0], skipped };
+  importReport({ added, cards, skipped });
+}
+let IMPORT_SKIPPED = null;
+/** The end-of-import dialog: what came in, and every line that didn't with the reason, plus a CSV of just those lines. */
+function importReport({ added, cards, skipped, fatal }) {
+  const ok = !fatal && !skipped.length;
+  sheet(`<div class="shead" style="margin:-14px -18px 12px">${fatal ? "Import failed" : ok ? "Import finished" : "Import finished, with skips"}</div>
+    ${fatal ? `<div class="bad" style="font-size:16px">${esc(fatal)}</div>` : `<div style="font-size:18px;font-weight:600" class="good">✓ ${added.toLocaleString()} line${added === 1 ? "" : "s"} added (${cards.toLocaleString()} cards)</div>`}
+    ${skipped.length ? `<div class="warn" style="margin:12px 0 6px;font-weight:600">${skipped.length} line${skipped.length === 1 ? "" : "s"} couldn't be imported:</div>
+      <div style="max-height:45vh;overflow:auto;border:1px solid #2e2e2e;border-radius:8px">${skipped.slice(0, 300).map(x => `<div class="row" style="padding:7px 10px;border-bottom:1px solid #262626;align-items:flex-start"><span class="muted small" style="min-width:58px">Line ${x.line}</span><div class="grow"><div>${esc(x.name)}</div><div class="muted small">${esc(x.reason)}</div></div></div>`).join("")}
+      ${skipped.length > 300 ? `<div class="muted small" style="padding:8px 10px">+${skipped.length - 300} more in the download</div>` : ""}</div>` : ""}
+    <div class="row" style="margin-top:16px;gap:10px">${skipped.length ? `<button class="btn outline grow" data-a="dl">${icon("download")} Skipped lines (CSV)</button>` : ""}<button class="btn primary grow" data-a="${fatal ? "x" : "go"}">${fatal ? "Close" : "View collection"}</button></div>`,
+  e => { const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
+    if (a === "x") closeSheet();
+    if (a === "go") { closeSheet(); go("collection"); }
+    if (a === "dl" && IMPORT_SKIPPED) { const q = v => /[",\n]/.test(v ?? "") ? `"${String(v).replace(/"/g, '""')}"` : (v ?? "");
+      download("skipped lines.csv", [[...IMPORT_SKIPPED.header, "Reason"], ...IMPORT_SKIPPED.skipped.map(x => [...x.row, x.reason])].map(r => r.map(q).join(",")).join("\n")); } });
 }
 
 // ------------------------------------------------------------------------------------------------ settings
