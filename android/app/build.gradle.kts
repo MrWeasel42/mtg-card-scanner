@@ -13,6 +13,7 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "dev"
+        ndk { abiFilters += listOf("arm64-v8a") }        // phones only (Pixel 10 Pro etc.): about half the download size
     }
 
     // Fixed key so each new APK installs over the last one (sideload only; not a Play Store key).

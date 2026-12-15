@@ -43,6 +43,7 @@ import pricing                # noqa: E402
 import rules                  # noqa: E402
 import sessions               # noqa: E402
 import tokens                 # noqa: E402
+import cloud                  # noqa: E402
 import sorter as sorter_mod   # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -116,6 +117,7 @@ class Machine:
         else:                                  # the same recognition engine as the PC app, on the Pi
             from engine.local import LocalIdentifier
             self.local = LocalIdentifier(data_dir, threads=idc.get("machine_threads"), log=log)
+        self.cloud = cloud.Cloud(self.settings, self.save_settings, log)
         self.tokenreader = tokens.TokenReader(lambda: getattr(self.local, "rec", None), data_dir)
         self.pc_pool = cf.ThreadPoolExecutor(8, thread_name_prefix="pc-identify")
         self.local_pool = cf.ThreadPoolExecutor(2, thread_name_prefix="machine-identify")   # never queues behind the PC
@@ -286,6 +288,9 @@ class Machine:
                             self.hw_status["tower"] = t
                             self.say({"raw": "Raw-card tower fitted.", "single": "Single-sleeved tower fitted.",
                                       "double": "Double-sleeved tower fitted.", None: "No tower on the feeder."}.get(t, "Tower sensors not read."))
+                if self.cloud.linked and time.time() - getattr(self, "_cloud_t", 0) > 600:
+                    self._cloud_t = time.time()
+                    self.cloud.push(self.collection)
                 if self.settings.get("lastValueDay") != dt.date.today().isoformat() and getattr(self.local, "rec", None):
                     self.value_snapshot()
                 if time.time() - last_update_check > 1800:
@@ -385,6 +390,11 @@ class Machine:
             hw.Klipper(self.cfg["moonraker"]).lights(float(self.cfg["camera"]["lights_pwm"]) if on else 0.0)
         except Exception:
             pass
+
+    def cloud_soon(self) -> None:
+        """Push collection changes to the phone/web library in the background (if an account is linked)."""
+        if self.cloud.linked:
+            threading.Thread(target=self.cloud.push, args=(self.collection,), daemon=True).start()
 
     def value_snapshot(self) -> dict:
         """B11: once a day, re-price the collection from the catalog and save its value."""
@@ -750,6 +760,7 @@ class Machine:
         store = (store or self.settings.get("defaultStore") or "").strip()
         location = (location or self.settings.get("defaultLocation") or "").strip()
         r = self.collection.commit_session(s, store, location, tags)
+        self.cloud_soon()
         self.say(f"Added {r['added']} cards to the collection" + (f" ({r['needsReview']} still need review)" if r["needsReview"] else "") + ".")
         return {"ok": True, **r, "collection": self.collection.stats()}
 
@@ -991,6 +1002,21 @@ class Handler(BaseHTTPRequestHandler):
             b = self.body()
             return self.json({"ok": True, **inventory.build_packs(m.collection, b.get("filter") or {}, max(1, min(200, int(b.get("packs") or 1))),
                                                                   b.get("recipe") or {}, b.get("seed"), bool(b.get("spread", True)))})
+        if method == "GET" and a == ["cloud"]:
+            return self.json({"ok": True, **m.cloud.status()})
+        if method == "POST" and a == ["cloud", "signin"]:
+            b = self.body()
+            try:
+                r = m.cloud.sign_in((b.get("email") or "").strip(), b.get("password") or "")
+            except Exception as e:                                             # noqa: BLE001
+                return self.json({"ok": False, "error": f"Sign-in failed: {e}"})
+            m.cloud_soon()
+            return self.json(r)
+        if method == "POST" and a == ["cloud", "signout"]:
+            m.cloud.sign_out()
+            return self.json({"ok": True})
+        if method == "POST" and a == ["cloud", "push"]:
+            return self.json(m.cloud.push(m.collection))
         if method == "GET" and a == ["value-history"]:
             return self.json({"ok": True, **inventory.value_report(m.collection)})
         if method == "POST" and a == ["value-history", "now"]:
@@ -1284,6 +1310,7 @@ class Handler(BaseHTTPRequestHandler):
             if not (f.get("ids") or any(v not in (None, "", []) for v in f.values())) and not b.get("all"):
                 return self.json({"ok": False, "error": "Pick some cards (or a filter) first: this would change everything."})
             n = m.collection.bulk_edit(f, b.get("changes") or {})
+            m.cloud_soon()
             return self.json({"ok": True, "changed": n, "total": m.collection.stats()})
         if method == "GET" and len(a) == 3 and a[:2] == ["collection", "export"]:
             if a[2] not in exports.KEYS:

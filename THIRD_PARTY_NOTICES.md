@@ -54,3 +54,6 @@ tqdm (MPL 2.0 / MIT).
 
 ## qrcode-generator (machine/sorter/ui/vendor/qrcode.js)
 QR Code Generator for JavaScript, Copyright (c) 2009 Kazuhiko Arase. MIT license.
+
+## supabase-js (app/js/vendor/supabase.js)
+Supabase JavaScript client, Copyright (c) 2020 Supabase. MIT license.

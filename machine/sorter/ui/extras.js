@@ -424,6 +424,7 @@ VIEWS.settings = () => {
       <div class="row"><input class="input grow" data-ns="notifyEmail" value="${esc(st.notifyEmail || "")}" placeholder="send to (your email)"><input class="input grow" data-ns="smtpHost" value="${esc(st.smtpHost || "")}" placeholder="SMTP server, e.g. smtp.gmail.com"></div>
       <div class="row" style="margin-top:8px"><input class="input" style="width:120px" data-ns="smtpPort" value="${esc(st.smtpPort || 587)}" inputmode="numeric" placeholder="port"><input class="input grow" data-ns="smtpUser" value="${esc(st.smtpUser || "")}" placeholder="SMTP user name"><input class="input grow" type="password" data-ns="smtpPassword" value="" placeholder="${st.smtpPasswordSet ? "password saved (type to change)" : "SMTP password / app password"}"></div>
       <div class="row" style="margin-top:10px"><div class="grow muted small">Gmail needs an "app password", not your normal one.</div><button class="btn" data-act="notify-test" data-arg="email">Send a test email</button></div></div>
+    <div class="panel"><h3>Account (phone & web app)</h3><div id="cloudbox" class="muted small">Loading…</div></div>
     <div class="panel"><h3>Selling</h3><div class="row"><label class="grow">Asking price = market ×<input class="input" data-ns="sellFactor" inputmode="decimal" value="${esc(st.sellFactor ?? 1)}" data-kbd="num"></label>
       <label class="grow">but never under $<input class="input" data-ns="sellFloor" inputmode="decimal" value="${esc(st.sellFloor ?? 0.25)}" data-kbd="num"></label></div>
       <p class="muted small" style="margin-bottom:0">Used by the "Sell" exports (TCGplayer seller inventory, Card Kingdom sell list, sale list) on the Collection page and in Export.</p></div>
@@ -668,4 +669,24 @@ Object.assign(ACT, {
   "dk-check": async () => { DK.text = $("#dk_text").value; DK.res = await api("deck-check", { text: DK.text }); render(true); },
   "dk-list": n => { DK.lists.includes(n) ? DK.lists.splice(DK.lists.indexOf(n), 1) : DK.lists.push(n); render(true); },
   "dk-trade": async () => { DK.keep = +$("#dk_keep").value || 4; DK.min = +$("#dk_min").value || 0; DK.trade = await api("trade-plan", { keep: DK.keep, minPrice: DK.min, lists: DK.lists }); render(true); },
+});
+
+
+// --------------------------------------------------------------------------------------------- account: sync to the Schmidt TCG apps
+async function cloudBox() {
+  const el = $("#cloudbox"); if (!el) return;
+  const s = await api("cloud");
+  el.innerHTML = s.linked
+    ? `<div>✓ Signed in as <b>${esc(s.email)}</b>. Cards added to the collection here show up in the phone and web apps (each location becomes a Box).</div>
+       <div class="muted small">Last sent: ${s.lastPush ? new Date(s.lastPush).toLocaleString() : "not yet"}${s.error ? ` · <span class="warn">${esc(s.error)}</span>` : ""}</div>
+       <div class="row" style="margin-top:8px"><button class="btn" data-act="cloud-push">↻ Send now</button><button class="btn danger" data-act="cloud-out">Sign out</button></div>`
+    : `<div>Sign in with your Schmidt TCG account (the same one as the phone and web app) to send the collection there.</div>
+       <div class="row" style="margin-top:8px"><input id="cl_e" class="input grow" placeholder="email" data-kbd><input id="cl_p" class="input grow" type="password" placeholder="password" data-kbd><button class="btn primary" data-act="cloud-in">Sign in</button></div>`;
+}
+const _afterSettings = AFTER.settings;
+AFTER.settings = () => { _afterSettings?.(); cloudBox(); };
+Object.assign(ACT, {
+  "cloud-in": async () => { const r = await api("cloud/signin", { email: $("#cl_e").value, password: $("#cl_p").value }); if (r.ok) { toast("Signed in. Sending the collection…"); setTimeout(cloudBox, 3000); } cloudBox(); return r; },
+  "cloud-out": async () => { await api("cloud/signout", {}); cloudBox(); },
+  "cloud-push": async () => { const r = await api("cloud/push", {}); if (r.ok) toast(`Sent ${r.sent} lines.`); cloudBox(); return r; },
 });
