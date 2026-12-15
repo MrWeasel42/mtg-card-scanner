@@ -931,6 +931,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(m.state_json())
 
         # ---- start screen
+        if method == "GET" and a == ["sets"]:
+            rec = getattr(m.local, "rec", None)
+            try:
+                sets = rec.catalog.sets() if rec else []
+            except Exception:                                                  # noqa: BLE001
+                sets = []
+            if not sets:                               # the catalog isn't loaded (or --sim): a few common ones
+                sets = [{"code": c, "name": n, "type": "", "released": "", "cards": 0} for c, n in
+                        [("MH3", "Modern Horizons 3"), ("LCI", "The Lost Caverns of Ixalan"), ("HOB", "The Hobbit"), ("HOC", "The Hobbit Eternal"),
+                         ("LTR", "The Lord of the Rings: Tales of Middle-earth"), ("CLU", "Ravnica: Clue Edition"), ("RVR", "Ravnica Remastered"),
+                         ("RNA", "Ravnica Allegiance"), ("GRN", "Guilds of Ravnica"), ("RTR", "Return to Ravnica"), ("M10", "Magic 2010")]]
+            return self.json({"ok": True, "sets": sets})
         if method == "GET" and a == ["setup-options"]:
             pc = m.pc.setup() if m.pc.online else None
             last = rules.normalize(m.settings.get("lastSetup") or rules.default_setup(m.bins_in_use), m.bins_in_use)

@@ -296,7 +296,7 @@ function startView() {
       <div class="field"><h3>Session name</h3><input id="sname" class="input" value="${esc(ST.name)}" data-kbd></div>
       <div class="field"><h3>Mode</h3><span class="seg full"><button class="${ST.mode === "Catalog" ? "on" : ""}" data-mode="Catalog">📋 Catalog</button><button class="${ST.mode === "Sort" ? "on" : ""}" data-mode="Sort">🗂 Sort only</button><button class="${ST.mode === "Tokens" ? "on" : ""}" data-mode="Tokens">🪙 Tokens</button></span>
         <div class="muted small">${ST.mode === "Catalog" ? "Identify, sort, and save " + ((S?.settings.exportFormats || ["ManaBox", "Moxfield"]).join(" + ")) + " (Settings → Export formats)." : ST.mode === "Tokens" ? "Every token goes to the same bin, in order. Run the stack, flip it over, run pass 2: the two sides are paired by scan order. Nothing is flagged or sent to an unknown bin." : "Sort into bins; no CSVs."}</div></div>
-      <div class="field"><h3>Only these sets (optional): set lock</h3><input id="ssets" class="input" value="${esc(ST.sets)}" data-kbd placeholder="e.g. HOB, HOC   (blank = every set)">
+      <div class="field"><h3>Only these sets (optional): set lock</h3>${setPicker("ssets", ST.sets)}
         <div class="muted small">Opening boosters? Lock to their sets: only those printings are considered, so it can't drift to a reprint. A card from any other set is flagged. Add any bonus sheet the boosters include (e.g. SPG).</div></div>
       <div class="field"><h3>Identifying on</h3><div>${esc(S?.identifier || "")}</div></div>
       <div class="row" style="margin-top:20px"><button class="btn big primary grow" data-act="go">▶ Start</button></div>
@@ -384,7 +384,7 @@ let PH = null;   // {sid, name, queue, done, results}
 function photosView() {
   if (!PH || PH.sid !== viewArg) PH = { sid: viewArg || null, queue: 0, done: 0, results: [], sets: (S?.settings.lastSetLock || []).join(", ").toUpperCase() };
   const head = PH.sid ? "" : `<div class="row" style="margin-bottom:12px"><div class="field grow"><h3>Session name</h3><input id="phname" class="input" placeholder="Photos ${new Date().toLocaleDateString()}"></div>
-      <div class="field grow"><h3>Only these sets (optional)</h3><input id="phsets" class="input" value="${esc(PH.sets)}" placeholder="e.g. HOB, HOC   (blank = every set)"></div></div>`;
+      <div class="field grow"><h3>Only these sets (optional)</h3>${setPicker("phsets", PH.sets)}</div></div>`;
   const res = PH.results.map(r => `<div class="rvrow" data-go="review" data-arg="${PH.sid}"><div class="th" style="background-image:url('/api/sessions/${PH.sid}/photo/${r.n}')"></div>
       <div class="grow"><div style="font-weight:700">${esc(r.name)}</div><div class="muted small">${esc(r.setCode)} #${esc(r.number)} ${r.flagged ? `· <span class="warn">⚑ ${esc(r.flagReason || "flagged")}</span>` : "· ✓ sure"}</div></div>
       <div class="muted">${money(r.price)}</div></div>`).join("");

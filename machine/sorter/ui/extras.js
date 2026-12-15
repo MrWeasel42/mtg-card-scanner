@@ -76,7 +76,7 @@ function editBin(b) {
       + tog(p, "languages", (o.languages || []).map(([v, n]) => [v, n])) + `<p class="muted small">The language of the printing the machine identified (it reads the language marker on the collector line). A Japanese showcase card printed in English packs is an English printing, so it counts as English.</p>`;
     if (k === "Reserved") return `<p class="muted">Cards on the Reserved List. Needs the newer card catalog.</p>`;
     if (k === "Letters") return `<div class="field"><h3>First letters</h3><input id="${id(p, "letters")}" class="input" value="${esc(c.letters)}" data-kbd placeholder="e.g. A-F, Q   (# = numbers)"></div>`;
-    if (k === "Set") return `<div class="field"><h3>Set codes</h3><input id="${id(p, "sets")}" class="input" value="${esc((c.sets || []).join(", "))}" data-kbd placeholder="e.g. MH3, MH2"></div>`;
+    if (k === "Set") return `<div class="field"><h3>Sets</h3>${setPicker(id(p, "sets"), (c.sets || []).join(", "))}</div>`;
     if (k === "List") return `${listPick(p)}<div class="field"><h3>Card list (one name per line; quantities are ignored)</h3><textarea id="${id(p, "deck")}" class="input" rows="6" data-kbd placeholder="Lightning Bolt&#10;Sol Ring">${esc(c.deckList || "")}</textarea></div>
       <div class="row"><button class="btn small" data-savelist="${p}">★ Save this list…</button></div><p class="muted small">Takes any card whose name is on the list, as many copies as come.</p>`;
     if (k === "Deck") return `${listPick(p)}<div class="field"><h3>Deck list (paste from Moxfield, Arena, ManaBox…)</h3><textarea id="${id(p, "deck")}" class="input" rows="8" data-kbd placeholder="4 Lightning Bolt&#10;1 Sol Ring (CMM) 400">${esc(c.deckList || "")}</textarea></div>
@@ -396,4 +396,53 @@ document.addEventListener("change", e => {
 document.addEventListener("input", e => {
   const t = e.target; if (!t.dataset?.ns) return;
   clearTimeout(nsTimer); nsTimer = setTimeout(() => saveNs(t), 900);
+});
+
+
+// --------------------------------------------------------------------------------------------- set picker
+// Type a set's name or code, pick from the list (newest sets first). Picked sets are chips; the codes live in a hidden
+// input (#<id>, comma separated) that the rule editor and the set lock read like before.
+let SETS = null;
+async function loadSets() { if (!SETS) { const r = await api("sets"); SETS = r.sets || []; } return SETS; }
+function setPicker(id, csv) {
+  loadSets();
+  const codes = (csv || "").split(/[ ,;/]+/).filter(Boolean).map(x => x.toUpperCase());
+  return `<div class="setpick" data-for="${id}"><div class="chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">${setChips(codes)}</div>
+    <input class="input" data-setsearch placeholder="Type a set name or code (e.g. ravni, hob)…" autocomplete="off" data-kbd>
+    <div class="setdrop" hidden style="max-height:260px;overflow:auto;background:var(--panel,#1c2128);border:1px solid #333;border-radius:10px;margin-top:4px"></div>
+    <input type="hidden" id="${id}" value="${esc(codes.join(", "))}"></div>`;
+}
+const setName = c => (SETS || []).find(s => s.code === c)?.name || "";
+const setChips = codes => codes.map(c => `<span class="btn small on" data-setdel="${esc(c)}" style="cursor:pointer" title="${esc(setName(c))}">${esc(c)}${setName(c) ? " · " + esc(setName(c)) : ""} ✕</span>`).join("");
+function setCodes(box) { return ($("#" + box.dataset.for).value || "").split(/[ ,;/]+/).filter(Boolean); }
+function setSave(box, codes) {
+  $("#" + box.dataset.for).value = codes.join(", ");
+  box.querySelector(".chips").innerHTML = setChips(codes);
+}
+document.addEventListener("input", async e => {
+  const inp = e.target.closest("[data-setsearch]"); if (!inp) return;
+  const box = inp.closest(".setpick"), drop = box.querySelector(".setdrop"), q = inp.value.trim().toLowerCase();
+  if (!q) { drop.hidden = true; return; }
+  const have = new Set(setCodes(box).map(x => x.toUpperCase()));
+  const hits = (await loadSets()).filter(s => !have.has(s.code) && (s.code.toLowerCase().startsWith(q) || s.name.toLowerCase().includes(q)))
+    .sort((a, b) => (b.code.toLowerCase() === q) - (a.code.toLowerCase() === q) || (b.code.toLowerCase().startsWith(q) - a.code.toLowerCase().startsWith(q))).slice(0, 8);
+  drop.innerHTML = hits.map(s => `<div data-setpick="${esc(s.code)}" style="padding:12px 14px;cursor:pointer;display:flex;gap:10px;align-items:center;border-bottom:1px solid #2a2f36">
+      <b class="grow">${esc(s.name)}</b><span class="muted small">${esc(s.code)}${s.released ? " · " + esc(s.released.slice(0, 4)) : ""}</span></div>`).join("") || `<div class="muted" style="padding:12px">No set matches “${esc(inp.value)}”.</div>`;
+  drop.hidden = false;
+});
+document.addEventListener("click", e => {
+  const pick = e.target.closest("[data-setpick]"), del = e.target.closest("[data-setdel]");
+  if (pick) {
+    const box = pick.closest(".setpick"), codes = setCodes(box);
+    if (!codes.includes(pick.dataset.setpick)) codes.push(pick.dataset.setpick);
+    setSave(box, codes);
+    const inp = box.querySelector("[data-setsearch]"); inp.value = ""; box.querySelector(".setdrop").hidden = true; inp.focus();
+  } else if (del) {
+    const box = del.closest(".setpick"); setSave(box, setCodes(box).filter(x => x !== del.dataset.setdel));
+  } else if (!e.target.closest(".setpick")) document.querySelectorAll(".setdrop").forEach(d => d.hidden = true);
+});
+document.addEventListener("keydown", e => {
+  const inp = e.target.closest?.("[data-setsearch]"); if (!inp || e.key !== "Enter") return;
+  e.preventDefault();
+  const first = inp.closest(".setpick").querySelector("[data-setpick]"); if (first) first.click();
 });

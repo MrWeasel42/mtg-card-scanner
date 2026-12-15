@@ -162,6 +162,14 @@ class CardCatalog:
             for code, size in self._con.execute("SELECT set_code, printed_size FROM set_info WHERE printed_size > 0"):
                 self.set_sizes.setdefault(code.lower(), set()).add(int(size))
 
+    def sets(self) -> list[dict]:
+        """Every set in the catalog, newest first: for the set picker (type a name or a code)."""
+        st = ("set_type" if self._con.execute("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'set_type'").fetchone() else "''")
+        rows = self._con.execute(f"SELECT set_code, MAX(set_name), MAX({st}), MAX(released_at), COUNT(*) FROM cards "
+                                 "WHERE layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem') "
+                                 "GROUP BY set_code ORDER BY MAX(released_at) DESC").fetchall()
+        return [{"code": r[0].upper(), "name": r[1] or r[0].upper(), "type": r[2] or "", "released": (r[3] or "")[:10], "cards": r[4]} for r in rows]
+
     @staticmethod
     def _read(r) -> CardInfo:
         s = lambda v: "" if v is None else str(v)
