@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>/* Phone app: lay the page out a little wider and let the WebView fit it to the screen, so it matches native app density
+   (Settings > Display size). The web app is left alone. */
+window.UI_SCALE = 1;
+if (window.NativeBridge) { var s = 0.85; try { s = parseFloat(localStorage.getItem("uiScale") || "0.85") || 0.85; } catch (e) {}
+  if (s < 0.99) { window.UI_SCALE = s; document.querySelector('meta[name=viewport]').setAttribute("content", "width=" + Math.round(screen.width / s) + ", viewport-fit=cover"); } }
+</script>
 <meta name="theme-color" content="#121212">
 <title>Schmidt TCG</title>
 <link rel="icon" href="icon-192.png">

@@ -435,7 +435,7 @@ async function importCsv(text, defaultFolder) {
     added++;
     if (added % 200 === 0) { msg.innerHTML = `<span class="spinner"></span> ${added} of ${rows.length - 1} added…`; await new Promise(ok => setTimeout(ok)); }
   }
-  snapValue();
+  snapValue(); Sync.run();
   msg.innerHTML = `✓ Added ${added.toLocaleString()} lines (${cards.toLocaleString()} cards).${skipped.length ? ` <span class="warn">${skipped.length} skipped.</span>` : ""}`;
   IMPORT_SKIPPED = { header: rows[0], skipped };
   importReport({ added, cards, skipped });
@@ -465,6 +465,8 @@ V.settings = () => {
       <div class="muted small">Last synced: ${Store.meta.lastSync ? new Date(Store.meta.lastSync).toLocaleString() : "never"}${Sync.error ? ` · <span class="bad">${esc(Sync.error)}</span>` : ""}</div>
       <div class="row" style="margin-top:10px"><button class="btn" onclick="Sync.run()">↻ Sync now</button><button class="btn danger" onclick="signOutNow()">Sign out</button></div>
       <p class="muted small">Your library syncs between this ${PHONE ? "phone" : "browser"}, the web app and the card sorter (sorter: Settings → Account).</p></div>
+    ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Display size</h2><div class="chips">${[["0.78", "Compact"], ["0.85", "Default"], ["0.92", "Large"], ["1", "Extra large"]].map(([v, l]) => `<button class="chip ${Math.abs((window.UI_SCALE || 1) - +v) < 0.01 ? "on" : ""}" onclick="try{localStorage.setItem('uiScale','${v}')}catch(e){};location.reload()">${l}</button>`).join("")}</div>
+      <p class="muted small" style="margin-bottom:0">How big everything looks in the app. Default matches apps like ManaBox.</p></div>` : ""}
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Offline card data</h2>
       <p class="small">${cat.ready ? `✓ On the phone: ${esc(cat.cards || "")} printings, updated ${esc(cat.updated || "")} (${esc(cat.size || "")})` : cat.downloading ? `Downloading… ${esc(cat.progress || "")}` : "Not downloaded yet: search and prices use the internet."}</p>
       <div class="row wrap"><button class="btn primary" onclick="NativeBridge.catalogDownload();toast('Downloading in the background…');setTimeout(redraw,1500)">${cat.ready ? "↻ Update now" : "⇩ Download (about 60 MB)"}</button>

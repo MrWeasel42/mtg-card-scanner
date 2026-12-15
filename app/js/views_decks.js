@@ -172,7 +172,7 @@ async function deckLineMenu(id) {
   else if (k === "own" || k === "wish") { const cd = await Cards.get(c.card_id); if (cd) addSheet(cd, { dest: k === "wish" ? "wishlist" : "collection" }); return; }
   else if (k === "print") {
     const ps = await Cards.printings(c.name);
-    const v = await pick("Choose a printing", ps.map(p => [p.id, `${esc(p.setName || p.setCode)} <span class="muted">#${esc(p.number)} · ${money(Cards.price(p))}</span>`, setIcon(p.setCode)]), c.card_id);
+    const v = await pickPrinting(ps, c.card_id);
     if (v) Store.save("deck_cards", { ...c, card_id: v });
   }
   redraw();

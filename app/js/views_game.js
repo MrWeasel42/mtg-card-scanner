@@ -261,7 +261,7 @@ async function tradeEdit(side, k) {
   else if (v === "move") { TR.sides[side].splice(k, 1); TR.sides[1 - side].push(x); }
   else if (v === "rm") TR.sides[side].splice(k, 1);
   else if (v === "view") return viewCard(x.c, x.finish);
-  else if (v === "print") { const ps = await Cards.printings(x.c.name).catch(() => []); const id = await pick("Choose a printing", ps.map(p => [p.id, `${esc(p.setName || p.setCode)} <span class="muted">#${esc(p.number)} · ${trMoney(trPrice({ c: p, finish: x.finish }))}</span>`, setIcon(p.setCode)]), x.c.id); if (id) { x.c = ps.find(p => p.id === id) || x.c; x.check = false; } }
+  else if (v === "print") { const ps = await Cards.printings(x.c.name).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ c: p, finish: x.finish }))); if (id) { x.c = ps.find(p => p.id === id) || x.c; x.check = false; } }
   tradeSave(); redraw();
 }
 async function tradeNames() {

@@ -227,7 +227,7 @@ function cardMatches(c, q, item = null) {
       if (k === "t" || k === "type") ok = has(c.typeLine, v);
       else if (k === "o" || k === "oracle") ok = v.split("~").every(part => has((c.oracleText || "").replaceAll(c.name, "~"), part) || has(c.oracleText, part));
       else if (k === "m" || k === "mana") { const want = v.toUpperCase().replace(/(\d+|[WUBRGCXS])(?![^{]*\})/g, "{$1}"); ok = (c.manaCost || "").toUpperCase().includes(want) || (c.manaCost || "").toUpperCase().includes(v.toUpperCase()); }
-      else if (k === "s" || k === "set" || k === "e") ok = (c.setCode || "").toLowerCase() === v.toLowerCase();
+      else if (k === "s" || k === "set" || k === "e" || k === "in") ok = (c.setCode || "").toLowerCase() === v.toLowerCase();
       else if (k === "r" || k === "rarity") { const want = RANK[{ c: "common", u: "uncommon", r: "rare", m: "mythic", s: "special", b: "bonus" }[v[0]] || v] ?? 9; ok = cmp(RANK[c.rarity] ?? 9, op, want); }
       else if (num !== undefined && ["mv", "cmc", "pow", "power", "tou", "toughness", "loy", "usd"].includes(k)) ok = cmp(num, op, Number(v));
       else if (["c", "color", "id", "ci", "identity"].includes(k)) {

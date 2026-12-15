@@ -4,9 +4,9 @@
 "use strict";
 
 const LF_COLORS = ["#c0392b", "#2471a3", "#1e8449", "#7d3c98", "#b9770e", "#148f77"];
-const LF_KEYS = [["poison", "Poison", "ms ms-p"], ["energy", "Energy", "ms ms-e"], ["exp", "Experience", "ms ms-x"], ["treasure", "Treasure", "ms ms-artifact"], ["tax", "Commander tax", "ms ms-commander"]];
+const LF_KEYS = [["poison", "Poison", "ms ms-p"], ["energy", "Energy", "ms ms-e"], ["exp", "Experience", "ms ms-x"], ["treasure", "Treasure", "ms ms-artifact"], ["tax", "Commander tax", "ms ms-commander"], ["rad", "Rad", "ms ms-counter-rad"]];
 const lfNew = (n, start, old = []) => Array.from({ length: n }, (_, i) => ({ name: old[i]?.name || `Player ${i + 1}`, color: old[i]?.color || LF_COLORS[i], art: old[i]?.art || "", art2: old[i]?.art2 || "", partner: !!old[i]?.partner, deck_id: old[i]?.deck_id || null, deck_name: old[i]?.deck_name || "",
-  life: start, poison: 0, energy: 0, exp: 0, treasure: 0, tax: 0, cmd: {} }));
+  life: start, poison: 0, energy: 0, exp: 0, treasure: 0, tax: 0, rad: 0, ko: false, cmd: {} }));
 let LF = (() => { try { const x = JSON.parse(localStorage.getItem("life") || "null"); if (x?.players) return x; } catch { /* fresh */ } return null; })()
   || { n: 4, start: 40, players: lfNew(4, 40), open: false, random: false, turn: { on: 0, num: 1, gameStart: 0, turnStart: 0 }, monarch: null, initiative: null, day: null, history: [] };
 const lifeSave = () => { try { localStorage.setItem("life", JSON.stringify(LF)); } catch { /* full */ } };
@@ -14,10 +14,10 @@ const lfProfiles = () => { try { return JSON.parse(localStorage.getItem("lifePro
 function lifeReset(n = LF.n, start = LF.start) {
   let ps = lfNew(n, start, LF.players);
   if (LF.random) for (let i = ps.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ps[i], ps[j]] = [ps[j], ps[i]]; }
-  LF = { ...LF, n, start, players: ps, open: true, turn: { on: LF.random ? Math.floor(Math.random() * n) : 0, num: 1, gameStart: Date.now(), turnStart: Date.now() }, monarch: null, initiative: null, day: null, history: [] };
+  LF = { ...LF, n, start, players: ps, open: true, turn: (f => ({ on: f, first: f, num: 1, gameStart: Date.now(), turnStart: Date.now() }))(LF.random ? Math.floor(Math.random() * n) : 0), monarch: null, initiative: null, day: null, history: [] };
   lifeSave();
 }
-const lfDead = p => p.life <= 0 || p.poison >= 10 || Object.values(p.cmd).some(v => (v[0] || 0) >= 21 || (v[1] || 0) >= 21);
+const lfDead = p => !!p.ko || p.life <= 0 || p.poison >= 10 || Object.values(p.cmd).some(v => (v[0] || 0) >= 21 || (v[1] || 0) >= 21);
 
 // ------------------------------------------------------------------------------------------------ setup
 V.life = () => {
@@ -57,7 +57,7 @@ async function lfLoadProfile(i) {
   if (v != null) { Object.assign(LF.players[i], all[+v]); lifeSave(); redraw(); }
 }
 
-// ------------------------------------------------------------------------------------------------ the table
+// ------------------------------------------------------------------------------------------------ the table (Lifetap-style)
 function lifeOpen() { LF.open = true; if (!LF.turn?.gameStart) LF.turn = { on: 0, num: 1, gameStart: Date.now(), turnStart: Date.now() }; lifeSave(); lifeDraw(); try { screen.orientation?.lock?.("portrait").catch(() => {}); } catch { /* */ } }
 /** Seats: which grid cell each player gets and which way they face (0 = bottom of the phone, 180 = top, 90/-90 = sides). */
 function lfSeats(n) {
@@ -68,29 +68,61 @@ function lfSeats(n) {
   if (n === 5) return { cols: 2, rows: 3, s: [[0, 0, 2, 1, 180], [1, 1, 1, 1, -90], [1, 2, 1, 1, -90], [0, 2, 1, 1, 90], [0, 1, 1, 1, 90]] };
   return { cols: 2, rows: 3, s: [[0, 0, 1, 1, 90], [1, 0, 1, 1, -90], [1, 1, 1, 1, -90], [1, 2, 1, 1, -90], [0, 2, 1, 1, 90], [0, 1, 1, 1, 90]] };
 }
+/** Grid rows with the icon bar slotted in the middle (row index for a seat, and the bar's row). */
+function lfGrid(L) { const split = Math.max(1, Math.floor(L.rows / 2)), t = []; for (let r = 0; r < L.rows; r++) { if (r === split) t.push("auto"); t.push("1fr"); } if (L.rows === 1) t.push("auto"); return { tpl: t.join(" "), row: r => r < split ? r + 1 : r + 2, bar: split + 1 }; }
 const fmtClock = ms => { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s % 60).padStart(2, "0"); };
+const lfCmdFrom = (i, j) => { const v = LF.players[i].cmd[j] || []; return (v[0] || 0) + (v[1] || 0); };
+/** The little map of the table on each panel: my seat says "me", the others show commander damage I took from them.
+    It's turned back to the phone's own frame so each cell sits where that player really sits; the numbers face me. */
+function lfMini(i, L) {
+  const rot = L.s[i][4];
+  return `<div class="mini" data-pm="${i}" style="grid-template-columns:repeat(${L.cols},1fr);grid-template-rows:repeat(${L.rows},1fr);transform:rotate(${-rot}deg)">${L.s.slice(0, LF.players.length).map(([c, r, w, h], j) => { const v = j === i ? "me" : lfCmdFrom(i, j);
+    return `<span class="${j === i ? "me" : ""} ${v >= 21 ? "lethal" : ""}" style="grid-column:${c + 1}/span ${w};grid-row:${r + 1}/span ${h}"><b style="transform:rotate(${rot}deg)">${v}</b></span>`; }).join("")}</div>`;
+}
 function lifeDraw() {
-  const n = LF.players.length, L = lfSeats(n);
-  let el = $(".life"); if (!el) { el = document.createElement("div"); el.className = "life lt"; document.body.appendChild(el); }
-  el.style.gridTemplateColumns = `repeat(${L.cols},1fr)`; el.style.gridTemplateRows = `repeat(${L.rows},1fr)`;
-  el.innerHTML = LF.players.map((p, i) => { const [c, r, w, h, rot] = L.s[i], dead = lfDead(p), cm = Object.values(p.cmd).reduce((m, v) => Math.max(m, v[0] || 0, v[1] || 0), 0);
-    return `<div class="p ${dead ? "dead" : ""} ${LF.turn.on === i ? "turn" : ""}" data-p="${i}" data-rot="${rot}" style="grid-column:${c + 1}/span ${w};grid-row:${r + 1}/span ${h};--pc:${p.color}">
+  const n = LF.players.length, L = lfSeats(n), G = lfGrid(L);
+  let el = $(".life"); if (!el) { el = document.createElement("div"); el.className = "life lt lt2"; document.body.appendChild(el); }
+  el.style.gridTemplateColumns = `repeat(${L.cols},1fr)`; el.style.gridTemplateRows = G.tpl;
+  const on = LF.players[LF.turn.on];
+  el.innerHTML = LF.players.map((p, i) => { const [c, r, w, h, rot] = L.s[i], dead = lfDead(p);
+    const badges = [LF.monarch === i ? "👑" : "", LF.initiative === i ? "🏰" : ""].join("");
+    return `<div class="p ${dead ? "dead" : ""} ${LF.turn.on === i ? "turn" : ""}" data-p="${i}" data-rot="${rot}" style="grid-column:${c + 1}/span ${w};grid-row:${G.row(r)}/span ${h};--pc:${p.color}">
       <div class="pi"><div class="bg" style="background-image:${p.art ? `url('${esc(p.art)}')` : "none"}${p.partner && p.art2 ? `,url('${esc(p.art2)}')` : ""};${p.partner && p.art2 ? "background-size:50% 100%,50% 100%;background-position:left,right;background-repeat:no-repeat" : ""}"></div>
         <button class="half minus" data-l="${i}" data-d="-1"><span>−</span></button><button class="half plus" data-l="${i}" data-d="1"><span>+</span></button>
-        <div class="nm" data-pm="${i}">${LF.monarch === i ? "👑 " : ""}${LF.initiative === i ? "🏰 " : ""}${esc(p.name)}</div>
+        <div class="top"><div class="nm" data-pm="${i}" data-tab="ply">${badges ? `<span class="bd">${badges}</span>` : ""}${esc(p.name)}<span class="grip">⠿</span></div></div>
         <div class="v">${p.life}</div><div class="delta" id="ld${i}"></div>
-        <div class="ex" data-pm="${i}">${cm ? `<span><i class="ms ms-commander"></i> ${cm}</span>` : ""}${LF_KEYS.filter(([k]) => p[k]).map(([k, , ic]) => `<span><i class="${ic}"></i> ${p[k]}</span>`).join("")}<span class="more">${icon("add", "s")}</span></div>
-        ${dead ? `<div class="skull" data-pm="${i}">☠<small>Defeated</small></div>` : ""}</div></div>`; }).join("")
-    + `<div class="mid"><button data-m="menu" class="hub">${icon("menu")}</button><div class="clock" id="lclock"></div></div>`;
+        <div class="bot">${n > 1 ? lfMini(i, L) : ""}${LF_KEYS.filter(([k]) => p[k]).map(([k, , ic]) => `<span class="ctr" data-pm="${i}" data-tab="cnt"><i class="${ic}"></i>${p[k]}</span>`).join("")}</div>
+        ${dead ? `<div class="skull" data-pm="${i}" data-tab="cnt">☠<small>Defeated</small></div>` : ""}</div></div>`; }).join("")
+    + `<div class="bar" style="grid-row:${G.bar}">
+        <button data-m="reset" title="Restart">${icon("sync")}</button>
+        <button data-m="next" class="turn" title="Next turn" style="--tc:${on?.color || "#fff"}"><b>${LF.turn.num}</b></button>
+        <button data-m="hist" title="History">${icon("history")}</button>
+        <button data-m="menu" class="dots" title="More"><i style="background:#4caf50"></i><i style="background:#fff"></i><i style="background:#29b6f6"></i><i style="background:#f44336"></i><i class="o"></i></button>
+        <button data-m="dice" title="Dice">${icon("dice")}</button>
+        <span class="clock" id="lclock"></span></div>`;
   requestAnimationFrame(() => el.querySelectorAll(".p").forEach(pe => { const r = pe.getBoundingClientRect(), rot = +pe.dataset.rot, pi = pe.querySelector(".pi");
-    const side = Math.abs(rot) === 90; pi.style.width = (side ? r.height : r.width) + "px"; pi.style.height = (side ? r.width : r.height) + "px"; pi.style.transform = `translate(-50%,-50%) rotate(${rot}deg)`; }));
+    const side = Math.abs(rot) === 90; pi.style.width = (side ? r.height : r.width) + "px"; pi.style.height = (side ? r.width : r.height) + "px"; pi.style.transform = `translate(-50%,-50%) rotate(${rot}deg)`;
+    pi.style.setProperty("--s", Math.min(r.width, r.height) + "px"); pi.style.setProperty("--l", Math.max(r.width, r.height) + "px"); }));
   let hold = null, rep = null;
   const stop = () => { clearTimeout(hold); clearInterval(rep); hold = rep = null; };
   el.onpointerdown = e => { const b = e.target.closest("[data-l]"); if (!b) return; const i = +b.dataset.l, d = +b.dataset.d; b.classList.add("hit");
     hold = setTimeout(() => { hold = "long"; lfBump(i, d * 10); rep = setInterval(() => lfBump(i, d * 10), 700); }, 450); };
   el.onpointerup = el.onpointercancel = e => { const b = e.target.closest("[data-l]"); el.querySelectorAll(".hit").forEach(x => x.classList.remove("hit")); const was = hold; stop(); if (b && was !== "long" && e.type === "pointerup") lfBump(+b.dataset.l, +b.dataset.d); };
-  el.onclick = e => { const pm = e.target.closest("[data-pm]"); if (pm) return lfPlayer(+pm.dataset.pm); const m = e.target.closest("[data-m]"); if (m) lfHub(); };
-  clearInterval(lifeDraw.tick); lifeDraw.tick = setInterval(() => { const c = $("#lclock"); if (!c) return clearInterval(lifeDraw.tick); c.innerHTML = `T${LF.turn.num} · ${fmtClock(Date.now() - LF.turn.turnStart)}<br><small>${fmtClock(Date.now() - LF.turn.gameStart)}</small>`; }, 1000);
+  el.onclick = e => { const pm = e.target.closest("[data-pm]"); if (pm) return lfPlayer(+pm.dataset.pm, pm.dataset.tab || "dmg"); const m = e.target.closest("[data-m]"); if (m) lfBar(m.dataset.m); };
+  const tick = () => { const c = $("#lclock"); if (!c) return clearInterval(lifeDraw.tick); c.textContent = fmtClock(Date.now() - LF.turn.gameStart); };
+  clearInterval(lifeDraw.tick); tick(); lifeDraw.tick = setInterval(tick, 1000);
+}
+function lfNext() {
+  LF.turn.on = (LF.turn.on + 1) % LF.players.length; let guard = 0;
+  while (lfDead(LF.players[LF.turn.on]) && guard++ < 6) LF.turn.on = (LF.turn.on + 1) % LF.players.length;
+  if (LF.turn.on === (LF.turn.first ?? 0)) LF.turn.num++; LF.turn.turnStart = Date.now(); lifeSave(); lifeDraw();
+}
+async function lfBar(k) {
+  if (k === "next") lfNext();
+  else if (k === "dice") lifeDice();
+  else if (k === "hist") lfHistory();
+  else if (k === "reset") { if (await confirmBox("Restart the game?", "Same players, decks and art, life back to " + LF.start + ".", "Restart")) { lifeReset(); lifeDraw(); } }
+  else if (k === "menu") lfHub();
 }
 let lfPending = {};
 function lfBump(i, d) {
@@ -106,42 +138,86 @@ function lfLog(i, kind, d, from = null) {
   else h.push({ t: now, i, k: kind, d, f: from, after: LF.players[i].life, turn: LF.turn.num });
   if (h.length > 500) h.splice(0, h.length - 500);
 }
-/** One player's counters and commander damage taken (from each opponent, both partners). */
-function lfPlayer(i) {
-  const p = LF.players[i];
-  const body = () => `<div class="shead" style="margin:-14px -18px 12px;border-color:${p.color}">${esc(p.name)} <span class="muted" style="font-weight:400">· ${p.life} life</span></div>
-    <div class="hd" style="margin-top:0">Commander damage taken</div>
-    ${LF.players.map((q, j) => j === i ? "" : `<div class="row" style="padding:6px 0;gap:10px"><span style="width:12px;height:36px;border-radius:4px;background:${q.color};flex:none"></span><div class="grow">${esc(q.name)}</div>
-      ${[0, ...(q.partner ? [1] : [])].map(k => `<div class="row" style="gap:2px">${q.partner ? `<span class="muted small">${k ? "2nd" : "1st"}</span>` : ""}<button class="ib" data-cd="${j},${k}" data-d="-1">${icon("remove")}</button><b style="min-width:30px;text-align:center;font-size:20px" class="${((p.cmd[j] || [])[k] || 0) >= 21 ? "bad" : ""}">${(p.cmd[j] || [])[k] || 0}</b><button class="ib" data-cd="${j},${k}" data-d="1">${icon("add")}</button></div>`).join("")}</div>`).join("") || `<p class="muted">Solo game: no opponents.</p>`}
-    <p class="muted small" style="margin:2px 0 8px">Commander damage also takes the same life. 21 from one commander is lethal.</p>
-    <div class="hd">Counters</div>${LF_KEYS.map(([k, l, ic]) => `<div class="row" style="padding:4px 0"><i class="${ic}" style="font-size:22px;width:30px;text-align:center"></i><div class="grow">${l}</div><button class="ib" data-k="${k}" data-d="-1">${icon("remove")}</button><b style="min-width:34px;text-align:center;font-size:20px" class="${k === "poison" && p.poison >= 10 ? "bad" : ""}">${p[k]}${k === "tax" ? "" : ""}</b><button class="ib" data-k="${k}" data-d="${k === "tax" ? 2 : 1}">${icon("add")}</button></div>`).join("")}
-    <div class="chips" style="margin-top:12px"><button class="chip ${LF.monarch === i ? "on" : ""}" data-g="monarch">👑 Monarch</button><button class="chip ${LF.initiative === i ? "on" : ""}" data-g="initiative">🏰 Initiative</button>
-      <button class="chip" data-a="name">${icon("edit", "s")} Name</button><button class="chip" data-a="art">${icon("star", "s")} Art</button>${p.partner ? `<button class="chip" data-a="art2">Partner art</button>` : ""}<button class="chip" data-a="color">Color</button></div>
-    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary" data-x="1">Done</button></div>`;
-  const d = sheet(body(), async e => {
-    const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.x) { closeSheet(); return lifeDraw(); }
-    if (t.dataset.cd) { const [j, k] = t.dataset.cd.split(",").map(Number), dd = +t.dataset.d, v = p.cmd[j] || (p.cmd[j] = [0, 0]); if ((v[k] || 0) + dd < 0) return; v[k] = (v[k] || 0) + dd; p.life -= dd; lfLog(i, "cmd", -dd, j); }
-    else if (t.dataset.k) { const k = t.dataset.k, dd = +t.dataset.d; p[k] = Math.max(0, p[k] + dd); lfLog(i, k, dd); }
-    else if (t.dataset.g) { LF[t.dataset.g] = LF[t.dataset.g] === i ? null : i; }
-    else if (t.dataset.a === "name") { const v = await ask("Name", p.name); if (v) { p.name = v; saveProfile(p); } return lfPlayer(i); }
-    else if (t.dataset.a === "art" || t.dataset.a === "art2") { closeSheet(); return lfArt(i, t.dataset.a === "art2"); }
-    else if (t.dataset.a === "color") { closeSheet(); const v = await pick("Color", LF_COLORS.map(c => [c, `<span style="display:inline-block;width:120px;height:22px;border-radius:6px;background:${c}"></span>`]), p.color); if (v) { p.color = v; saveProfile(p); } lifeSave(); return lifeDraw(); }
-    lifeSave(); d.querySelector(".box").innerHTML = body();
-  });
+
+// ------------------------------------------------------------------------------------------------ a player's dialog
+/** Counters tab tiles: [key, label, icon, kind]: n = a number on the player, g = table-wide marker this player holds,
+    d = day/night (table-wide), k = knocked out. */
+const LF_TILES = [["monarch", "Monarch", "👑", "g"], ["initiative", "Initiative", "🏰", "g"], ["poison", "Poison", "<i class='ms ms-p'></i>", "n"], ["energy", "Energy", "<i class='ms ms-e'></i>", "n"],
+  ["exp", "Experience", "<i class='ms ms-x'></i>", "n"], ["treasure", "Treasure", "<i class='ms ms-artifact'></i>", "n"], ["tax", "Cmdr tax", "<i class='ms ms-commander'></i>", "n"],
+  ["rad", "Rad", "<i class='ms ms-counter-rad'></i>", "n"], ["day", "Day / night", "☀", "d"], ["ko", "Knocked out", "☠", "k"]];
+const closeLfDlg = () => $(".lfdlg")?.remove();
+/** Lifetap's player dialog, turned to face that player: Damage (tap where an opponent sits to take commander damage
+    from them), Counters (tap to add, hold for −1 / reset) and Player (name, art, color, deck). */
+function lfPlayer(i, tab = "dmg") {
+  closeLfDlg();
+  const L = lfSeats(LF.players.length), rot = L.s[i][4], side = Math.abs(rot) === 90;
+  const W = side ? innerHeight : innerWidth, H = side ? innerWidth : innerHeight, bw = Math.min(W * 0.92, 520);
+  const o = document.createElement("div"); o.className = "lfdlg"; document.body.appendChild(o);
+  const dmg = () => { const p = LF.players[i], T = Math.min(118, (bw - 40) / (side ? L.rows : L.cols), (H * 0.42) / (side ? L.cols : L.rows)), gw = L.cols * T, gh = L.rows * T;
+    if (LF.players.length < 2) return `<p class="muted" style="text-align:center">Solo game: no opponents.</p>`;
+    return `<div class="dwrap" style="width:${side ? gh : gw}px;height:${side ? gw : gh}px"><div class="dgrid" style="width:${gw}px;height:${gh}px;grid-template-columns:repeat(${L.cols},1fr);grid-template-rows:repeat(${L.rows},1fr);transform:translate(-50%,-50%) rotate(${-rot}deg)">
+      ${L.s.slice(0, LF.players.length).map(([c, r, w, h], j) => { const q = LF.players[j], v = p.cmd[j] || [];
+        const cell = `grid-column:${c + 1}/span ${w};grid-row:${r + 1}/span ${h}`;
+        if (j === i) return `<div class="dt me" style="${cell}"><b style="transform:rotate(${rot}deg)">me</b></div>`;
+        return `<div class="dt ${q.partner ? "split" : ""}" style="${cell};--qc:${q.color}">${[0, ...(q.partner ? [1] : [])].map(k => `<div class="dh ${(v[k] || 0) >= 21 ? "lethal" : ""}" data-t="c:${j}:${k}"><div style="transform:rotate(${rot}deg)"><b>${v[k] || 0}</b><small>${esc(q.name)}${q.partner ? (k ? " · 2nd" : " · 1st") : ""}</small></div></div>`).join("")}</div>`; }).join("")}</div></div>
+      <p class="hint">Tap where an opponent sits: +1 commander damage from them (comes off your life too) · hold for more · 21 is lethal</p>`; };
+  const cnt = () => { const p = LF.players[i];
+    return `<div class="tiles">${LF_TILES.map(([k, l, ic, kind]) => { const onT = kind === "g" ? LF[k] === i : kind === "d" ? !!LF.day : kind === "k" ? !!p.ko : (p[k] || 0) > 0;
+      const val = kind === "n" ? `<b>${p[k] || 0}</b>` : kind === "d" ? `<b class="sm">${LF.day || "off"}</b>` : "";
+      return `<div class="tile ${onT ? "on" : ""} ${k === "poison" && p.poison >= 10 ? "lethal" : ""}" data-t="${kind}:${k}"><span class="ic">${kind === "d" && LF.day === "night" ? "☾" : ic}</span><span class="lb">${l}</span>${val}</div>`; }).join("")}</div>
+      <p class="hint">Tap to add · hold for −1 or reset</p>`; };
+  const ply = () => { const p = LF.players[i];
+    return `<div class="plist"><button data-a="name">${icon("edit", "s")} Name <span>${esc(p.name)}</span></button><button data-a="deck">${icon("decks", "s")} Deck <span>${esc(p.deck_name || "none")}</span></button>
+      <button data-a="art">${icon("star", "s")} Card art</button><button data-a="partner">Partner commander <span>${p.partner ? "on" : "off"}</span></button>${p.partner ? `<button data-a="art2">${icon("star", "s")} Partner's art</button>` : ""}
+      <button data-a="color"><i class="sw8" style="background:${p.color}"></i> Color</button><button data-a="win">${icon("star", "s")} Game over: record the winner</button></div>`; };
+  const draw = () => { const p = LF.players[i];
+    o.innerHTML = `<div class="box" style="width:${bw}px;max-height:${H * 0.9}px;transform:translate(-50%,-50%) rotate(${rot}deg);--pc:${p.color}">
+      <div class="dh0"><b>${esc(p.name)}</b><span>${p.life} life</span><button class="x" data-x="1">${icon("close")}</button></div>
+      <div class="seg">${[["dmg", "Damage"], ["cnt", "Counters"], ["ply", "Player"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
+      <div class="body">${tab === "dmg" ? dmg() : tab === "cnt" ? cnt() : ply()}</div></div>`; };
+  draw(); o.redraw = draw;
+  let hold = null, long = false;
+  o.onpointerdown = e => { const t = e.target.closest("[data-t]"); if (!t) return; long = false; t.classList.add("hit"); hold = setTimeout(() => { long = true; t.classList.remove("hit"); lfTileMenu(i, t.dataset.t); }, 500); };
+  o.onpointerup = o.onpointercancel = e => { clearTimeout(hold); o.querySelectorAll(".hit").forEach(x => x.classList.remove("hit")); const t = e.target.closest("[data-t]");
+    if (t && !long && e.type === "pointerup") { lfTileTap(i, t.dataset.t, 1); draw(); lifeDraw(); } };
+  o.onclick = async e => {
+    if (e.target === o || e.target.closest("[data-x]")) { closeLfDlg(); return lifeDraw(); }
+    const tb = e.target.closest("[data-tab]"); if (tb) { tab = tb.dataset.tab; return draw(); }
+    const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return; const p = LF.players[i];
+    if (a === "name") { const v = await ask("Name", p.name); if (v) { p.name = v.trim(); saveProfile(p); lifeSave(); } draw(); lifeDraw(); }
+    else if (a === "deck") { await lfDeck(i); draw(); lifeDraw(); }
+    else if (a === "partner") { p.partner = !p.partner; lifeSave(); draw(); lifeDraw(); }
+    else if (a === "art" || a === "art2") { closeLfDlg(); lfArt(i, a === "art2"); }
+    else if (a === "color") { const v = await pick("Color", LF_COLORS.concat(["#34495e", "#a04000", "#6c3483"]).map(c => [c, `<span style="display:inline-block;width:120px;height:22px;border-radius:6px;background:${c}"></span>`]), p.color); if (v) { p.color = v; saveProfile(p); lifeSave(); } draw(); lifeDraw(); }
+    else if (a === "win") { closeLfDlg(); lfWinner(); }
+  };
 }
-/** The center button: next turn, dice, day/night, history, reset, players. */
+/** A tap (d = +1) or a chosen option on one tile. Keys: "c:j:k" commander damage from player j (k = 1 for a partner),
+    "n:poison" counters, "g:monarch" markers, "d:day" day/night, "k:ko" knocked out. */
+function lfTileTap(i, key, d, reset = false) {
+  const p = LF.players[i], [kind, a, b] = key.split(":");
+  if (kind === "c") { const j = +a, k = +b, v = p.cmd[j] || (p.cmd[j] = [0, 0]); const to = reset ? 0 : Math.max(0, (v[k] || 0) + d), dd = to - (v[k] || 0); if (!dd) return; v[k] = to; p.life -= dd; lfLog(i, "cmd", -dd, j); }
+  else if (kind === "n") { const step = a === "tax" ? 2 : 1, to = reset ? 0 : Math.max(0, (p[a] || 0) + d * step), dd = to - (p[a] || 0); if (!dd) return; p[a] = to; lfLog(i, a, dd); }
+  else if (kind === "g") LF[a] = reset || LF[a] === i ? null : i;
+  else if (kind === "d") LF.day = reset ? null : LF.day === "day" ? "night" : "day";
+  else if (kind === "k") p.ko = reset ? false : !p.ko;
+  lifeSave();
+}
+async function lfTileMenu(i, key) {
+  const kind = key[0], opts = kind === "c" || kind === "n" ? [["-1", "−1"], ["5", "+5"], ["reset", "Reset to 0"]] : [["reset", "Turn off"]];
+  const v = await pick("Options", opts, ""); if (!v) return;
+  if (v === "reset") lfTileTap(i, key, 0, true); else lfTileTap(i, key, +v);
+  $(".lfdlg")?.redraw?.(); lifeDraw();
+}
+/** The ⋯ button in the bar: the rest of the table controls. */
 async function lfHub() {
-  const k = await menu(`Turn ${LF.turn.num} · ${esc(LF.players[LF.turn.on]?.name || "")}`, [["next", "chev", "Next turn"], ["dice", "dice", "Dice, coin, random player"],
-    ["day", "flash", `Day / night: ${LF.day || "not started"}`], ["win", "star", "Game over: record the winner"], ["hist", "history", "History"], ["reset", "sync", "Restart (same players)"], ["setup", "settings", "Players and settings"], ["close", "close", "Leave the table"]]);
-  if (k === "next") { LF.turn.on = (LF.turn.on + 1) % LF.players.length; let guard = 0; while (lfDead(LF.players[LF.turn.on]) && guard++ < 6) LF.turn.on = (LF.turn.on + 1) % LF.players.length; if (LF.turn.on === 0 || LF.random) LF.turn.num++; LF.turn.turnStart = Date.now(); lifeSave(); lifeDraw(); }
-  else if (k === "dice") lifeDice();
+  const k = await menu(`Turn ${LF.turn.num} · ${esc(LF.players[LF.turn.on]?.name || "")} · ${fmtClock(Date.now() - LF.turn.gameStart)}`, [["next", "chev", "Next turn"],
+    ["day", "flash", `Day / night: ${LF.day || "not started"}`], ["win", "star", "Game over: record the winner"], ["setup", "settings", "Players and settings"], ["close", "close", "Leave the table"]]);
+  if (k === "next") lfNext();
   else if (k === "day") { LF.day = LF.day === "day" ? "night" : "day"; lifeSave(); toast(LF.day === "day" ? "☀ It's day" : "☾ It's night"); }
-  else if (k === "hist") lfHistory();
   else if (k === "win") lfWinner();
-  else if (k === "reset") { if (await confirmBox("Restart the game?", "Same players and art, life back to " + LF.start + ".", "Restart")) { lifeReset(); lifeDraw(); } }
-  else if (k === "setup") { $(".life")?.remove(); LF.open = false; lifeSave(); go("life"); }
-  else if (k === "close") { $(".life")?.remove(); LF.open = false; lifeSave(); go("home"); }
+  else if (k === "setup") { closeLfDlg(); $(".life")?.remove(); LF.open = false; lifeSave(); go("life"); }
+  else if (k === "close") { closeLfDlg(); $(".life")?.remove(); LF.open = false; lifeSave(); go("home"); }
 }
 function lfHistory() {
   const h = [...LF.history].reverse().slice(0, 150), nm = i => esc(LF.players[i]?.name || "?");

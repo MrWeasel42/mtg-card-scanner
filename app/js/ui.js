@@ -98,7 +98,8 @@ function drawShell(body, v) {
 // phone status bar / gesture bar sizes from the Android app (edge to edge, like ManaBox)
 function setInsets(j) {
   try { const o = typeof j === "string" ? JSON.parse(j) : j; const r = document.documentElement.style;
-    r.setProperty("--sat", (o.top || 0) + "px"); r.setProperty("--sab", (o.bottom || 0) + "px"); } catch { /* not on the phone */ }
+    const k = window.UI_SCALE || 1;                                    // insets come in screen px; the page is scaled
+    r.setProperty("--sat", (o.top || 0) / k + "px"); r.setProperty("--sab", (o.bottom || 0) / k + "px"); } catch { /* not on the phone */ }
 }
 if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(NativeBridge.insets());
 Sync.on(() => {
@@ -133,6 +134,11 @@ function pick(title, items, current) {
       e => { const m = e.target.closest("[data-v]"); if (m) { closeSheet(); ok(m.dataset.v); } });
     d.querySelector(".box").classList.add("list0");
   });
+}
+/** "Choose a printing" with a card thumbnail, set and number, and price for each printing (add screen, decks, trade). */
+function pickPrinting(ps, current, price = p => money(Cards.price(p))) {
+  return pick("Choose a printing", ps.map(p => [p.id, `<span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span></span><span class="ppr">${price(p)}</span>`,
+    `<span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id, "small"))}')"></span>`]), current);
 }
 const dropBtn = (label, onclick, { icon: ic = "", cls = "" } = {}) => `<button class="drop-btn ${cls}" onclick="${onclick}">${ic}<span>${label}</span><span class="caret"></span></button>`;
 const sw = (on, onclick) => `<button class="sw ${on ? "on" : ""}" onclick="${onclick}" aria-pressed="${!!on}"></button>`;
@@ -282,7 +288,7 @@ function addSheet(c, preset = {}) {
     else if (t.dataset.a === "fin") { sel(); const fins = FINISHES.filter(([k]) => !st.c.finishes?.length || st.c.finishes.includes(k)); const i = fins.findIndex(f => f[0] === st.finish); st.finish = fins[(i + 1) % fins.length][0]; }
     else if (t.dataset.a === "print") {
       sel(); const ps = st.prints || await Cards.printings(st.c.name).catch(() => []);
-      const v = await pick("Choose a printing", ps.map(p => [p.id, `${esc(p.setName || p.setCode)} <span class="muted">#${esc(p.number)} · ${money(Cards.price(p))}</span>`, setIcon(p.setCode)]), st.c.id);
+      const v = await pickPrinting(ps, st.c.id);
       if (v) { st.c = ps.find(p => p.id === v) || st.c; if (st.c.finishes?.length && !st.c.finishes.includes(st.finish)) st.finish = st.c.finishes[0]; }
       return addSheet._reopen(st, body, d, preset);
     }

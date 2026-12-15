@@ -115,7 +115,7 @@ function filterPage(coll = false) {
     <div class="flt"><div class="lbl">Type line</div><input placeholder="Legendary, Creature, Angel" value="${esc(FS.type)}" oninput="FS.type=this.value"></div>
     <div class="flt"><div class="lbl">Oracle text</div><div class="line"><div class="plus-in"><input id="f_o" placeholder="Draw a card, Flying" ${live}><button class="pb" onclick="manaPad('f_o')">${icon("add")}</button></div>${addB("fbText('f_o','o','oracle','Text')")}</div>${addedChips("oracle")}</div>
     <div class="flt"><div class="lbl">Mana cost</div><div class="line"><div class="plus-in"><input id="f_m" placeholder="2{G}{W}" ${live}><button class="pb" onclick="manaPad('f_m')">${icon("add")}</button></div>${addB("fbMana()")}</div>${addedChips("mana")}</div>
-    <div class="flt"><div class="lbl">Sets</div><div class="line" style="align-items:flex-start">${dropBtn(FS.setop === "=" ? "=" : "≠", "FS.setop=FS.setop==='='?'!=':'=';redraw()")}<div class="grow">${setSug()}<div class="hint">Exact cards in the set</div></div></div>${addedChips("set")}</div>
+    <div class="flt"><div class="lbl">Sets</div><div class="line" style="align-items:flex-start">${dropBtn((SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[2], "void fsSetOp()")}<div class="grow">${setSug()}<div class="hint">${(SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[3]}</div></div></div>${addedChips("set")}</div>
     <div class="flt"><div class="lbl">Rarity</div><div class="line">${dropBtn(RARITY.find(r => r[0] === FS.rarity)[1], "fsRarity()", { icon: star(RARITY.find(r => r[0] === FS.rarity)[2]) })}${addB("fbRarity()", true)}</div>${addedChips("rarity")}</div>
     <div class="flt"><div class="lbl">Price</div><div class="line">${opPill("price")}<input id="f_p" class="grow" inputmode="decimal" placeholder="from 0 to ∞" ${live}>${addB("fbPrice()")}</div>${addedChips("price")}</div>
     <div class="flt"><div class="lbl">Stats <small>(Power, Toughness...)</small></div>${dropBtn(STATS.find(s => s[0] === FS.stat)[1], "fsStat()")}
@@ -190,10 +190,18 @@ document.addEventListener("input", async e => {
   drop.innerHTML = hits.map(s => `<div data-pick="${esc(s.code)}">${setIcon(s.code)}<span>${esc(s.name)} <span class="code">(${esc(s.code)})</span></span></div>`).join("");
   drop.hidden = !hits.length;
 });
+/** ManaBox's set modes: [key, label, button symbol, hint]. */
+const SET_OPS = [["=", "Exact print", "=", "Exact cards in the set"], ["in", "Reprint", "↺", "Cards that appeared in the set (any version)"], ["!=", "Not in the set", "≠", "Leave out this set's printings"]];
+async function fsSetOp() {
+  const v = await pick("Sets", SET_OPS.map(([k, l, sym, h]) => [k, `${l}<br><small class="muted">${h}</small>`, `<b style="font-size:20px;width:24px;text-align:center;display:inline-block">${sym}</b>`]), FS.setop);
+  if (v) { FS.setop = v; redraw(); }
+}
 function setPick(code) {
   if (route.v === "scan") return scanSetPick(code);
-  const neg = FS.setop === "!="; const nm = (SETS_LIST || []).find(s => s.code === code)?.name || code;
-  addFilter("set", `${neg ? "Not " : ""}${nm}`, `${neg ? "-" : ""}s:${code.toLowerCase()}`);
+  const nm = (SETS_LIST || []).find(s => s.code === code)?.name || code, c = code.toLowerCase();
+  if (FS.setop === "!=") addFilter("set", `Not ${nm}`, `-s:${c}`);
+  else if (FS.setop === "in") addFilter("set", `Any version: ${nm}`, `in:${c}`);
+  else addFilter("set", nm, `s:${c}`);
 }
 /** ManaBox's symbol picker: tap symbols to type them into the field. */
 function manaPad(target) {

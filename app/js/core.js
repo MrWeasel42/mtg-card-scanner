@@ -84,8 +84,9 @@ const Sync = {
   emit() { this.listeners.forEach(f => { try { f(); } catch (e) { console.warn(e); } }); },
   soon() { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), 1500); },
   async run() {
-    if (!this.user || this.busy || (navigator.onLine === false)) return;
-    this.busy = true; this.error = ""; this.emit();
+    if (!this.user || (navigator.onLine === false)) return;
+    if (this.busy) { this.again = true; return; }                     // changed mid-sync: go again when this one ends
+    this.busy = true; this.again = false; this.error = ""; this.emit();
     try {
       // push: everything changed on this device (parents first so foreign keys exist)
       for (const t of CONFIG.tables) {
@@ -113,6 +114,7 @@ const Sync = {
       this.last = new Date(); Store.setMeta("lastSync", this.last.toISOString());
     } catch (e) { this.error = String(e.message || e); console.warn("sync", e); }
     this.busy = false; this.emit();
+    if (this.again || (!this.error && CONFIG.tables.some(t => [...Store.data[t].values()].some(r => r._dirty)))) { this.again = false; this.soon(); }
   },
   async signIn(email, password) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); return error?.message; },
   async signUp(email, password) {

@@ -65,6 +65,10 @@ class AppActivity : AppCompatActivity() {
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
+            useWideViewPort = true          // honor the page's viewport width (the app lays out wider and is fitted to the screen)
+            loadWithOverviewMode = true
+            textZoom = 100                  // the layout is sized as a whole (Settings > Display size), not just its text
+            setSupportZoom(false)
         }
         web.webViewClient = object : WebViewClientCompat() {
             override fun onPageFinished(view: WebView, url: String) { pushInsets() }
