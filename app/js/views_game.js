@@ -1,4 +1,4 @@
-/* Game night (phone app): scanner, life counter, rules (search + on-phone AI answers), trade calculator. */
+/* Game night (phone app): scanner, life counter, rules (search + on-phone AI answers), trade. */
 "use strict";
 
 // ------------------------------------------------------------------------------------------------ scanner
@@ -8,6 +8,7 @@ let SC = { list: [], dest: "collection", folder: "", deck: "", finish: "nonfoil"
 window.onNative = (ev, data) => {
   try { data = typeof data === "string" ? JSON.parse(data) : data; } catch { /* plain */ }
   if (ev === "scan") { scanResults(data); }
+  else if (ev === "insets") setInsets(data);
   else if (ev === "catalog" || ev === "rules") { if (route.v === "settings" || route.v === "home") redraw(); if (data?.message) toast(data.message, 4000); }
   else if (ev === "ask") { RU.answer = data; RU.asking = false; redraw(); }
   else if (ev === "back") {
@@ -17,42 +18,92 @@ window.onNative = (ev, data) => {
     else back();
   }
 };
+SC.opt = (() => { try { return { preferFoil: false, showValue: true, ignoreLow: false, showOwned: true, ...JSON.parse(localStorage.getItem("scanOpt") || "{}") }; } catch { return { preferFoil: false, showValue: true, ignoreLow: false, showOwned: true }; } })();
+SC.lang = "en"; SC.target = null;
+const scanSaveOpt = () => { try { localStorage.setItem("scanOpt", JSON.stringify(SC.opt)); } catch { /* full */ } };
+/** Cards the camera read. They go to the scan list, or straight into one side of a trade when scanning from the trade. */
 async function scanResults(cards) {
   const ids = (cards || []).map(c => c.id).filter(Boolean);
   const m = await Cards.getMany(ids);
-  for (const s of cards || []) { const c = m.get(s.id); if (c) SC.list.push({ c, qty: 1, finish: s.foil ? "foil" : SC.finish, sure: s.sure !== false, alts: s.alts || [] }); }
+  const t = SC.target; SC.target = null;
+  if (t && t.startsWith("trade:")) {
+    const side = +t.slice(6);
+    for (const s of cards || []) { const c = m.get(s.id); if (c) tradePush(side, c, s.foil ? "foil" : "nonfoil", s.sure === false); }
+    if (route.v !== "trade") go("trade"); else redraw();
+    if (cards?.length) toast(`Added ${cards.length} to ${TR.names[side]}`);
+    return;
+  }
+  for (const s of cards || []) { const c = m.get(s.id); if (!c) continue;
+    const finish = s.foil ? "foil" : SC.opt.preferFoil && c.finishes?.includes("foil") ? "foil" : SC.finish;
+    SC.list.unshift({ c, qty: 1, finish, condition: SC.condition, lang: SC.lang, sure: s.sure !== false }); }
   if (route.v !== "scan") go("scan"); else redraw();
 }
+const scanTotal = () => SC.list.reduce((t, x) => { const p = Cards.price(x.c, x.finish) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
 V.scan = arg => {
   if (arg && arg.startsWith("deck:") && !SC.deck) { SC.dest = "deck"; SC.deck = arg.slice(5); }
-  const total = SC.list.reduce((t, x) => t + (Cards.price(x.c, x.finish) || 0) * x.qty, 0);
-  if (!PHONE) return `<div class="empty">Scanning is in the phone app.</div>`;
-  return `<div class="panel"><div class="row wrap"><button class="btn primary big grow" onclick="startScan()">📷 Scan cards</button></div>
-      <p class="muted small" style="margin-bottom:0">Hold each card flat in good light: the phone reads the name and the set + number at the bottom, beeps, and you put the next card down. ${Cards.offline() ? "" : "<b>Tip:</b> download the offline card data in Settings so scanning works with no signal."}</p></div>
-    ${SC.list.length ? `<div class="row" style="margin:6px 0"><div class="grow"><b>${SC.list.reduce((t, x) => t + x.qty, 0)}</b> scanned · <b>${money(total)}</b></div><button class="btn small danger" onclick="SC.list=[];redraw()">Clear</button></div>
-      <div class="panel list" style="padding:4px 10px">${SC.list.map((x, i) => `<div class="li"><div class="thumb" style="background-image:url('${esc(x.c.image)}')" onclick="go('card','${x.c.id}')"></div>
-        <div class="grow" onclick="scanFix(${i})"><b>${esc(x.c.name)}</b>${x.sure ? "" : ` <span class="tag gold">check printing</span>`}<div class="muted small">${esc(x.c.setCode)} #${esc(x.c.number)} · ${x.finish !== "nonfoil" ? esc(x.finish) + " · " : ""}${money(Cards.price(x.c, x.finish))}</div></div>
-        <button class="btn small" onclick="SC.list[${i}].qty=Math.max(0,SC.list[${i}].qty-1);if(!SC.list[${i}].qty)SC.list.splice(${i},1);redraw()">−</button><b>${x.qty}</b><button class="btn small" onclick="SC.list[${i}].qty++;redraw()">＋</button></div>`).join("")}</div>
-      <div class="panel"><h3 style="margin-top:0">Send them to</h3><div class="seg">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"], ["trade", "Trade"]].map(([k, l]) => `<button class="${SC.dest === k ? "on" : ""}" onclick="SC.dest='${k}';redraw()">${l}</button>`).join("")}</div>
-        ${SC.dest === "deck" ? `<select style="margin-top:8px" onchange="SC.deck=this.value">${Store.rows("decks").map(d => `<option value="${d.id}" ${SC.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select>`
-          : SC.dest === "collection" ? `<select style="margin-top:8px" onchange="SC.folder=this.value"><option value="">No binder</option>${folders().filter(f => !["wishlist", "deckfolder"].includes(f.kind)).map(f => `<option value="${f.id}" ${SC.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select>
-            <div class="seg" style="margin-top:8px">${CONDITIONS.map(x => `<button class="${SC.condition === x ? "on" : ""}" onclick="SC.condition='${x}';redraw()">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}
-        <button class="btn primary big" style="width:100%;margin-top:12px" onclick="scanCommit()">✓ Add ${SC.list.reduce((t, x) => t + x.qty, 0)} cards</button></div>` : `<div class="empty">Nothing scanned yet.</div>`}`;
+  const n = SC.list.reduce((t, x) => t + x.qty, 0), owned = SC.opt.showOwned ? ownedMap() : null;
+  return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
+      <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()">${icon("settings")}</button></div>
+      ${PHONE ? `<button class="go" onclick="startScan()">${icon("camera")}Scan</button>` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
+      <div class="defs"><button onclick="scanDef('finish')">${FINISHES.find(f => f[0] === SC.finish)[1]}</button><button onclick="scanDef('cond')">${COND_SHORT[SC.condition]}</button><button onclick="scanDef('lang')">${SC.lang.toUpperCase()}</button></div></div>
+    <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()">${icon("add")}</button></div>
+      ${!n ? `<div class="bigc"><svg viewBox="0 0 24 24" width="74" height="74"><path fill="#ccc" d="M12 2 3 7v10l9 5 9-5V7z" opacity=".25"/><path fill="#f5c542" d="M12 2l4.5 2.5-4.5 2.5-4.5-2.5z"/><path fill="#4f7df7" d="M21 7v5l-4.5-2.5V4.5z"/><path fill="#e8473f" d="M12 22l-4.5-2.5 4.5-2.5 4.5 2.5z"/><path fill="#55c24a" d="M3 7v5l4.5-2.5V4.5z"/></svg><b>0 cards scanned</b></div>`
+        : `<div class="row" style="margin:8px 2px"><div class="grow muted">${n} card${n === 1 ? "" : "s"} scanned</div><button class="btn text danger" onclick="scanClear()">Clear</button><button class="btn tonal small" onclick="scanCommitSheet()">${icon("check", "s")} Add all</button></div>
+          ${SC.list.map((x, i) => { const p = Cards.price(x.c, x.finish); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="viewCard(SC.list[${i}].c,SC.list[${i}].finish)">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
+            <div class="info" onclick="scanFix(${i})"><div class="n">${esc(x.c.name)}</div><div class="muted" style="margin-top:2px">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)} · ${COND_SHORT[x.condition] || ""}${x.lang !== "en" ? " · " + esc(x.lang.toUpperCase()) : ""}</div>
+              ${x.sure ? "" : `<span class="tag gold" style="margin-top:4px">check printing</span>`}${owned?.get(x.c.name) ? `<span class="ownchip ok" style="margin-top:4px">${icon("inbox", "s")} own ${owned.get(x.c.name)}</span>` : ""}</div>
+            <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)">${icon("add")}</button></div></div></div>`; }).join("")}`}
+      <div style="height:30px"></div></div>`;
 };
-function startScan() { NativeBridge.scanStart(Cards.offline() ? "offline" : "online"); }
+V.scan.after = () => {};
+function scanQty(i, d) { const x = SC.list[i]; x.qty += d; if (x.qty <= 0) SC.list.splice(i, 1); redraw(); }
+async function scanClear() { if (await confirmBox("Clear the scanned cards?", "They haven't been added anywhere yet.", "Clear")) { SC.list = []; redraw(); } }
+async function scanDef(k) {
+  if (k === "finish") { const v = await pick("Finish for new scans", FINISHES, SC.finish); if (v) SC.finish = v; }
+  if (k === "cond") { const v = await pick("Condition for new scans", CONDITIONS.map(c => [c, c]), SC.condition); if (v) SC.condition = v; }
+  if (k === "lang") { const v = await pick("Language for new scans", LANGS.filter(l => l[0] !== "any"), SC.lang); if (v) SC.lang = v; }
+  redraw();
+}
+function scanSettings() {
+  const row = (k, l, sub = "") => `<div class="togrow" style="font-weight:500"><span>${l}${sub ? `<br><small>${sub}</small>` : ""}</span>${cb(SC.opt[k], `SC.opt.${k}=!SC.opt.${k};scanSaveOpt();this.classList.toggle('on')`)}</div>`;
+  sheet(`<div class="shead" style="margin:-14px -18px 10px">Settings</div><div class="hd muted" style="font-size:18px">Filters</div>${row("preferFoil", "Prefer foil if possible")}
+    <div class="hd muted" style="font-size:18px">On screen</div>${row("showValue", "Display total value")}${row("ignoreLow", "Ignore low values (< $1)")}${row("showOwned", "Display copies in collection")}
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" onclick="closeSheet();redraw()">Done</button></div>`);
+}
+async function scanAddName(name) {
+  const c = await Cards.named(name); if (!c) return toast("Card not found.");
+  addSheet(c, { noDest: true, addLabel: "Add to scans", done: (c2, st) => { SC.list.unshift({ c: c2, qty: st.qty, finish: st.finish, condition: SC.condition, lang: SC.lang, sure: true }); redraw(); } });
+}
+function startScan(target = null) { SC.target = target; NativeBridge.scanStart(Cards.offline() ? "offline" : "online"); }
 async function scanFix(i) {
-  const x = SC.list[i], ps = await Cards.printings(x.c.name);
-  sheet(`<h2 style="margin-top:0">${esc(x.c.name)}</h2><div class="seg" style="margin-bottom:8px">${FINISHES.map(([k, l]) => `<button class="${x.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
-    <h3>Which printing?</h3><div class="list">${ps.map(p => `<div class="li" data-p="${p.id}"><div class="thumb" style="background-image:url('${esc(p.image)}')"></div><div class="grow small"><b>${esc(p.setName)}</b> ${esc(p.setCode)} #${esc(p.number)}</div><div class="small">${money(p.prices.usd)}</div></div>`).join("")}</div>`, e => {
-    const f = e.target.closest("[data-fin]"); if (f) { x.finish = f.dataset.fin; closeSheet(); return redraw(); }
-    const li = e.target.closest("[data-p]"); if (!li) return; x.c = ps.find(p => p.id === li.dataset.p); x.sure = true; closeSheet(); redraw();
+  const x = SC.list[i];
+  addSheet(x.c, { noDest: true, addLabel: "Save", done: (c2, st) => { Object.assign(x, { c: c2, qty: st.qty, finish: st.finish, sure: true }); redraw(); } });
+}
+function scanCommitSheet() {
+  if (!SC.list.length) return toast("Nothing scanned yet.");
+  const n = SC.list.reduce((t, x) => t + x.qty, 0);
+  const body = () => `<div class="shead" style="margin:-14px -18px 10px">Add ${n} card${n === 1 ? "" : "s"} to</div>
+    <div class="tabbar" style="margin:0 -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"], ["trade", "Trade"]].map(([k, l]) => `<button class="${SC.dest === k ? "on" : ""}" data-d="${k}">${l}</button>`).join("")}</div>
+    ${SC.dest === "deck" ? `<label class="f"><span>Deck</span><select id="scd">${Store.rows("decks").map(d => `<option value="${d.id}" ${SC.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>`
+      : SC.dest === "collection" ? `<label class="f"><span>Binder or box</span><select id="scf"><option value="">None (just the collection)</option>${folders().filter(f => !["wishlist", "deckfolder", "list"].includes(f.kind)).map(f => `<option value="${f.id}" ${SC.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>`
+      : SC.dest === "trade" ? `<div class="seg">${TR.names.map((nm, k) => `<button class="${TR.active === k ? "on" : ""}" data-side="${k}">${esc(nm)}</button>`).join("")}</div>` : `<p class="muted">They go on your wishlist.</p>`}
+    <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1">${icon("check")} Add</button></div>`;
+  const d = sheet(body(), e => {
+    const t = e.target.closest("[data-d],[data-side],[data-x],[data-go]"); if (!t) return;
+    SC.deck = $("#scd")?.value ?? SC.deck; SC.folder = $("#scf")?.value ?? SC.folder;
+    if (t.dataset.x) return closeSheet();
+    if (t.dataset.d) SC.dest = t.dataset.d; else if (t.dataset.side) TR.active = +t.dataset.side;
+    else if (t.dataset.go) { closeSheet(); return scanCommit(); }
+    d.querySelector(".box").innerHTML = body();
   });
 }
 function scanCommit() {
   const n = SC.list.reduce((t, x) => t + x.qty, 0);
-  if (SC.dest === "trade") { for (const x of SC.list) TR.sides[TR.side].push({ c: x.c, qty: x.qty, finish: x.finish }); SC.list = []; return go("trade"); }
+  if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish); SC.list = []; return go("trade"); }
   if (SC.dest === "deck") { const id = SC.deck || Store.rows("decks")[0]?.id; if (!id) return toast("Make a deck first."); for (const x of SC.list) deckAdd(id, x.c, x.qty); toast(`Added ${n} cards to ${Store.get("decks", id).name}`); }
-  else { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null; for (const x of SC.list) addCopies(x.c, { qty: x.qty, finish: x.finish, condition: SC.condition, folder_id: fid }); toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
+  else { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
+    for (const x of SC.list) { const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
+    toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
   SC.list = []; redraw();
 }
 
@@ -66,8 +117,8 @@ function lifeReset(n = LF.n, start = LF.start) {
 const lifeSave = () => { try { localStorage.setItem("life", JSON.stringify(LF)); } catch { /* full */ } };
 V.life = () => {
   if (!LF.p.length) lifeReset(2, 20);
-  return `<div class="panel"><h2 style="margin-top:0">New game</h2><div class="row wrap"><div class="seg">${[2, 3, 4, 5, 6].map(n => `<button class="${LF.n === n ? "on" : ""}" onclick="LF.n=${n};redraw()">${n} players</button>`).join("")}</div>
-      <div class="seg">${[20, 30, 40].map(s => `<button class="${LF.start === s ? "on" : ""}" onclick="LF.start=${s};redraw()">${s} life</button>`).join("")}</div></div>
+  return `<div class="panel"><h2 style="margin-top:0">New game</h2><div class="hd" style="margin-top:4px">Players</div><div class="chips">${[2, 3, 4, 5, 6].map(n => `<button class="chip ${LF.n === n ? "on" : ""}" onclick="LF.n=${n};redraw()">${n}</button>`).join("")}</div>
+      <div class="hd">Starting life</div><div class="chips">${[20, 30, 40].map(s => `<button class="chip ${LF.start === s ? "on" : ""}" onclick="LF.start=${s};redraw()">${s}</button>`).join("")}</div>
       <div class="row" style="margin-top:12px"><button class="btn primary big grow" onclick="lifeReset();lifeOpen()">Start</button>${LF.p.some(p => p.life !== LF.start) ? `<button class="btn big grow" onclick="lifeOpen()">Resume game</button>` : ""}</div></div>
     <div class="panel small muted">Tap the left or right half of a player to lose or gain 1; hold to change by 10. The ⚔ button tracks commander damage and poison; 🎲 rolls dice and flips coins.</div>`;
 };
@@ -181,23 +232,110 @@ function rulesGo() {
   redraw();
 }
 
-// ------------------------------------------------------------------------------------------------ trade calculator
-let TR = { side: 0, sides: [[], []] };
+// ------------------------------------------------------------------------------------------------ trade
+// Two sides, any number of cards each, added by search or by scanning straight into a side; cash on either side;
+// prices from TCGplayer (USD) or Cardmarket (EUR). The difference shows who is ahead and by how much, and "Do the
+// trade" can update your collection.
+let TR = (() => { try { const t = JSON.parse(localStorage.getItem("trade") || "null"); if (t?.sides) return { ...t, sides: t.sides.map(s => s.filter(x => x.c)) }; } catch { /* fresh */ } return null; })()
+  || { sides: [[], []], cash: [0, 0], src: "tcg", names: ["You give", "You get"], active: 0 };
+const tradeSave = () => { try { localStorage.setItem("trade", JSON.stringify(TR)); } catch { /* full */ } };
+const TR_SRC = [["tcg", "TCGplayer market (USD)", "$"], ["tcglow", "TCGplayer, foils at normal price", "$"], ["cm", "Cardmarket (EUR)", "€"]];
+const trCur = () => TR_SRC.find(s => s[0] === TR.src)[2];
+const trMoney = v => v == null ? "–" : trCur() + (v >= 1000 ? Math.round(v).toLocaleString() : v.toFixed(2));
+function trPrice(x) {
+  const p = x.c.prices || {};
+  if (TR.src === "cm") return x.finish !== "nonfoil" ? p.eur_foil ?? p.eur ?? null : p.eur ?? p.eur_foil ?? null;
+  if (TR.src === "tcglow") return p.usd ?? p.usd_foil ?? null;
+  return Cards.price(x.c, x.finish) ?? null;
+}
+const trSide = i => TR.sides[i].reduce((t, x) => t + (trPrice(x) || 0) * x.qty, 0) + (+TR.cash[i] || 0);
+function tradePush(side, c, finish = "nonfoil", check = false) {
+  const same = TR.sides[side].find(x => x.c.id === c.id && x.finish === finish);
+  if (same) same.qty++; else TR.sides[side].push({ c, qty: 1, finish, check });
+  tradeSave(); if (TR.src === "cm") tradeFillEur();
+}
 V.trade = () => {
-  const val = s => s.reduce((t, x) => t + (Cards.price(x.c, x.finish) || 0) * x.qty, 0);
-  const a = val(TR.sides[0]), b = val(TR.sides[1]), diff = a - b;
-  const side = (i, title) => `<div class="panel" style="flex:1 1 260px;${TR.side === i ? "border-color:var(--teal)" : ""}" onclick="TR.side=${i}"><div class="row"><b class="grow">${title}</b><b>${money(val(TR.sides[i]))}</b></div>
-      <div class="list">${TR.sides[i].map((x, k) => `<div class="li"><div class="grow small">${x.qty}× ${esc(x.c.name)} <span class="muted">${esc(x.c.setCode)}${x.finish !== "nonfoil" ? " ★" : ""}</span></div><div class="small">${money((Cards.price(x.c, x.finish) || 0) * x.qty)}</div><button class="btn small" onclick="event.stopPropagation();TR.sides[${i}].splice(${k},1);redraw()">✕</button></div>`).join("") || `<div class="muted small" style="padding:6px">Add cards: tap here, then search or scan.</div>`}</div></div>`;
-  return `<div class="row">${sugBox("tadd", `Add to ${TR.side ? "their" : "my"} side…`, "tradeAdd")}${PHONE ? `<button class="btn" onclick="SC.dest='trade';startScan()">📷</button>` : ""}</div>
-    <div class="row wrap" style="align-items:stretch;margin-top:10px">${side(0, "I give")}${side(1, "I get")}</div>
-    <div class="panel" style="text-align:center"><div class="muted small">Difference</div><div style="font-size:26px;font-weight:800" class="${Math.abs(diff) < 1 ? "good" : "warn"}">${Math.abs(diff) < 0.005 ? "Even" : (diff > 0 ? "You give " : "You get ") + money(Math.abs(diff)) + " more"}</div>
-      <div class="row" style="margin-top:8px"><button class="btn grow" onclick="TR.sides=[[],[]];redraw()">Clear</button><button class="btn primary grow" onclick="tradeDone()">✓ Do the trade</button></div>
-      <p class="muted small">"Do the trade" takes your cards out of the collection and adds theirs (TCGplayer market prices).</p></div>`;
+  const a = trSide(0), b = trSide(1), diff = b - a;
+  const missing = TR.sides.flat().filter(x => trPrice(x) == null).length;
+  const col = i => `<div class="trcol">${TR.sides[i].map((x, k) => { const p = trPrice(x); return `<div class="trline" onclick="tradeEdit(${i},${k})"><div class="thumb" style="background-image:url('${esc(x.c.image)}')"></div>
+      <div class="grow" style="min-width:0"><div class="n">${esc(x.c.name)}${x.finish !== "nonfoil" ? ` <span class="fbadge">F</span>` : ""}</div><div class="s">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)}${x.check ? ` <span class="warn">check</span>` : ""}</div>
+        <div class="p">${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div></div></div>`; }).join("")}
+      ${+TR.cash[i] ? `<div class="trline cash">${icon("cart", "s")} Cash: <b>${trMoney(+TR.cash[i])}</b></div>` : ""}
+      ${!TR.sides[i].length && !+TR.cash[i] ? `<div class="muted" style="text-align:center;padding:30px 8px">No cards yet.<br>Search or scan below.</div>` : ""}</div>`;
+  return `<div class="trade">
+    <div class="trhead"><div>${esc(TR.names[0])}<span>${TR.sides[0].reduce((t, x) => t + x.qty, 0)} cards</span></div><div>${esc(TR.names[1])}<span>${TR.sides[1].reduce((t, x) => t + x.qty, 0)} cards</span></div></div>
+    <div class="trcols">${col(0)}<div class="trdiv"></div>${col(1)}</div>
+    <div class="trfoot">
+      <div class="trside"><div class="row center" style="gap:8px"><button class="fab mini" style="margin:0" onclick="tradeSearch(0)">${icon("add")}</button>${PHONE ? `<button class="fab mini" style="margin:0" onclick="startScan('trade:0')">${icon("camera")}</button>` : ""}</div><div class="tot">${trMoney(a)}</div></div>
+      <div class="trmid"><button class="chip" onclick="tradeSource()">${esc(TR.src === "cm" ? "EUR" : "USD")} ${icon("caret", "s")}</button>
+        <div class="dv ${Math.abs(diff) < 0.005 ? "" : diff > 0 ? "good" : "bad"}">${Math.abs(diff) < 0.005 ? "=" : `${diff > 0 ? "▲" : "▼"} ${trMoney(Math.abs(diff))}`}</div>
+        <button class="btn tonal small" onclick="tradeSource()">${TR.src === "cm" ? "CARDMARKET" : "MARKET"}</button></div>
+      <div class="trside"><div class="row center" style="gap:8px"><button class="fab mini" style="margin:0" onclick="tradeSearch(1)">${icon("add")}</button>${PHONE ? `<button class="fab mini" style="margin:0" onclick="startScan('trade:1')">${icon("camera")}</button>` : ""}</div><div class="tot">${trMoney(b)}</div></div>
+    </div>
+    <div class="row" style="gap:14px;margin:10px 0"><label class="f grow" style="margin:0"><span>Cash you add</span><input inputmode="decimal" placeholder="0" value="${+TR.cash[0] || ""}" onchange="TR.cash[0]=parseFloat(this.value)||0;tradeSave();redraw()"></label>
+      <label class="f grow" style="margin:0"><span>Cash they add</span><input inputmode="decimal" placeholder="0" value="${+TR.cash[1] || ""}" onchange="TR.cash[1]=parseFloat(this.value)||0;tradeSave();redraw()"></label></div>
+    <div class="card-s" style="text-align:center"><div style="font-size:19px;font-weight:600" class="${Math.abs(diff) < 1 ? "good" : "warn"}">${Math.abs(diff) < 0.005 ? "Even trade" : diff > 0 ? `You come out ${trMoney(diff)} ahead` : `You're giving ${trMoney(-diff)} more`}</div>
+      ${Math.abs(diff) >= 0.5 ? `<div class="muted" style="margin-top:4px">${diff > 0 ? "They'd need" : "You'd need"} ${trMoney(Math.abs(diff))} more (cards or cash) to make it even.</div>` : ""}
+      ${missing ? `<div class="warn small" style="margin-top:6px">${missing} card${missing === 1 ? " has" : "s have"} no ${TR.src === "cm" ? "Cardmarket" : "TCGplayer"} price and count as 0.</div>` : ""}
+      <div class="row" style="margin-top:14px;gap:10px"><button class="btn outline grow" onclick="tradeClear()">${icon("trash")} Clear</button><button class="btn primary grow" onclick="tradeDone()">${icon("check")} Do the trade</button></div></div>
+    <div style="height:20px"></div></div>`;
 };
-async function tradeAdd(name) { const c = await Cards.named(name); if (!c) return; TR.sides[TR.side].push({ c, qty: 1, finish: "nonfoil" }); redraw(); }
+V.trade.title = () => `Trade<span class="sub">${TR.src === "cm" ? "Cardmarket prices" : "TCGplayer prices"}</span>`;
+V.trade.actions = () => `<button class="ib" onclick="tradeNames()">${icon("edit")}</button>`;
+async function tradeSource() {
+  const v = await pick("Price source", TR_SRC.map(([k, l]) => [k, l]), TR.src); if (!v) return;
+  TR.src = v; tradeSave(); redraw(); if (v === "cm") tradeFillEur();
+}
+/** Offline catalog cards may lack Cardmarket prices: fill them from Scryfall when there's a connection. */
+async function tradeFillEur() {
+  const need = TR.sides.flat().filter(x => x.c.prices?.eur == null && x.c.prices?.eur_foil == null && !x.c._eurTried);
+  if (!need.length || navigator.onLine === false) return;
+  for (const x of need) { x.c._eurTried = true; const d = await Cards.api(`/cards/${x.c.id}`).catch(() => null); if (d?.prices) { x.c.prices = { ...x.c.prices, eur: d.prices.eur ? +d.prices.eur : null, eur_foil: d.prices.eur_foil ? +d.prices.eur_foil : null }; } }
+  tradeSave(); if (route.v === "trade") redraw();
+}
+/** Search sheet that stays open so you can add several cards in a row. */
+function tradeSearch(side) {
+  TR.active = side;
+  const d = sheet(`<div class="shead" style="margin:-14px -18px 12px">Add to: ${esc(TR.names[side])}</div><div class="searchbar">${icon("search")}<input id="tsq" placeholder="Card name" autocomplete="off" enterkeyhint="search"></div>
+    <div id="tsr" style="margin-top:8px;min-height:200px"></div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-x="1">Done</button></div>`, async e => {
+    if (e.target.closest("[data-x]")) { closeSheet(); return redraw(); }
+    const r = e.target.closest("[data-id]"); if (!r) return;
+    const c = (d._res || []).find(x => x.id === r.dataset.id); if (!c) return;
+    if (e.target.closest("[data-pr]")) { closeSheet(); return addSheet(c, { noDest: true, addLabel: "Add to trade", done: (c2, st) => { for (let k = 0; k < st.qty; k++) tradePush(side, c2, st.finish); redraw(); } }); }
+    tradePush(side, c); r.querySelector(".end").innerHTML = `<span class="good">${icon("check")}</span>`; setTimeout(() => { if (r.isConnected) r.querySelector(".end").innerHTML = icon("add"); }, 900); toast(`${c.name} added`);
+  });
+  const inp = d.querySelector("#tsq"); let t;
+  inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
+    const q = inp.value.trim(); if (q.length < 2) { d.querySelector("#tsr").innerHTML = ""; return; }
+    const res = await Cards.search(q, { unique: true, limit: 30 }).catch(() => []); if (inp.value.trim() !== q) return; d._res = res;
+    d.querySelector("#tsr").innerHTML = res.map(c => `<div class="li" data-id="${c.id}"><div class="thumb" style="background-image:url('${esc(c.image)}')"></div><div class="grow"><div class="t1">${esc(c.name)}</div><div class="t2">${setIcon(c.setCode)} ${esc(c.setCode)} · ${trMoney(trPrice({ c, finish: "nonfoil" }))} <button class="btn text small" data-pr="1" style="height:24px">other printing</button></div></div><div class="end">${icon("add")}</div></div>`).join("") || `<div class="empty">No cards found.</div>`;
+  }, 250); };
+  setTimeout(() => inp.focus(), 60);
+}
+async function tradeEdit(side, k) {
+  const x = TR.sides[side][k]; if (!x) return;
+  const v = await menu(x.c.name, [["plus", "add", `More (now ${x.qty})`], ["minus", "remove", "Fewer"], ["fin", "star", x.finish === "nonfoil" ? "Make it foil" : "Make it non-foil"], ["print", "swap", "Change printing"], ["move", "swap", `Move to "${TR.names[1 - side]}"`], ["view", "info", "View card"], ["rm", "trash", "Remove", "bad"]]);
+  if (v === "plus") x.qty++; else if (v === "minus") { x.qty--; if (x.qty <= 0) TR.sides[side].splice(k, 1); }
+  else if (v === "fin") x.finish = x.finish === "nonfoil" ? "foil" : "nonfoil";
+  else if (v === "move") { TR.sides[side].splice(k, 1); TR.sides[1 - side].push(x); }
+  else if (v === "rm") TR.sides[side].splice(k, 1);
+  else if (v === "view") return viewCard(x.c, x.finish);
+  else if (v === "print") { const ps = await Cards.printings(x.c.name).catch(() => []); const id = await pick("Choose a printing", ps.map(p => [p.id, `${esc(p.setName || p.setCode)} <span class="muted">#${esc(p.number)} · ${trMoney(trPrice({ c: p, finish: x.finish }))}</span>`, setIcon(p.setCode)]), x.c.id); if (id) { x.c = ps.find(p => p.id === id) || x.c; x.check = false; } }
+  tradeSave(); redraw();
+}
+async function tradeNames() {
+  const a = await ask("Left side name", TR.names[0]); if (a == null) return; const b = await ask("Right side name", TR.names[1]); if (b == null) return;
+  TR.names = [a || "You give", b || "You get"]; tradeSave(); redraw();
+}
+async function tradeClear() { if (await confirmBox("Clear this trade?", "Both sides and the cash are cleared.", "Clear")) { TR.sides = [[], []]; TR.cash = [0, 0]; tradeSave(); redraw(); } }
 async function tradeDone() {
-  if (!await confirmBox("Do the trade?", "Removes the cards you give from your collection and adds the ones you get.", "Trade")) return;
-  for (const x of TR.sides[0]) { let left = x.qty; for (const i of Store.rows("items").filter(i => i.name === x.c.name && Store.get("folders", i.folder_id)?.kind !== "wishlist")) { if (!left) break; const take = Math.min(left, i.qty); left -= take; i.qty - take ? Store.save("items", { ...i, qty: i.qty - take }) : Store.remove("items", i.id); } }
-  for (const x of TR.sides[1]) addCopies(x.c, { qty: x.qty, finish: x.finish, tags: ["traded"] });
-  TR.sides = [[], []]; toast("Trade recorded."); redraw();
+  if (!TR.sides[0].length && !TR.sides[1].length) return toast("Add some cards first.");
+  const v = await pick("Do the trade", [["update", "Update my collection (remove what I give, add what I get)"], ["clear", "Just clear the trade"]], "");
+  if (!v) return;
+  if (v === "update") {
+    for (const x of TR.sides[0]) { let left = x.qty; for (const i of Store.rows("items").filter(i => i.card_id === x.c.id && !isWish(i)).concat(Store.rows("items").filter(i => i.card_id !== x.c.id && i.name === x.c.name && !isWish(i)))) { if (!left) break; const take = Math.min(left, i.qty); left -= take; i.qty - take ? Store.save("items", { ...i, qty: i.qty - take }) : Store.remove("items", i.id); } }
+    for (const x of TR.sides[1]) addCopies(x.c, { qty: x.qty, finish: x.finish, tags: ["traded"] });
+    toast("Trade recorded in your collection.");
+  }
+  TR.sides = [[], []]; TR.cash = [0, 0]; tradeSave(); redraw();
 }

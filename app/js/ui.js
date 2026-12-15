@@ -1,49 +1,117 @@
-/* Router, header/nav, bottom sheet, card-name autocomplete, and the "add this card to…" sheet. */
+/* Shell: icons, router, app bar, bottom bar, sheets, the full-card viewer, autocomplete, and shared helpers. */
 "use strict";
 
-const V = {};                 // views: V.name(arg) -> html; V.name.after?.(arg) runs after it's drawn
+// ------------------------------------------------------------------------------------------------ icons (Material)
+const IC = {
+  home: "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
+  search: "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z",
+  camera: "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z",
+  decks: "M2.53 19.65l1.34.56v-9.03l-2.43 5.86c-.41 1.02.08 2.19 1.09 2.61zm19.5-3.7L17.07 3.98c-.31-.75-1.04-1.21-1.81-1.23-.26 0-.53.04-.79.15L7.1 5.95c-.75.31-1.21 1.03-1.23 1.8-.01.27.04.54.15.8l4.96 11.97c.31.76 1.05 1.22 1.83 1.23.26 0 .52-.05.77-.15l7.36-3.05c1.02-.42 1.51-1.59 1.09-2.6zM7.88 8.75c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-2 11c0 1.1.9 2 2 2h1.45l-3.45-8.34v6.34z",
+  collection: "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 10l-2.5-1.5L15 12V4h5v8z",
+  back: "M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z",
+  more: "M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z",
+  add: "M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z", remove: "M19 13H5v-2h14v2z",
+  close: "M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z",
+  flip: "M12 6v3l4-4-4-4v3c-4.42 0-8 3.58-8 8 0 1.57.46 3.03 1.24 4.26L6.7 14.8A5.87 5.87 0 0 1 6 12c0-3.31 2.69-6 6-6zm6.76 1.74L17.3 9.2c.44.84.7 1.79.7 2.8 0 3.31-2.69 6-6 6v-3l-4 4 4 4v-3c4.42 0 8-3.58 8-8 0-1.57-.46-3.03-1.24-4.26z",
+  tune: "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z",
+  sort: "M3 18h6v-2H3v2zM3 6v2h18V6H3zm0 7h12v-2H3v2z",
+  grid: "M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z",
+  list: "M3 14h4v-4H3v4zm0 5h4v-4H3v4zM3 9h4V5H3v4zm5 5h13v-4H8v4zm0 5h13v-4H8v4zM8 5v4h13V5H8z",
+  heart: "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z",
+  share: "M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z",
+  menu: "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z",
+  folder: "M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z",
+  box: "M20 2H4c-1 0-2 .9-2 2v3.01c0 .72.43 1.34 1 1.69V20c0 1.1 1.1 2 2 2h14c.9 0 2-.9 2-2V8.7c.57-.35 1-.97 1-1.69V4c0-1.1-1-2-2-2zm-5 12H9v-2h6v2zm5-7H4V4h16v3z",
+  settings: "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z",
+  gavel: "M1 21h12v2H1zM5.245 8.07l2.83-2.827 14.14 14.142-2.828 2.828zM12.317 1l5.657 5.656-2.83 2.83-5.654-5.66zM3.825 9.485l5.657 5.657-2.828 2.828-5.657-5.657z",
+  swap: "M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z",
+  download: "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z", upload: "M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z",
+  check: "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z", chev: "M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z",
+  chart: "M5 9.2h3V19H5zM10.6 5h2.8v14h-2.8zm5.6 8H19v6h-2.8z",
+  libadd: "M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-1 9h-4v4h-2v-4H9V9h4V5h2v4h4v2z",
+  sync: "M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z",
+  dice: "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM7.5 18c-.83 0-1.5-.67-1.5-1.5S6.67 15 7.5 15s1.5.67 1.5 1.5S8.33 18 7.5 18zm0-9C6.67 9 6 8.33 6 7.5S6.67 6 7.5 6 9 6.67 9 7.5 8.33 9 7.5 9zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm0-9c-.83 0-1.5-.67-1.5-1.5S15.67 6 16.5 6s1.5.67 1.5 1.5S17.33 9 16.5 9z",
+  sword: "M6.92 5H5l9 9 1-.94m4.96 6.06-.84.84a.996.996 0 0 1-1.41 0l-3.12-3.12-2.68 2.66-1.41-1.41 1.42-1.42L3 7.75V3h4.75l8.92 8.92 1.42-1.42 1.41 1.41-2.67 2.67 3.12 3.12c.4.4.4 1.03.01 1.42z",
+  wish: "M17 3H7c-1.1 0-1.99.9-1.99 2L5 21l7-3 7 3V5c0-1.1-.9-2-2-2z",
+  copy: "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z",
+  edit: "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z",
+  trash: "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z",
+  inbox: "M20 3H4c-1.1 0-2 .9-2 2v7c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 6h-4c0 1.62-1.38 3-3 3s-3-1.38-3-3H4V5h16v4zm-5 7h6v3c0 1.1-.9 2-2 2H5c-1.1 0-2-.9-2-2v-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3z",
+  filter: "M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z", caret: "M7 10l5 5 5-5z",
+  up: "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z", down: "M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z",
+  globe: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95a15.65 15.65 0 0 0-1.38-3.56A8.03 8.03 0 0 1 18.92 8zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56A7.987 7.987 0 0 1 5.08 16zm2.95-8H5.08a7.987 7.987 0 0 1 4.33-3.56A15.65 15.65 0 0 0 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2s.07-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z",
+  book: "M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z",
+  info: "M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z",
+  star: "M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z",
+  newfolder: "M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z",
+  lockopen: "M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z",
+  lock: "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z",
+  cart: "M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12.9-1.63h7.45c.75 0 1.41-.41 1.75-1.03l3.58-6.49A1.003 1.003 0 0 0 20 4H5.21l-.94-2H1zm16 16c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2z",
+  save: "M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z",
+  help: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17h-2v-2h2v2zm2.07-7.75-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H8c0-2.21 1.79-4 4-4s4 1.79 4 4c0 .88-.36 1.68-.93 2.25z",
+  exmore: "M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z", exless: "M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z",
+  unfold: "M12 5.83 15.17 9l1.41-1.41L12 3 7.41 7.59 8.83 9 12 5.83zm0 12.34L8.83 15l-1.41 1.41L12 21l4.59-4.59L15.17 15 12 18.17z",
+  history: "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z",
+  checkc: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z",
+  flash: "M7 2v11h3v9l7-12h-4l4-8z",
+  sets: "M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z",
+};
+const icon = (k, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24"><path d="${IC[k] || ""}"/></svg>`;
+
+// ------------------------------------------------------------------------------------------------ router
+const V = {};
 let route = { v: "home", arg: null }, history_ = [];
+const TABS = ["home", "search", "collection", "decks", "scan"];
 function go(v, arg = null, push = true) {
-  if (push && (route.v !== v || route.arg !== arg)) history_.push(route);
+  if (TABS.includes(v) && !arg) history_ = [];
+  else if (push && (route.v !== v || route.arg !== arg)) history_.push(route);
   route = { v, arg }; location.hash = arg ? `${v}/${encodeURIComponent(arg)}` : v;
-  draw(); window.scrollTo(0, 0);
+  closeViewer(); draw(); window.scrollTo(0, 0);
 }
 function back() { const r = history_.pop(); if (r) { route = r; location.hash = r.arg ? `${r.v}/${encodeURIComponent(r.arg)}` : r.v; draw(); } else go("home", null, false); }
 function draw() {
-  if (!Sync.user && route.v !== "login") return drawShell(V.login());
+  if (!Sync.user && route.v !== "login") return drawShell(V.login(), "login");
   const html = V[route.v] ? V[route.v](route.arg) : V.home();
-  drawShell(html);
+  drawShell(html, route.v);
   V[route.v]?.after?.(route.arg);
 }
-function redraw() { const y = window.scrollY; draw(); window.scrollTo(0, y); }
+function redraw() { const y = window.scrollY, f = document.activeElement?.id; draw(); window.scrollTo(0, y); if (f && $("#" + f)) { const e = $("#" + f); e.focus(); try { e.setSelectionRange(e.value.length, e.value.length); } catch { /* not text */ } } }
 const NAV = () => PHONE
-  ? [["home", "⌂", "Home"], ["search", "🔍", "Search"], ["scan", "📷", "Scan"], ["collection", "📚", "Collection"], ["decks", "🃏", "Decks"]]
-  : [["home", "⌂", "Home"], ["search", "🔍", "Search"], ["collection", "📚", "Collection"], ["folders", "🗂", "Binders & lists"], ["decks", "🃏", "Decks"], ["import", "⇅", "Import / export"], ["settings", "⚙", "Account"]];
-const TITLES = { home: "Schmidt TCG", search: "Search", card: "Card", collection: "Collection", folders: "Binders & lists", folder: "Binder",
-  decks: "Decks", deck: "Deck", scan: "Scan cards", life: "Life", rules: "Rules", trade: "Trade", settings: "Settings", import: "Import / export", login: "Sign in" };
-function drawShell(body) {
-  const navKey = { card: "search", folder: "folders", deck: "decks" }[route.v] || route.v;
-  const st = !Sync.user ? "" : Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span> syncing`
-    : Sync.error ? `<span class="bad" title="${esc(Sync.error)}">⚠ sync</span>` : navigator.onLine === false ? "offline" : Sync.last ? "✓ synced" : "";
-  document.body.innerHTML = `<header class="top">${route.v !== "home" && history_.length ? `<button class="btn small" onclick="back()">‹</button>` : `<img src="icon-192.png" alt="">`}
-      <div class="title">${esc(TITLES[route.v] || "Schmidt TCG")}</div><div class="sync" onclick="Sync.run()">${st}</div></header>
-    <main>${body}</main>
-    ${Sync.user ? `<nav class="tabs">${NAV().map(([k, i, l]) => `<button class="${navKey === k ? "on" : ""}" onclick="history_=[];go('${k}')"><span class="i">${i}</span>${l}</button>`).join("")}</nav>` : ""}
+  ? [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["scan", "camera", "Scan"]]
+  : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];
+const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
+  trade: "Trade", settings: "Settings", import: "Import / export" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", deck: "decks", deckfolder: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection" };
+const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
+function drawShell(body, v) {
+  const navKey = NAV_OF[v] || v;
+  const st = !Sync.user ? "" : Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>`
+    : Sync.error ? `<span class="bad" title="${esc(Sync.error)}">${icon("sync", "s")}</span>` : "";
+  const sub = history_.length && !TABS.includes(v);
+  const t = V[v]?.title?.(route.arg) ?? esc(TITLES[v] ?? "");
+  const bar = NO_BAR.includes(v) ? "" : `<header class="appbar"><div>${sub ? `<button class="ib" onclick="back()">${icon("back")}</button>` : ""}</div>
+      <div class="title">${t}</div><div class="end"><span class="sync" onclick="Sync.run()">${st}</span>${V[v]?.actions?.(route.arg) || ""}</div></header>`;
+  document.body.innerHTML = `${bar}<main>${body}</main>
+    ${Sync.user ? `<nav class="tabs">${NAV().map(([k, i, l]) => `<button class="${navKey === k ? "on" : ""}" onclick="go('${k}')"><span class="pill">${icon(i)}</span>${l}</button>`).join("")}</nav>` : ""}
     <div id="toast" hidden></div>`;
 }
-Sync.on(() => { if (!Sync.user || route.v === "login") return draw(); drawShellSyncOnly(); });
-function drawShellSyncOnly() {
-  const s = $("header.top .sync"); if (!s) return;
-  s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span> syncing` : Sync.error ? `<span class="bad" title="${esc(Sync.error)}">⚠ sync</span>` : Sync.last ? "✓ synced" : "";
-  if (!Sync.busy && ["home", "collection", "folders", "folder", "decks", "deck"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet")) redraw();
+// phone status bar / gesture bar sizes from the Android app (edge to edge, like ManaBox)
+function setInsets(j) {
+  try { const o = typeof j === "string" ? JSON.parse(j) : j; const r = document.documentElement.style;
+    r.setProperty("--sat", (o.top || 0) + "px"); r.setProperty("--sab", (o.bottom || 0) + "px"); } catch { /* not on the phone */ }
 }
+if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(NativeBridge.insets());
+Sync.on(() => {
+  if (!Sync.user || route.v === "login") return draw();
+  const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? `<span class="bad">${icon("sync", "s")}</span>` : "";
+  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer")) redraw();
+});
 window.addEventListener("hashchange", () => {
-  const [v, a] = location.hash.slice(1).split("/");
-  const arg = a ? decodeURIComponent(a) : null;
+  const [v, a] = location.hash.slice(1).split("/"); const arg = a ? decodeURIComponent(a) : null;
   if (v && (v !== route.v || arg !== route.arg)) { route = { v, arg }; draw(); }
 });
 
-// ------------------------------------------------------------------------------------------------ bottom sheet
+// ------------------------------------------------------------------------------------------------ sheets
 function sheet(html, onclick) {
   closeSheet();
   const d = document.createElement("div"); d.id = "sheet";
@@ -53,20 +121,93 @@ function sheet(html, onclick) {
   return d;
 }
 function closeSheet() { $("#sheet")?.remove(); }
+/** A bottom-sheet menu: items [[key, iconKey, label, extraClass]]; resolves with the key picked. */
+function menu(title, items) {
+  return new Promise(ok => sheet(`${title ? `<div class="shead" style="margin:-14px -18px 8px">${esc(title)}</div>` : ""}<div class="menu">${items.map(([k, i, l, c]) => `<div class="mi ${c || ""}" data-k="${k}">${icon(i)}<span>${l}</span></div>`).join("")}</div>`,
+    e => { const m = e.target.closest("[data-k]"); if (m) { closeSheet(); ok(m.dataset.k); } }));
+}
+/** ManaBox-style picker: a titled list with the current choice highlighted. items [[value, label, iconHtml]]. */
+function pick(title, items, current) {
+  return new Promise(ok => {
+    const d = sheet(`<div class="shead">${esc(title)}</div><div class="pick" style="padding:8px 0">${items.map(([v, l, ic]) => `<div class="pi ${String(v) === String(current) ? "on" : ""}" data-v="${esc(v)}">${ic || ""}<span>${l}</span></div>`).join("")}</div>`,
+      e => { const m = e.target.closest("[data-v]"); if (m) { closeSheet(); ok(m.dataset.v); } });
+    d.querySelector(".box").classList.add("list0");
+  });
+}
+const dropBtn = (label, onclick, { icon: ic = "", cls = "" } = {}) => `<button class="drop-btn ${cls}" onclick="${onclick}">${ic}<span>${label}</span><span class="caret"></span></button>`;
+const sw = (on, onclick) => `<button class="sw ${on ? "on" : ""}" onclick="${onclick}" aria-pressed="${!!on}"></button>`;
+const cb = (on, onclick) => `<button class="cb ${on ? "on" : ""}" onclick="${onclick}" aria-pressed="${!!on}"></button>`;
+/** Expanding FAB menu (New deck / Import / New folder…): items [[label, iconKey, fnName]]. */
+function fabMenu(items) {
+  const d = document.createElement("div"); d.className = "fabmenu";
+  d.innerHTML = `<div class="items">${items.map(([l, i, f], k) => `<div class="it" data-k="${k}"><span>${esc(l)}</span><b>${icon(i)}</b></div>`).join("")}</div>
+    <div class="fabs"><button class="fab">${icon("close")}</button></div>`;
+  d.onclick = e => { const it = e.target.closest("[data-k]"); d.remove(); if (it) window[items[+it.dataset.k][2]]?.(); };
+  document.body.appendChild(d);
+}
+/** Card images straight from Scryfall's image CDN by card id (no lookup needed). */
+const cardImg = (id, kind = "normal") => id && /^[0-9a-f-]{36}$/.test(id) ? `https://cards.scryfall.io/${kind}/front/${id[0]}/${id[1]}/${id}.jpg` : "";
+const COLOR_HEX = { W: "#f4efc0", U: "#6b8cff", B: "#4a4a4c", R: "#ff6b63", G: "#7bd14f", C: "#d0d0d0", M: "#d4b274" };
+const colorPips = (cs, cls = "") => ["W", "U", "B", "R", "G"].filter(k => (cs || "").includes(k)).map(k => `<i class="ms ms-${k.toLowerCase()} ms-cost ms-shadow ${cls}"></i>`).join("") || "";
+/** A pie chart as SVG. data [{v, c, label}]; labels: names shown in pills on the bigger slices. */
+function pie(data, { size = 300, labels = false } = {}) {
+  const tot = data.reduce((t, d) => t + d.v, 0); if (!tot) return `<div class="empty small">Nothing yet</div>`;
+  const R = size * 0.32, cx = size / 2, cy = size / 2; let a = -Math.PI / 2, out = "", pills = "";
+  for (const d of data.filter(d => d.v)) {
+    const da = d.v / tot * Math.PI * 2, a2 = a + da, big = da > Math.PI ? 1 : 0;
+    const p = (ang, r = R) => `${cx + r * Math.cos(ang)},${cy + r * Math.sin(ang)}`;
+    out += da >= Math.PI * 2 - 1e-6 ? `<circle cx="${cx}" cy="${cy}" r="${R}" fill="${d.c}" stroke="#1f1f1f" stroke-width="3"/>`
+      : `<path d="M${cx},${cy} L${p(a)} A${R},${R} 0 ${big} 1 ${p(a2)} Z" fill="${d.c}" stroke="#1f1f1f" stroke-width="3" stroke-linejoin="round"/>`;
+    if (labels && d.label && d.v / tot > 0.12) { const [x, y] = p(a + da / 2, R * 1.02).split(",").map(Number); const w = d.label.length * 8.6 + 22;
+      pills += `<g><rect x="${x - w / 2}" y="${y - 15}" width="${w}" height="30" rx="15" fill="#111"/><text x="${x}" y="${y + 5.5}" fill="#eee" font-size="15" text-anchor="middle">${esc(d.label)}</text></g>`; }
+    a = a2;
+  }
+  return `<svg class="pie" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${out}${pills}</svg>`;
+}
+const legend = data => `<div class="legend">${data.filter(d => d.v).map(d => `<span><i style="background:${d.c}"></i>${esc(d.label)} ${d.v}</span>`).join("")}</div>`;
+/** A ring of colored segments with a label inside (collection value). */
+function donut(parts, inner) {
+  const tot = parts.reduce((t, p) => t + p.v, 0) || 1, C = 2 * Math.PI * 44; let off = 0;
+  const segs = parts.filter(p => p.v > 0).map(p => { const len = p.v / tot * C, gap = parts.filter(x => x.v > 0).length > 1 ? 1.4 : 0;
+    const s = `<circle cx="50" cy="50" r="44" fill="none" stroke="${p.c}" stroke-width="5" stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-off}"/>`; off += len; return s; }).join("");
+  return `<div class="donut"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#2a2a2a" stroke-width="5"/><circle cx="50" cy="50" r="40.5" fill="#1d1d1d" stroke="#3a3a3a" stroke-width=".6"/>${segs}</svg><div class="mid">${inner}</div></div>`;
+}
+/** $4.59K style for big numbers. */
+const moneyK = v => v == null ? "–" : v >= 100 && v < 1000 ? "$" + Math.round(v) : v >= 10000 ? "$" + (v / 1000).toFixed(1).replace(/\.0$/, "") + "K" : v >= 1000 ? "$" + (v / 1000).toFixed(2) + "K" : money(v);
+const usDate = d => { if (!d) return ""; const [y, m, dd] = String(d).slice(0, 10).split("-"); return `${+m}/${+dd}/${y}`; };
 function ask(title, value = "", placeholder = "") {
   return new Promise(ok => {
-    sheet(`<h2 style="margin-top:0">${esc(title)}</h2><input id="askv" value="${esc(value)}" placeholder="${esc(placeholder)}"><div class="row" style="margin-top:12px"><button class="btn grow" data-a="0">Cancel</button><button class="btn primary grow" data-a="1">OK</button></div>`,
+    sheet(`<h2 style="margin-top:0">${esc(title)}</h2><input id="askv" value="${esc(value)}" placeholder="${esc(placeholder)}"><div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn text" data-a="0">Cancel</button><button class="btn primary" data-a="1">OK</button></div>`,
       e => { const b = e.target.closest("[data-a]"); if (!b) return; const v = $("#askv").value.trim(); closeSheet(); ok(b.dataset.a === "1" ? v : null); });
     setTimeout(() => $("#askv")?.focus(), 50);
   });
 }
 function confirmBox(title, text, yes = "OK") {
-  return new Promise(ok => sheet(`<h2 style="margin-top:0">${esc(title)}</h2><p class="muted">${esc(text)}</p><div class="row"><button class="btn grow" data-a="0">Cancel</button><button class="btn primary grow" data-a="1">${esc(yes)}</button></div>`,
+  return new Promise(ok => sheet(`<h2 style="margin-top:0">${esc(title)}</h2><p class="muted">${esc(text)}</p><div class="row" style="justify-content:flex-end"><button class="btn text" data-a="0">Cancel</button><button class="btn primary" data-a="1">${esc(yes)}</button></div>`,
     e => { const b = e.target.closest("[data-a]"); if (b) { closeSheet(); ok(b.dataset.a === "1"); } }));
 }
 
+// ------------------------------------------------------------------------------------------------ full card viewer (tap a card image)
+function viewCard(c, finish = "nonfoil") {
+  closeViewer();
+  const d = document.createElement("div"); d.id = "viewer";
+  d.innerHTML = `<div class="flip"><div class="in"><div class="face" style="background-image:url('${esc(c.image)}')"></div><div class="face b" style="background-image:url('${esc(c.imageBack || "")}')"></div></div>
+      ${c.imageBack ? `<button class="fb" data-v="flip">${icon("flip")}</button>` : ""}</div>
+    <div class="pop"><div class="n">${esc(c.name)}</div><div><span class="m">MARKET</span> ${money(Cards.price(c, finish))}${c.prices?.usd_foil && finish === "nonfoil" ? ` · <span class="warn">foil ${money(c.prices.usd_foil)}</span>` : ""}</div>
+      <div class="acts"><button class="ib" data-v="share">${icon("share")}</button><button class="ib" data-v="deck">${icon("decks")}</button><button class="ib" data-v="add">${icon("libadd")}</button><button class="ib" data-v="wish">${icon("wish")}</button></div></div>`;
+  d.addEventListener("click", e => {
+    const b = e.target.closest("[data-v]");
+    if (!b) { if (e.target === d) closeViewer(); return; }
+    const k = b.dataset.v;
+    if (k === "flip") d.querySelector(".flip").classList.toggle("on");
+    else if (k === "share") { const url = `https://scryfall.com/card/${c.setCode.toLowerCase()}/${c.number}`; if (navigator.share) navigator.share({ title: c.name, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast("Link copied"); } }
+    else { closeViewer(); addSheet(c, { dest: k === "deck" ? "deck" : k === "wish" ? "wishlist" : "collection" }); }
+  });
+  document.body.appendChild(d);
+}
+function closeViewer() { $("#viewer")?.remove(); }
+
 // ------------------------------------------------------------------------------------------------ card-name autocomplete
-// <div class="sug" data-sug="id"><input id="id"><div class="drop" hidden></div></div>; on pick calls window[data-onpick](name)
 function sugBox(id, placeholder, onpick, value = "") {
   return `<div class="sug" data-onpick="${onpick}"><input id="${id}" data-sugin autocomplete="off" placeholder="${esc(placeholder)}" value="${esc(value)}"><div class="drop" hidden></div></div>`;
 }
@@ -80,7 +221,7 @@ document.addEventListener("input", e => {
     if (inp.value !== q) return;
     drop.innerHTML = names.map(n => `<div data-pick="${esc(n)}">${esc(n)}</div>`).join("");
     drop.hidden = !names.length;
-  }, 180);
+  }, 160);
 });
 document.addEventListener("click", e => {
   const p = e.target.closest?.("[data-pick]");
@@ -89,75 +230,94 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => {
   const inp = e.target.closest?.("[data-sugin]"); if (!inp || e.key !== "Enter") return;
-  e.preventDefault(); const first = inp.parentElement.querySelector("[data-pick]");
-  const box = inp.closest(".sug"); const name = first ? first.dataset.pick : inp.value.trim();
+  e.preventDefault(); const first = inp.parentElement.querySelector("[data-pick]"), box = inp.closest(".sug"), name = first ? first.dataset.pick : inp.value.trim();
   if (name) { inp.value = ""; box.querySelector(".drop").hidden = true; window[box.dataset.onpick]?.(name); }
 });
 
 // ------------------------------------------------------------------------------------------------ helpers shared by views
-const FINISHES = [["nonfoil", "Non-foil"], ["foil", "Foil"], ["etched", "Etched"]];
+const FINISHES = [["nonfoil", "Normal"], ["foil", "Foil"], ["etched", "Etched"]];
 const CONDITIONS = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"];
 const COND_SHORT = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", "Damaged": "DMG" };
 const folders = kind => Store.rows("folders").filter(f => !kind || f.kind === kind).sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name));
 const folderName = id => Store.get("folders", id)?.name || "";
 const KIND_LABEL = { binder: "Binder", list: "List", wishlist: "Wishlist", box: "Box", trade: "Trade binder", deckfolder: "Deck folder" };
+const KIND_ICON = { binder: "collection", list: "list", wishlist: "wish", box: "box", trade: "swap", deckfolder: "folder" };
+const artCrop = url => (url || "").replace("/normal/", "/art_crop/").replace("/large/", "/art_crop/");
 function itemFromCard(c, extra = {}) {
   return { card_id: c.id, name: c.name, set_code: c.setCode, set_name: c.setName || "", number: c.number || "", rarity: c.rarity || "",
     type_line: c.typeLine || "", mana_value: c.manaValue ?? null, colors: c.colors || "", lang: c.lang || "en",
     price: Cards.price(c, extra.finish || "nonfoil") ?? null, ...extra };
 }
-/** Add copies of a card: merges into an existing line with the same printing, finish, condition and folder. */
 function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [] } = {}) {
   const same = Store.rows("items").find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null));
   if (same) return Store.save("items", { ...same, qty: same.qty + qty });
   return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags }));
 }
-/** The "Add to…" sheet: collection (a binder/box), wishlist or a deck. */
+function wishFolder() { return folders("wishlist")[0]?.id || Store.save("folders", { name: "Wishlist", kind: "wishlist" }).id; }
+/** "Add to…" like ManaBox's add screen: the card big, its printing (set picker), finish, quantity, prices, and where it
+    goes: the collection (optionally a binder or box), a wishlist, or a deck. preset.done(c, st) replaces the default add. */
 function addSheet(c, preset = {}) {
   const fs = folders().filter(f => f.kind !== "deckfolder"), decks = Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name));
-  const st = { qty: 1, finish: c.finishes?.includes("nonfoil") || !c.finishes?.length ? "nonfoil" : c.finishes[0], condition: "Near Mint", dest: preset.dest || "collection", folder: preset.folder || "", deck: preset.deck || "" };
-  const body = () => `<div class="row"><div class="thumb" style="background-image:url('${esc(c.image)}')"></div><div class="grow"><b>${esc(c.name)}</b><div class="muted small">${esc(c.setCode)} #${esc(c.number)} · ${money(Cards.price(c, st.finish))}</div></div></div>
-    <h3>Add to</h3><div class="seg">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>
-    ${st.dest === "deck" ? `<label class="f" style="margin-top:10px"><span>Deck</span><select id="as_deck">${decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new">＋ New deck…</option></select></label>`
-      : `<label class="f" style="margin-top:10px"><span>${st.dest === "wishlist" ? "Wishlist" : "Binder / box (optional)"}</span><select id="as_folder"><option value="">${st.dest === "wishlist" ? "Wishlist" : "No binder (just the collection)"}</option>${fs.filter(f => st.dest === "wishlist" ? f.kind === "wishlist" : f.kind !== "wishlist").map(f => `<option value="${f.id}" ${st.folder === f.id ? "selected" : ""}>${esc(f.name)} · ${KIND_LABEL[f.kind]}</option>`).join("")}<option value="new">＋ New…</option></select></label>`}
-    <div class="row wrap"><div class="seg">${[1, 2, 3, 4].map(n => `<button class="${st.qty === n ? "on" : ""}" data-qty="${n}">${n}</button>`).join("")}</div>
-      ${st.dest !== "deck" ? `<div class="seg">${FINISHES.filter(([k]) => !c.finishes?.length || c.finishes.includes(k)).map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>` : ""}</div>
-    ${st.dest === "collection" ? `<div class="seg" style="margin-top:8px">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}
-    <div class="row" style="margin-top:14px"><button class="btn grow" data-a="cancel">Cancel</button><button class="btn primary grow" data-a="add">Add ${st.qty}</button></div>`;
+  const st = { c, qty: 1, finish: c.finishes?.includes("nonfoil") || !c.finishes?.length ? "nonfoil" : c.finishes[0], condition: "Near Mint", dest: preset.dest || "collection", folder: preset.folder || "", deck: preset.deck || "", prints: null };
+  Cards.printings(c.name).then(p => { st.prints = p; }).catch(() => {});
+  const body = () => { const c = st.c, fins = FINISHES.filter(([k]) => !c.finishes?.length || c.finishes.includes(k));
+    return `${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}
+    <div style="width:min(62vw,250px);margin:0 auto" class="gc"><div class="img" style="background-image:url('${esc(c.image)}')"></div></div>
+    <div class="center" style="text-align:center;font-size:18px;margin:8px 0 6px">#${esc(c.number)}</div>
+    <div class="row center"><button class="drop-btn" style="max-width:100%" data-a="print">${setIcon(c.setCode)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.setName || c.setCode)}</span><span class="caret"></span></button></div>
+    <div class="row center" style="margin:12px 0;gap:26px"><button class="btn tonal" data-a="fin" style="min-width:130px">${(FINISHES.find(f => f[0] === st.finish) || FINISHES[0])[1]}${fins.length > 1 ? "" : ""}</button>
+      <div class="row"><button class="ib" data-q="-1">${icon("remove")}</button><span style="font-size:24px;min-width:30px;text-align:center">${st.qty}</span><button class="ib" data-q="1">${icon("add")}</button></div></div>
+    <div class="vtri" style="background:none;padding:4px 0"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${money(Cards.price(c, st.finish))}</div></div>
+      <div><div class="k warn">FOIL</div><div class="v">${money(c.prices?.usd_foil)}</div></div><div><div class="k" style="color:var(--green)">EUR</div><div class="v">${c.prices?.eur != null ? "€" + Number(c.prices.eur).toFixed(2) : "–"}</div></div></div>
+    ${preset.noDest ? "" : st.dest === "deck" ? `<label class="f" style="margin-top:12px"><span>Deck</span><select id="as_deck">${decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new">＋ New deck…</option></select></label>`
+      : `<label class="f" style="margin-top:12px"><span>${st.dest === "wishlist" ? "Wishlist" : "Binder or box"}</span><select id="as_folder"><option value="">${st.dest === "wishlist" ? "Wishlist" : "None (just the collection)"}</option>${fs.filter(f => st.dest === "wishlist" ? f.kind === "wishlist" : f.kind !== "wishlist").map(f => `<option value="${f.id}" ${st.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}<option value="new">＋ New…</option></select></label>`}
+    ${st.dest === "collection" && !preset.noDest ? `<div class="chips center" style="margin-top:4px">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}
+    <div class="row center" style="margin:18px 0 4px"><button class="btn primary big" data-a="add" style="min-width:170px">${icon("add")} ${preset.addLabel || "Add"}</button></div>`; };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return;
     const sel = () => { st.folder = $("#as_folder")?.value ?? st.folder; st.deck = $("#as_deck")?.value ?? st.deck; };
     if (t.dataset.dest) { sel(); st.dest = t.dataset.dest; }
-    else if (t.dataset.qty) { sel(); st.qty = +t.dataset.qty; }
-    else if (t.dataset.fin) { sel(); st.finish = t.dataset.fin; }
+    else if (t.dataset.q) { sel(); st.qty = Math.max(1, st.qty + +t.dataset.q); }
     else if (t.dataset.cond) { sel(); st.condition = t.dataset.cond; }
-    else if (t.dataset.a === "cancel") return closeSheet();
+    else if (t.dataset.a === "fin") { sel(); const fins = FINISHES.filter(([k]) => !st.c.finishes?.length || st.c.finishes.includes(k)); const i = fins.findIndex(f => f[0] === st.finish); st.finish = fins[(i + 1) % fins.length][0]; }
+    else if (t.dataset.a === "print") {
+      sel(); const ps = st.prints || await Cards.printings(st.c.name).catch(() => []);
+      const v = await pick("Choose a printing", ps.map(p => [p.id, `${esc(p.setName || p.setCode)} <span class="muted">#${esc(p.number)} · ${money(Cards.price(p))}</span>`, setIcon(p.setCode)]), st.c.id);
+      if (v) { st.c = ps.find(p => p.id === v) || st.c; if (st.c.finishes?.length && !st.c.finishes.includes(st.finish)) st.finish = st.c.finishes[0]; }
+      return addSheet._reopen(st, body, d, preset);
+    }
     else if (t.dataset.a === "add") {
-      sel(); closeSheet();
+      sel(); closeSheet(); const c = st.c;
+      if (preset.done) return preset.done(c, st);
       if (st.dest === "deck") {
         let id = st.deck;
         if (id === "new" || !id) { const n = await ask("New deck name"); if (!n) return; id = Store.save("decks", { name: n, format: "commander" }).id; }
         deckAdd(id, c, st.qty); toast(`Added to ${Store.get("decks", id).name}`);
       } else {
         let fid = st.folder;
-        if (fid === "new" || (st.dest === "wishlist" && !fid && !folders("wishlist").length)) {
-          const n = fid === "new" ? await ask(st.dest === "wishlist" ? "New wishlist name" : "New binder name") : "Wishlist"; if (!n) return;
-          fid = Store.save("folders", { name: n, kind: st.dest === "wishlist" ? "wishlist" : "binder" }).id;
-        } else if (st.dest === "wishlist" && !fid) fid = folders("wishlist")[0].id;
+        if (fid === "new") { const n = await ask(st.dest === "wishlist" ? "New wishlist name" : "New binder name"); if (!n) return; fid = Store.save("folders", { name: n, kind: st.dest === "wishlist" ? "wishlist" : "binder" }).id; }
+        else if (st.dest === "wishlist" && !fid) fid = wishFolder();
         addCopies(c, { qty: st.qty, finish: st.finish, condition: st.condition, folder_id: fid || null });
-        toast(`Added ${st.qty}× ${c.name}${fid ? " to " + folderName(fid) : " to your collection"}`);
+        toast(`Added ${st.qty}× ${c.name}${fid ? " to " + folderName(fid) : ""}`);
       }
-      preset.done?.();
+      if (["card", "collection", "folder", "deck"].includes(route.v)) redraw();
       return;
     } else return;
     d.querySelector(".box").innerHTML = body();
   });
+  addSheet._reopen = (st2, body2, d2) => { if (document.body.contains(d2)) d2.querySelector(".box").innerHTML = body2(); else { document.body.appendChild(d2); d2.querySelector(".box").innerHTML = body2(); } };
 }
-function cardTile(c, extra = "") {
-  return `<div class="card" onclick="go('card','${c.id}')"><div class="img" style="background-image:url('${esc(c.image)}')"></div><div class="n">${esc(c.name)}</div><div class="p">${money(Cards.price(c))} ${extra}</div></div>`;
+/** A card row: thumbnail, name + mana cost, type, set line, price. */
+function cardRow(c, { qty = null, end = null, onclick = null, sub = null } = {}) {
+  return `<div class="li" onclick="${onclick || `go('card','${c.id}')`}"><div class="thumb" style="background-image:url('${esc(c.image)}')"></div>
+    <div class="grow"><div class="t1">${esc(c.name)} ${mana(c.manaCost)}</div><div class="t2">${sub ?? esc(c.typeLine)}</div><div class="t2">${esc(c.setName || c.setCode)} · #${esc(c.number)}</div></div>
+    <div class="end">${qty != null ? `<span class="qty">${qty}</span>` : ""}${end ?? `<div class="price">${money(c.prices.usd ?? c.prices.usd_foil)}</div>${c.prices.usd_foil && c.prices.usd ? `<div class="price f small">${money(c.prices.usd_foil)}</div>` : ""}`}</div></div>`;
 }
-function flipCard(front, back) {
-  return `<div class="flip"><div class="in"><div class="face" style="background-image:url('${esc(front)}')"></div><div class="face b" style="background-image:url('${esc(back || "")}')"></div></div>${back ? `<button class="fb" onclick="this.closest('.flip').classList.toggle('on')">⟳</button>` : ""}</div>`;
+function cardTile(c, q = null, { name = true, onclick = null } = {}) {
+  const pr = Cards.price(c), foilOnly = c.prices?.usd == null && c.prices?.usd_foil != null;
+  return `<div class="gc" onclick="${onclick || `go('card','${c.id}')`}"><div class="img" style="background-image:url('${esc(c.image)}')">
+      ${q ? `<span class="badge q">${q}</span>` : ""}${pr != null ? `<span class="badge p">${foilOnly ? `<span class="fbadge">F</span>` : ""}${moneyK(pr)}</span>` : ""}</div>
+    ${name ? `<div class="nm">${esc(c.name)}</div>` : ""}</div>`;
 }
 function download(name, text, type = "text/csv") {
   if (PHONE && NativeBridge.saveFile) { NativeBridge.saveFile(name, text); return; }

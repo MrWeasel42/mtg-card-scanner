@@ -1,0 +1,290 @@
+/* Search, modeled on ManaBox: a pill search bar with live results as you type, Cards | Sets tabs, and a filter page
+   (language, sort, group printings, legalities, colors, number of colors, type line, oracle text, mana cost, sets,
+   rarity, price, stats, finishes, artist, layout, miscellaneous) with a search FAB. Filters turn into Scryfall syntax
+   online, or SQL on the phone's offline catalog. Saved filters can be loaded again. Set pages list a set's cards. */
+"use strict";
+
+let SR = { q: "", tab: "cards", res: null, busy: false, view: "grid", showRes: false, seq: 0, setq: "", open: {} };
+const FS_DEFAULT = () => ({ lang: "en", sort: "name", dir: "asc", unique: true, legalOnly: false, legal: [], moreFmt: false, cmode: "=", ident: false,
+  colors: [], ncol: [0, 5], type: "", artist: "", adv: "", advOpen: false, added: [], op: { price: "=", stat: "=" }, stat: "mv", rarity: "mythic", finish: "foil", layout: "normal", misc: "reserved", setop: "=" });
+let FS = FS_DEFAULT();
+const LANGS = [["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["ko", "Korean"], ["ru", "Russian"], ["zhs", "Chinese (Simplified)"], ["zht", "Chinese (Traditional)"], ["any", "Any language"]];
+const SORTS_S = [["name", "Name"], ["usd", "Price"], ["cmc", "Mana value"], ["released", "Release date"], ["rarity", "Rarity"], ["set", "Set number"]];
+const FMTS_MAIN = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "oathbreaker", "brawl", "timeless", "historic", "pauper"];
+const FMTS_MORE = ["alchemy", "explorer", "penny", "duel", "oldschool", "premodern", "predh", "paupercommander", "standardbrawl", "gladiator", "future"];
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const RARITY = [["common", "Common", "#ffffff"], ["uncommon", "Uncommon", "#6fa7c8"], ["rare", "Rare", "#c9a85a"], ["mythic", "Mythic", "#e0662d"], ["special", "Special", "#a64ed8"], ["bonus", "Bonus", "#c8202b"]];
+const star = c => `<svg class="i" viewBox="0 0 24 24" style="color:${c}"><path d="${IC.star}"/></svg>`;
+const OPS2 = [["=", "="], ["<", "<"], [">", ">"], ["<=", "≤"], [">=", "≥"], ["!=", "≠"]];
+const STATS = [["mv", "Mana value"], ["pow", "Power"], ["tou", "Toughness"], ["loy", "Loyalty"]];
+const LAYOUTS = [["normal", "Normal"], ["transform", "Transform"], ["modal_dfc", "Modal double-faced"], ["split", "Split"], ["flip", "Flip"], ["adventure", "Adventure"], ["saga", "Saga"], ["class", "Class"], ["meld", "Meld"], ["leveler", "Leveler"], ["prototype", "Prototype"], ["token", "Token"], ["emblem", "Emblem"]];
+const MISC = [["reserved", "Reserved list"], ["gamechanger", "Game Changer"], ["commander", "Can be your commander"], ["dfc", "Double-faced"], ["promo", "Promo"], ["token", "Token"]];
+const COLOR_MODES = [["=", "Exactly these"], ["<=", "At most these"], [">=", "Including these"], ["cmd", "Commander colors"]];
+
+/** The whole filter page as one Scryfall query. */
+function searchQuery() {
+  const p = [];
+  if (SR.q.trim()) p.push(SR.q.trim());
+  if (FS.adv.trim()) p.push(FS.adv.trim());
+  if (FS.lang !== "en") p.push(`lang:${FS.lang}`);
+  if (FS.legalOnly) p.push("is:legal");
+  for (const f of FS.legal) p.push(`f:${f}`);
+  if (FS.colors.length) { const key = FS.ident || FS.cmode === "cmd" ? "id" : "c", op = FS.cmode === "cmd" ? "<=" : FS.cmode; p.push(`${key}${op}${FS.colors.join("").toLowerCase()}`); }
+  for (const w of FS.type.split(/[,\s]+/).filter(Boolean)) p.push(`t:${w.toLowerCase()}`);
+  if (FS.artist.trim()) p.push(`a:"${FS.artist.trim().replace(/"/g, "")}"`);
+  for (const f of FS.added) p.push(f.q);
+  return p.join(" ");
+}
+const filtersActive = () => searchQuery().replace(SR.q.trim(), "").trim() || FS.ncol[0] > 0 || FS.ncol[1] < 5;
+function addFilter(sec, label, q) { FS.added = FS.added.filter(f => f.q !== q); FS.added.push({ sec, label, q }); redraw(); }
+const addedChips = sec => { const xs = FS.added.map((f, i) => [f, i]).filter(([f]) => f.sec === sec); return xs.length ? `<div class="added">${xs.map(([f, i]) => `<button class="chip on" onclick="FS.added.splice(${i},1);redraw()">${esc(f.label)} <span class="x">✕</span></button>`).join("")}</div>` : ""; };
+
+V.search = () => {
+  const sets = SR.tab === "sets", val = sets ? SR.setq : SR.q, res = !sets && (SR.showRes || SR.q.trim());
+  const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${sets ? "Search sets" : "Search cards"}" value="${esc(val)}" autocomplete="off" enterkeyhint="search">
+        ${val ? `<button class="ib" onclick="${sets ? "SR.setq=''" : "SR.q='';SR.res=null;SR.showRes=false"};redraw()">${icon("close")}</button>` : ""}</div>
+        ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;SR.qkeep=SR.q;redraw()">${icon("filter")}</button><button class="ib" onclick="SR.view=SR.view==='grid'?'list':'grid';redraw()">${icon(SR.view === "grid" ? "list" : "grid")}</button>` : ""}</div>
+      <div class="tabbar"><button class="${!sets ? "on" : ""}" onclick="SR.tab='cards';redraw()">${icon("decks")} Cards</button><button class="${sets ? "on" : ""}" onclick="SR.tab='sets';redraw()">${icon("box")} Sets</button></div></div>`;
+  if (sets) return bar + setsTab() + `<div class="fabs"><button class="fab" onclick="$('#sq').focus()">${icon("search")}</button></div>`;
+  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs"><button class="fab" onclick="SR.showRes=true;runSearch()">${icon("search")}</button></div>`;
+};
+V.search.after = () => {
+  const i = $("#sq"); let t;
+  i.oninput = () => { clearTimeout(t); if (SR.tab === "sets") { SR.setq = i.value; t = setTimeout(redraw, 150); return; } SR.q = i.value; t = setTimeout(() => { if (SR.q.trim() || SR.showRes) runSearch(); else { SR.res = null; redraw(); } }, 260); };
+  i.onkeydown = e => { if (e.key === "Enter") { i.blur(); SR.showRes = true; runSearch(); } };
+  if (SR.tab === "sets" && !SETS_LIST) Cards.sets().then(s => { SETS_LIST = s; redraw(); });
+  const r = $(".range2"); if (r) r.querySelectorAll("input").forEach(x => x.oninput = () => { const [a, b] = [...r.querySelectorAll("input")].map(y => +y.value); FS.ncol = [Math.min(a, b), Math.max(a, b)]; ncolPaint(); });
+};
+function resultsBlock() {
+  const r = SR.res;
+  const fl = FS.added.length || FS.legal.length || FS.colors.length ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...FS.added.map(f => f.label)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="FS=FS_DEFAULT();runSearch()">Clear filters</button></div>` : "";
+  if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
+  const owned = ownedMap();
+  const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} cards</div>`;
+  if (!r.length) return fl + head + `<div class="empty">${icon("search")}No cards found.</div>`;
+  return fl + head + (SR.view === "grid" ? `<div class="grid">${r.map(c => cardTile(c, owned.get(c.name))).join("")}</div>`
+    : `<div class="list plain">${r.map(c => resultRow(c, owned.get(c.name))).join("")}</div>`);
+}
+/** ManaBox list row: image with price, name, type, mana cost on the right, oracle text in a box. */
+function resultRow(c, q) {
+  const pr = Cards.price(c);
+  return `<div class="dline" style="border-bottom:1.5px solid #2b2b2b;padding:10px 0" onclick="go('card','${c.id}')">
+      <div style="flex:none;width:96px;text-align:center"><div class="gc"><div class="img" style="background-image:url('${esc(c.image)}')">${q ? `<span class="badge q" style="height:24px;font-size:14px">${q}</span>` : ""}${pr != null ? `<span class="badge p" style="height:26px;font-size:15px">${moneyK(pr)}</span>` : ""}</div></div><div style="margin-top:4px">${setIcon(c.setCode)}</div></div>
+      <div class="grow"><div class="row"><div class="grow" style="font-size:18px">${esc(c.name)}</div><div style="flex:none">${mana(c.manaCost)}</div></div>
+        <div class="muted">${esc(c.typeLine)}</div>${c.oracleText ? `<div class="otext" style="margin-top:8px;font-size:15px">${mana(c.oracleText)}</div>` : ""}</div></div>`;
+}
+function ownedMap() {
+  const m = new Map();
+  for (const i of Store.rows("items")) if (Store.get("folders", i.folder_id)?.kind !== "wishlist") m.set(i.name, (m.get(i.name) || 0) + i.qty);
+  return m;
+}
+async function runSearch() {
+  const q = searchQuery(); if (!q && !(FS.ncol[0] > 0 || FS.ncol[1] < 5)) { SR.res = null; SR.showRes = false; redraw(); return; }
+  const seq = ++SR.seq; SR.busy = true; if (!SR.res) redraw();
+  let res = [];
+  try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175 }); } catch (e) { toast(String(e.message || e)); }
+  if (seq !== SR.seq) return;
+  if (FS.ncol[0] > 0 || FS.ncol[1] < 5) res = res.filter(c => { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; return n >= FS.ncol[0] && n <= FS.ncol[1]; });
+  SR.res = res; SR.busy = false; redraw();
+}
+
+// ------------------------------------------------------------------------------------------------ the filter page
+function filterPage() {
+  const opPill = k => `<button class="opbtn" onclick="fsOp('${k}')">${OPS2.find(o => o[0] === FS.op[k])[1]}</button>`;
+  const addB = (fn, on = false, id = "") => `<button class="addbtn ${on ? "on" : ""}" ${id ? `id="${id}"` : ""} onclick="${fn}">Add</button>`;
+  const live = `oninput="this.closest('.line').querySelector('.addbtn').classList.toggle('on',!!this.value.trim())"`;
+  const fmt = f => `<button class="${FS.legal.includes(f) ? "on" : ""}" onclick="fsToggle(FS.legal,'${f}')">${cap(f.replace("paupercommander", "pauper EDH").replace("standardbrawl", "std. brawl"))}</button>`;
+  return `<div class="row" style="margin-top:16px;gap:12px">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe") })}
+      ${dropBtn(SORTS_S.find(s => s[0] === FS.sort)[1], "fsSort()", { icon: icon(FS.dir === "asc" ? "up" : "down") })}<span class="grow"></span><button class="ib" onclick="syntaxHelp()">${icon("book")}</button></div>
+    <div class="togrow"><span>Group printings</span>${sw(FS.unique, "FS.unique=!FS.unique;redraw()")}</div>
+    <div class="togrow"><span>Ignore not legal cards <small>(tokens, un-cards, ...)</small></span>${sw(FS.legalOnly, "FS.legalOnly=!FS.legalOnly;redraw()")}</div>
+    <div class="row" style="margin-top:22px"><div class="hd teal grow" style="margin:0">Filters</div><button class="btn text" onclick="loadFilters()">${icon("filter")} Load</button></div>
+    <div style="margin:18px 0 0 20px"><button class="btn text" style="font-size:18px" onclick="FS.advOpen=!FS.advOpen;redraw()">${icon(FS.advOpen ? "remove" : "add")} Advanced</button></div>
+    ${FS.advOpen ? `<div class="flt"><input id="f_adv" placeholder="Scryfall syntax, e.g. o:&quot;draw a card&quot; pow>=4 -t:legendary" value="${esc(FS.adv)}" oninput="FS.adv=this.value"><div class="hint">Anything Scryfall understands. Combined with the filters below.</div></div>` : ""}
+    <div class="flt"><div class="lbl">Legalities</div><div class="legal-grid">${FMTS_MAIN.map(fmt).join("")}<button class="more" onclick="FS.moreFmt=!FS.moreFmt;redraw()">${FS.moreFmt ? "▴ Less" : "▾ More"}</button>${FS.moreFmt ? FMTS_MORE.map(fmt).join("") : ""}</div></div>
+    <div class="flt"><div class="lbl">Colors</div><div class="row" style="gap:20px">${dropBtn(COLOR_MODES.find(m => m[0] === FS.cmode)[1], "fsColorMode()")}
+        <label class="row" style="font-size:18px;gap:14px">Color identity: ${cb(FS.ident, "FS.ident=!FS.ident;redraw()")}</label></div>
+      <div class="pips6">${["W", "U", "B", "R", "G", "C"].map(k => `<button class="${FS.colors.includes(k) ? "on" : ""}" onclick="fsToggle(FS.colors,'${k}')"><i class="ms ms-${k.toLowerCase()} ms-cost"></i></button>`).join("")}</div></div>
+    <div class="flt" style="margin-top:8px"><div class="lbl">Number of colors</div><div class="rangewrap"><b>0</b><div class="range2 grow" style="margin:0 10px"><div class="track"></div><div class="fill"></div>
+        <input type="range" min="0" max="5" step="1" value="${FS.ncol[0]}"><input type="range" min="0" max="5" step="1" value="${FS.ncol[1]}"></div><b>5</b></div>
+      <div class="hint center" id="ncolhint" style="text-align:center"></div></div>
+    <div class="flt"><div class="lbl">Type line</div><input placeholder="Legendary, Creature, Angel" value="${esc(FS.type)}" oninput="FS.type=this.value"></div>
+    <div class="flt"><div class="lbl">Oracle text</div><div class="line"><div class="plus-in"><input id="f_o" placeholder="Draw a card, Flying" ${live}><button class="pb" onclick="manaPad('f_o')">${icon("add")}</button></div>${addB("fbText('f_o','o','oracle','Text')")}</div>${addedChips("oracle")}</div>
+    <div class="flt"><div class="lbl">Mana cost</div><div class="line"><div class="plus-in"><input id="f_m" placeholder="2{G}{W}" ${live}><button class="pb" onclick="manaPad('f_m')">${icon("add")}</button></div>${addB("fbMana()")}</div>${addedChips("mana")}</div>
+    <div class="flt"><div class="lbl">Sets</div><div class="line" style="align-items:flex-start">${dropBtn(FS.setop === "=" ? "=" : "≠", "FS.setop=FS.setop==='='?'!=':'=';redraw()")}<div class="grow">${setSug()}<div class="hint">Exact cards in the set</div></div></div>${addedChips("set")}</div>
+    <div class="flt"><div class="lbl">Rarity</div><div class="line">${dropBtn(RARITY.find(r => r[0] === FS.rarity)[1], "fsRarity()", { icon: star(RARITY.find(r => r[0] === FS.rarity)[2]) })}${addB("fbRarity()", true)}</div>${addedChips("rarity")}</div>
+    <div class="flt"><div class="lbl">Price</div><div class="line">${opPill("price")}<input id="f_p" class="grow" inputmode="decimal" placeholder="from 0 to ∞" ${live}>${addB("fbPrice()")}</div>${addedChips("price")}</div>
+    <div class="flt"><div class="lbl">Stats <small>(Power, Toughness...)</small></div>${dropBtn(STATS.find(s => s[0] === FS.stat)[1], "fsStat()")}
+      <div class="line" style="margin-top:14px">${opPill("stat")}<input id="f_sv" class="grow" inputmode="decimal" placeholder="from 0 to ∞" ${live}>${addB("fbStat()")}</div>${addedChips("stat")}</div>
+    <div class="flt"><div class="lbl">Available finishes</div><div class="line">${dropBtn(FINISHES.find(f => f[0] === FS.finish)[1], "fsFinish()")}${addB("fbFinish()", true)}</div>${addedChips("finish")}</div>
+    <div class="flt"><div class="lbl">Artist</div><input placeholder="Artist" value="${esc(FS.artist)}" oninput="FS.artist=this.value"></div>
+    <div class="flt"><div class="lbl">Layout</div><div class="line">${dropBtn(LAYOUTS.find(l => l[0] === FS.layout)[1], "fsLayout()")}${addB("fbLayout()", true)}</div>${addedChips("layout")}</div>
+    <div class="flt"><div class="lbl">Miscellaneous</div><div class="line">${dropBtn(MISC.find(m => m[0] === FS.misc)[1], "fsMisc()")}${addB("fbMisc()", true)}</div>${addedChips("misc")}</div>
+    <div class="row" style="margin:26px 0 90px;gap:12px"><button class="btn outline grow" onclick="FS=FS_DEFAULT();SR.res=null;redraw()">${icon("trash")} Clear</button><button class="btn tonal grow" onclick="saveFilter()">${icon("save")} Save filter</button></div>`;
+}
+function ncolPaint() {
+  const r = $(".range2"); if (!r) return; const [a, b] = FS.ncol;
+  r.querySelector(".fill").style.left = a / 5 * 100 + "%"; r.querySelector(".fill").style.width = (b - a) / 5 * 100 + "%";
+  const h = $("#ncolhint"); if (h) h.textContent = a === 0 && b === 5 ? "Any combination of colors" : a === b ? `Exactly ${a} color${a === 1 ? "" : "s"}` : `${a} to ${b} colors`;
+}
+const _searchAfter = V.search.after; V.search.after = () => { _searchAfter(); ncolPaint(); };
+function fsToggle(arr, v) { const i = arr.indexOf(v); i >= 0 ? arr.splice(i, 1) : arr.push(v); redraw(); }
+async function fsLang() { const v = await pick("Language", LANGS, FS.lang); if (v) { FS.lang = v; redraw(); } }
+async function fsSort() {
+  const v = await pick("Sort by", [["__dir", FS.dir === "asc" ? "Ascending ↑ (tap for descending)" : "Descending ↓ (tap for ascending)", icon(FS.dir === "asc" ? "up" : "down")], ...SORTS_S], FS.sort);
+  if (!v) return; if (v === "__dir") FS.dir = FS.dir === "asc" ? "desc" : "asc"; else { FS.sort = v; FS.dir = v === "usd" || v === "released" ? "desc" : "asc"; } redraw();
+}
+async function fsColorMode() { const v = await pick("Colors", COLOR_MODES, FS.cmode); if (v) { FS.cmode = v; redraw(); } }
+async function fsRarity() { const v = await pick("Rarity", RARITY.map(([k, l, c]) => [k, l, star(c)]), FS.rarity); if (v) { FS.rarity = v; redraw(); } }
+async function fsStat() { const v = await pick("Stats", STATS, FS.stat); if (v) { FS.stat = v; redraw(); } }
+async function fsFinish() { const v = await pick("Finish", FINISHES, FS.finish); if (v) { FS.finish = v; redraw(); } }
+async function fsLayout() { const v = await pick("Layout", LAYOUTS, FS.layout); if (v) { FS.layout = v; redraw(); } }
+async function fsMisc() { const v = await pick("Miscellaneous", MISC, FS.misc); if (v) { FS.misc = v; redraw(); } }
+async function fsOp(k) { const v = await pick("Compare", OPS2.map(([o, l]) => [o, { "=": "Equal to (or a range: 2-5)", "<": "Less than", ">": "More than", "<=": "At most", ">=": "At least", "!=": "Not equal to" }[o]]), FS.op[k]); if (v) { FS.op[k] = v; redraw(); } }
+function fbText(id, key, sec, label) { const v = $("#" + id).value.trim(); if (!v) return; addFilter(sec, `${label}: ${v}`, `${key}:${/[\s{}]/.test(v) ? `"${v.replace(/"/g, "")}"` : v}`); }
+function fbMana() { const v = $("#f_m").value.trim(); if (v) addFilter("mana", `Mana cost ${v}`, `m:${v.replace(/\s/g, "")}`); }
+function fbRarity() { const r = RARITY.find(x => x[0] === FS.rarity); addFilter("rarity", r[1], `r:${r[0]}`); }
+/** "5", "2-10" or "10+" with the chosen comparison. */
+function rangeFilter(sec, key, label, v, op, fmt = x => x) {
+  v = v.trim().replace(/\$/g, ""); if (!v) return;
+  const m = v.match(/^([\d.]+)\s*(?:-|to)\s*([\d.]+)$/);
+  if (m && op === "=") { addFilter(sec, `${label} ${fmt(m[1])}–${fmt(m[2])}`, `${key}>=${m[1]} ${key}<=${m[2]}`); return; }
+  const n = v.replace(/\+$/, ""), o = v.endsWith("+") ? ">=" : op;
+  addFilter(sec, `${label} ${OPS2.find(x => x[0] === o)[1]} ${fmt(n)}`, `${key}${o}${n}`);
+}
+function fbPrice() { rangeFilter("price", "usd", "Price", $("#f_p").value, FS.op.price, x => "$" + x); }
+function fbStat() { rangeFilter("stat", FS.stat, STATS.find(s => s[0] === FS.stat)[1], $("#f_sv").value, FS.op.stat); }
+function fbFinish() { addFilter("finish", FINISHES.find(f => f[0] === FS.finish)[1], `is:${FS.finish}`); }
+function fbLayout() { addFilter("layout", LAYOUTS.find(l => l[0] === FS.layout)[1], `layout:${FS.layout}`); }
+function fbMisc() { addFilter("misc", MISC.find(m => m[0] === FS.misc)[1], `is:${FS.misc}`); }
+// saved filters (kept on this device)
+const savedFilters = () => { try { return JSON.parse(localStorage.getItem("savedFilters") || "[]"); } catch { return []; } };
+async function saveFilter() {
+  const n = await ask("Save these filters as", "", "e.g. Cheap green ramp"); if (!n) return;
+  const all = savedFilters().filter(f => f.name !== n); all.push({ name: n, fs: { ...FS, advOpen: false } });
+  try { localStorage.setItem("savedFilters", JSON.stringify(all)); toast("Saved."); } catch { toast("Couldn't save on this device."); }
+}
+async function loadFilters() {
+  const all = savedFilters(); if (!all.length) return toast("No saved filters yet: set some up, then Save filter.");
+  const v = await pick("Load filters", all.map((f, i) => [String(i), esc(f.name), icon("filter")]), "");
+  if (v != null) { FS = { ...FS_DEFAULT(), ...all[+v].fs }; redraw(); }
+}
+function syntaxHelp() {
+  sheet(`<div class="shead">Search syntax</div><div style="padding:6px 4px 10px;font-size:15.5px;line-height:1.6">Type these in the search bar, mixed with names:<br>
+    <b>t:</b>dragon · <b>o:</b>"draw a card" · <b>c:</b>rg (colors) · <b>id&lt;=</b>esper · <b>mv&lt;=</b>3 · <b>pow&gt;=</b>4 · <b>r:</b>mythic · <b>s:</b>ltr · <b>usd&lt;</b>5 · <b>f:</b>commander · <b>is:</b>gamechanger · <b>a:</b>"artist"<br>
+    Put <b>-</b> in front to exclude (<b>-t:legendary</b>), and quotes around phrases.</div>`);
+}
+let SETS_LIST = null;
+function setSug() {
+  return `<div class="sug" data-onpick="setPick"><input id="f_s" data-setin autocomplete="off" placeholder="Set"><div class="drop" hidden></div></div>`;
+}
+document.addEventListener("input", async e => {
+  const inp = e.target.closest?.("[data-setin]"); if (!inp) return;
+  const sets = SETS_LIST || (SETS_LIST = await Cards.sets().catch(() => []));
+  const q = inp.value.trim().toLowerCase(), drop = inp.parentElement.querySelector(".drop");
+  const hits = q ? sets.filter(s => s.code.toLowerCase().startsWith(q) || s.name.toLowerCase().includes(q))
+    .sort((a, b) => (b.code.toLowerCase() === q) - (a.code.toLowerCase() === q)).slice(0, 10) : [];
+  drop.innerHTML = hits.map(s => `<div data-pick="${esc(s.code)}">${setIcon(s.code)}<span>${esc(s.name)} <span class="code">(${esc(s.code)})</span></span></div>`).join("");
+  drop.hidden = !hits.length;
+});
+function setPick(code) {
+  if (route.v === "scan") return scanSetPick(code);
+  const neg = FS.setop === "!="; const nm = (SETS_LIST || []).find(s => s.code === code)?.name || code;
+  addFilter("set", `${neg ? "Not " : ""}${nm}`, `${neg ? "-" : ""}s:${code.toLowerCase()}`);
+}
+/** ManaBox's symbol picker: tap symbols to type them into the field. */
+function manaPad(target) {
+  const syms = ["W", "U", "B", "R", "G", "C", "X", "T", "Q", "W/U", "W/B", "B/R", "B/G", "U/B", "U/R", "R/G", "R/W", "G/W", "G/U", "2/W", "2/U", "2/B", "2/R", "2/G",
+    "W/P", "U/P", "B/P", "R/P", "G/P", "B/G/P", "B/R/P", "G/U/P", "G/W/P", "R/G/P", "R/W/P", "U/B/P", "U/R/P", "W/B/P", "W/U/P", "C/W", "C/U", "C/B", "C/R", "C/G", "S", "E", "TK", "P", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+  const bg = document.createElement("div"); bg.className = "fabmenu"; bg.style.zIndex = 64;
+  const pop = document.createElement("div"); pop.className = "manapop";
+  pop.innerHTML = syms.map(s => `<button data-s="${s}">${mana(`{${s}}`)}<span${s.length > 3 ? ' style="font-size:13px"' : ""}>{${s}}</span></button>`).join("");
+  const close = () => { pop.remove(); bg.remove(); };
+  bg.onclick = close;
+  pop.onclick = e => { const b = e.target.closest("[data-s]"); if (!b) return; const inp = $("#" + target); if (inp) { inp.value += `{${b.dataset.s}}`; inp.dispatchEvent(new Event("input", { bubbles: true })); } close(); };
+  document.body.append(bg, pop);
+}
+
+// ------------------------------------------------------------------------------------------------ sets tab + set page
+const isSpoiler = s => s.released && s.released.slice(0, 10) > new Date().toISOString().slice(0, 10);
+function setRow(s, kids, kid = false) {
+  const open = SR.open[s.code];
+  return `<div class="setrow" onclick="go('set','${esc(s.code)}')"><div class="si">${s.icon && navigator.onLine !== false ? `<img src="${esc(s.icon)}" alt="" onerror="this.outerHTML='${setIcon(s.code).replace(/"/g, "&quot;")}'">` : setIcon(s.code)}</div>
+      <div class="grow"><div class="nm">${esc(s.name)} <span>(${esc(s.code)})</span></div><div class="meta"><span>${s.n || 0} card${s.n === 1 ? "" : "s"}</span>${isSpoiler(s) ? `<span class="spoiler">SPOILER</span>` : ""}<span class="d">${usDate(s.released)}</span></div></div>
+      <div class="ex">${!kid && kids.length ? `<button class="ib" onclick="event.stopPropagation();SR.open['${esc(s.code)}']=!SR.open['${esc(s.code)}'];redraw()">${icon(open ? "exless" : "exmore")}</button>` : ""}</div></div>
+    ${!kid && open && kids.length ? `<div class="setkids">${kids.map(k => setRow(k, [], true)).join("")}</div>` : ""}`;
+}
+function setsTab() {
+  if (!SETS_LIST) return `<div class="empty"><span class="spinner"></span></div>`;
+  const q = SR.setq.trim().toLowerCase(), m = s => !q || s.name.toLowerCase().includes(q) || s.code.toLowerCase() === q;
+  const byParent = new Map(); for (const s of SETS_LIST) if (s.parent) (byParent.get(s.parent) || byParent.set(s.parent, []).get(s.parent)).push(s);
+  const codes = new Set(SETS_LIST.map(s => s.code));
+  const tops = SETS_LIST.filter(s => !s.parent || !codes.has(s.parent)).filter(s => m(s) || (q && (byParent.get(s.code) || []).some(m))).slice(0, 250);
+  return tops.map(s => setRow(s, byParent.get(s.code) || [])).join("") || `<div class="empty">No sets match.</div>`;
+}
+let SV = { code: null, res: null, q: "", owned: false, sort: "set" };
+V.set = code => {
+  if (SV.code !== code) { SV = { code, res: null, q: "", owned: false, sort: "set" }; Cards.search(`s:${code.toLowerCase()}`, { unique: false, sort: "set", limit: 1200 }).then(r => { SV.res = r; if (route.v === "set") redraw(); }); }
+  if (!SETS_LIST) Cards.sets().then(s => { SETS_LIST = s; if (route.v === "set") redraw(); });
+  const kids = (SETS_LIST || []).filter(s => s.parent === code), me = (SETS_LIST || []).find(s => s.code === code);
+  const pw = new Set((me?.name || "").toLowerCase().split(/\W+/));
+  const short = n => n.split(/\s+/).filter(w => !pw.has(w.toLowerCase().replace(/\W/g, ""))).join(" ") || n;
+  const owned = ownedMap();
+  let list = SV.res || [];
+  if (SV.q) { const q = SV.q.toLowerCase(); list = list.filter(c => c.name.toLowerCase().includes(q) || (c.typeLine || "").toLowerCase().includes(q)); }
+  if (SV.owned) list = list.filter(c => owned.has(c.name));
+  if (SV.sort === "usd") list = [...list].sort((a, b) => (Cards.price(b) || 0) - (Cards.price(a) || 0));
+  if (SV.sort === "name") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+  const have = (SV.res || []).filter(c => owned.has(c.name)).length;
+  return `${kids.length || me?.parent ? `<div class="chips center" style="margin:6px 0 12px">${me?.parent ? `<button class="chip" onclick="go('set','${esc(me.parent)}')">${setIcon(me.parent)} Main set</button>` : ""}${kids.map(k => `<button class="chip" onclick="go('set','${esc(k.code)}')">${esc(short(k.name))}</button>`).join("")}</div>` : ""}
+    <div class="sbar"><div class="searchbar">${icon("search")}<input id="svq" placeholder="Search cards" value="${esc(SV.q)}" autocomplete="off">${SV.q ? `<button class="ib" onclick="SV.q='';redraw()">${icon("close")}</button>` : ""}
+      <button class="ib f" onclick="setSort()">${icon("filter")}</button></div><button class="ib sq ${SV.owned ? "on" : ""}" onclick="SV.owned=!SV.owned;redraw()" title="Only cards I own">${icon("inbox")}</button></div>
+    <div class="count">${SV.res ? `${list.length} cards · you own ${have} (${SV.res.length ? Math.round(have / SV.res.length * 100) : 0}%)` : ""}</div>
+    ${SV.res ? `<div class="grid">${list.map(c => cardTile(c, owned.get(c.name))).join("")}</div>` : `<div class="empty"><span class="spinner"></span></div>`}`;
+};
+V.set.title = code => { const s = (SETS_LIST || []).find(x => x.code === code); return `${setIcon(code)} ${esc(s?.name || code)}<span class="sub">${s ? `${s.n} cards &nbsp; ${usDate(s.released)}` : ""}</span>`; };
+V.set.after = () => { const i = $("#svq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { SV.q = i.value; redraw(); }, 200); }; } };
+async function setSort() { const v = await pick("Sort by", [["set", "Set number"], ["name", "Name"], ["usd", "Price"]], SV.sort); if (v) { SV.sort = v; redraw(); } }
+
+// ------------------------------------------------------------------------------------------------ card page
+let CP = { id: null, c: null, prints: null, rulings: null, tab: "versions" };
+V.card = id => {
+  if (CP.id !== id) {
+    CP = { id, c: null, prints: null, rulings: null, tab: CP.tab || "versions" };
+    Cards.get(id).then(c => { CP.c = c; redraw(); if (c) { Cards.printings(c.name).then(p => { CP.prints = p; if (route.v === "card") redraw(); }); Cards.rulings(c).then(r => { CP.rulings = r; if (route.v === "card") redraw(); }); } });
+  }
+  const c = CP.c; if (!c) return `<div class="empty" style="padding-top:120px"><span class="spinner"></span></div>`;
+  const own = Store.rows("items").filter(i => i.name === c.name);
+  const ownC = own.filter(i => Store.get("folders", i.folder_id)?.kind !== "wishlist"), wish = own.filter(i => Store.get("folders", i.folder_id)?.kind === "wishlist");
+  const inDecks = Store.rows("deck_cards").filter(d => d.name === c.name && Store.get("decks", d.deck_id));
+  const fm = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper", "brawl", "historic", "timeless", "oathbreaker", "premodern"];
+  const tabBody = CP.tab === "versions" ? `<div class="list">${(CP.prints || []).map(p => `<div class="li" onclick="go('card','${p.id}')"><div class="thumb" style="background-image:url('${esc(p.image)}')"></div>
+        <div class="grow"><div class="t1">${setIcon(p.setCode)} ${esc(p.setName || p.setCode)}</div><div class="t2">${esc(p.setCode)} · #${esc(p.number)} · ${esc(p.rarity)}${p.lang && p.lang !== "en" ? " · " + esc(p.lang) : ""}</div></div>
+        <div class="end"><div class="price">${money(p.prices.usd)}</div>${p.prices.usd_foil ? `<div class="price f small">${money(p.prices.usd_foil)}</div>` : ""}</div></div>`).join("") || `<div class="empty"><span class="spinner"></span></div>`}</div>`
+    : CP.tab === "rulings" ? (CP.rulings ? (CP.rulings.length ? `<div class="list" style="padding:4px 14px">${CP.rulings.map(r => `<p><span class="muted small">${esc(r.date)}</span><br>${mana(r.text)}</p>`).join("")}</div>` : `<div class="empty">No rulings.</div>`) : `<div class="empty"><span class="spinner"></span></div>`)
+    : `<div class="card-s legal">${fm.map(f => { const s = c.legal.includes(f) ? ["Legal", "good"] : c.banned.includes(f) ? ["Banned", "bad"] : ["Not legal", "muted"]; return `<div><span>${f[0].toUpperCase() + f.slice(1)}</span><span class="${s[1]}">${s[0]}</span></div>`; }).join("")}</div>`;
+  return `<div class="hero" style="background-image:url('${esc(artCrop(c.image))}')"><div class="bar"><button class="ib" onclick="back()">${icon("back")}</button><button class="ib" onclick="cardMenu()">${icon("more")}</button></div>
+      <div class="zoom" style="background-image:url('${esc(c.image)}')" onclick="viewCard(CP.c)"></div></div>
+    <div class="cname"><h1>${esc(c.name)}</h1><div style="margin-top:6px">${mana(c.manaCost)}</div></div>
+    <div class="ctype"><span>${esc(c.typeLine)}</span>${c.power != null ? `<span class="pt">${esc(c.power)}/${esc(c.toughness)}</span>` : c.loyalty ? `<span class="pt">◆${esc(c.loyalty)}</span>` : ""}</div>
+    ${c.oracleText ? `<div class="otext">${mana(c.oracleText)}</div>` : ""}
+    <div style="margin-top:10px">${c.gameChanger ? `<span class="tag gold">Game Changer</span>` : ""}${c.reserved ? `<span class="tag">Reserved List</span>` : ""}${c.banned.includes("commander") ? `<span class="tag red">Banned in Commander</span>` : ""}</div>
+    <div class="section">Pricing <span class="grow"></span>${c.tcgplayerId ? `<a class="btn text small" href="https://www.tcgplayer.com/product/${esc(c.tcgplayerId)}" target="_blank">TCGplayer</a>` : ""}</div>
+    <div class="pricing"><div class="pc"><div class="k">MARKET</div><div class="v">${money(c.prices.usd)}</div></div><div class="pc"><div class="k">FOIL</div><div class="v warn">${money(c.prices.usd_foil)}</div></div>${c.prices.usd_etched ? `<div class="pc"><div class="k">ETCHED</div><div class="v">${money(c.prices.usd_etched)}</div></div>` : ""}</div>
+    <div class="list" style="margin-top:12px"><div class="li" onclick="viewCard(CP.c)"><div class="thumb lg" style="background-image:url('${esc(c.image)}')"></div><div class="grow"><div class="t1">${setIcon(c.setCode)} ${esc(c.setName || c.setCode)}</div><div class="t2">${esc(c.setCode)} · #${esc(c.number)} · ${esc(c.rarity)}</div></div>${icon("chev")}</div></div>
+    ${ownC.length || wish.length || inDecks.length ? `<div class="section">In your library</div><div class="list">${ownC.map(i => `<div class="li" onclick="editItem('${i.id}')"><span class="qty">${i.qty}</span><div class="grow"><div class="t1">${esc(folderName(i.folder_id) || "Collection")}</div><div class="t2">${esc(i.set_code)} · ${FINISHES.find(f => f[0] === i.finish)?.[1] || i.finish} · ${COND_SHORT[i.condition] || ""}</div></div><div class="price">${money(i.price)}</div></div>`).join("")}
+      ${wish.map(i => `<div class="li" onclick="editItem('${i.id}')"><span class="qty">${i.qty}</span><div class="grow"><div class="t1">${icon("wish", "s")} ${esc(folderName(i.folder_id))}</div></div></div>`).join("")}
+      ${inDecks.map(dc => `<div class="li" onclick="go('deck','${dc.deck_id}')"><span class="qty">${dc.qty}</span><div class="grow"><div class="t1">${icon("decks", "s")} ${esc(Store.get("decks", dc.deck_id).name)}</div></div></div>`).join("")}</div>` : ""}
+    ${c.tokens.length ? `<div class="section">Makes tokens</div><div class="chips">${c.tokens.map(t => `<button class="chip" onclick="go('card','${t.id}')">${esc(t.name)}</button>`).join("")}</div>` : ""}
+    <div class="tabbar" style="margin-top:14px">${[["versions", `Versions${CP.prints ? ` (${CP.prints.length})` : ""}`], ["rulings", "Rulings"], ["legality", "Legality"]].map(([k, l]) => `<button class="${CP.tab === k ? "on" : ""}" onclick="CP.tab='${k}';redraw()">${l}</button>`).join("")}</div>
+    <div style="margin-top:12px">${tabBody}</div>
+    <div class="fabs"><button class="fab" onclick="cardMenu()">${icon("menu")}</button></div>`;
+};
+async function cardMenu() {
+  const c = CP.c; if (!c) return;
+  const k = await menu(c.name, [["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["deck", "decks", "Add to a deck"], ["trade", "swap", "Add to trade"], ["view", "flip", "View card"], ["share", "share", "Share"]]);
+  if (k === "add") addSheet(c); else if (k === "wish") addSheet(c, { dest: "wishlist" }); else if (k === "deck") addSheet(c, { dest: "deck" });
+  else if (k === "trade") { TR.sides[TR.side].push({ c, qty: 1, finish: "nonfoil" }); toast("Added to the trade"); }
+  else if (k === "view") viewCard(c);
+  else if (k === "share") { const url = `https://scryfall.com/card/${c.setCode.toLowerCase()}/${c.number}`; if (navigator.share) navigator.share({ title: c.name, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast("Link copied"); } }
+}

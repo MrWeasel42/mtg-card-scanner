@@ -33,6 +33,7 @@ class NativeBridge(private val app: AppActivity) {
     }
 
     @JavascriptInterface fun version(): String = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+    @JavascriptInterface fun insets(): String = app.cssInsets
     @JavascriptInterface fun exit() { app.runOnUiThread { app.finish() } }
 
     // ---------------------------------------------------------------------------------------------- catalog

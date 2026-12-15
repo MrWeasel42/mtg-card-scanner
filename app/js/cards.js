@@ -18,7 +18,7 @@ const Cards = {
     return { id: r.id, oracleId: r.oracle_id, name: r.name, setCode: (r.set_code || "").toUpperCase(), setName: r.set_name, number: r.collector_number,
       rarity: r.rarity, typeLine: r.type_line || "", manaCost: r.mana_cost || "", manaValue: r.cmc, colors: r.colors || "", colorIdentity: r.color_identity || "",
       oracleText: r.oracle_text || "", power: r.power, toughness: r.toughness, loyalty: r.loyalty, layout: r.layout,
-      prices: { usd: r.price_usd, usd_foil: r.price_usd_foil, usd_etched: r.price_usd_etched }, image,
+      prices: { usd: r.price_usd, usd_foil: r.price_usd_foil, usd_etched: r.price_usd_etched, eur: r.price_eur ?? null, eur_foil: r.price_eur_foil ?? null, tix: r.price_tix ?? null }, image,
       imageBack: DFC.includes(r.layout) && image.includes("/front/") ? image.replace("/front/", "/back/") : null,
       legal: list(r.legal), banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
       reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id };
@@ -32,7 +32,7 @@ const Cards = {
       rarity: c.rarity, typeLine: c.type_line || f0.type_line || "", manaCost: c.mana_cost ?? (c.card_faces || []).map(f => f.mana_cost).join(" // "),
       manaValue: c.cmc, colors: (c.colors || f0.colors || []).join(""), colorIdentity: (c.color_identity || []).join(""),
       oracleText: c.oracle_text ?? (c.card_faces || []).map(f => f.oracle_text).join("\n//\n"), power: c.power ?? f0.power, toughness: c.toughness ?? f0.toughness,
-      loyalty: c.loyalty ?? f0.loyalty, layout: c.layout, prices: { usd: num(p.usd), usd_foil: num(p.usd_foil), usd_etched: num(p.usd_etched) }, image: img,
+      loyalty: c.loyalty ?? f0.loyalty, layout: c.layout, prices: { usd: num(p.usd), usd_foil: num(p.usd_foil), usd_etched: num(p.usd_etched), eur: num(p.eur), eur_foil: num(p.eur_foil), tix: num(p.tix) }, image: img,
       imageBack: (f1.image_uris || {}).normal || null,
       legal: Object.entries(c.legalities || {}).filter(([, v]) => v === "legal" || v === "restricted").map(([k]) => k),
       banned: Object.entries(c.legalities || {}).filter(([, v]) => v === "banned").map(([k]) => k), gameChanger: !!c.game_changer,
@@ -50,38 +50,74 @@ const Cards = {
     return finish === "foil" ? p.usd_foil ?? p.usd : finish === "etched" ? p.usd_etched ?? p.usd_foil ?? p.usd : p.usd ?? p.usd_foil;
   },
 
-  /** Search. q is plain text or Scryfall syntax (t:creature c:g mv<=3 s:mh3 o:draw r:mythic). unique = one per name. */
-  async search(q, { unique = true, limit = 60 } = {}) {
+  /** Search. q is plain text or Scryfall syntax (t:creature c>=g mv<=3 s:mh3 -s:sld o:draw r>=rare usd<=5 f:modern).
+      unique = one result per card name. sort: name | usd | cmc | released | rarity | set. */
+  async search(q, { unique = true, limit = 175, sort = "name", dir = "asc" } = {}) {
     q = (q || "").trim(); if (!q) return [];
-    if (this.offline()) return this.searchOffline(q, unique, limit);
-    const d = await this.api(`/cards/search?unique=${unique ? "cards" : "prints"}&order=name&q=${encodeURIComponent(q)}`);
-    return (d?.data || []).slice(0, limit).map(c => this.fromScryfall(c));
+    if (this.offline()) return this.searchOffline(q, unique, limit, sort, dir);
+    q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
+    const order = sort === "set" ? "set" : sort;
+    const out = [];
+    let url = `/cards/search?unique=${unique ? "cards" : "prints"}&order=${order}&dir=${dir}&q=${encodeURIComponent(q)}`;
+    while (url && out.length < limit) {
+      const d = await this.api(url.replace(SCRY, ""));
+      if (!d) break;
+      out.push(...(d.data || []).map(c => this.fromScryfall(c)));
+      url = d.has_more ? d.next_page : null;
+      if (url) await new Promise(r => setTimeout(r, 100));
+    }
+    return out.slice(0, limit);
   },
-  searchOffline(q, unique, limit) {
+  searchOffline(q, unique, limit, sort = "name", dir = "asc") {
     const where = ["(layout IS NULL OR layout NOT IN ('token_back','art_series'))", "lang = 'en'"], args = [];
-    const words = q.match(/(\w+(?::|<=|>=|=|<|>)"[^"]*"|\w+(?::|<=|>=|=|<|>)\S+|"[^"]*"|\S+)/g) || [];
+    const words = q.match(/-?\w+(?::|<=|>=|!=|=|<|>)"[^"]*"|-?\w+(?::|<=|>=|!=|=|<|>)\S+|"[^"]*"|\S+/g) || [];
+    const CMP = { ":": "=", "=": "=", "<": "<", ">": ">", "<=": "<=", ">=": ">=", "!=": "!=" };
+    const RANK = "(CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END)";
     for (let w of words) {
-      const m = w.match(/^(\w+)(:|<=|>=|=|<|>)(.*)$/);
+      const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
       if (!m) { w = w.replace(/"/g, ""); where.push("name LIKE ?"); args.push(`%${w}%`); continue; }
-      let [, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
-      const num = { ":": "=", "=": "=", "<": "<", ">": ">", "<=": "<=", ">=": ">=" }[op];
-      if (k === "t" || k === "type") { where.push("type_line LIKE ?"); args.push(`%${v}%`); }
-      else if (k === "o" || k === "oracle") { where.push("oracle_text LIKE ?"); args.push(`%${v}%`); }
-      else if (k === "s" || k === "set" || k === "e") { where.push("set_code = ?"); args.push(v.toLowerCase()); }
-      else if (k === "r" || k === "rarity") { where.push("rarity = ?"); args.push({ c: "common", u: "uncommon", r: "rare", m: "mythic" }[v[0]] || v); }
-      else if (k === "mv" || k === "cmc") { where.push(`cmc ${num} ?`); args.push(Number(v)); }
-      else if (k === "c" || k === "color" || k === "id" || k === "ci") {
-        const col = k.startsWith("c") && k !== "ci" ? "colors" : "color_identity", cs = v.toUpperCase().replace(/[^WUBRGC]/g, "");
-        if (cs === "C") where.push(`(${col} = '' OR ${col} IS NULL)`);
-        else if (k === "id" || k === "ci") { where.push(`NOT (${["W", "U", "B", "R", "G"].filter(x => !cs.includes(x)).map(x => `${col} LIKE '%${x}%'`).join(" OR ") || "0"})`); }
-        else for (const x of cs) where.push(`${col} LIKE '%${x}%'`);
+      let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
+      const n = neg ? "NOT " : "", cmp = CMP[op];
+      const numcol = { mv: "cmc", cmc: "cmc", pow: "CAST(power AS REAL)", power: "CAST(power AS REAL)", tou: "CAST(toughness AS REAL)", toughness: "CAST(toughness AS REAL)", loy: "CAST(loyalty AS REAL)", usd: "price_usd" }[k];
+      if (k === "t" || k === "type") { where.push(`${n}type_line LIKE ?`); args.push(`%${v}%`); }
+      else if (k === "o" || k === "oracle") { where.push(`${n}oracle_text LIKE ?`); args.push(`%${v.replace(/~/g, "%")}%`); }
+      else if (k === "m" || k === "mana") { where.push(`${n}mana_cost LIKE ?`); args.push(`%${v}%`); }
+      else if (k === "s" || k === "set" || k === "e") { where.push(`${n}(set_code = ?)`); args.push(v.toLowerCase()); }
+      else if (k === "r" || k === "rarity") {
+        const rv = { c: 0, u: 1, r: 2, m: 3, s: 4 }[v[0]] ?? 4;
+        where.push(`${n}(${RANK} ${cmp === "=" ? "=" : cmp} ?)`); args.push(rv);
       }
-      else if (k === "f" || k === "format" || k === "legal") { where.push("legal LIKE ?"); args.push(`%${v.toLowerCase()}%`); }
-      else if (k === "is" && v === "gamechanger") where.push("game_changer = 1");
+      else if (numcol) { where.push(`${n}(${numcol} ${cmp} ?)`); args.push(Number(v)); }
+      else if (k === "c" || k === "color" || k === "id" || k === "ci" || k === "identity") {
+        const col = (k === "id" || k === "ci" || k === "identity") ? "color_identity" : "colors";
+        const cs = v.toUpperCase().replace(/[^WUBRGC]/g, ""), others = ["W", "U", "B", "R", "G"].filter(x => !cs.includes(x));
+        const has = cs.replace("C", "").split("").filter(Boolean).map(x => `${col} LIKE '%${x}%'`);
+        const lacks = others.map(x => `${col} NOT LIKE '%${x}%'`);
+        let cond;
+        if (cs === "C") cond = `(${col} = '' OR ${col} IS NULL)`;
+        else if (op === ">=" || (op === ":" && col === "colors")) cond = has.join(" AND ") || "1";
+        else if (op === "=" ) cond = [...has, ...lacks].join(" AND ");
+        else if (op === "<=" || (op === ":" && col === "color_identity")) cond = lacks.join(" AND ") || "1";
+        else cond = has.join(" AND ") || "1";
+        where.push(`${n}(${cond})`);
+      }
+      else if (k === "f" || k === "format" || k === "legal") { where.push(`${n}(legal LIKE ?)`); args.push(`%${v.toLowerCase()}%`); }
+      else if (k === "banned") { where.push(`${n}(banned LIKE ?)`); args.push(`%${v.toLowerCase()}%`); }
+      else if (k === "is") {
+        const f = { gamechanger: "game_changer = 1", reserved: "reserved = 1", dfc: "layout IN ('transform','modal_dfc','double_faced_token','reversible_card')",
+          commander: "(type_line LIKE '%Legendary%Creature%' OR oracle_text LIKE '%can be your commander%')", foil: "finishes LIKE '%foil%'",
+          token: "layout IN ('token','double_faced_token')", funny: "set_type = 'funny'", nonfoil: "finishes LIKE '%nonfoil%'", etched: "finishes LIKE '%etched%'",
+          promo: "(promo_types IS NOT NULL AND promo_types != '')", legal: "(legal IS NOT NULL AND legal != '')" }[v];
+        if (f) where.push(`${n}(${f})`);
+      }
+      else if (k === "lang" || k === "language") { where[1] = v === "any" ? "1" : "lang = ?"; if (v !== "any") args.unshift(v); }
+      else if (k === "layout") { where.push(`${n}(layout = ?)`); args.push(v); }
+      else if (k === "a" || k === "artist") { /* not in the offline catalog */ }
       else { where.push("name LIKE ?"); args.push(`%${w}%`); }
     }
-    const rows = this.sql(`SELECT * FROM cards WHERE ${where.join(" AND ")} ORDER BY (name LIKE ?) DESC, name, released_at DESC LIMIT ?`,
-      [...args, `${q}%`, unique ? limit * 20 : limit]);
+    const ord = { name: "name", usd: "price_usd", cmc: "cmc", released: "released_at", rarity: RANK, set: "set_code, CAST(collector_number AS INTEGER), collector_number" }[sort] || "name";
+    const d = dir === "desc" ? "DESC" : "ASC";
+    const rows = this.sql(`SELECT * FROM cards WHERE ${where.join(" AND ")} ORDER BY ${ord} ${d} NULLS LAST, name, released_at DESC LIMIT ?`, [...args, unique ? limit * 15 : limit]);
     const out = [], seen = new Set();
     for (const r of rows) { if (unique) { if (seen.has(r.name)) continue; seen.add(r.name); } out.push(this.fromRow(r)); if (out.length >= limit) break; }
     return out;
@@ -145,7 +181,10 @@ const Cards = {
     if (this._sets) return this._sets;
     if (this.offline()) this._sets = this.sql("SELECT set_code AS code, MAX(set_name) AS name, MAX(set_type) AS type, MIN(released_at) AS released, COUNT(*) AS n FROM cards WHERE lang = 'en' GROUP BY set_code ORDER BY MIN(released_at) DESC")
       .map(s => ({ ...s, code: s.code.toUpperCase() }));
-    else { const d = await this.api("/sets").catch(() => null); this._sets = (d?.data || []).filter(s => !s.digital).map(s => ({ code: s.code.toUpperCase(), name: s.name, type: s.set_type, released: s.released_at, n: s.card_count, icon: s.icon_svg_uri })); }
+    else { const d = await this.api("/sets").catch(() => null); this._sets = (d?.data || []).filter(s => !s.digital && s.card_count).map(s => ({ code: s.code.toUpperCase(), name: s.name, type: s.set_type, released: s.released_at, n: s.card_count, icon: s.icon_svg_uri, parent: s.parent_set_code ? s.parent_set_code.toUpperCase() : null })); }
+    // offline catalog has no parent links: tokens/promos/commander sets hang under their main set (TLTR, PLTR -> LTR)
+    const codes = new Set(this._sets.map(s => s.code));
+    for (const s of this._sets) if (s.parent === undefined) s.parent = s.code.length > 3 && /^[TPAF]/.test(s.code) && codes.has(s.code.slice(1)) ? s.code.slice(1) : null;
     return this._sets;
   },
   async rulings(card) {
@@ -155,11 +194,17 @@ const Cards = {
   },
 };
 
-// mana symbols as small pips: {2}{G}{W} -> colored circles
+// mana symbols drawn with the bundled Mana font (andrewgioia/mana): {2}{G}{W} -> round symbols, works offline
 function mana(s) {
   return esc(s || "").replace(/\{([^}]+)\}/g, (_, x) => {
-    const k = x.replace("/", "").toUpperCase();
-    const col = { W: "#f8f6d8", U: "#aae0fa", B: "#cbc2bf", R: "#f9aa8f", G: "#9bd3ae" }[k] || "#ccc2c0";
-    return `<span class="pip" style="background:${col}">${esc(x === "T" ? "↷" : x)}</span>`;
+    let k = x.toLowerCase().replace(/\//g, "");
+    k = { t: "tap", q: "untap", "½": "1-2", "∞": "infinity", pw: "planeswalker", chaos: "chaos" }[k] || k;
+    return `<i class="ms ms-${k} ms-cost ms-shadow" title="{${esc(x)}}"></i>`;
   });
+}
+/** A set symbol from the bundled Keyrune font, falling back to the parent set (tokens "tltr", promos "pltr"). */
+function setIcon(code, cls = "") {
+  let c = (code || "").toLowerCase();
+  if (typeof KEYRUNE !== "undefined" && !KEYRUNE.has(c)) { const p = c.slice(1); c = KEYRUNE.has(p) ? p : KEYRUNE.has(c.slice(0, 3)) ? c.slice(0, 3) : "default"; }
+  return `<i class="ss ss-${c} ${cls}"></i>`;
 }
