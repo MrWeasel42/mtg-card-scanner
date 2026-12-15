@@ -389,6 +389,7 @@ async function importCsv(text, defaultFolder) {
   if (iName < 0 && iId < 0) return msg.textContent = "Couldn't find a Name or Scryfall ID column.";
   msg.innerHTML = `<span class="spinner"></span> Reading ${rows.length - 1} lines…`;
   const ids = rows.slice(1).map(r => iId >= 0 ? r[iId] : null).filter(Boolean);
+  msg.innerHTML = `<span class="spinner"></span> Looking up ${ids.length} cards (big files take a minute)…`;
   const byId = await Cards.getMany(ids);
   const binders = new Map(folders().map(f => [f.name.toLowerCase(), f.id]));
   let added = 0, missed = [];
@@ -403,12 +404,12 @@ async function importCsv(text, defaultFolder) {
     const condition = CONDITIONS.find(x => x.toLowerCase() === cv) || { nm: "Near Mint", lp: "Lightly Played", mp: "Moderately Played", hp: "Heavily Played", dmg: "Damaged", "slightly played": "Lightly Played", excellent: "Lightly Played", good: "Moderately Played", played: "Heavily Played", poor: "Damaged" }[cv] || "Near Mint";
     let folder_id = defaultFolder;
     const bn = iBinder >= 0 ? r[iBinder].trim() : "";
-    if (bn) { if (!binders.has(bn.toLowerCase())) binders.set(bn.toLowerCase(), Store.save("folders", { name: bn, kind: (iBType >= 0 && r[iBType].toLowerCase().includes("wish")) ? "wishlist" : (iBType >= 0 && r[iBType].toLowerCase() === "list") ? "list" : "binder" }).id); folder_id = binders.get(bn.toLowerCase()); }
+    if (bn) { if (!binders.has(bn.toLowerCase())) binders.set(bn.toLowerCase(), Store.save("folders", { name: bn, kind: (iBType >= 0 && r[iBType].toLowerCase().includes("wish")) ? "wishlist" : (iBType >= 0 && r[iBType].toLowerCase() === "list") ? "list" : (iBType >= 0 && r[iBType].toLowerCase() === "box") ? "box" : "binder" }).id); folder_id = binders.get(bn.toLowerCase()); }
     const it = addCopies(c, { qty: Math.max(1, parseInt(iQty >= 0 ? r[iQty] : "1") || 1), finish, condition, folder_id, source: "import" });
     const pp = iPP >= 0 ? parseFloat(r[iPP]) : NaN; if (!isNaN(pp)) Store.save("items", { ...it, purchase_price: pp });
     if (iLang >= 0 && r[iLang] && !/^en/i.test(r[iLang])) Store.save("items", { ...Store.get("items", it.id), lang: r[iLang].slice(0, 3).toLowerCase() });
     added++;
-    if (added % 200 === 0) msg.innerHTML = `<span class="spinner"></span> ${added} added…`;
+    if (added % 200 === 0) { msg.innerHTML = `<span class="spinner"></span> ${added} of ${rows.length - 1} added…`; await new Promise(ok => setTimeout(ok)); }
   }
   msg.innerHTML = `✓ Added ${added} lines.${missed.length ? ` <span class="warn">${missed.length} not found: ${missed.slice(0, 10).map(esc).join(", ")}${missed.length > 10 ? "…" : ""}</span>` : ""}`;
 }
