@@ -28,7 +28,59 @@ FORMATS = [
     ("General", "General CSV", "One row per scanned card with everything: printing, finish, price, colors, type, bin, "
                                "why it was flagged.", "All details.csv"),
 ]
+FORMATS += [
+    ("TCGplayerSeller", "TCGplayer seller inventory", "Seller Portal inventory import: TCGplayer product ID, condition and "
+                        "quantity to add, listed at market price × your selling factor, never under your price floor "
+                        "(Settings → Selling).", "TCGplayer Seller Inventory.csv"),
+    ("CardKingdomSell", "Card Kingdom sell list", "Name, set, foil and quantity for Card Kingdom's sell-to-us list upload.",
+                        "Card Kingdom Sell List.csv"),
+    ("SaleList", "Sale list (eBay, Facebook…)", "One line per card with a ready-made listing title, condition, quantity and "
+                 "asking price.", "Sale List.csv"),
+]
 KEYS = [f[0] for f in FORMATS]
+SELL = {"floor": 0.25, "factor": 1.0}        # the machine sets these from Settings → Selling
+
+
+def _ask(r) -> float:
+    p = ((r["card"].get("prices") or {}).get(r["finish"]) or 0) * float(SELL.get("factor") or 1)
+    return round(max(p, float(SELL.get("floor") or 0)), 2)
+
+
+_TCG_COND = {"Near Mint": "Near Mint", "Lightly Played": "Lightly Played", "Moderately Played": "Moderately Played",
+             "Heavily Played": "Heavily Played", "Damaged": "Damaged"}
+
+
+def tcg_seller(rows) -> str:
+    b = io.StringIO(); w = _writer(b)
+    w.writerow(["TCGplayer Id", "Product Line", "Set Name", "Product Name", "Number", "Rarity", "Condition",
+                "TCG Market Price", "Add to Quantity", "TCG Marketplace Price"])
+    for r in rows:
+        c, fin = r["card"], r["finish"]
+        tid = c.get("tcgplayerEtchedId") if fin == "etched" and c.get("tcgplayerEtchedId") else c.get("tcgplayerId") or ""
+        cond = _TCG_COND.get(r["condition"], "Near Mint") + (" Foil" if fin != "nonfoil" else "")
+        w.writerow([tid, "Magic", c.get("setName", ""), c["name"], c["number"], (c.get("rarity") or "")[:1].upper(), cond,
+                    (c.get("prices") or {}).get(fin) or "", r["qty"], f"{_ask(r):.2f}"])
+    return b.getvalue()
+
+
+def ck_sell(rows) -> str:
+    b = io.StringIO(); w = _writer(b)
+    w.writerow(["Name", "Edition", "Foil", "Quantity"])
+    for r in rows:
+        c = r["card"]
+        w.writerow([c["name"].split(" // ")[0], c.get("setName", ""), 0 if r["finish"] == "nonfoil" else 1, r["qty"]])
+    return b.getvalue()
+
+
+def sale_list(rows) -> str:
+    b = io.StringIO(); w = _writer(b)
+    w.writerow(["Title", "Card", "Set", "Number", "Finish", "Condition", "Quantity", "Price USD"])
+    short = {"Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", "Damaged": "DMG"}
+    for r in sorted(rows, key=lambda r: -_ask(r)):
+        c, fin = r["card"], r["finish"]
+        title = f"MTG {c['name']} - {c.get('setName', '')} #{c['number']} {short.get(r['condition'], 'NM')}" + ("" if fin == "nonfoil" else f" {fin.capitalize()}")
+        w.writerow([title[:80], c["name"], c["setCode"].upper(), c["number"], fin, r["condition"], r["qty"], f"{_ask(r):.2f}"])
+    return b.getvalue()
 DEFAULT = ["ManaBox", "Moxfield"]
 LEFT_OUT = ("wrong", "notlisted")
 
@@ -177,7 +229,8 @@ def write_rows(rows: list[dict], formats: list[str]) -> list[tuple[str, str]]:
     condition, altered, misprint, unchecked, qty}. The collection page uses this."""
     if not rows:
         return []
-    make = {"ManaBox": manabox, "Moxfield": moxfield, "Deckbox": deckbox, "TCGplayer": tcgplayer}
+    make = {"ManaBox": manabox, "Moxfield": moxfield, "Deckbox": deckbox, "TCGplayer": tcgplayer,
+            "TCGplayerSeller": tcg_seller, "CardKingdomSell": ck_sell, "SaleList": sale_list}
     return [(suffix, make[key](rows)) for key, _, _, suffix in FORMATS if key in formats and key in make]
 
 
@@ -187,5 +240,6 @@ def write(cards: list[dict], formats: list[str]) -> list[tuple[str, str]]:
     if not rows:
         return []
     make = {"ManaBox": lambda: manabox(rows), "Moxfield": lambda: moxfield(rows), "Deckbox": lambda: deckbox(rows),
-            "TCGplayer": lambda: tcgplayer(rows), "Roca": lambda: roca(cards), "General": lambda: general(cards)}
+            "TCGplayer": lambda: tcgplayer(rows), "TCGplayerSeller": lambda: tcg_seller(rows),
+            "CardKingdomSell": lambda: ck_sell(rows), "SaleList": lambda: sale_list(rows), "Roca": lambda: roca(cards), "General": lambda: general(cards)}
     return [(suffix, make[key]()) for key, _, _, suffix in FORMATS if key in formats]

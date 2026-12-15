@@ -51,3 +51,6 @@ change.
 ## Catalog builder (developer tool, not shipped)
 PyTorch (BSD-3), timm (Apache 2.0), ONNX (Apache 2.0), Pillow (MIT-CMU), requests (Apache 2.0), ijson (BSD-3),
 tqdm (MPL 2.0 / MIT).
+
+## qrcode-generator (machine/sorter/ui/vendor/qrcode.js)
+QR Code Generator for JavaScript, Copyright (c) 2009 Kazuhiko Arase. MIT license.

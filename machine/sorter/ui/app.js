@@ -105,6 +105,10 @@ function navFor() {
     case "collection": return { title: "Collection", back: "home" };
     case "checks": return { title: "Systems check", back: "home" };
     case "settings": return { title: "Settings", back: "home" };
+    case "decks": return { title: "Decks, tokens & trades", back: "home" };
+    case "plan": return { title: "Full A–Z sort", back: "session", backArg: viewArg, home: true };
+    case "labels": return { title: "Box labels", back: "session", backArg: viewArg, home: true };
+    case "tokens": return { title: "Pair tokens", back: "session", backArg: viewArg, home: true };
   }
   return { title: "", back: "home" };
 }
@@ -128,7 +132,7 @@ function render(force) {
   lastDraw = html;
   const keep = document.activeElement?.id;
   $("#view").innerHTML = html;
-  if (keep && $("#" + keep)) $("#" + keep).focus();
+  if (keep && $("#" + keep)) { const k = $("#" + keep); k.focus(); if (k.setSelectionRange && k.value) try { k.setSelectionRange(k.value.length, k.value.length); } catch { /* not a text box */ } }
   AFTER[view]?.();
 }
 const AFTER = {};
@@ -144,6 +148,7 @@ const VIEWS = {
         <div class="s">${esc(s.settings.lastMode)} · ${s.binsInUse} bins · identifying on ${esc(s.identifier)}</div></span></button>
       <button class="tile" data-go="sessions"><span class="ico">🗂</span><span><div class="t">Sessions</div><div class="s">History, review cards, run again, download CSVs</div></span></button>
       <button class="tile" data-go="collection"><span class="ico">📚</span><span><div class="t">Collection</div><div class="s">Everything you've added: search, filter, edit, export</div></span></button>
+      <button class="tile" data-go="decks"><span class="ico">🃏</span><span><div class="t">Decks, tokens & trades</div><div class="s">What you own for a deck and where it is, tokens, spares, value</div></span></button>
       ${KIOSK ? "" : `<button class="tile" data-go="photos"><span class="ico">🖼</span><span><div class="t">Identify photos</div><div class="s">Card photos from this phone or PC, no machine needed</div></span></button>`}
       <button class="tile" data-go="camera"><span class="ico">📷</span><span><div class="t">Camera</div><div class="s">Live view for focusing</div></span></button>
       <button class="tile" data-go="tools"><span class="ico">🛠</span><span><div class="t">Tools</div><div class="s">Home belt, test doors, bin levels</div></span></button>
@@ -275,6 +280,7 @@ async function openStart() {
   const o = await api("setup-options");
   ST = { opts: o, name: o.defaultName, mode: o.lastMode || "Catalog", setup: o.last, src: "last",
          sets: (o.lastSetLock || []).join(", ").toUpperCase() };
+  if (window.PLAN_SETUP) { ST.setup = PLAN_SETUP.setup; ST.name = PLAN_SETUP.name; ST.mode = "Sort"; ST.src = "plan"; window.PLAN_SETUP = null; }
   await relabel();
   render(true);
 }
@@ -329,7 +335,7 @@ async function pickSource(k) {
 }
 
 // --------------------------------------------------------------------------------------------- sessions
-let SL = null, SD = null, SLF = { q: "", mode: "", state: "", from: "", to: "" };
+let SL = null, SD = null, SLF = { q: "", mode: "", state: "", from: "", to: "", set: "" };
 function sessionsView() {
   if (!SL) { api("sessions?" + new URLSearchParams(Object.fromEntries(Object.entries(SLF).filter(([, v]) => v))).toString()).then(r => { SL = r.sessions; render(true); }); return `<div class="panel">Loading…</div>`; }
   const items = SL.map(s => {
@@ -341,11 +347,13 @@ function sessionsView() {
   const f = SLF;
   return `<div class="panel" style="margin-bottom:12px"><div class="row" style="flex-wrap:wrap">
       <input id="sf_q" class="input grow" style="min-width:180px" placeholder="🔍 Session name" value="${esc(f.q)}" data-kbd>
-      <select id="sf_mode" class="input" style="width:auto"><option value="">Any mode</option><option ${f.mode === "Catalog" ? "selected" : ""}>Catalog</option><option ${f.mode === "Sort" ? "selected" : ""}>Sort</option></select>
+      <select id="sf_mode" class="input" style="width:auto"><option value="">Any mode</option><option ${f.mode === "Catalog" ? "selected" : ""}>Catalog</option><option ${f.mode === "Sort" ? "selected" : ""}>Sort</option><option ${f.mode === "Tokens" ? "selected" : ""}>Tokens</option></select>
       <select id="sf_state" class="input" style="width:auto"><option value="">Any state</option><option value="finished" ${f.state === "finished" ? "selected" : ""}>Finished</option><option value="stopped" ${f.state === "stopped" ? "selected" : ""}>Not finished</option></select>
       <label class="muted small">From <input id="sf_from" type="date" class="input" style="width:auto" value="${esc(f.from)}"></label>
       <label class="muted small">To <input id="sf_to" type="date" class="input" style="width:auto" value="${esc(f.to)}"></label>
-      <button class="btn" data-act="sess-filter">Filter</button><button class="btn" data-act="sess-clear">Clear</button></div></div>
+      <div style="min-width:220px">${setPicker("sf_set", f.set || "")}</div>
+      <button class="btn" data-act="sess-filter">Filter</button><button class="btn" data-act="sess-clear">Clear</button></div>
+      <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><span class="muted small">Quick dates:</span>${[["Today", 0], ["Last 7 days", 6], ["Last 30 days", 29], ["This year", "y"]].map(([l, d]) => `<button class="btn small" data-act="sess-range" data-arg="${d}">${l}</button>`).join("")}</div></div>
     <div class="row" style="margin-bottom:10px"><p class="muted small grow" style="margin:0">Open a session to run it again with the same settings. Download on any phone or PC on your Wi-Fi at <b>http://sorter.local:8080</b>. Your PC app also backs up every finished session automatically.</p>
       ${KIOSK ? "" : `<button class="btn primary" data-go="photos">🖼 Identify photos</button>`}</div>
     <div class="list">${items}</div>`;
@@ -369,6 +377,8 @@ function sessionView() {
       ${open && !KIOSK ? `<button class="btn big" data-go="photos" data-arg="${s.id}">＋ Add photos</button>` : ""}
       ${open ? `<button class="btn big" data-act="finishsess" data-arg="${s.id}">✓ Finish${s.mode === "Catalog" ? " & save CSVs" : ""}</button>` : ""}
       ${s.mode === "Catalog" ? `<button class="btn big" data-act="tocollection" data-arg="${s.id}">＋ Add to collection</button>` : ""}
+      ${s.cards > 0 ? `<button class="btn big" data-go="labels" data-arg="${s.id}">🏷 Box labels</button>` : ""}
+      ${s.cards > 0 ? `<button class="btn big" data-go="plan" data-arg="${s.id}">🔤 Plan a full A–Z sort</button>` : ""}
       ${s.source !== "photos" ? `<button class="btn big" data-act="rerun" data-arg="${s.id}">↻ Run again with these settings</button>` : ""}
     </div>
     <div class="row" style="margin-top:12px;flex-wrap:wrap">${files}<a class="btn" href="/api/sessions/${s.id}/bundle.zip" download>⬇ Everything (.zip)</a>
@@ -474,12 +484,12 @@ function reviewView() {
     <div class="panel" style="display:flex;flex-direction:column;gap:10px">
       <div class="photo" style="background-image:url('/api/sessions/${RV.sid}/photo/${c.n}');cursor:zoom-in" data-act="rv-compare" title="Compare side by side"></div>
       <div class="row">${status}<span class="muted small">scan ${c.n} · ${RV.i + 1} of ${list.length}</span></div>
-      <div class="row" style="flex-wrap:wrap"><button class="btn small" data-act="rv-prev" ${RV.i ? "" : "disabled"}>◀ Last card</button><button class="btn small" data-act="rv-skip">Skip card ⏭</button>
-        <button class="btn small" data-act="rv-reid">↻ Identify again</button><button class="btn small" data-act="rv-turn">⟲ Turned around</button></div>
+      <div class="row" style="flex-wrap:wrap"><button class="btn small" data-act="rv-prev" ${RV.i ? "" : "disabled"}>◀ Last card</button><button class="btn small" data-act="rv-skip">Skip card ⏭</button>${RV.undo ? `<button class="btn small" data-act="rv-undo">↶ Undo (${esc(RV.undo.name)})</button>` : ""}<button class="btn small" data-act="rv-help" title="Keyboard shortcuts">?</button>
+        <button class="btn small" data-act="rv-reid">↻ Identify again</button><button class="btn small" data-act="rv-turn">⟲ Turned around</button><button class="btn small" data-act="rv-wear">🔍 Condition hint</button></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
       <h1 style="margin:0">Which printing is it?</h1>
-      <div class="row"><input id="rvsearch" class="input grow" placeholder="Not listed? Search a card name…" data-kbd><button class="btn" data-act="rv-search">Search</button>
+      <div class="row"><input id="rvsearch" class="input grow" placeholder="Not listed? Start typing a card name…" data-kbd value="${esc(RV.sq || "")}" autocomplete="off"><button class="btn" data-act="rv-search">Search</button>
         ${c.card ? `<button class="btn" data-act="rv-every">🔎 Every printing</button>` : ""}</div>
       <div class="cands">${cands.map((x, i) => `<button class="cand ${(chosen ? x.id === chosen : i === 0 && !RV.extra) ? "top" : ""}" data-pick="${i}">
         <div class="img" style="background-image:url('${img(x)}')"></div><div class="nm">${esc(x.name)}</div>
@@ -487,6 +497,7 @@ function reviewView() {
       <div class="row" style="flex-wrap:wrap"><h3 style="margin:0">Finish</h3><span class="seg">${finishes.map(f => `<button class="${RV.finish === f.key ? "on" : ""}" data-fin="${f.key}">${esc(f.label)}</button>`).join("")}</span>
         <h3 style="margin:0">Condition</h3><span class="seg">${["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"].map(x => `<button class="${RV.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${x.split(" ").map(w => w[0]).join("")}</button>`).join("")}</span>
         <span class="tags row"><button class="${RV.altered ? "on" : ""}" data-act="rv-tag" data-arg="altered">Altered</button><button class="${RV.misprint ? "on" : ""}" data-act="rv-tag" data-arg="misprint">Misprint</button></span></div>
+      ${(() => { const x = c.card || cands[0]; return x ? `<details class="adv" id="rvtext" data-cid="${esc(x.id)}" ${RV.showText ? "open" : ""}><summary>📖 Rules text and rulings: ${esc(x.name)}</summary><div class="rvtextbody muted">Loading…</div></details>` : ""; })()}
       <div class="row"><input id="rvnote" class="input grow" placeholder="Note: how to tell these apart (optional)" data-kbd value="${esc(c.note || "")}"></div>
       <div class="row" style="flex-wrap:wrap">${c.card ? `<button class="btn primary" data-pick="top">✓ Correct printing</button>` : ""}
         ${c.card ? `<button class="btn" data-act="rv-notlisted">≈ Right card, printing not listed</button>` : ""}
@@ -499,6 +510,7 @@ async function reviewAnswer(body) {
   const r = await api(`sessions/${RV.sid}/review`, Object.assign({ n: c.n, finish: RV.finish, condition: RV.condition,
     altered: RV.altered, misprint: RV.misprint, note: $("#rvnote")?.value || "" }, body));
   if (!r.ok) return r;
+  RV.undo = { n: c.n, before: JSON.parse(JSON.stringify(c)), pos: RV.cards.indexOf(c), name: (body.card || c.card || {}).name || "card" };
   RV.counts = r.session; SD = null;
   if (RV.show === "reviewed") { RV.cards[RV.cards.indexOf(c)] = r.card; RV.i++; clearCard(); render(true); }
   else nextReview(c);
@@ -568,6 +580,9 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter") { e.preventDefault(); return reviewPick("top"); }
   if (e.key === "Backspace") { e.preventDefault(); return ACT["rv-prev"](); }
   if (e.key === "s" || e.key === "S") return ACT["rv-skip"]();
+  if (e.key === "u" || e.key === "U") return ACT["rv-undo"]();
+  if (e.key === "?") return ACT["rv-help"]();
+  if (/^[1-9]$/.test(e.key)) return reviewPick(+e.key - 1);
   if (e.key === "f" || e.key === "F") return ACT["rv-turn"]();
 });
 AFTER.review = () => {
@@ -599,7 +614,15 @@ document.addEventListener("click", async e => {
   const d = t.dataset;
   if (d.go) { if (d.go === "start") ST = null; if (d.go === "sessions") SL = null; if (d.go === "review") RV = null; if (d.go === "collection") COL = null; if (d.go === "checks") CK = null; go(d.go, d.arg); return; }
   if (d.src) return pickSource(d.src);
-  if (d.mode) { ST.name = $("#sname").value; ST.sets = $("#ssets").value; ST.mode = d.mode; return render(true); }
+  if (d.mode) {   // each mode keeps its own set lock and bins (Tokens shouldn't wipe your Catalog setup)
+    ST.name = $("#sname").value; ST.sets = $("#ssets").value;
+    let pm = {}; try { pm = JSON.parse(localStorage.getItem("modeSetup") || "{}"); } catch { /* no storage */ }
+    pm[ST.mode] = { sets: ST.sets, setup: ST.setup, src: ST.src };
+    ST.mode = d.mode;
+    if (pm[d.mode]) { ST.sets = pm[d.mode].sets ?? ST.sets; if (pm[d.mode].setup) { ST.setup = pm[d.mode].setup; ST.src = pm[d.mode].src || "last"; await relabel(); } }
+    try { localStorage.setItem("modeSetup", JSON.stringify(pm)); } catch { /* no storage */ }
+    return render(true);
+  }
   if (d.editbin) { ST.name = $("#sname").value; ST.sets = $("#ssets").value; return editBin(+d.editbin); }
   if (d.set) { const v = isNaN(+d.val) ? d.val : +d.val; await api("settings", { [d.set]: v }); S.settings[d.set] = v; return render(true); }
   if (d.tool) {
@@ -657,6 +680,26 @@ const ACT = {
   prices: async () => { toast("Downloading prices…", 6000); const r = await api("prices/refresh", {}); toast(r.ok ? `Card Kingdom ${r.cardkingdom} · Mana Pool ${r.manapool} · euro rate ${r.usdPerEur || "not available"}` : "Couldn't update prices.", 6000); return r; },
   shutdown: async () => { if (await confirmBox("Shut down the Pi?", "Wait 20 seconds after the screen goes dark before unplugging.", "Shut down")) return api("shutdown", {}); },
   lights: async () => { lightsOn = !lightsOn; await api("lights", { on: lightsOn }); $("#toolout").textContent = "Lights " + (lightsOn ? "on" : "off"); },
+  "rv-undo": async () => {
+    const u = RV.undo; if (!u) return;
+    const b = u.before;
+    const r = await api(`sessions/${RV.sid}/review`, { n: u.n, verdict: b.verdict || "", card: b.card, finish: b.finish, note: b.note || "", condition: b.condition });
+    if (!r.ok) return r;
+    RV.undo = null; RV.counts = r.session;
+    const at = RV.cards.findIndex(x => x.n === u.n);
+    if (at >= 0) RV.cards[at] = r.card; else RV.cards.splice(Math.max(0, u.pos), 0, r.card);
+    RV.i = Math.max(0, at >= 0 ? at : u.pos); clearCard(); render(true); toast("Undone: back to scan " + u.n);
+  },
+  "rv-help": () => {
+    openModal();
+    $("#sheet").innerHTML = `<div class="shead"><h1>Review shortcuts</h1><button class="btn" data-b="x" onclick="closeModal()">✕ Close</button></div>
+      <table style="width:100%;font-size:18px;line-height:2">${[["Enter", "✓ Correct printing (the top match)"], ["1 – 9", "Pick that suggestion"], ["Backspace", "◀ Last card"], ["S", "Skip card"], ["F", "Card was upside down: identify again turned"], ["U", "Undo the last answer"], ["Z", "In the big compare view: bottoms only"], ["Esc", "Close the compare view"], ["?", "This list"]].map(([k, t]) => `<tr><td><kbd style="padding:2px 10px;border:1px solid #555;border-radius:6px">${k}</kbd></td><td>${t}</td></tr>`).join("")}</table>`;
+  },
+  "rv-wear": async () => {
+    const c = rvCard(); const r = await api(`sessions/${RV.sid}/condition/${c.n}`);
+    if (!r.ok) return r;
+    toast((r.judged ? `Edge-wear hint: ${r.text}` : r.text) + (r.suggest && r.suggest !== RV.condition ? ` (suggests ${r.suggest}: tap the condition to use it)` : ""), 7000);
+  },
   "rv-prev": () => { RV.i = Math.max(0, RV.i - 1); clearCard(); render(true); },
   "rv-skip": () => { RV.i = Math.min(shownCards().length - 1, RV.i + 1); clearCard(); render(true); },
   "rv-tab": k => loadReview(k),
@@ -670,7 +713,7 @@ const ACT = {
     if (r.ok) { toast(`${r.marked} marked correct.`); loadReview("pinned"); SD = null; }
     return r;
   },
-  "rv-search": async () => { const t = $("#rvsearch").value.trim(); if (!t) return; const r = await api("search", { text: t }); let list = r.cards || []; if (list.length === 1 || (list[0] && list[0].name.toLowerCase() === t.toLowerCase())) list = (await api("printings", { name: list[0].name })).printings; RV.extra = list; render(true); if (!list.length) toast("Nothing found (is the PC on?)"); },
+  "rv-search": async () => { const t = $("#rvsearch").value.trim(); RV.sq = $("#rvsearch").value; if (!t) return; const r = await api("search", { text: t }); let list = r.cards || []; if (list.length === 1 || (list[0] && list[0].name.toLowerCase() === t.toLowerCase())) list = (await api("printings", { name: list[0].name })).printings; RV.extra = list; render(true); if (!list.length) toast("Nothing found (is the PC on?)"); },
   "rv-every": async () => { const c = rvCard(); const r = await api("printings", { name: c.card.name }); RV.extra = r.printings || []; render(true); if (!RV.extra.length) toast("Nothing found (is the PC on?)"); },
   "rv-reid": () => reidentify(false),
   "rv-turn": () => reidentify(true),
@@ -819,3 +862,12 @@ if (KIOSK) {
     hideTimer = setTimeout(() => document.documentElement.classList.add("nocursor"), 5000);
   }, { passive: true });
 }
+
+// A2: results while typing in the review search (after a short pause, 3+ letters)
+let rvTimer = null;
+document.addEventListener("input", e => {
+  if (e.target.id !== "rvsearch") return;
+  RV.sq = e.target.value;
+  clearTimeout(rvTimer);
+  if (e.target.value.trim().length >= 3) rvTimer = setTimeout(() => ACT["rv-search"](), 450);
+});

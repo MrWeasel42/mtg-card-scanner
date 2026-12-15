@@ -131,7 +131,9 @@ class Session:
                  "typeLine": ca.get("typeLine", ""), "rarity": ca.get("rarity", ""),
                  "setCode": ca.get("setCode", ""), "collectorNumber": ca.get("number", ""), "finish": c.get("finish"),
                  "manaValue": ca.get("manaValue"), "releasedYear": int(year) if year.isdigit() else None,
-                 "setType": ca.get("setType"), "legal": ca.get("legal"), "reserved": ca.get("reserved"), "lang": ca.get("lang")}
+                 "setType": ca.get("setType"), "legal": ca.get("legal"), "reserved": ca.get("reserved"), "lang": ca.get("lang"),
+                 **{k: ca.get(k) for k in ("layout", "gameChanger", "banned", "frameEffects", "borderColor", "fullArt", "promoTypes",
+                                           "frame", "rotatesNext")}}
         # copies already given to each deck bin by the other cards (a deck only takes as many as its list needs)
         found: dict = {}
         for o in self.cards:

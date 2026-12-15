@@ -105,6 +105,18 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:  # the set sizes only help tell reprints apart: never fail the build over them
         print(f"Set sizes skipped: {e}")
 
+    print("== Rulings ==")
+    try:
+        if args.bulk_file:
+            rpath = args.bulk_file.with_name("rulings.json")
+            rulings = json.load(open(rpath)) if rpath.exists() else []
+        else:
+            rpath, _ = scryfall.download_bulk(USER_AGENT, "rulings", args.work / "rulings.json")
+            rulings = scryfall.iter_raw_cards(rpath)
+        print(f"{db.replace_rulings(con, rulings):,} rulings")
+    except Exception as e:  # rulings are a convenience: never fail the build over them
+        print(f"Rulings skipped: {e}")
+
     print("== Foil rules ==")
     print(foil_rules.build_rules(con, args.overrides))
 

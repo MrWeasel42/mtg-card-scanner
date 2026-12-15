@@ -10,7 +10,7 @@ import re
 import sqlite3
 import unicodedata
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
@@ -113,7 +113,11 @@ class CardInfo:
     cmc: float | None = None
     reserved: bool | None = None
     legal: str | None = None
-    layout: str | None = None
+    extra: dict = field(default_factory=dict)     # newer catalog columns (EXTRA_COLS), by camelCase name
+
+    @property
+    def layout(self) -> str | None:
+        return self.extra.get("layout")
 
     @property
     def language_name(self) -> str:
@@ -133,13 +137,35 @@ class CardInfo:
                 "number": self.collector_number, "rarity": self.rarity, "colors": self.colors, "typeLine": self.type_line,
                 "lang": self.lang, "finishes": [x.strip() for x in self.finishes.split(",") if x.strip()],
                 "prices": {"nonfoil": self.price_usd, "foil": self.price_usd_foil, "etched": self.price_usd_etched},
-                "imageUrl": self.image_url, "tcgplayerId": self.tcgplayer_id, "tcgplayerEtchedId": self.tcgplayer_etched_id,
+                "imageUrl": self.image_url, "promoTypes": [x for x in self.promo_types.split(",") if x], "frame": self.frame, "tcgplayerId": self.tcgplayer_id, "tcgplayerEtchedId": self.tcgplayer_etched_id,
                 "releasedAt": self.released_at, "setType": self.set_type, "manaValue": self.cmc,
-                "layout": self.layout, "reserved": self.reserved, "legal": None if self.legal is None else [x for x in self.legal.split(",") if x]}
+                "reserved": self.reserved, "legal": None if self.legal is None else [x for x in self.legal.split(",") if x],
+                **self.extra}
 
 
 _BASE_COLUMNS = ("id, name, set_code, set_name, collector_number, released_at, frame, finishes, promo_types, "
                  "special_foil, price_usd, price_usd_foil, price_usd_etched, image_url, rarity, colors, type_line")
+
+
+# newer catalog columns -> the card JSON key they're sent as (only those the catalog has)
+EXTRA_COLS = {"layout": "layout", "oracle_id": "oracleId", "border_color": "borderColor", "full_art": "fullArt",
+              "frame_effects": "frameEffects", "game_changer": "gameChanger", "banned": "banned", "mana_cost": "manaCost",
+              "oracle_text": "oracleText", "power": "power", "toughness": "toughness", "loyalty": "loyalty",
+              "keywords": "keywords", "tokens": "tokens", "edhrec_rank": "edhrecRank", "color_identity": "colorIdentity",
+              "back_of": "backOf"}
+
+
+def _extra_value(col: str, v):
+    if col in ("full_art", "game_changer"):
+        return bool(v)
+    if col in ("frame_effects", "banned", "keywords"):
+        return [x for x in str(v).split(",") if x]
+    if col == "tokens":
+        try:
+            return json.loads(v)
+        except ValueError:
+            return []
+    return v
 
 
 def _connect(path: str) -> sqlite3.Connection:
@@ -155,8 +181,13 @@ class CardCatalog:
         self._cols += (", tcgplayer_id, tcgplayer_etched_id"
                        if has("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'tcgplayer_id'") else ", NULL, NULL")
         # newer catalogs also carry what the bin rules use (set type, mana value, Reserved List, formats)
-        for col in ("set_type", "cmc", "reserved", "legal", "layout"):
+        for col in ("set_type", "cmc", "reserved", "legal"):
             self._cols += f", {col}" if has(f"SELECT 1 FROM pragma_table_info('cards') WHERE name = '{col}'") else ", NULL"
+        present = {r[0] for r in self._con.execute("SELECT name FROM pragma_table_info('cards')")}
+        self._extra = [k for k in EXTRA_COLS if k in present]          # whatever this catalog has of the newer columns
+        for k in self._extra:
+            self._cols += f", {k}"
+        self.rotating = self._rotating_sets() if "legal" in present and "set_type" in present else None
         self.set_sizes: dict[str, set[int]] = {}
         if has("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'set_info'"):
             for code, size in self._con.execute("SELECT set_code, printed_size FROM set_info WHERE printed_size > 0"):
@@ -170,8 +201,25 @@ class CardCatalog:
                                  "GROUP BY set_code ORDER BY MAX(released_at) DESC").fetchall()
         return [{"code": r[0].upper(), "name": r[1] or r[0].upper(), "type": r[2] or "", "released": (r[3] or "")[:10], "cards": r[4]} for r in rows]
 
+    def _read(self, r) -> CardInfo:
+        info = self._read_base(r)
+        info.extra = {EXTRA_COLS[k]: _extra_value(k, v) for k, v in zip(self._extra, r[24:]) if v not in (None, "")}
+        if self.rotating is not None:
+            info.extra["rotatesNext"] = info.set_code.lower() in self.rotating and "standard" in (info.legal or "")
+        return info
+
+    def _rotating_sets(self, n: int = 4) -> set | None:
+        """The oldest Standard-legal main sets: the ones that rotate out next (a best guess from the catalog's
+        legality data; Wizards announces the actual date)."""
+        try:
+            rows = self._con.execute("SELECT set_code, MIN(released_at) FROM cards WHERE legal LIKE '%standard%' AND "
+                                     "set_type IN ('expansion', 'core') GROUP BY set_code ORDER BY MIN(released_at)").fetchall()
+        except sqlite3.Error:
+            return None
+        return {r[0].lower() for r in rows[:n]} if rows else None
+
     @staticmethod
-    def _read(r) -> CardInfo:
+    def _read_base(r) -> CardInfo:
         s = lambda v: "" if v is None else str(v)
         f = lambda v: None if v is None else float(v)
         return CardInfo(r[0], r[1], r[2], r[3], r[4], s(r[5]), s(r[6]), s(r[7]), s(r[8]), s(r[9]), f(r[10]), f(r[11]),
@@ -208,6 +256,34 @@ class CardCatalog:
                 if len(out) >= limit:
                     break
         return out
+
+
+    def rulings(self, oracle_id: str) -> list[dict]:
+        try:
+            rows = self._con.execute("SELECT published, source, comment FROM rulings WHERE oracle_id = ? ORDER BY published", (oracle_id,))
+            return [{"date": r[0], "source": r[1], "text": r[2]} for r in rows]
+        except sqlite3.Error:                     # an older catalog has no rulings table
+            return []
+
+    def name_suggest(self, text: str, limit: int = 10) -> list[str]:
+        """Card names for autocomplete: names that start with the text first, then names containing it."""
+        text = (text or "").strip()
+        if len(text) < 2:
+            return []
+        rows = self._con.execute("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND (layout IS NULL OR layout NOT IN "
+                                 "('token','double_faced_token','token_back','emblem','art_series')) "
+                                 "ORDER BY (name LIKE ?) DESC, length(name) LIMIT ?", (f"%{text}%", f"{text}%", limit))
+        return [r[0] for r in rows]
+
+    def type_words(self) -> dict:
+        """Every card type/supertype and subtype in the catalog (for the type pickers)."""
+        types, subs = set(), set()
+        for (tl,) in self._con.execute("SELECT DISTINCT type_line FROM cards WHERE type_line IS NOT NULL"):
+            for face in tl.split(" // "):
+                left, _, right = face.partition("—")
+                types.update(w for w in left.split() if w[:1].isupper())
+                subs.update(w for w in right.replace("’", "'").split() if w[:1].isupper())
+        return {"types": sorted(types), "subtypes": sorted(subs)}
 
 
 # ------------------------------------------------------------------------------------------------ name index

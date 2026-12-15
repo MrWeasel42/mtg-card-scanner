@@ -69,11 +69,12 @@ DEFAULT_SETTINGS = {
     "cardLists": {},                 # saved card lists {name: "4 Lightning Bolt\n..."} to use in a bin or the watch list
     "defaultStore": "", "defaultLocation": "",
     "tokenPass2Order": "same",       # token mode: pass 2 is scanned in the same order as pass 1 ("same") or flipped over ("reversed")
+    "sellFloor": 0.25, "sellFactor": 1.0,    # selling exports: asking price = market × factor, never under the floor
 }
 PUBLIC_KEYS = ("identifyOn", "priceShow", "sleepMinutes", "brightness", "lastMode", "lastName", "exportFormats",
                "assumeNonFoil", "theme", "lastSetLock", "priceSource", "priceAverage", "alertSound", "notifyKinds",
                "notifyEmail", "smtpHost", "smtpPort", "smtpUser", "smtpStartTls", "notifyNtfy", "cardLists",
-               "defaultStore", "defaultLocation", "tokenPass2Order")
+               "defaultStore", "defaultLocation", "tokenPass2Order", "sellFloor", "sellFactor")
 
 
 def log(msg: str) -> None:
@@ -102,6 +103,7 @@ class Machine:
             self.settings.update(json.load(open(self.settings_path)))
         except (OSError, ValueError):
             pass
+        exports.SELL.update(floor=self.settings.get("sellFloor", 0.25), factor=self.settings.get("sellFactor", 1.0))
         self.bins_in_use = int(cfg["bins"]["in_use"])
         self.sim_cards = 25                    # cards in the pretend hopper (--sim)
         self.sim_speed = 0.25                  # seconds per pretend step
@@ -147,6 +149,7 @@ class Machine:
 
     # ------------------------------------------------------------------ settings
     def save_settings(self) -> None:
+        exports.SELL.update(floor=self.settings.get("sellFloor", 0.25), factor=self.settings.get("sellFactor", 1.0))
         tmp = self.settings_path + ".tmp"
         json.dump(self.settings, open(tmp, "w"), indent=1)
         os.replace(tmp, self.settings_path)
@@ -283,6 +286,8 @@ class Machine:
                             self.hw_status["tower"] = t
                             self.say({"raw": "Raw-card tower fitted.", "single": "Single-sleeved tower fitted.",
                                       "double": "Double-sleeved tower fitted.", None: "No tower on the feeder."}.get(t, "Tower sensors not read."))
+                if self.settings.get("lastValueDay") != dt.date.today().isoformat() and getattr(self.local, "rec", None):
+                    self.value_snapshot()
                 if time.time() - last_update_check > 1800:
                     last_update_check = time.time()
                     self.check_update()
@@ -380,6 +385,23 @@ class Machine:
             hw.Klipper(self.cfg["moonraker"]).lights(float(self.cfg["camera"]["lights_pwm"]) if on else 0.0)
         except Exception:
             pass
+
+    def value_snapshot(self) -> dict:
+        """B11: once a day, re-price the collection from the catalog and save its value."""
+        rec = getattr(self.local, "rec", None)
+        cache = {}
+
+        def price_of(cid, finish):
+            if cid not in cache:
+                c = rec.catalog.get(cid) if rec else None
+                cache[cid] = c and {"nonfoil": c.price_usd, "foil": c.price_usd_foil, "etched": c.price_usd_etched}
+            return (cache[cid] or {}).get(finish or "nonfoil")
+        r = inventory.daily_value(self.collection, price_of if rec else None)
+        self.settings["lastValueDay"] = r["day"]
+        self.save_settings()
+        if r["moved"]:
+            self.say(f"Collection re-priced: {money_text(r['value'])} ({r['moved']} big price moves).")
+        return r
 
     def identify_token(self, jpeg: bytes) -> dict:
         """Token mode: what is on this photo (a token face, a normal back, an ad back, or unknown)? Always answers."""
@@ -931,6 +953,73 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(m.state_json())
 
         # ---- start screen
+        if method == "GET" and a == ["names"]:            # card-name autocomplete
+            rec, txt = getattr(m.local, "rec", None), (q.get("q") or [""])[0]
+            try:
+                names = rec.catalog.name_suggest(txt) if rec else []
+            except Exception:                                                  # noqa: BLE001
+                names = []
+            if not rec:
+                demo = ["Lightning Bolt", "Lightning Helix", "Lightning Greaves", "Sol Ring", "Thorin, King Under the Mountain",
+                        "Treasure Map", "Black Lotus", "Mana Crypt", "Llanowar Elves", "Counterspell"]
+                names = [n for n in demo if txt.lower() in n.lower()][:10]
+            return self.json({"ok": True, "names": names})
+        if method == "GET" and len(a) == 2 and a[0] == "card-text":    # Oracle text + rulings for the review screen
+            rec = getattr(m.local, "rec", None)
+            c = rec.catalog.get(a[1]) if rec else None
+            if not c:
+                return self.json({"ok": False, "error": "The card catalog on this machine doesn't have that card (or isn't loaded)."})
+            j = c.json()
+            return self.json({"ok": True, "name": c.name, "typeLine": c.type_line, "manaCost": j.get("manaCost", ""),
+                              "oracleText": j.get("oracleText", ""), "power": j.get("power"), "toughness": j.get("toughness"),
+                              "loyalty": j.get("loyalty"), "gameChanger": j.get("gameChanger", False), "legal": j.get("legal"),
+                              "banned": j.get("banned", []), "rulings": rec.catalog.rulings(j["oracleId"]) if j.get("oracleId") else []})
+        if method == "POST" and a == ["deck-check"]:
+            rec = getattr(m.local, "rec", None)
+            def lookup(name):
+                try:
+                    ps = rec.catalog.printings_of(name) if rec else []
+                    return ps[-1].json() if ps else None
+                except Exception:                                              # noqa: BLE001
+                    return None
+            return self.json({"ok": True, **inventory.deck_check(m.collection, self.body().get("text", ""), lookup)})
+        if method == "POST" and a == ["trade-plan"]:
+            b = self.body()
+            texts = [m.settings.get("cardLists", {}).get(n, "") for n in b.get("lists") or []]
+            return self.json({"ok": True, **inventory.trade_extras(m.collection, int(b.get("keep") or 4), float(b.get("minPrice") or 0), texts)})
+        if method == "POST" and a == ["packs"]:
+            b = self.body()
+            return self.json({"ok": True, **inventory.build_packs(m.collection, b.get("filter") or {}, max(1, min(200, int(b.get("packs") or 1))),
+                                                                  b.get("recipe") or {}, b.get("seed"), bool(b.get("spread", True)))})
+        if method == "GET" and a == ["value-history"]:
+            return self.json({"ok": True, **inventory.value_report(m.collection)})
+        if method == "POST" and a == ["value-history", "now"]:
+            return self.json({"ok": True, **m.value_snapshot()})
+        if method == "GET" and a == ["token-inventory"]:
+            with m.collection.lock:
+                rows = m.collection.con.execute("SELECT name, set_code, number, SUM(qty), location FROM items WHERE type_line LIKE '%Token%' "
+                                                "GROUP BY card_id ORDER BY name COLLATE NOCASE").fetchall()
+            return self.json({"ok": True, "tokens": [{"name": r[0], "set": (r[1] or "").upper(), "number": r[2], "qty": r[3], "location": r[4]} for r in rows]})
+        if method == "POST" and a == ["plan-sort"]:
+            import planner
+            b = self.body()
+            s = m.store.get(b.get("sid", "")) if b.get("sid") else None
+            names = b.get("names") or ([(c.get("card") or {}).get("name") for c in s.cards if c.get("card")] if s else [])
+            names = [n for n in names if n]
+            plan = planner.plan_sort(names, max(1, m.bins_in_use - 1), int(b.get("handMax") or 40))
+            for st in plan["passes"]:
+                st["setup"] = rules.normalize(planner.pass_setup(st, m.bins_in_use), m.bins_in_use)
+            return self.json({"ok": True, **plan})
+        if method == "GET" and a == ["types"]:
+            rec = getattr(m.local, "rec", None)
+            if not hasattr(m, "_types_cache"):
+                try:
+                    m._types_cache = rec.catalog.type_words() if rec else None
+                except Exception:                                              # noqa: BLE001
+                    m._types_cache = None
+            t = m._types_cache or {"types": rules.TYPE_NAMES + ["Legendary", "Basic", "Snow", "Token"],
+                                   "subtypes": ["Dwarf", "Elf", "Goblin", "Human", "Wizard", "Equipment", "Aura", "Treasure", "Vehicle", "Saga", "Wraith"]}
+            return self.json({"ok": True, **t})
         if method == "GET" and a == ["sets"]:
             rec = getattr(m.local, "rec", None)
             try:
@@ -953,7 +1042,7 @@ class Handler(BaseHTTPRequestHandler):
                                 for x in (pc or {}).get("saved") or [] if x.get("setup")],
                     "presets": {by: rules.apply_preset(last, by, m.letter_counts()) for by in rules.SORT_BY},
                     "kinds": rules.KINDS, "colors": list(zip(rules.COLOR_CODES, rules.COLOR_NAMES)),
-                    "finishes": rules.FINISH_NAMES, "languages": rules.LANGUAGES, "formats": rules.FORMAT_NAMES, "setTypes": rules.SET_TYPE_NAMES,
+                    "finishes": rules.FINISH_NAMES, "languages": rules.LANGUAGES, "treatments": rules.TREATMENTS, "formats": rules.FORMAT_NAMES, "setTypes": rules.SET_TYPE_NAMES,
                     "conditions": rules.CONDITIONS, "lists": m.settings.get("cardLists", {}),
                     "rarities": rules.RARITY_CODES, "types": rules.TYPE_NAMES,
                     "lastSetLock": m.settings.get("lastSetLock", []),
@@ -1017,6 +1106,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"ok": True, "session": s.summary()})
             if method == "GET" and rest == ["cards"]:
                 return self.json({"ok": True, "cards": s.cards_for((q.get("show") or ["review"])[0])})
+            if method == "GET" and len(rest) == 2 and rest[0] == "condition":     # B12: an edge-wear hint, not a grade
+                try:
+                    from engine.condition import wear_hint_jpeg
+                    return self.json({"ok": True, **wear_hint_jpeg(open(s.photo_path(int(rest[1])), "rb").read())})
+                except Exception as e:                                         # noqa: BLE001
+                    return self.json({"ok": False, "error": str(e)})
             if method == "GET" and len(rest) == 2 and rest[0] == "photo":
                 return self.file(s.photo_path(int(rest[1])))
             if method == "GET" and len(rest) == 2 and rest[0] == "file":
@@ -1212,6 +1307,10 @@ class Handler(BaseHTTPRequestHandler):
             m.save_settings()
             return self.json({"ok": True, "lists": m.settings["cardLists"]})
         if method == "POST" and a == ["notify", "test"]:
+            ch = self.body().get("channel")
+            if ch in ("email", "ntfy"):                  # test just one of them
+                err = (ops.send_email if ch == "email" else ops.send_ntfy)(m.settings, "Card sorter test", "This is a test message from your card sorter.")
+                return self.json({"ok": not err, "error": err or ""})
             probs = ops.notify({**m.settings, "notifyKinds": ops.NOTIFY_KINDS}, "stop", "Card sorter test",
                                "This is a test message from your card sorter.", log, wait=True)
             has = (m.settings.get("notifyEmail") and m.settings.get("smtpHost")) or m.settings.get("notifyNtfy")
@@ -1222,9 +1321,15 @@ class Handler(BaseHTTPRequestHandler):
         # ---- settings, screen, updates
         if method == "POST" and a == ["settings"]:
             b = self.body()
+            for k in ("sellFloor", "sellFactor"):
+                if k in b:
+                    try:
+                        b[k] = max(0.0, float(b[k]))
+                    except (TypeError, ValueError):
+                        b.pop(k)
             for k in ("identifyOn", "priceShow", "sleepMinutes", "brightness", "exportFormats", "assumeNonFoil", "theme",
                       "priceSource", "priceAverage", "alertSound", "notifyKinds", "notifyEmail", "smtpHost", "smtpPort",
-                      "smtpUser", "smtpPassword", "smtpStartTls", "notifyNtfy", "defaultStore", "defaultLocation"):
+                      "smtpUser", "smtpPassword", "smtpStartTls", "notifyNtfy", "defaultStore", "defaultLocation", "sellFloor", "sellFactor"):
                 if k in b:
                     if k in ("priceSource", "priceAverage"):
                         ns = pricing.normalize_settings({"priceSource": b.get("priceSource", m.settings["priceSource"]),
@@ -1287,11 +1392,16 @@ def query_filter(q: dict) -> dict:
     return f
 
 
+def money_text(v) -> str:
+    return f"${v:,.2f}"
+
+
 def filter_sessions(sessions_, q: dict) -> list:
     """Sort history: ?q=text in the name &mode=Catalog|Sort &state=finished &from=2026-12-01 &to=2026-12-31."""
     text = (q.get("q") or [""])[0].lower()
     mode, state = (q.get("mode") or [""])[0], (q.get("state") or [""])[0]
     lo, hi = (q.get("from") or [""])[0], (q.get("to") or [""])[0]
+    sets = {x.strip().lower() for x in (q.get("set") or [""])[0].split(",") if x.strip()}
     out = []
     for s in sessions_:
         day = (s.d.get("started") or "")[:10]
@@ -1302,6 +1412,8 @@ def filter_sessions(sessions_, q: dict) -> list:
         if state and s.d["state"] != state:
             continue
         if (lo and day < lo) or (hi and day > hi):
+            continue
+        if sets and not any(((c.get("card") or {}).get("setCode") or "").lower() in sets for c in s.cards):
             continue
         out.append(s)
     return out

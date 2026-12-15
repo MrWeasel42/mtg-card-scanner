@@ -30,7 +30,11 @@ import unicodedata
 MAX_BINS = 9
 SORT_BY = ["Price", "Alphabet", "Color", "Rarity", "Set", "Type", "Mana value", "Finish", "Sift"]
 KINDS = ["Price", "Color", "Letters", "Rarity", "Set", "Type", "ManaValue", "Foil", "Released", "SetType", "Legal",
-         "Reserved", "Language", "Copies", "List", "Overflow", "Anything", "Deck"]
+         "Reserved", "Language", "GameChanger", "Banned", "Treatment", "Rotation", "Copies", "List", "Overflow", "Anything", "Deck"]
+TREATMENTS = [("borderless", "Borderless"), ("showcase", "Showcase"), ("extendedart", "Extended art"), ("fullart", "Full art"),
+              ("retro", "Retro / old frame"), ("serialized", "Serialized"), ("promo", "Promo (stamped, prerelease…)"),
+              ("inverted", "Inverted"), ("etchedframe", "Etched frame"), ("textless", "Textless")]
+TREATMENT_CODES = [c for c, _ in TREATMENTS]
 LANGUAGES = [("en", "English"), ("ja", "Japanese"), ("de", "German"), ("fr", "French"), ("es", "Spanish"), ("it", "Italian"),
              ("pt", "Portuguese"), ("ru", "Russian"), ("ko", "Korean"), ("zhs", "Chinese (Simplified)"), ("zht", "Chinese (Traditional)"),
              ("other", "Other (Hebrew, Latin, ...)")]
@@ -152,6 +156,7 @@ def _cond(r) -> dict | None:
             "types": list(r.get("types") or []), "finishes": [x for x in (r.get("finishes") or []) if x in FINISH_NAMES],
             "setTypes": list(r.get("setTypes") or []), "formats": [x for x in (r.get("formats") or []) if x in FORMAT_NAMES],
             "languages": [x for x in (r.get("languages") or []) if x in LANGUAGE_CODES],
+            "treatments": [x for x in (r.get("treatments") or []) if x in TREATMENT_CODES],
             "dupeBy": "name" if r.get("dupeBy") == "name" else "exact", "deckList": r.get("deckList") or "",
             "not": bool(r.get("not"))}
 
@@ -287,7 +292,7 @@ def describe_cond(r: dict) -> str:
     if k == "Set":
         return ", ".join(x.upper() for x in r["sets"]) if r["sets"] else "No sets listed"
     if k == "Type":
-        ts = [t for t in TYPE_NAMES if t in r["types"]]
+        ts = [t for t in TYPE_NAMES if t in r["types"]] + [t for t in r["types"] if t not in TYPE_NAMES]
         return " + ".join(ts) if ts else "No types picked"
     if k == "ManaValue":
         return "Mana value " + _range_text(r.get("min"), r.get("max"), _int)
@@ -303,6 +308,16 @@ def describe_cond(r: dict) -> str:
         return "Legal in " + ", ".join(f.capitalize() for f in r.get("formats", [])) if r.get("formats") else "No format picked"
     if k == "Reserved":
         return "Reserved List"
+    if k == "GameChanger":
+        return "Commander Game Changers"
+    if k == "Banned":
+        return "Banned in " + ", ".join(f.capitalize() for f in r.get("formats", [])) if r.get("formats") else "No format picked"
+    if k == "Treatment":
+        names = dict(TREATMENTS)
+        ts = [names[x] for x in TREATMENT_CODES if x in r.get("treatments", [])]
+        return " + ".join(ts) if ts else "No treatment picked"
+    if k == "Rotation":
+        return "Standard: next sets to rotate"
     if k == "Language":
         names = dict(LANGUAGES)
         ls = [names[x] for x in LANGUAGE_CODES if x in r.get("languages", [])]
@@ -355,6 +370,11 @@ def bin_labels(s: dict) -> list[str]:
     return ["Flagged + everything else" if b == end else describe(rules[b - 1]) for b in range(1, end + 1)]
 
 
+def _name_key(name: str) -> str:
+    from planner import name_key
+    return name_key(name)
+
+
 def first_letter(name: str) -> str:
     name = name.replace("Æ", "AE").replace("æ", "ae").replace("Œ", "OE").replace("œ", "oe")
     for ch in unicodedata.normalize("NFD", name):
@@ -380,8 +400,11 @@ def _in_range(c: str, r: str) -> bool:
     parts = [p for p in r.split("-") if p]
     if not parts:
         return False
-    lo, hi = parts[0][0], (parts[-1][0] if len(parts) > 1 else parts[0][-1])
-    return lo <= c <= hi
+    if len(parts[0]) > 1 or len(parts[-1]) > 1:          # prefix ranges from the full-sort planner: "SA-SH", "SOL"
+        lo, hi = parts[0], parts[-1]
+        return c[:len(lo)] >= lo and c[:len(hi)] <= hi
+    lo, hi = parts[0][0], parts[-1][0]
+    return lo <= c[:1] <= hi
 
 
 def _bounds(v, r) -> bool:
@@ -410,7 +433,8 @@ def _kind_fits(r: dict, c: dict, ctx: dict) -> bool | None:
         return COLOR_CODES[color_index(c.get("colors", ""), c.get("typeLine", ""))] in r["colors"]
     if k == "Letters":
         f = first_letter(c.get("name", ""))
-        return any((f == "" if x == "#" else _in_range(f, x)) for x in letter_ranges(r["letters"]))
+        key = _name_key(c.get("name", ""))
+        return any((f == "" if x == "#" else (f != "" and _in_range(key, x))) for x in letter_ranges(r["letters"]))
     if k == "Rarity":
         rr = (c.get("rarity") or "").lower()
         if rr not in ("common", "uncommon", "rare", "mythic"):
@@ -419,8 +443,8 @@ def _kind_fits(r: dict, c: dict, ctx: dict) -> bool | None:
     if k == "Set":
         return (c.get("setCode") or "").upper() in [x.upper() for x in r["sets"]]
     if k == "Type":
-        front = (c.get("typeLine") or "").split(" // ")[0].split("—")[0].lower()
-        return any(t.lower() in front for t in r["types"])
+        words = set((c.get("typeLine") or "").split(" // ")[0].replace("—", " ").lower().split())   # types and subtypes
+        return any(t.lower() in words for t in r["types"])
     if k == "Foil":
         return (c.get("finish") or "nonfoil") in r.get("finishes", [])
     if k == "SetType":
@@ -429,6 +453,24 @@ def _kind_fits(r: dict, c: dict, ctx: dict) -> bool | None:
     if k == "Legal":
         lg = c.get("legal")
         return None if lg is None else any(f in lg for f in r.get("formats", []))
+    if k == "GameChanger":
+        v = c.get("gameChanger")
+        return None if v is None and c.get("layout") is None else bool(v)    # an old catalog can't tell
+    if k == "Banned":
+        b = c.get("banned")
+        return None if b is None and c.get("layout") is None else any(f in (b or []) for f in r.get("formats", []))
+    if k == "Treatment":
+        if c.get("layout") is None and c.get("borderColor") is None:
+            return None                                       # an old catalog: no frame data
+        fe, pt = c.get("frameEffects") or [], c.get("promoTypes") or []
+        have = {"borderless": c.get("borderColor") == "borderless", "showcase": "showcase" in fe, "extendedart": "extendedart" in fe,
+                "fullart": bool(c.get("fullArt")), "retro": c.get("frame") in ("1993", "1997"), "serialized": "serialized" in pt,
+                "promo": bool(set(pt) - {"boosterfun", "serialized"}) or c.get("setType") == "promo", "inverted": "inverted" in fe,
+                "etchedframe": "etched" in fe, "textless": "textless" in pt or "textless" in fe}
+        return any(have.get(t) for t in r.get("treatments", []))
+    if k == "Rotation":
+        v = c.get("rotatesNext")
+        return None if v is None else bool(v)
     if k == "Language":
         lg = (c.get("lang") or "en").lower()
         return (lg if lg in LANGUAGE_CODES else "other") in r.get("languages", [])

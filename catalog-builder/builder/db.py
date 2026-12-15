@@ -13,6 +13,8 @@ CARD_COLUMNS = [
     "special_foil", "price_usd", "price_usd_foil", "price_usd_etched", "image_url",
     "image_status", "lang", "tcgplayer_id", "tcgplayer_etched_id",
     "cmc", "reserved", "legal", "back_of",
+    "game_changer", "banned", "frame_effects", "mana_cost", "oracle_text", "power", "toughness", "loyalty",
+    "keywords", "tokens", "edhrec_rank",
 ]
 
 SCHEMA = f"""
@@ -32,6 +34,11 @@ CREATE TABLE IF NOT EXISTS set_foil_rules (
 );
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+
+-- Oracle rulings (Wizards' and Scryfall's notes), per Oracle card
+CREATE TABLE IF NOT EXISTS rulings (oracle_id TEXT, published TEXT, source TEXT, comment TEXT);
+CREATE INDEX IF NOT EXISTS idx_rulings ON rulings(oracle_id);
+CREATE INDEX IF NOT EXISTS idx_cards_oracle ON cards(oracle_id);
 
 -- sizes a card may print after the slash ("124/280"): several per set (printed size, booster cards)
 CREATE TABLE IF NOT EXISTS set_info (set_code TEXT, printed_size INTEGER, PRIMARY KEY (set_code, printed_size));
@@ -84,3 +91,17 @@ def replace_set_sizes(con: sqlite3.Connection, *sizes: dict[str, int]) -> int:
     con.executemany("INSERT INTO set_info (set_code, printed_size) VALUES (?, ?)", rows)
     con.commit()
     return len(rows)
+
+
+def replace_rulings(con: sqlite3.Connection, rows) -> int:
+    con.execute("DELETE FROM rulings")
+    n = 0
+    batch = []
+    for r in rows:
+        batch.append((r.get("oracle_id"), r.get("published_at"), r.get("source"), r.get("comment")))
+        if len(batch) >= 5000:
+            con.executemany("INSERT INTO rulings VALUES (?, ?, ?, ?)", batch); n += len(batch); batch.clear()
+    if batch:
+        con.executemany("INSERT INTO rulings VALUES (?, ?, ?, ?)", batch); n += len(batch)
+    con.commit()
+    return n

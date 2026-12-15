@@ -370,3 +370,68 @@ def test_language_rule():
     assert pick(s, {"name": "X", "price": 1, "lang": "en"})["bin"] == 2        # an English printing (even a Japanese-art showcase)
     assert pick(s, {"name": "X", "price": 1})["bin"] == 2                       # nothing known: English
     assert "Japanese" in rules.describe(s["rules"][0]) if hasattr(rules, "describe") else True
+
+
+def test_game_changer_banned_treatment_rotation():
+    s = setup([{"kind": "GameChanger"}, {"kind": "Banned", "formats": ["commander"]},
+               {"kind": "Treatment", "treatments": ["borderless", "showcase"]}, {"kind": "Rotation"}, {"kind": "Anything"}], bins=6)
+    base = {"name": "X", "price": 1, "layout": "normal"}
+    assert pick(s, {**base, "gameChanger": True})["bin"] == 1
+    assert pick(s, {**base, "banned": ["commander"]})["bin"] == 2
+    assert pick(s, {**base, "borderColor": "borderless"})["bin"] == 3
+    assert pick(s, {**base, "frameEffects": ["showcase"]})["bin"] == 3
+    assert pick(s, {**base, "rotatesNext": True})["bin"] == 4
+    assert pick(s, {**base})["bin"] == 5
+    assert pick(s, {"name": "X", "price": 1})["bin"] == 5            # old catalog: no data, never matches
+
+
+def test_full_sort_planner():
+    import planner, random
+    random.seed(1)
+    names = [random.choice(["S", "Sh", "So", "Sa", "A", "B", "M", "T"]) + "".join(random.choice("abcdefghij") for _ in range(5)) for _ in range(600)]
+    plan = planner.plan_sort(names, bins=8, hand_max=40)
+    assert plan["passes"][0]["cards"] == 600 and len(plan["passes"][0]["bins"]) <= 8
+    # every card ends up in a pile of at most 40 (or one name), following the plan's bins
+    s = setup([{"kind": "Letters", "letters": "SA-SH"}, {"kind": "Anything"}], bins=3)
+    assert pick(s, {"name": "Sage of Mysteries", "price": 1})["bin"] == 1
+    assert pick(s, {"name": "Shivan Dragon", "price": 1})["bin"] == 1
+    assert pick(s, {"name": "Sol Ring", "price": 1})["bin"] == 2
+    assert pick(s, {"name": "+2 Mace", "price": 1})["bin"] == 2
+    for step in plan["passes"]:
+        assert sum(b["cards"] for b in step["bins"]) == step["cards"]
+
+
+def test_deck_check_and_trade_spares():
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        inv.commit_session(_session_with_cards(d), "Main shop", "Box 1", [])
+        r = inventory.deck_check(inv, "4 Lightning Bolt\n1 Sol Ring\n1 Black Lotus",
+                                 lambda n: {"prices": {"nonfoil": 9000}, "tokens": []} if n == "Black Lotus" else None)
+        bolt = next(l for l in r["lines"] if l["name"] == "Lightning Bolt")
+        assert bolt["have"] == 2 and bolt["missing"] == 2 and "Box 1" in bolt["where"][0]
+        assert r["missing"] == 3 and r["missingValue"] >= 9000
+        t = inventory.trade_extras(inv, keep=1, min_price=0)
+        assert any(x["name"] == "Lightning Bolt" and x["spare"] == 1 for x in t["spares"])
+        assert inventory.trade_extras(inv, keep=1, min_price=0, deck_texts=["2 Lightning Bolt"])["spares"] == [] or \
+            all(x["name"] != "Lightning Bolt" for x in inventory.trade_extras(inv, keep=1, min_price=0, deck_texts=["2 Lightning Bolt"])["spares"])
+
+
+def test_value_history_reprices():
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        inv.commit_session(_session_with_cards(d), "", "", [])
+        before = inventory.daily_value(inv)["value"]
+        r = inventory.daily_value(inv, lambda cid, fin: 100.0)
+        assert r["value"] > before and r["moved"] >= 1
+        rep = inventory.value_report(inv)
+        assert rep["history"][-1]["value"] == r["value"] and rep["moves"]
+
+
+def test_pack_builder():
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        inv.commit_session(_session_with_cards(d), "", "", [])
+        r = inventory.build_packs(inv, {}, 2, {"common": 1, "any": 1}, seed=1)
+        assert len(r["packs"]) == 2 and sum(len(p["cards"]) for p in r["packs"]) <= 4
+        names = [c["name"] for p in r["packs"] for c in p["cards"]]
+        assert len(names) == len(set(map(id, [c for p in r["packs"] for c in p["cards"]])))

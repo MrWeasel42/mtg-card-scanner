@@ -269,6 +269,19 @@ def to_record(card: dict, languages: set[str] = LANGUAGES, english_sets: set[str
         "reserved": int(bool(card.get("reserved"))),
         "legal": ",".join(f for f in LEGAL_FORMATS if (card.get("legalities") or {}).get(f) in ("legal", "restricted")),
         "back_of": None,
+        "game_changer": int(bool(card.get("game_changer"))),
+        "banned": ",".join(f for f, v in (card.get("legalities") or {}).items() if v == "banned"),
+        "frame_effects": ",".join(card.get("frame_effects") or []),
+        "mana_cost": card.get("mana_cost") if "mana_cost" in card else " // ".join(f.get("mana_cost", "") for f in faces),
+        "oracle_text": card.get("oracle_text") if "oracle_text" in card else "\n//\n".join(f.get("oracle_text", "") for f in faces),
+        "power": card.get("power") or front.get("power"),
+        "toughness": card.get("toughness") or front.get("toughness"),
+        "loyalty": card.get("loyalty") or front.get("loyalty"),
+        "keywords": ",".join(card.get("keywords") or []),
+        # the tokens this card makes (Scryfall's related cards): [{"id", "name"}]
+        "tokens": json.dumps(toks) if (toks := [{"id": p.get("id"), "name": p.get("name")} for p in card.get("all_parts") or []
+                                                if p.get("component") == "token"]) else None,
+        "edhrec_rank": card.get("edhrec_rank"),
     }
 
 
