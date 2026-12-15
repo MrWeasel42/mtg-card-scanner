@@ -6,8 +6,9 @@ Settings -> Account: sign in once with the same email and password as the apps; 
     account and the machine's line id, so pushing again updates it instead of adding a copy;
   - each location ("Box 3") becomes a Box in Binders & lists, and its cards are put in it;
   - lines deleted on the machine are deleted in the cloud too.
-It only pushes (the machine doesn't take edits back from the apps): edit a sorted card on the machine and the cloud
-copy follows; edit it in the app and the next change on the machine wins for that line.
+It syncs both ways: cards added or changed in the phone or web app come into the machine's collection (their
+binder or box name becomes the machine's location; wishlist cards stay out), and deletes go both ways. Each run
+sends the machine's changes first, then takes the apps' changes; the newest change to a line wins.
 """
 from __future__ import annotations
 
@@ -61,12 +62,20 @@ class Cloud:
         r = _call("POST", "/auth/v1/token?grant_type=password", {"email": email, "password": password})
         self._take(r)
         self.s["cloudEmail"] = email
-        self.s["cloudLastPush"] = ""          # a new link: push everything once
+        self.s["cloudLastPush"] = ""          # a new link: send everything once, take everything once
+        self.s["cloudPullSince"] = ""
         self.save()
         return {"ok": True, "email": email}
 
+    def relink(self, inv) -> None:
+        """After signing in: send every line once."""
+        self.ensure(inv)
+        with inv.lock:
+            inv.con.execute("UPDATE items SET dirty = 1")
+            inv.con.commit()
+
     def sign_out(self) -> None:
-        for k in ("cloudRefresh", "cloudEmail", "cloudUser", "cloudLastPush"):
+        for k in ("cloudRefresh", "cloudEmail", "cloudUser", "cloudLastPush", "cloudPullSince"):
             self.s.pop(k, None)
         self.access = None
         self.save()
@@ -103,50 +112,144 @@ class Cloud:
                 self.log(f"Cloud sync failed: {e}")
                 return {"ok": False, "error": str(e)}
 
+    @staticmethod
+    def ensure(inv) -> None:
+        """The machine's collection keeps, per line, its cloud id and whether it changed since it was last sent."""
+        with inv.lock:
+            con = inv.con
+            cols = {r[1] for r in con.execute("PRAGMA table_info(items)")}
+            if "cloud_id" not in cols:
+                con.execute("ALTER TABLE items ADD COLUMN cloud_id TEXT")
+            if "dirty" not in cols:
+                con.execute("ALTER TABLE items ADD COLUMN dirty INTEGER DEFAULT 1")
+            con.execute("CREATE INDEX IF NOT EXISTS idx_items_cloud ON items(cloud_id)")
+            con.execute("CREATE TABLE IF NOT EXISTS tomb2 (id INTEGER, cloud_id TEXT, at TEXT)")
+            con.execute("DROP TRIGGER IF EXISTS items_tomb")
+            con.execute("CREATE TRIGGER IF NOT EXISTS items_tomb2 AFTER DELETE ON items BEGIN "
+                        "INSERT INTO tomb2 VALUES (old.id, old.cloud_id, datetime('now')); END")
+            # any change made on the machine marks the line to be sent (the sync itself writes dirty = -1 / 0)
+            con.execute("CREATE TRIGGER IF NOT EXISTS items_dirty AFTER UPDATE ON items WHEN NEW.dirty = OLD.dirty AND OLD.dirty = 0 "
+                        "BEGIN UPDATE items SET dirty = 1 WHERE id = NEW.id; END")
+            con.execute("CREATE TABLE IF NOT EXISTS cloud_folders (id TEXT PRIMARY KEY, name TEXT, kind TEXT, deleted INTEGER)")
+            con.commit()
+
     def _push(self, inv) -> dict:
         tok = self.token()
         user = self.s["cloudUser"]
-        since = self.s.get("cloudLastPush") or ""
+        self.ensure(inv)
         with inv.lock:
-            inv.con.execute("CREATE TABLE IF NOT EXISTS tombstones (id INTEGER, at TEXT)")
-            inv.con.execute("CREATE TRIGGER IF NOT EXISTS items_tomb AFTER DELETE ON items BEGIN "
-                            "INSERT INTO tombstones VALUES (old.id, datetime('now')); END")
-            inv.con.commit()
-            rows = [dict(r) for r in inv.con.execute("SELECT * FROM items WHERE updated_at > ? OR ? = ''", (since, since))]
-            gone = [r[0] for r in inv.con.execute("SELECT id FROM tombstones")]
-        started = dt.datetime.now().isoformat(timespec="seconds")
+            rows = [dict(r) for r in inv.con.execute("SELECT * FROM items WHERE dirty = 1")]
+            gone = [dict(r) for r in inv.con.execute("SELECT * FROM tomb2")]
+            folders = {r["name"].lower(): r["id"] for r in inv.con.execute("SELECT * FROM cloud_folders WHERE deleted = 0 AND kind != 'wishlist'")}
         boxes = {}
         for r in rows:
             loc = (r.get("location") or "").strip()
-            if loc and loc not in boxes:
-                boxes[loc] = {"id": self._id("box", loc.lower()), "user_id": user, "name": loc, "kind": "box", "deleted": False}
+            if loc and loc.lower() not in folders and loc.lower() not in boxes:
+                boxes[loc.lower()] = {"id": self._id("box", loc.lower()), "user_id": user, "name": loc, "kind": "box", "deleted": False}
         if boxes:
-            _call("POST", "/rest/v1/folders?on_conflict=id", list(boxes.values()), tok,
-                  {"Prefer": "resolution=merge-duplicates,return=minimal"})
+            _call("POST", "/rest/v1/folders?on_conflict=id", list(boxes.values()), tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
+            folders.update({k: v["id"] for k, v in boxes.items()})
+            with inv.lock:
+                inv.con.executemany("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, 'box', 0)", [(b["id"], b["name"]) for b in boxes.values()])
+                inv.con.commit()
         out = []
         for r in rows:
-            tags = [t for t in (r.get("tags") or "").split(",") if t]
             loc = (r.get("location") or "").strip()
-            out.append({"id": self._id("item", r["id"]), "user_id": user, "card_id": r["card_id"], "name": r["name"],
+            r["_cid"] = r.get("cloud_id") or self._id("item", r["id"])
+            out.append({"id": r["_cid"], "user_id": user, "card_id": r["card_id"], "name": r["name"],
                         "set_code": (r.get("set_code") or "").upper(), "set_name": r.get("set_name") or "", "number": r.get("number") or "",
                         "rarity": r.get("rarity") or "", "type_line": r.get("type_line") or "", "mana_value": r.get("mana_value"),
                         "colors": r.get("colors") or "", "finish": r.get("finish") or "nonfoil", "condition": r.get("condition") or "Near Mint",
-                        "lang": r.get("lang") or "en", "qty": r.get("qty") or 1, "price": r.get("price"), "tags": tags,
-                        "note": r.get("note") or "", "location": loc, "folder_id": boxes[loc]["id"] if loc else None,
-                        "altered": bool(r.get("altered")), "misprint": bool(r.get("misprint")), "source": "sorter",
+                        "lang": r.get("lang") or "en", "qty": r.get("qty") or 1, "price": r.get("price"),
+                        "tags": [t for t in (r.get("tags") or "").split(",") if t], "note": r.get("note") or "", "location": loc,
+                        "folder_id": folders.get(loc.lower()) if loc else None, "altered": bool(r.get("altered")),
+                        "misprint": bool(r.get("misprint")), "source": "sorter" if not r.get("cloud_id") or r.get("session_id") else "phone",
                         "source_ref": str(r["id"]), "deleted": False})
         for i in range(0, len(out), 500):
-            _call("POST", "/rest/v1/items?on_conflict=id", out[i:i + 500], tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
+            batch = out[i:i + 500]
+            for o in batch:                       # the source/source_ref of a line that came from the app stays as it was
+                if o["source"] != "sorter":
+                    o.pop("source"); o.pop("source_ref")
+            _call("POST", "/rest/v1/items?on_conflict=id", batch, tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
+        with inv.lock:
+            for r in rows:                      # sent: clean, unless it changed again meanwhile
+                inv.con.execute("UPDATE items SET cloud_id = ?, dirty = 0 WHERE id = ? AND updated_at IS ? AND dirty = 1",
+                                (r["_cid"], r["id"], r.get("updated_at")))
+            inv.con.commit()
         if gone:
-            for i in range(0, len(gone), 200):
-                ids = ",".join(self._id("item", g) for g in gone[i:i + 200])
-                _call("PATCH", f"/rest/v1/items?id=in.({ids})", {"deleted": True}, tok, {"Prefer": "return=minimal"})
+            ids = [g.get("cloud_id") or self._id("item", g["id"]) for g in gone]
+            for i in range(0, len(ids), 200):
+                _call("PATCH", f"/rest/v1/items?id=in.({','.join(ids[i:i + 200])})", {"deleted": True}, tok, {"Prefer": "return=minimal"})
             with inv.lock:
-                inv.con.execute("DELETE FROM tombstones")
+                inv.con.execute("DELETE FROM tomb2")
                 inv.con.commit()
-        self.s["cloudLastPush"] = started
+        pulled = self._pull(inv, tok)
+        self.s["cloudLastPush"] = dt.datetime.now().isoformat(timespec="seconds")
         self.save()
         self.last_error = ""
-        if out or gone:
-            self.log(f"Cloud: sent {len(out)} collection lines" + (f", deleted {len(gone)}" if gone else "") + ".")
-        return {"ok": True, "sent": len(out), "deleted": len(gone), "boxes": len(boxes)}
+        if out or gone or pulled["changed"]:
+            self.log(f"Cloud: sent {len(out)} lines" + (f", deleted {len(gone)}" if gone else "") + f", got {pulled['changed']} changes from the apps.")
+        return {"ok": True, "sent": len(out), "deleted": len(gone), "boxes": len(boxes), "received": pulled["changed"]}
+
+    # ---------------------------------------------------------------- pull (changes made in the phone / web app)
+    lookup = None                  # card_id -> card JSON from the machine's catalog (set by the machine)
+
+    def _pull(self, inv, tok) -> dict:
+        since = self.s.get("cloudPullSince") or "1970-01-01T00:00:00+00:00"
+        enc = lambda t: urllib.request.quote(t, safe="")
+        newest, changed = since, 0
+        # folders first: their names are the machine's "locations"
+        frows = _call("GET", f"/rest/v1/folders?select=id,name,kind,deleted,updated_at&updated_at=gt.{enc(since)}&order=updated_at", None, tok) or []
+        with inv.lock:
+            for f in frows:
+                inv.con.execute("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, ?, ?)", (f["id"], f["name"], f["kind"], int(bool(f["deleted"]))))
+            inv.con.commit()
+            fmap = {r["id"]: dict(r) for r in inv.con.execute("SELECT * FROM cloud_folders")}
+        off = 0
+        while True:
+            rows = _call("GET", f"/rest/v1/items?select=*&updated_at=gt.{enc(since)}&order=updated_at&offset={off}&limit=1000", None, tok) or []
+            with inv.lock:
+                con = inv.con
+                for it in rows:
+                    newest = max(newest, it["updated_at"])
+                    f = fmap.get(it.get("folder_id") or "")
+                    local = con.execute("SELECT id FROM items WHERE cloud_id = ?", (it["id"],)).fetchone()
+                    if it.get("deleted") or (f and f["kind"] == "wishlist") or (it.get("qty") or 0) <= 0:
+                        if local:
+                            con.execute("DELETE FROM items WHERE id = ?", (local["id"],))
+                            con.execute("DELETE FROM tomb2 WHERE id = ?", (local["id"],))   # don't send the delete back
+                            changed += 1
+                        continue
+                    loc = f["name"] if f and not f["deleted"] else (it.get("location") or "")
+                    vals = (it["card_id"], it["name"], (it.get("set_code") or "").lower(), it.get("set_name") or "", it.get("number") or "",
+                            it.get("rarity") or "", it.get("colors") or "", it.get("type_line") or "", it.get("mana_value"),
+                            it.get("finish") or "nonfoil", it.get("condition") or "Near Mint", it.get("lang") or "en", it.get("qty") or 1,
+                            it.get("price"), loc, ",".join(it.get("tags") or []), it.get("note") or "", int(bool(it.get("altered"))),
+                            int(bool(it.get("misprint"))))
+                    if local:
+                        con.execute("UPDATE items SET card_id=?, name=?, set_code=?, set_name=?, number=?, rarity=?, colors=?, type_line=?, "
+                                    "mana_value=?, finish=?, condition=?, lang=?, qty=?, price=?, location=?, tags=?, note=?, altered=?, "
+                                    "misprint=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
+                    else:
+                        card = None
+                        try:
+                            card = self.lookup(it["card_id"]) if self.lookup else None
+                        except Exception:                                      # noqa: BLE001
+                            card = None
+                        card = card or {"id": it["card_id"], "name": it["name"], "setCode": it.get("set_code") or "", "setName": it.get("set_name") or "",
+                                        "number": it.get("number") or "", "rarity": it.get("rarity") or "", "typeLine": it.get("type_line") or "",
+                                        "colors": it.get("colors") or "", "manaValue": it.get("mana_value"), "lang": it.get("lang") or "en",
+                                        "prices": {"nonfoil": it.get("price")}}
+                        now = dt.datetime.now().isoformat(timespec="seconds")
+                        con.execute("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, "
+                                    "condition, lang, qty, price, location, tags, note, altered, misprint, added_at, updated_at, session_id, "
+                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
+                                    vals + (now, now, json.dumps(card), it["id"]))
+                    changed += 1
+                con.execute("UPDATE items SET dirty = 0 WHERE dirty = -1")
+                con.commit()
+            if len(rows) < 1000:
+                break
+            off += 1000
+        self.s["cloudPullSince"] = newest
+        return {"changed": changed}

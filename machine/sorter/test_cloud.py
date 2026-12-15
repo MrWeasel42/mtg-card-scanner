@@ -1,0 +1,62 @@
+"""Two-way sync between the machine's collection and the cloud library, against a pretend Supabase."""
+import os, re, tempfile, urllib.parse
+import cloud, inventory
+from test_features import _session_with_cards
+
+
+class FakeServer:
+    def __init__(self):
+        self.t = 0; self.tables = {"items": {}, "folders": {}}
+    def stamp(self):
+        self.t += 1; return f"2026-12-15T00:00:{self.t:02d}+00:00"
+    def __call__(self, method, path, body=None, token=None, headers=None, timeout=30):
+        if path.startswith("/auth/"):
+            return {"access_token": "a", "refresh_token": "r", "expires_in": 3600, "user": {"id": "user-1"}}
+        table = path.split("/rest/v1/")[1].split("?")[0]
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
+        rows = self.tables[table]
+        if method == "POST":
+            for r in body:
+                rows[r["id"]] = {**rows.get(r["id"], {}), **r, "updated_at": self.stamp()}
+            return None
+        if method == "PATCH":
+            for i in re.match(r"in\.\((.*)\)", q["id"][0]).group(1).split(","):
+                if i in rows: rows[i].update(body, updated_at=self.stamp())
+            return None
+        since = q["updated_at"][0][3:]
+        out = sorted((r for r in rows.values() if r["updated_at"] > since), key=lambda r: r["updated_at"])
+        off = int(q.get("offset", ["0"])[0]); return out[off:off + 1000]
+
+
+def test_two_way_sync():
+    srv = FakeServer(); cloud._call = srv
+    with tempfile.TemporaryDirectory() as d:
+        settings = {}
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        inv.commit_session(_session_with_cards(d), "Home", "Box 1", [])
+        c = cloud.Cloud(settings, lambda: None, log=lambda t: None)
+        c.sign_in("e@x", "pw"); c.relink(inv)
+        r = c.push(inv)
+        assert r["ok"] and r["sent"] == 2 and r["boxes"] == 1
+        assert any(f["name"] == "Box 1" and f["kind"] == "box" for f in srv.tables["folders"].values())
+        assert c.push(inv)["sent"] == 0                                    # nothing changed: nothing sent (no ping-pong)
+        # the phone adds a card to Box 1 and changes a sorter line's quantity
+        box = next(f["id"] for f in srv.tables["folders"].values())
+        srv.tables["items"]["phone-1"] = {"id": "phone-1", "card_id": "x1", "name": "Sol Ring", "set_code": "CMM", "qty": 2, "finish": "foil",
+                                          "condition": "Near Mint", "folder_id": box, "deleted": False, "tags": ["new"], "updated_at": srv.stamp()}
+        bolt = next(i for i in srv.tables["items"].values() if i["name"] == "Lightning Bolt")
+        bolt.update(qty=7, updated_at=srv.stamp())
+        r = c.push(inv)
+        assert r["received"] == 2 and r["sent"] == 0
+        rows = {x["name"]: x for x in inv.query({})["items"]}
+        assert rows["Lightning Bolt"]["qty"] == 7
+        sol = [x for x in inv.query({})["items"] if x["name"] == "Sol Ring" and x["finish"] == "foil"][0]
+        assert sol["qty"] == 2 and sol["location"] == "Box 1"
+        assert c.push(inv)["sent"] == 0                                    # what came in isn't sent back
+        # edit on the machine goes up; delete on the machine goes up; delete in the app comes down
+        inv.bulk_edit({"ids": [rows["Lightning Bolt"]["id"]]}, {"qty": 3})
+        assert c.push(inv)["sent"] == 1 and srv.tables["items"][bolt["id"]]["qty"] == 3
+        inv.bulk_edit({"ids": [sol["id"]]}, {"delete": True})
+        c.push(inv); assert srv.tables["items"]["phone-1"]["deleted"] is True
+        srv.tables["items"][bolt["id"]].update(deleted=True, updated_at=srv.stamp())
+        c.push(inv); assert all(x["name"] != "Lightning Bolt" for x in inv.query({})["items"])

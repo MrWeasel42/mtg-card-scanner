@@ -118,6 +118,7 @@ class Machine:
             from engine.local import LocalIdentifier
             self.local = LocalIdentifier(data_dir, threads=idc.get("machine_threads"), log=log)
         self.cloud = cloud.Cloud(self.settings, self.save_settings, log)
+        self.cloud.lookup = lambda cid: (lambda rec: (rec.catalog.get(cid).json() if rec and rec.catalog.get(cid) else None))(getattr(self.local, "rec", None))
         self.tokenreader = tokens.TokenReader(lambda: getattr(self.local, "rec", None), data_dir)
         self.pc_pool = cf.ThreadPoolExecutor(8, thread_name_prefix="pc-identify")
         self.local_pool = cf.ThreadPoolExecutor(2, thread_name_prefix="machine-identify")   # never queues behind the PC
@@ -1008,6 +1009,7 @@ class Handler(BaseHTTPRequestHandler):
             b = self.body()
             try:
                 r = m.cloud.sign_in((b.get("email") or "").strip(), b.get("password") or "")
+                m.cloud.relink(m.collection)
             except Exception as e:                                             # noqa: BLE001
                 return self.json({"ok": False, "error": f"Sign-in failed: {e}"})
             m.cloud_soon()
