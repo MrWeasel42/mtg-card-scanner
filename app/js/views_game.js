@@ -107,65 +107,6 @@ function scanCommit() {
   SC.list = []; redraw();
 }
 
-// ------------------------------------------------------------------------------------------------ life counter
-const LF_COLORS = ["#2a6f97", "#9d4edd", "#d1495b", "#2a9d8f", "#e9a03b", "#6a994e"];
-let LF = JSON.parse(localStorage.getItem("life") || "null") || { n: 2, start: 20, p: [], open: false };
-function lifeReset(n = LF.n, start = LF.start) {
-  LF = { n, start, open: true, p: Array.from({ length: n }, (_, i) => ({ name: `Player ${i + 1}`, life: start, poison: 0, cmd: Array(n).fill(0), color: LF_COLORS[i] })), turn: 0, started: Date.now() };
-  lifeSave();
-}
-const lifeSave = () => { try { localStorage.setItem("life", JSON.stringify(LF)); } catch { /* full */ } };
-V.life = () => {
-  if (!LF.p.length) lifeReset(2, 20);
-  return `<div class="panel"><h2 style="margin-top:0">New game</h2><div class="hd" style="margin-top:4px">Players</div><div class="chips">${[2, 3, 4, 5, 6].map(n => `<button class="chip ${LF.n === n ? "on" : ""}" onclick="LF.n=${n};redraw()">${n}</button>`).join("")}</div>
-      <div class="hd">Starting life</div><div class="chips">${[20, 30, 40].map(s => `<button class="chip ${LF.start === s ? "on" : ""}" onclick="LF.start=${s};redraw()">${s}</button>`).join("")}</div>
-      <div class="row" style="margin-top:12px"><button class="btn primary big grow" onclick="lifeReset();lifeOpen()">Start</button>${LF.p.some(p => p.life !== LF.start) ? `<button class="btn big grow" onclick="lifeOpen()">Resume game</button>` : ""}</div></div>
-    <div class="panel small muted">Tap the left or right half of a player to lose or gain 1; hold to change by 10. The ⚔ button tracks commander damage and poison; 🎲 rolls dice and flips coins.</div>`;
-};
-function lifeOpen() { LF.open = true; lifeSave(); lifeDraw(); }
-function lifeDraw() {
-  const n = LF.p.length, cols = n <= 2 ? 1 : 2, rows = Math.ceil(n / cols);
-  let el = $(".life"); if (!el) { el = document.createElement("div"); el.className = "life"; document.body.appendChild(el); }
-  el.style.gridTemplateColumns = `repeat(${cols},1fr)`; el.style.gridTemplateRows = `repeat(${rows},1fr)`;
-  el.innerHTML = LF.p.map((p, i) => { const flip = (cols === 1 && i === 0) || (cols === 2 && i < cols && n > 2);
-    const cmdMax = Math.max(0, ...p.cmd);
-    return `<div class="p ${flip ? "rot" : ""}" style="background:${p.color}${n % 2 && i === n - 1 && cols === 2 ? ";grid-column:span 2" : ""}">
-      <div class="nm">${esc(p.name)}</div><div class="v">${p.life}</div><div class="delta" id="ld${i}"></div>
-      <button class="minus" data-l="${i}" data-d="-1">−</button><button class="plus" data-l="${i}" data-d="1">＋</button>
-      <div class="ex">${p.poison ? `<span>☠ ${p.poison}</span>` : ""}${cmdMax ? `<span>⚔ ${cmdMax}</span>` : ""}</div></div>`; }).join("")
-    + `<div class="mid"><button data-m="menu">⚔</button><button data-m="dice">🎲</button><button data-m="close">✕</button></div>`;
-  let hold = null, pending = {};
-  el.onpointerdown = e => { const b = e.target.closest("[data-l]"); if (!b) return; hold = setTimeout(() => { hold = "long"; bump(+b.dataset.l, +b.dataset.d * 10); }, 500); };
-  el.onpointerup = e => { const b = e.target.closest("[data-l]"); if (hold === "long") { hold = null; return; } clearTimeout(hold); hold = null; if (b) bump(+b.dataset.l, +b.dataset.d); };
-  el.onclick = e => { const m = e.target.closest("[data-m]"); if (!m) return; if (m.dataset.m === "close") { LF.open = false; lifeSave(); el.remove(); go("life"); } else if (m.dataset.m === "dice") lifeDice(); else lifeMenu(); };
-  function bump(i, d) {
-    LF.p[i].life += d; lifeSave();
-    el.querySelectorAll(".p .v")[i].textContent = LF.p[i].life;
-    pending[i] = (pending[i] || 0) + d; const dl = $("#ld" + i); dl.textContent = (pending[i] > 0 ? "+" : "") + pending[i];
-    clearTimeout(bump["t" + i]); bump["t" + i] = setTimeout(() => { pending[i] = 0; dl.textContent = ""; }, 1500);
-  }
-}
-function lifeMenu() {
-  const body = () => `<h2 style="margin-top:0">Commander damage & poison</h2>${LF.p.map((p, i) => `<div class="panel" style="border-left:6px solid ${p.color}"><div class="row"><input value="${esc(p.name)}" data-nm="${i}" style="font-weight:700"><span class="tag">${p.life}</span></div>
-      <div class="row wrap small" style="margin-top:6px">☠ Poison <button class="btn small" data-pz="${i}" data-d="-1">−</button><b>${p.poison}</b><button class="btn small" data-pz="${i}" data-d="1">＋</button>${p.poison >= 10 ? `<span class="bad">dead</span>` : ""}</div>
-      ${LF.p.map((q, j) => j === i ? "" : `<div class="row small" style="margin-top:4px"><span class="grow">⚔ from ${esc(q.name)}</span><button class="btn small" data-cd="${i},${j}" data-d="-1">−</button><b style="width:28px;text-align:center">${p.cmd[j]}</b><button class="btn small" data-cd="${i},${j}" data-d="1">＋</button>${p.cmd[j] >= 21 ? `<span class="bad">dead</span>` : ""}</div>`).join("")}</div>`).join("")}
-    <p class="muted small">Commander damage also takes the same amount of life.</p><div class="row"><button class="btn grow" data-x="reset">Reset game</button><button class="btn primary grow" data-x="close">Done</button></div>`;
-  const d = sheet(body(), e => {
-    const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.pz) LF.p[+t.dataset.pz].poison = Math.max(0, LF.p[+t.dataset.pz].poison + +t.dataset.d);
-    else if (t.dataset.cd) { const [i, j] = t.dataset.cd.split(",").map(Number), dd = +t.dataset.d; if (LF.p[i].cmd[j] + dd >= 0) { LF.p[i].cmd[j] += dd; LF.p[i].life -= dd; } }
-    else if (t.dataset.x === "reset") { lifeReset(); closeSheet(); return lifeDraw(); }
-    else if (t.dataset.x === "close") { closeSheet(); return lifeDraw(); }
-    lifeSave(); d.querySelector(".box").innerHTML = body();
-  });
-  d.addEventListener("change", e => { const i = e.target.dataset?.nm; if (i != null) { LF.p[+i].name = e.target.value; lifeSave(); } });
-}
-function lifeDice() {
-  const roll = s => 1 + Math.floor(crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32 * s);
-  sheet(`<h2 style="margin-top:0">Dice</h2><div class="row wrap">${[["Coin", 2], ["d6", 6], ["d20", 20], ["Pick a player", LF.p.length]].map(([l, s]) => `<button class="btn big" data-s="${s}" data-l="${l}">${l}</button>`).join("")}</div><div id="dr" style="font-size:48px;font-weight:800;text-align:center;margin:20px 0">—</div>`,
-    e => { const b = e.target.closest("[data-s]"); if (!b) return; const r = roll(+b.dataset.s); $("#dr").textContent = b.dataset.l === "Coin" ? (r === 1 ? "Heads" : "Tails") : b.dataset.l === "Pick a player" ? LF.p[r - 1].name : r; });
-}
-
 // ------------------------------------------------------------------------------------------------ rules
 let RU = { q: "", hits: null, card: null, answer: null, asking: false, text: null };
 function rulesText() {

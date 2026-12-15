@@ -353,10 +353,15 @@ Object.assign(ACT, {
       $("#sheet").innerHTML = `<div class="shead"><h1>Add to collection</h1><button class="btn" data-b="0">✕ Cancel</button></div>
         <p class="muted" style="margin-top:0">Adds every card in this session that isn't wrong and isn't still waiting for review. Safe to do twice: a card is only added once.</p>
         <div class="row"><div class="field grow"><h3>Store</h3>${suggest("tc_store", def.defaultStore || "", "stores", "one", "store")}</div>
-          <div class="field grow"><h3>Location (box, shelf, binder)</h3>${suggest("tc_loc", def.defaultLocation || "", "locations", "one", "box, shelf or binder")}</div></div>
+          </div>
+        <div class="field"><h3>Binder or box</h3><p class="muted small" style="margin:0 0 6px">They're added to your whole collection too. In the phone and web app they show up in this binder.</p>
+          <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">${(fx.binders || []).map(b => `<button class="btn small" data-loc="${esc(b.name)}">${b.kind === "box" ? "📦" : "📒"} ${esc(b.name)}</button>`).join("") || `<span class="muted small">No binders yet: type a name to make one.</span>`}</div>
+          ${suggest("tc_loc", def.defaultLocation || "", "locations", "one", "pick above or type a new binder name")}
+          <div class="row" style="margin-top:6px;align-items:center"><span class="muted small">A new name becomes a</span><select class="input" id="tc_kind" style="width:auto"><option value="box" ${(def.newLocationKind || "box") === "box" ? "selected" : ""}>Box</option><option value="binder" ${def.newLocationKind === "binder" ? "selected" : ""}>Binder</option></select></div></div>
         <div class="field"><h3>Tags</h3>${suggest("tc_tags", "", "tags", "chips", "type a tag: pick one you've used, or make a new one")}</div>
         <div class="row"><button class="btn big primary grow" data-b="1">＋ Add to collection</button></div>`;
-      $("#sheet").onclick = e => { const b = e.target.closest("[data-b]"); if (!b) return; const v = id => $("#" + id).value.trim(); closeModal(); res(b.dataset.b === "1" ? { store: v("tc_store"), location: v("tc_loc"), tags: v("tc_tags") } : null); };
+      $("#sheet").onclick = e => { const l = e.target.closest("[data-loc]"); if (l) { $("#tc_loc").value = l.dataset.loc; return; }
+        const b = e.target.closest("[data-b]"); if (!b) return; const v = id => $("#" + id).value.trim(); closeModal(); res(b.dataset.b === "1" ? { store: v("tc_store"), location: v("tc_loc"), tags: v("tc_tags"), newKind: $("#tc_kind").value } : null); };
     });
     if (!vals) return;
     const r = await api(`sessions/${sid}/commit`, vals);

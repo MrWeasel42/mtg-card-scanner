@@ -176,8 +176,14 @@ class Inventory:
                           key=str.lower)
             named = {k: [r[0] for r in self.con.execute("SELECT name FROM lists WHERE kind = ? ORDER BY name COLLATE NOCASE", (k,))]
                      for k in ("store", "location")}
+            try:    # binders and boxes from the phone / web app (cloud sync)
+                binders = [{"name": r[0], "kind": r[1]} for r in self.con.execute(
+                    "SELECT name, kind FROM cloud_folders WHERE deleted = 0 AND kind IN ('binder', 'box', 'trade') ORDER BY name COLLATE NOCASE")]
+            except sqlite3.Error:
+                binders = []
+        locs = set(col("location")) | set(named["location"]) | {b["name"] for b in binders}
         return {"stores": sorted(set(col("store")) | set(named["store"]), key=str.lower),
-                "locations": sorted(set(col("location")) | set(named["location"]), key=str.lower),
+                "locations": sorted(locs, key=str.lower), "binders": binders,
                 "sets": col("set_code"), "tags": tags, "conditions": col("condition"), "finishes": col("finish"), "langs": col("lang")}
 
     def add_name(self, kind: str, name: str) -> None:

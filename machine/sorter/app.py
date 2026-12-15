@@ -1233,6 +1233,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(m.finish(s.id))
             if method == "POST" and rest == ["commit"]:
                 b = self.body()
+                if b.get("newKind") in ("box", "binder") and m.settings.get("newLocationKind") != b["newKind"]:
+                    m.settings["newLocationKind"] = b["newKind"]; m.save_settings()
                 return self.json(m.commit_to_collection(s.id, b.get("store", ""), b.get("location", ""), b.get("tags")))
             if method == "POST" and rest == ["rerun"]:
                 return self.json(m.rerun_settings(s.id))

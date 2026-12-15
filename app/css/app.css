@@ -334,3 +334,26 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; } table.t td,
 .trfoot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 8px; margin-top: 14px; }
 .trside { display: flex; flex-direction: column; align-items: center; gap: 10px; } .trside .tot { font-size: 24px; font-weight: 700; }
 .trmid { display: flex; flex-direction: column; align-items: center; gap: 6px; } .trmid .dv { font-size: 22px; font-weight: 700; }
+
+/* ---- life counter (Lifetap style) */
+.life.lt { gap: 4px; padding: calc(4px + var(--sat)) 4px calc(4px + var(--sab)); }
+.life.lt .p { position: relative; border-radius: 18px; overflow: hidden; background: var(--pc); box-shadow: inset 0 0 0 3px transparent; }
+.life.lt .p.turn { box-shadow: inset 0 0 0 4px #fff; }
+.life.lt .pi { position: absolute; left: 50%; top: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.life.lt .bg { position: absolute; inset: 0; background: center/cover no-repeat; opacity: .55; }
+.life.lt .pi::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, #0000 20%, #0008 100%); pointer-events: none; }
+.life.lt .v { position: relative; z-index: 2; font-size: min(26vmin, 140px); font-weight: 700; line-height: 1; color: #fff; text-shadow: 0 3px 12px #000a; pointer-events: none; }
+.life.lt .nm { position: absolute; top: 10px; z-index: 3; background: #0007; border-radius: 14px; padding: 4px 14px; font-weight: 600; color: #fff; cursor: pointer; max-width: 80%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.life.lt .half { position: absolute; top: 0; bottom: 0; width: 50%; z-index: 1; background: none; border: 0; color: #fff6; font-size: 9vmin; display: flex; align-items: center; transition: background .1s; }
+.life.lt .half.minus { left: 0; justify-content: flex-start; padding-left: 7%; } .life.lt .half.plus { right: 0; justify-content: flex-end; padding-right: 7%; }
+.life.lt .half.hit { background: #ffffff1a; }
+.life.lt .delta { position: absolute; z-index: 2; top: 22%; font-size: 6vmin; font-weight: 700; color: #fff; pointer-events: none; } .life.lt .delta.dn { color: #ffb4ae; } .life.lt .delta.up { color: #b8f5c0; }
+.life.lt .ex { position: absolute; bottom: 10px; z-index: 3; display: flex; gap: 6px; cursor: pointer; }
+.life.lt .ex span { background: #000a; color: #fff; border-radius: 12px; padding: 3px 9px; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+.life.lt .ex .more { padding: 3px 5px; }
+.life.lt .p.dead .bg { filter: grayscale(1); opacity: .25; }
+.life.lt .skull { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 15vmin; color: #fff; background: #000a; cursor: pointer; }
+.life.lt .skull small { font-size: 16px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+.life.lt .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+.life.lt .mid .hub { pointer-events: auto; width: 60px; height: 60px; border-radius: 30px; border: 3px solid #000; background: #151515; color: #fff; box-shadow: 0 2px 10px #000c; display: flex; align-items: center; justify-content: center; }
+.life.lt .clock { background: #000c; color: #ddd; border-radius: 8px; padding: 2px 8px; font-size: 12px; text-align: center; line-height: 1.2; } .life.lt .clock small { color: #999; }

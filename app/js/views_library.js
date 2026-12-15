@@ -52,28 +52,82 @@ function folderStats() {
   for (const i of Store.rows("items")) { const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : ""; const e = by[k] || (by[k] = { n: 0, v: 0 }); e.n += i.qty; e.v += (i.price || 0) * i.qty; }
   return by;
 }
-let CH = { tab: "collection", q: "", sort: "custom" };
+const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+let CH = { tab: "collection", q: "", sort: "custom", wheel: lsGet("wheel", "binder"), center: lsGet("wheelCenter", "value") };
+if (CH.wheel === "movers") CH.wheel = "binder";
+// the ring = how the collection breaks down; the middle = a headline number
+const WHEELS = [["binder", "Value by binder"], ["colorv", "Value by color"], ["color", "Cards by color"], ["rarity", "Cards by rarity"], ["type", "Cards by type"], ["set", "Value by set"]];
+const CENTERS = [["value", "Market value"], ["cards", "Number of cards"], ["change", "Today's change"], ["mover", "Biggest mover today"]];
+const RAR_COL = { common: "#d0d0d0", uncommon: "#6fa7c8", rare: "#c9a85a", mythic: "#e0662d", special: "#a64ed8", bonus: "#c8202b" };
+const TYPE_C = { Creature: "#ff6b63", Artifact: "#d0d0d0", Land: "#8d6e63", Instant: "#6b8cff", Sorcery: "#7bd14f", Enchantment: "#ffd75e", Planeswalker: "#b07cff", Battle: "#ff9f43", Other: "#888" };
+const colorKey = i => { const c = (i.colors || "").replace(/[^WUBRG]/g, ""); return !c ? ((i.type_line || "").includes("Land") ? "L" : "C") : c.length > 1 ? "M" : c; };
+const COLOR_NAMES = { W: ["White", "#f4efc0"], U: ["Blue", "#2196f3"], B: ["Black", "#5f5f5f"], R: ["Red", "#f44336"], G: ["Green", "#4caf50"], M: ["Multicolor", "#ffc107"], C: ["Colorless", "#9e9e9e"], L: ["Land", "#795548"] };
+/** A card's change since the last price update (only counted when that update was in the last ~36 hours). */
+const dayMove = i => i.price_prev != null && i.price != null && i.price_at && Date.now() - Date.parse(i.price_at) < 36 * 3600e3 ? (i.price - i.price_prev) * i.qty : 0;
+function wheelParts(coll) {
+  const add = (m, k, v, c, label) => { const e = m.get(k) || m.set(k, { v: 0, c, label }).get(k); e.v += v; };
+  const m = new Map(), val = i => (i.price || 0) * i.qty;
+  if (CH.wheel === "binder") { for (const i of coll) { const f = Store.get("folders", i.folder_id); add(m, f?.id || "", val(i), f ? folderColor(f) : "#3d3d3d", f?.name || "Not in a binder"); } }
+  else if (CH.wheel === "color" || CH.wheel === "colorv") for (const i of coll) { const k = colorKey(i); add(m, k, CH.wheel === "color" ? i.qty : val(i), COLOR_NAMES[k][1], COLOR_NAMES[k][0]); }
+  else if (CH.wheel === "rarity") for (const i of coll) add(m, i.rarity || "other", i.qty, RAR_COL[i.rarity] || "#666", cap(i.rarity || "other"));
+  else if (CH.wheel === "type") for (const i of coll) { const t = typeOf(i.type_line); add(m, t, i.qty, TYPE_C[t] || "#888", t); }
+  else if (CH.wheel === "set") { const by = new Map(); for (const i of coll) by.set(i.set_code, (by.get(i.set_code) || 0) + val(i));
+    const top = [...by.entries()].sort((a, b) => b[1] - a[1]); top.slice(0, 8).forEach(([k, v], n) => add(m, k, v, PALETTE[n % PALETTE.length], (k || "?").toUpperCase())); const rest = top.slice(8).reduce((t, x) => t + x[1], 0); if (rest) add(m, "_o", rest, "#555", "Other sets"); }
+  return [...m.values()].sort((a, b) => b.v - a.v);
+}
 V.collection = () => {
   const by = folderStats(), lists = CH.tab === "lists";
-  const kinds = lists ? ["wishlist", "list"] : ["binder", "box", "trade"];
+  const kinds = lists ? ["wishlist", "list"] : ["binder", "box", "trade", "deckbox"];
   let fs = folders().filter(f => kinds.includes(f.kind));
   const coll = Store.rows("items").filter(i => !isWish(i)), cards = coll.reduce((t, i) => t + i.qty, 0), value = coll.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
+  const move = coll.reduce((t, i) => t + dayMove(i), 0), base = value - move;
   const sorter = { name: (a, b) => a.name.localeCompare(b.name), value: (a, b) => ((by[b.id] || {}).v || 0) - ((by[a.id] || {}).v || 0), cards: (a, b) => ((by[b.id] || {}).n || 0) - ((by[a.id] || {}).n || 0) }[CH.sort];
   if (sorter) fs = [...fs].sort(sorter);
-  const parts = folders().filter(f => ["binder", "box", "trade"].includes(f.kind)).map(f => ({ v: (by[f.id] || {}).v || 0, c: folderColor(f) }));
-  if (by[""]) parts.push({ v: by[""].v, c: "#3d3d3d" });
+  const parts = wheelParts(coll);
   const q = CH.q.toLowerCase(); fs = fs.filter(f => !q || f.name.toLowerCase().includes(q));
-  const card = (f, id, name, kind) => { const s = by[id] || { n: 0, v: 0 };
-    return `<div class="binder" style="--c:${f ? folderColor(f) : "#3d3d3d"}" onclick="go('folder','${id || "none"}')"><div class="grow"><div class="n">${esc(name)}</div><div class="c">${s.n.toLocaleString()} card${s.n === 1 ? "" : "s"}</div><div class="k">${icon(KIND_ICON[kind] || "inbox", "s")} ${KIND_LABEL[kind] || "Not in a binder"}</div></div><div class="v">${moneyK(s.v)}</div></div>`; };
-  return `${donut(parts, `<b>${moneyK(value)}</b><span>${cards.toLocaleString()} cards</span>`)}
+  const moveTxt = Math.abs(move) >= 0.005 ? `<span class="${move > 0 ? "good" : "bad"}" style="font-size:14px;font-weight:600">${move > 0 ? "+" : "−"}${Math.abs(move).toFixed(2)} (${move > 0 ? "+" : "−"}${base ? Math.abs(move / base * 100).toFixed(2) : "0"}%)</span>` : "";
+  const card = (f, id, name, kind) => { const s = by[id] || { n: 0, v: 0 }, mv = Store.rows("items").filter(i => (i.folder_id || "") === id).reduce((t, i) => t + dayMove(i), 0);
+    return `<div class="binder" style="--c:${f ? folderColor(f) : "#3d3d3d"}" onclick="go('folder','${id || "none"}')"><div class="grow"><div class="n">${esc(name)}</div><div class="c">${s.n.toLocaleString()} card${s.n === 1 ? "" : "s"}</div><div class="k">${icon(KIND_ICON[kind] || "inbox", "s")} ${KIND_LABEL[kind] || "Not in a binder"}</div></div>
+      <div class="v">${moneyK(s.v)}${Math.abs(mv) >= 0.005 ? `<div class="${mv > 0 ? "good" : "bad"}" style="font-size:15px;font-weight:500">${mv > 0 ? "+" : "−"}${Math.abs(mv).toFixed(2)}</div>` : ""}</div></div>`; };
+  const movers = coll.filter(i => dayMove(i)).sort((a, b) => Math.abs(dayMove(b)) - Math.abs(dayMove(a)));
+  const pct = base ? ` (${move >= 0 ? "+" : "−"}${Math.abs(move / base * 100).toFixed(2)}%)` : "", sign = v => (v >= 0 ? "+" : "−") + "$" + Math.abs(v).toFixed(2);
+  const top = movers[0];
+  const mid = CH.center === "cards" ? `<b>${cards.toLocaleString()}</b><span>cards · ${new Set(coll.map(i => i.name)).size.toLocaleString()} unique</span><span class="muted" style="font-size:13px">${moneyK(value)}</span>`
+    : CH.center === "change" ? `<b class="${move >= 0 ? "good" : "bad"}" style="font-size:26px">${sign(move)}</b><span>${pct ? pct.trim() : "no change yet"} today</span><span class="muted" style="font-size:13px">${moneyK(value)}</span>`
+    : CH.center === "mover" ? (top ? `<span style="font-size:13px;max-width:150px;text-align:center;line-height:1.2">${esc(top.name)}</span><b class="${dayMove(top) > 0 ? "good" : "bad"}" style="font-size:24px">${sign(dayMove(top))}</b><span class="muted" style="font-size:13px">${money(top.price_prev)} → ${money(top.price)}</span>` : `<span class="muted">No price moves yet</span>`)
+    : `${moveTxt}<b>${moneyK(value)}</b><span>${cards.toLocaleString()} cards</span>`;
+  return `<div style="position:relative">${donut(parts, mid)}<button class="ib" onclick="collCenter()" title="What's in the middle" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:150px;height:150px;border-radius:75px;opacity:0"></button></div>
+    <div class="row center" style="justify-content:center;margin:-4px 0 6px;gap:8px"><button class="chip" onclick="collWheel()">${icon("chart", "s")} ${esc(WHEELS.find(w => w[0] === CH.wheel)[1])}</button><button class="chip" onclick="collCenter()">${icon("info", "s")} ${esc(CENTERS.find(w => w[0] === CH.center)[1])}</button></div>
+    ${CH.wheel !== "binder" ? legend(parts.slice(0, 10).map(p => ({ ...p, v: CH.wheel === "color" || CH.wheel === "rarity" || CH.wheel === "type" ? p.v : moneyK(p.v) }))) : ""}
+    ${(CH.center === "mover" || CH.center === "change") && movers.length ? `<div class="list" style="margin-top:8px">${movers.slice(0, 6).map(i => `<div class="li" onclick="editItem('${i.id}')"><div class="thumb" style="background-image:url('${cardImg(i.card_id)}')"></div><div class="grow"><div class="t1">${esc(i.name)}</div><div class="t2">${setIcon(i.set_code)} ${esc((i.set_code || "").toUpperCase())} · ${money(i.price_prev)} → ${money(i.price)}</div></div><div class="end ${dayMove(i) > 0 ? "good" : "bad"}">${sign(dayMove(i))}</div></div>`).join("")}</div>` : ""}
     <div class="tabbar"><button class="${!lists ? "on" : ""}" onclick="CH.tab='collection';redraw()">${icon("inbox")} Collection</button><button class="${lists ? "on" : ""}" onclick="CH.tab='lists';redraw()">${icon("wish")} Lists</button></div>
-    ${!lists ? `<button class="allbtn" onclick="go('folder','all')">${icon("inbox")} All collection</button>` : `<div style="height:14px"></div>`}
+    ${!lists ? `<button class="allbtn" onclick="go('folder','all')">${icon("inbox")} View entire collection</button>` : `<div style="height:14px"></div>`}
     <div class="searchbar" style="margin-bottom:14px">${icon("search")}<input id="chq" placeholder="Search ${lists ? "lists" : "binders"}" value="${esc(CH.q)}" autocomplete="off"></div>
     ${fs.map(f => card(f, f.id, f.name, f.kind)).join("")}${!lists && by[""] && !q ? card(null, "", "Not in a binder", "") : ""}
     ${!fs.length && !(by[""] && !lists) ? `<div class="empty">${icon(lists ? "wish" : "inbox")}${lists ? "No lists yet. Make a wishlist or a list with the button below." : "No binders yet. Scan, search or import cards, or make a binder below."}</div>` : ""}
     <div style="height:90px"></div>
     <div class="fabs"><button class="fab mini" onclick="collSort()">${icon("sort")}</button><button class="fab" onclick="newFolder('${lists ? "wishlist" : "binder"}')">${icon("newfolder")}</button></div>`;
 };
+async function collWheel() { const v = await pick("Ring shows", WHEELS, CH.wheel); if (v) { CH.wheel = v; try { localStorage.setItem("wheel", v); } catch { /* */ } redraw(); } }
+async function collCenter() { const v = await pick("Middle shows", CENTERS, CH.center); if (v) { CH.center = v; try { localStorage.setItem("wheelCenter", v); } catch { /* */ } redraw(); } }
+/** Once a day: refresh every collection line's price from the card data, keeping the old price for "today's movers". */
+async function refreshPrices(force = false) {
+  const today = new Date().toISOString().slice(0, 10);
+  if (!force && (Store.meta.priceDay === today || refreshPrices.busy)) return;
+  if (!Cards.offline() && navigator.onLine === false) return;
+  refreshPrices.busy = true;
+  try {
+    const items = Store.rows("items"); const ids = [...new Set(items.map(i => i.card_id).filter(Boolean))];
+    let changed = 0;
+    for (let k = 0; k < ids.length; k += 750) {
+      const m = await Cards.getMany(ids.slice(k, k + 750));
+      for (const i of items) { const c = m.get(i.card_id); if (!c) continue; const p = Cards.price(c, i.finish);
+        if (p != null && i.price !== p) { Store.save("items", { ...i, price_prev: i.price ?? p, price: p, price_at: new Date().toISOString() }); changed++; } }
+    }
+    Store.setMeta("priceDay", today);
+    if (changed && ["collection", "folder", "home"].includes(route.v) && !$("#sheet")) redraw();
+  } catch (e) { console.warn("prices", e); } finally { refreshPrices.busy = false; }
+}
 V.collection.title = () => "Collection";
 V.collection.actions = () => `<button class="ib" onclick="collMenu()">${icon("more")}</button>`;
 V.collection.after = () => { const i = $("#chq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { CH.q = i.value; redraw(); }, 200); }; } };
@@ -95,11 +149,22 @@ async function newFolder(kind = "binder") {
 }
 
 // ------------------------------------------------------------------------------------------------ All collection / one binder: card grid
-const IB_SORTS = [["created", "Create date"], ["edited", "Edit date"], ["name", "Name"], ["number", "Number"], ["price", "Price"], ["purchase", "Purchase price"], ["value", "Total value"], ["qty", "Quantity"], ["mv", "Mana value"], ["set", "Set"], ["rarity", "Rarity"]];
+const IB_SORTS = [["created", "Date added"], ["edited", "Edit date"], ["printed", "Date printed"], ["name", "Name"], ["color", "Color"], ["number", "Number"], ["price", "Price"], ["purchase", "Purchase price"], ["value", "Total value"], ["qty", "Quantity"], ["mv", "Mana value"], ["set", "Set"], ["rarity", "Rarity"], ["change", "Today's change"]];
+const COLOR_ORDER = { W: 0, U: 1, B: 2, R: 3, G: 4, M: 5, C: 6, L: 7 };
 const IB_GROUPS = [["none", "No group"], ["binder", "Binder"], ["set", "Set"], ["color", "Color"], ["rarity", "Rarity"], ["type", "Type"], ["finish", "Finish"]];
 const RANKR = { common: 0, uncommon: 1, rare: 2, mythic: 3, special: 4, bonus: 5 };
 const IF_DEFAULT = () => ({ cond: [], finish: [], lang: [], folder: [], tags: "", cmode: ">=", colors: [], type: "", rarity: [], pmin: "", pmax: "", mvmin: "", mvmax: "", set: "" });
-let IB = { key: null, q: "", sort: "price", dir: "desc", group: "none", mode: "grid", f: IF_DEFAULT(), limit: 150, all: false };
+let IB = { key: null, q: "", sort: "price", dir: "desc", group: "none", mode: "grid", f: IF_DEFAULT(), fs: null, limit: 150, all: false, loading: 0 };
+/** The card data behind collection lines (for the search-style filters and "date printed"), loaded in the background. */
+const IBC = new Map();
+async function ibLoadCards(items) {
+  const need = [...new Set(items.map(i => i.card_id).filter(id => id && !IBC.has(id)))]; if (!need.length || IB.loading) return;
+  IB.loading = need.length;
+  for (let k = 0; k < need.length; k += 600) { const m = await Cards.getMany(need.slice(k, k + 600)); for (const id of need.slice(k, k + 600)) IBC.set(id, m.get(id) || null); IB.loading = Math.max(0, need.length - k - 600); if (["folder"].includes(route.v)) redraw(); }
+  IB.loading = 0; if (["folder"].includes(route.v)) redraw();
+}
+const ibQuery = () => IB.fs ? searchQuery(IB.fs, "") : "";
+const ibNcol = () => IB.fs && (IB.fs.ncol[0] > 0 || IB.fs.ncol[1] < 5);
 function ibRows(key) {
   const q = IB.q.trim().toLowerCase(), f = IB.f;
   const num = x => x === "" || x == null ? null : Number(x);
@@ -124,8 +189,13 @@ function ibRows(key) {
       else if (f.cmode === "<=" && ![...cs].every(c => want.includes(c))) return false; }
     return true;
   });
+  const cq = ibQuery(), needCards = cq || ibNcol() || IB.sort === "printed";
+  if (needCards) { const all = rows; if (all.some(i => i.card_id && !IBC.has(i.card_id))) setTimeout(() => ibLoadCards(all), 0);
+    if (cq || ibNcol()) rows = rows.filter(i => { const c = IBC.get(i.card_id); if (!c) return false;
+      if (ibNcol()) { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; if (n < IB.fs.ncol[0] || n > IB.fs.ncol[1]) return false; }
+      return !cq || cardMatches(c, cq, i); }); }
   const d = IB.dir === "asc" ? 1 : -1;
-  const by = { created: i => i.created_at || i.added_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => (parseInt(i.number) || 0) + (i.set_code || "") , price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
+  const by = { printed: i => IBC.get(i.card_id)?.released || "", color: i => COLOR_ORDER[colorKey(i)] + (i.colors || ""), change: i => dayMove(i), created: i => i.created_at || i.added_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => (parseInt(i.number) || 0) + (i.set_code || "") , price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
     value: i => (i.price || 0) * i.qty, qty: i => i.qty, mv: i => i.mana_value ?? 99, set: i => (i.set_code || "") + String(parseInt(i.number) || 0).padStart(5, "0"), rarity: i => RANKR[i.rarity] ?? 9 }[IB.sort] || (i => i.name);
   rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * d || a.name.localeCompare(b.name); });
   return rows;
@@ -147,7 +217,7 @@ V.folder = key => {
   const rows = ibRows(key), cards = rows.reduce((t, i) => t + i.qty, 0), value = rows.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
   const fon = JSON.stringify(IB.f) !== JSON.stringify(IF_DEFAULT());
   const head = `<div class="sbar"><div class="searchbar">${icon("search")}<input id="ibq" placeholder="Search" value="${esc(IB.q)}" autocomplete="off">${IB.q ? `<button class="ib" onclick="IB.q='';redraw()">${icon("close")}</button>` : ""}
-      <button class="ib f ${fon ? "on" : ""}" onclick="itemFilters()">${icon("filter")}</button></div><button class="ib sq" onclick="ibMode()">${icon("caret")}</button></div>`;
+      <button class="ib f ${fon || ibQuery() || ibNcol() ? "on" : ""}" onclick="go('cfilter','${key}')">${icon("filter")}</button></div><button class="ib sq" onclick="ibMode()">${icon("caret")}</button></div>`;
   let body;
   if (IB.mode === "collector") body = collectorView(rows);
   else {
@@ -160,7 +230,10 @@ V.folder = key => {
     if (rows.length > IB.limit) body += `<div class="row center" style="margin:16px 0"><button class="btn tonal" onclick="IB.limit+=300;redraw()">Show more (${(rows.length - IB.limit).toLocaleString()} more)</button></div>`;
     if (!rows.length) body = `<div class="empty">${icon("inbox")}${IB.q || fon ? "No cards match." : "Nothing here yet. Scan cards, search and add them, import a CSV, or sync from the sorter."}</div>`;
   }
-  return `${head}<div class="count">${cards.toLocaleString()} cards · ${moneyK(value)}</div>${body}<div style="height:90px"></div>
+  const fchips = [...(IB.fs ? [...IB.fs.legal.map(cap), ...(IB.fs.colors.length ? [COLOR_MODES.find(m => m[0] === IB.fs.cmode)[1] + " " + IB.fs.colors.join("")] : []), ...(IB.fs.type ? ["Type: " + IB.fs.type] : []), ...IB.fs.added.map(f => f.label)] : []),
+    ...IB.f.cond.map(c => COND_SHORT[c]), ...IB.f.finish.map(f => (FINISHES.find(x => x[0] === f) || ["", f])[1]), ...IB.f.lang.map(l => l.toUpperCase()), ...IB.f.folder.map(id => folderName(id) || "Not in a binder")];
+  return `${head}${fchips.length ? `<div class="chips" style="margin:6px 0">${fchips.map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="IB.fs=null;IB.f=IF_DEFAULT();redraw()">Clear filters</button></div>` : ""}
+    <div class="count">${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> loading card details (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} cards · ${moneyK(value)}</div>${body}<div style="height:90px"></div>
     <div class="fabs"><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="IB.mode=IB.mode==='collector'?'grid':'collector';redraw()">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="ibSort()">${icon("sort")}</button></div>`;
 };
 V.folder.title = key => key === "all" ? "All collection" : key === "none" ? "Not in a binder" : esc(Store.get("folders", key)?.name || "");
@@ -209,6 +282,25 @@ function itemFilters() {
     d.querySelector(".box").innerHTML = body();
   });
 }
+/** Filter the collection with the same filter page as card search, plus collection things (condition, finish, language, binder). */
+V.cfilter = key => {
+  if (!IB.fs) IB.fs = FS_DEFAULT(); FS = IB.fs;
+  const f = IB.f, langs = [...new Set(Store.rows("items").map(i => i.lang || "en"))].sort();
+  const chipset = (arr, items, k) => `<div class="chips">${items.map(([v, l]) => `<button class="chip ${f[k].includes(v) ? "on" : ""}" onclick="cfToggle('${k}','${esc(v)}')">${l}</button>`).join("")}</div>`;
+  return `<div class="hd teal" style="margin-top:14px">Your copies</div>
+    <div class="flt"><div class="lbl">Condition</div>${chipset(f.cond, CONDITIONS.map(c => [c, COND_SHORT[c]]), "cond")}</div>
+    <div class="flt"><div class="lbl">Finish</div>${chipset(f.finish, FINISHES, "finish")}</div>
+    ${langs.length > 1 ? `<div class="flt"><div class="lbl">Language</div>${chipset(f.lang, langs.map(l => [l, l.toUpperCase()]), "lang")}</div>` : ""}
+    ${key === "all" ? `<div class="flt"><div class="lbl">Binder or box</div>${chipset(f.folder, [["", "Not in a binder"], ...folders().filter(x => !["wishlist", "deckfolder", "list"].includes(x.kind)).map(x => [x.id, esc(x.name)])], "folder")}</div>` : ""}
+    <div class="flt"><div class="lbl">Tag</div><input value="${esc(f.tags)}" placeholder="e.g. traded" oninput="IB.f.tags=this.value"></div>
+    <div class="flt"><div class="lbl">Price you see <small>(each)</small></div><div class="line"><input inputmode="decimal" placeholder="from $0" value="${esc(f.pmin)}" oninput="IB.f.pmin=this.value"><input inputmode="decimal" placeholder="to ∞" value="${esc(f.pmax)}" oninput="IB.f.pmax=this.value"></div></div>
+    ${filterPage(true)}
+    <div class="fabs"><button class="fab wide" onclick="IB.limit=150;back()">${icon("check")} Show cards</button></div>`;
+};
+V.cfilter.title = key => `Filter ${key === "all" ? "collection" : esc(V.folder.title(key))}`;
+V.cfilter.after = () => fsWire();
+function cfToggle(k, v) { const a = IB.f[k], i = a.indexOf(v); i >= 0 ? a.splice(i, 1) : a.push(v); redraw(); }
+
 /** Set completion: for each set you own cards from, how many of its cards you have. */
 function collectorView(rows) {
   if (!SETS_LIST) { Cards.sets().then(s => { SETS_LIST = s; if (route.v === "folder") redraw(); }); return `<div class="empty"><span class="spinner"></span></div>`; }

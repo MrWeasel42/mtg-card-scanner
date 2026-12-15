@@ -28,11 +28,11 @@ function deckInfo(d) {
 }
 function deckTile(d) {
   const i = deckInfo(d);
-  return `<div class="dtile" style="background-image:url('${cardImg(i.art, "art_crop")}')" onclick="go('deck','${d.id}')"><div class="hdr"><div class="n">${esc(d.name)}</div><div class="m">${fmtLabel(d.format)}</div></div><div class="ci">${colorPips(i.colors)}</div></div>`;
+  return `<div class="dtile" style="background-image:url('${cardImg(i.art, "art_crop")}')" onclick="go('deck','${d.id}')"><div class="hdr"><div class="n">${esc(d.name)}</div><div class="m">${fmtLabel(d.format)}${d.built ? " · built" : ""}</div></div>${d.built ? `<span class="badge tl" style="font-size:13px;top:auto;bottom:10px;left:10px">${icon("decks", "s")}</span>` : ""}<div class="ci">${colorPips(i.colors)}</div></div>`;
 }
 
 // ------------------------------------------------------------------------------------------------ deck list + folders
-let DL = { q: "", sort: "updated", view: "decks" };
+let DL = { q: "", sort: "updated", view: "decks", tab: (() => { try { return localStorage.getItem("deckTab") || "built"; } catch { return "built"; } })() };
 const DL_SORTS = [["updated", "Last edited"], ["name", "Name"], ["format", "Format"], ["color", "Colors"]];
 function sortDecks(ds) {
   const by = { updated: (a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""), name: (a, b) => a.name.localeCompare(b.name), format: (a, b) => a.format.localeCompare(b.format) || a.name.localeCompare(b.name), color: (a, b) => deckInfo(a).colors.localeCompare(deckInfo(b).colors) }[DL.sort];
@@ -40,11 +40,14 @@ function sortDecks(ds) {
 }
 function decksGrid(folderId) {
   const q = DL.q.trim().toLowerCase();
-  const ds = sortDecks(Store.rows("decks").filter(d => (folderId ? d.folder_id === folderId : !d.folder_id || !Store.get("folders", d.folder_id)) || (q && !folderId)).filter(d => !q || d.name.toLowerCase().includes(q) || deckCards(d.id).some(c => c.board === "commander" && c.name.toLowerCase().includes(q))));
+  const tabOk = d => DL.tab === "all" || (DL.tab === "built" ? !!d.built : !d.built);
+  const ds = sortDecks(Store.rows("decks").filter(tabOk).filter(d => (folderId ? d.folder_id === folderId : !d.folder_id || !Store.get("folders", d.folder_id)) || (q && !folderId)).filter(d => !q || d.name.toLowerCase().includes(q) || deckCards(d.id).some(c => c.board === "commander" && c.name.toLowerCase().includes(q))));
   const fs = folderId || q ? [] : folders("deckfolder");
   const ftile = f => { const inF = sortDecks(Store.rows("decks").filter(d => d.folder_id === f.id)); const art = inF[0] ? deckInfo(inF[0]).art : "";
     return `<div class="dtile folder" style="background-image:url('${cardImg(art, "art_crop")}')" onclick="go('deckfolder','${f.id}')"><div class="art"></div><div class="hdr"><div class="n">${esc(f.name)}</div><div class="m">${inF.length} deck${inF.length === 1 ? "" : "s"}</div></div></div>`; };
-  return `<div class="sbar" style="margin-top:12px"><div class="searchbar">${icon("search")}<input id="dlq" placeholder="Search decks" value="${esc(DL.q)}" autocomplete="off">${DL.q ? `<button class="ib" onclick="DL.q='';redraw()">${icon("close")}</button>` : ""}</div></div>
+  const nB = Store.rows("decks").filter(d => d.built).length, nI = Store.rows("decks").length - nB;
+  return `<div class="tabbar" style="margin-top:0">${[["built", "Built", nB], ["ideas", "Ideas", nI], ["all", "All", nB + nI]].map(([k, l, n]) => `<button class="${DL.tab === k ? "on" : ""}" onclick="DL.tab='${k}';try{localStorage.setItem('deckTab','${k}')}catch{};redraw()">${l} <span class="muted" style="font-weight:400">${n}</span></button>`).join("")}</div>
+    <div class="sbar" style="margin-top:12px"><div class="searchbar">${icon("search")}<input id="dlq" placeholder="Search decks" value="${esc(DL.q)}" autocomplete="off">${DL.q ? `<button class="ib" onclick="DL.q='';redraw()">${icon("close")}</button>` : ""}</div></div>
     <div class="decks" style="margin-top:12px">${fs.map(ftile).join("")}${ds.map(deckTile).join("")}</div>
     ${!fs.length && !ds.length ? `<div class="empty">${icon("decks")}${q ? "No decks match." : "No decks yet. Tap the button below to make one or import a list from Moxfield, ManaBox or Arena."}</div>` : ""}
     <div style="height:100px"></div>
@@ -112,11 +115,11 @@ async function deckSearch() {
   if (route.v === "deck") redraw();
 }
 function deckLine(c, cmdRow = false) {
-  const cd = DV.cards.get(c.card_id), own = ownedCount(c.name), pr = Cards.price(cd);
+  const cd = DV.cards.get(c.card_id), pr = Cards.price(cd);
   return `<div class="dline"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="go('card','${c.card_id}')">${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
     <div class="info" onclick="deckLineMenu('${c.id}')"><div class="n">${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${cd?.gameChanger ? `<span class="tag gold" style="margin:0">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}</div></div>
     <div class="qc">${cmdRow || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)">${icon("add")}</button></div>`}
-      <span class="ownchip ${own >= c.qty ? "ok" : ""}" title="${own >= c.qty ? "In your collection" : own ? `You own ${own}` : "Not in your collection"}">${own >= c.qty ? icon("check", "s") : own ? own + "/" + c.qty : icon("close", "s")}${icon("inbox", "s")}</span></div></div>`;
+      ${whereChip(Store.get("decks", DV.id), c)}</div></div>`;
 }
 function deckGroups(list) {
   const g = new Map(), key = c => { const cd = DV.cards.get(c.card_id);
@@ -181,15 +184,18 @@ function deckText(d, arena) {
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
-  const k = await menu("", [["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Missing cards → TCGplayer"], ["del", "trash", "Delete", "bad"]]);
+  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Missing cards → TCGplayer"], ["del", "trash", "Delete", "bad"]]);
   const cs = deckCards(id);
+  if (k === "built") return deckBuiltToggle(id);
   if (k === "edit") { const r = await deckForm("Edit deck", d, false); if (r) { Store.save("decks", { ...d, name: r.name, format: r.format, folder_id: r.folder_id }); redraw(); } }
   else if (k === "share") { const t = deckText(d, false); if (navigator.share) navigator.share({ title: d.name, text: t }).catch(() => {}); else { navigator.clipboard?.writeText(t); toast("Deck list copied."); } }
   else if (k === "export") { const v = await pick("Export", [["mox", "Copy list (Moxfield / ManaBox)"], ["arena", "Copy list (Arena)"], ["file", "Download .txt"]], ""); if (v === "file") download(`${d.name}.txt`, deckText(d, false), "text/plain"); else if (v) { navigator.clipboard?.writeText(deckText(d, v === "arena")); toast("Copied."); } }
   else if (k === "import") { const l = await askLong("Paste a list"); if (l) { await importDeckList(id, l); redraw(); } }
   else if (k === "dup") { const n = Store.save("decks", { ...d, id: undefined, name: d.name + " (copy)" }); for (const c of cs) Store.save("deck_cards", { ...c, id: undefined, deck_id: n.id }); go("deck", n.id); }
   else if (k === "buy") buyMissing(id);
-  else if (k === "del") { if (await confirmBox(`Delete ${d.name}?`, "The deck list is deleted. Your collection isn't touched.", "Delete")) { cs.forEach(c => Store.remove("deck_cards", c.id)); Store.remove("decks", id); back(); } }
+  else if (k === "del") { if (await confirmBox(`Delete ${d.name}?`, d.box_id ? "The deck list is deleted. Cards tagged in its deck box go back where they came from." : "The deck list is deleted. Your collection isn't touched.", "Delete")) {
+    for (const i of Store.rows("items").filter(i => d.box_id && i.folder_id === d.box_id)) moveQty(i, i.qty, i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? i.prev_folder_id : null);
+    if (d.box_id) Store.remove("folders", d.box_id); cs.forEach(c => Store.remove("deck_cards", c.id)); Store.remove("decks", id); back(); } }
 }
 function buyMissing(id) { const t = deckCards(id).filter(c => c.board !== "maybe").map(c => [c, Math.max(0, c.qty - ownedCount(c.name))]).filter(([, n]) => n).map(([c, n]) => `${n} ${c.name.split(" // ")[0]}`).join("\n"); navigator.clipboard?.writeText(t); toast(t ? "Missing cards copied: paste at tcgplayer.com/massentry" : "You own everything!"); }
 
@@ -252,7 +258,9 @@ function deckInfoTab(d, cs) {
   const singletonBad = ["commander", "brawl", "oathbreaker"].includes(d.format) ? main.filter(c => c.qty > 1 && !/Basic Land/.test(c.type_line) && !/any number of cards named/.test(get(c)?.oracleText || "")) : [];
   const isCmd = ["commander", "brawl", "oathbreaker"].includes(d.format);
   const bracket = gc.length === 0 ? ["1–2", "(Exhibition / Core)"] : gc.length <= 3 ? ["3", "(Upgraded)"] : ["4 +", "(Optimized)"];
+  const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
   return `<div style="margin-top:12px">
+    <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div></div>
     ${isCmd ? `<div class="card-s"><div class="t">Bracket <small>(estimate)</small></div><div style="text-align:center;font-size:24px;font-weight:600;margin-bottom:10px">${bracket[0]} <span class="muted" style="font-weight:400">${bracket[1]}</span></div>
       <div class="otext" style="font-size:15.5px">This is just a <b>minimum</b>, from the Game Changers count (${gc.length}). Combos, mass land denial and extra turns raise it too, so decide on your deck's intent.${gc.length ? `<br><br><span class="warn">${gc.map(c => esc(c.name)).join(", ")}</span>` : ""}</div></div>` : ""}
     <div class="card-s"><div class="t">Total value <small>(${counted.reduce((t, c) => t + c.qty, 0)} cards)</small></div>
@@ -305,4 +313,118 @@ async function wishAllMissing(deckId) {
   const f = wishFolder(); let n = 0;
   for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = dc.qty - ownedCount(dc.name); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, folder_id: f }); n++; } } }
   toast(`Added ${n} cards to your wishlist.`);
+}
+
+// ------------------------------------------------------------------------------------------------ built decks, deck boxes, where each card is
+const BASICS = /^(Plains|Island|Swamp|Mountain|Forest|Wastes|Snow-Covered (Plains|Island|Swamp|Mountain|Forest))$/;
+const isBasic = c => BASICS.test(c.name) || /Basic Land/.test(c.type_line || "");
+const boxDeck = fid => fid && Store.rows("decks").find(d => d.box_id === fid);
+function deckBox(d) {
+  let f = d.box_id && Store.get("folders", d.box_id);
+  if (!f) { f = Store.save("folders", { name: d.name, kind: "deckbox", note: "Deck box" }); Store.save("decks", { ...Store.get("decks", d.id), box_id: f.id }); }
+  else if (f.name !== d.name) f = Store.save("folders", { ...f, name: d.name });
+  return f;
+}
+/** Where your copies of a card are: [{fid, label, qty, deck}] (deck = the deck whose box holds them). */
+function whereIs(name) {
+  const m = new Map();
+  for (const i of Store.rows("items")) { if (i.name !== name || isWish(i)) continue; const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : "";
+    const e = m.get(k) || m.set(k, { fid: k, qty: 0, deck: boxDeck(k), label: k ? folderName(k) : "Not in a binder" }).get(k); e.qty += i.qty; }
+  return [...m.values()].sort((a, b) => (!!a.deck - !!b.deck) || b.qty - a.qty);
+}
+/** For one card of a deck: how many are in this deck's box, free elsewhere, and in other decks. */
+function cardStatus(d, c) {
+  const w = whereIs(c.name), mine = w.filter(x => d.box_id && x.fid === d.box_id).reduce((t, x) => t + x.qty, 0);
+  const free = w.filter(x => !x.deck), other = w.filter(x => x.deck && x.deck.id !== d.id);
+  return { mine, free, freeN: free.reduce((t, x) => t + x.qty, 0), other, otherN: other.reduce((t, x) => t + x.qty, 0), need: c.qty };
+}
+/** Move qty copies of a collection line into another folder (splitting the line), remembering where they came from. */
+function moveQty(item, qty, to) {
+  if (qty <= 0) return;
+  if (qty >= item.qty) { Store.save("items", { ...item, folder_id: to || null, prev_folder_id: item.folder_id || null }); return; }
+  Store.save("items", { ...item, qty: item.qty - qty });
+  const { id, ...rest } = item; Store.save("items", { ...rest, qty, folder_id: to || null, prev_folder_id: item.folder_id || null });
+}
+function takeCopies(name, qty, to, fromFilter) {
+  let left = qty;
+  const its = Store.rows("items").filter(i => i.name === name && !isWish(i) && fromFilter(i)).sort((a, b) => (a.price || 0) - (b.price || 0));
+  for (const i of its) { if (left <= 0) break; const n = Math.min(left, i.qty); moveQty(i, n, to); left -= n; }
+  return qty - left;
+}
+/** Build: pull the deck's cards out of your binders into its deck box. Shows the plan first. */
+async function deckBuild(id) {
+  const d = Store.get("decks", id); if (!d) return;
+  const cs = deckCards(id).filter(c => c.board !== "maybe" && c.board !== "side" && !isBasic(c));
+  const plan = cs.map(c => { const s = cardStatus(d, c), short = Math.max(0, c.qty - s.mine); const fromFree = Math.min(short, s.freeN); return { c, s, fromFree, short: short - fromFree }; });
+  const take = new Set();
+  const body = () => { const fromB = plan.filter(p => p.fromFree), inOther = plan.filter(p => p.short && p.s.otherN), miss = plan.filter(p => p.short && !p.s.otherN);
+    return `<div class="shead" style="margin:-14px -18px 10px">Build ${esc(d.name)}</div>
+    <p class="muted" style="margin-top:0">These cards get tagged as being in the <b>${esc(d.name)}</b> deck box. Basic lands aren't tracked.</p>
+    ${fromB.length ? `<div class="hd">From your binders (${fromB.reduce((t, p) => t + p.fromFree, 0)})</div>${fromB.map(p => `<div class="row small" style="padding:4px 0"><div class="grow">${p.fromFree}× ${esc(p.c.name)}</div><span class="muted">${p.s.free.map(x => esc(x.label)).join(", ")}</span></div>`).join("")}` : ""}
+    ${inOther.length ? `<div class="hd warn">Already in another deck</div><p class="muted small" style="margin:0 0 6px">Tick the ones you're taking out of that deck for this one.</p>${inOther.map((p, k) => `<label class="row" style="padding:6px 0"><button class="cb ${take.has(k) ? "on" : ""}" data-t="${k}"></button><div class="grow">${p.short}× ${esc(p.c.name)}</div><span class="muted small">in ${p.s.other.map(x => esc(x.deck.name)).join(", ")}</span></label>`).join("")}` : ""}
+    ${miss.length ? `<div class="hd bad">Missing (${miss.reduce((t, p) => t + p.short, 0)})</div>${miss.map(p => `<div class="small" style="padding:3px 0">${p.short}× ${esc(p.c.name)}</div>`).join("")}<button class="btn text small" data-w="1">${icon("wish", "s")} Add the missing ones to my wishlist</button>` : ""}
+    ${!plan.length ? `<p class="muted">No cards to tag yet.</p>` : ""}
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1">${icon("check")} Mark as built</button></div>`; };
+  const inOther = () => plan.filter(p => p.short && p.s.otherN);
+  const sh = sheet(body(), async e => {
+    const t = e.target.closest("[data-t],[data-x],[data-go],[data-w]"); if (!t) return;
+    if (t.dataset.x) return closeSheet();
+    if (t.dataset.t) { const k = +t.dataset.t; take.has(k) ? take.delete(k) : take.add(k); }
+    else if (t.dataset.w) { await wishAllMissing(id); }
+    else if (t.dataset.go) {
+      closeSheet(); const box = deckBox(Store.get("decks", id)); let n = 0;
+      for (const p of plan) if (p.fromFree) n += takeCopies(p.c.name, p.fromFree, box.id, i => !boxDeck(i.folder_id));
+      inOther().forEach((p, k) => { if (take.has(k)) n += takeCopies(p.c.name, p.short, box.id, i => { const bd = boxDeck(i.folder_id); return bd && bd.id !== id; }); });
+      Store.save("decks", { ...Store.get("decks", id), built: true }); toast(`Built: ${n} cards tagged in the ${box.name} deck box.`); return redraw();
+    }
+    sh.querySelector(".box").innerHTML = body();
+  });
+}
+/** Take apart: optionally re-tag where the cards go: first into other decks being built, then binders. */
+async function deckUnbuild(id) {
+  const d = Store.get("decks", id); if (!d) return;
+  const retag = await pick(`Take apart ${d.name}`, [["yes", "Yes, tell me where the cards go now"], ["no", "No, they stay tagged in the deck box"]], "");
+  if (!retag) return;
+  if (retag === "no") { Store.save("decks", { ...d, built: false }); toast("Marked as not built. The deck list is kept."); return redraw(); }
+  const inBox = Store.rows("items").filter(i => d.box_id && i.folder_id === d.box_id);
+  const basics = inBox.filter(isBasic), cards = inBox.filter(i => !isBasic(i));
+  // other decks still being built that use these cards
+  const others = Store.rows("decks").filter(x => x.id !== id && !x.built);
+  const wants = new Map(); // item.id -> [{deck, need}]
+  for (const i of cards) for (const o of others) { const dc = deckCards(o.id).find(c => c.name === i.name && c.board !== "maybe"); if (!dc) continue; const have = cardStatus(o, dc).mine; if (dc.qty - have > 0) (wants.get(i.id) || wants.set(i.id, []).get(i.id)).push({ deck: o, need: dc.qty - have }); }
+  const st = { to: {}, rest: "back", per: {} }; // to[item.id] = deckId
+  const dests = folders().filter(f => ["binder", "box", "trade"].includes(f.kind));
+  const opt = (v, cur) => `<option value="back" ${cur === "back" ? "selected" : ""}>Where it came from</option><option value="" ${cur === "" ? "selected" : ""}>Not in a binder</option>${dests.map(f => `<option value="${f.id}" ${cur === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}`;
+  const body = () => { const moving = cards.filter(i => wants.has(i.id)), rest = cards.filter(i => !st.to[i.id]);
+    return `<div class="shead" style="margin:-14px -18px 10px">Take apart ${esc(d.name)}</div>
+    ${moving.length ? `<div class="hd">Move to decks you're building?</div>${moving.map(i => `<div class="row" style="padding:5px 0;gap:8px"><div class="grow">${i.qty}× ${esc(i.name)}</div><select data-mv="${i.id}" style="width:auto;padding:8px;font-size:15px"><option value="">Don't move</option>${wants.get(i.id).map(w => `<option value="${w.deck.id}" ${st.to[i.id] === w.deck.id ? "selected" : ""}>→ ${esc(w.deck.name)} (needs ${w.need})</option>`).join("")}</select></div>`).join("")}` : ""}
+    <div class="hd">Where does the rest go?</div><select data-rest="1">${opt("", st.rest)}</select>
+    ${rest.length ? `<details style="margin-top:8px"><summary class="muted">Pick per card (${rest.length})</summary>${rest.map(i => `<div class="row" style="padding:4px 0;gap:8px"><div class="grow small">${i.qty}× ${esc(i.name)}${i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? ` <span class="muted">(from ${esc(folderName(i.prev_folder_id))})</span>` : ""}</div><select data-per="${i.id}" style="width:auto;padding:6px;font-size:14px">${opt("", st.per[i.id] ?? st.rest)}</select></div>`).join("")}</details>` : ""}
+    ${basics.length ? `<p class="muted small">${basics.reduce((t, i) => t + i.qty, 0)} basic lands go back where they came from.</p>` : ""}
+    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1">${icon("check")} Take apart</button></div>`; };
+  const sh = sheet(body(), e => {
+    const t = e.target.closest("[data-x],[data-go]"); if (!t) return;
+    if (t.dataset.x) return closeSheet();
+    closeSheet(); let moved = 0;
+    for (const i of cards) {
+      if (st.to[i.id]) { const o = Store.get("decks", st.to[i.id]); const need = (wants.get(i.id) || []).find(w => w.deck.id === o.id)?.need || i.qty; moveQty(i, Math.min(need, i.qty), deckBox(o).id); moved++;
+        const left = Store.get("items", i.id); if (left && left.folder_id === d.box_id) { const dest = st.per[i.id] ?? st.rest; moveQty(left, left.qty, dest === "back" ? (left.prev_folder_id && Store.get("folders", left.prev_folder_id) ? left.prev_folder_id : null) : dest); } continue; }
+      const dest = st.per[i.id] ?? st.rest; moveQty(i, i.qty, dest === "back" ? (i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? i.prev_folder_id : null) : dest);
+    }
+    for (const i of basics) moveQty(i, i.qty, i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? i.prev_folder_id : null);
+    Store.save("decks", { ...Store.get("decks", id), built: false });
+    toast(`${d.name} taken apart.${moved ? ` ${moved} cards moved to other decks.` : ""}`); redraw();
+  });
+  sh.addEventListener("change", e => { const el = e.target; if (el.dataset.mv) st.to[el.dataset.mv] = el.value; else if (el.dataset.rest) st.rest = el.value; else if (el.dataset.per) st.per[el.dataset.per] = el.value; if (el.dataset.mv) sh.querySelector(".box").innerHTML = body(); });
+}
+function deckBuiltToggle(id) { const d = Store.get("decks", id); return d.built ? deckUnbuild(id) : deckBuild(id); }
+/** Short "where is it" text for a deck line. */
+function whereChip(d, c) {
+  if (isBasic(c)) return "";
+  const s = cardStatus(d, c);
+  if (s.mine >= c.qty) return `<span class="ownchip ok">${icon("decks", "s")} in deck box</span>`;
+  if (s.mine + s.freeN >= c.qty) return `<span class="ownchip ok" title="${esc(s.free.map(x => x.label).join(", "))}">${icon("inbox", "s")} ${esc(s.free[0]?.label || "")}${s.free.length > 1 ? " +" : ""}</span>`;
+  if (s.mine + s.freeN + s.otherN >= c.qty) return `<span class="ownchip" style="color:var(--gold)">${icon("decks", "s")} in ${esc(s.other[0].deck.name)}</span>`;
+  const have = s.mine + s.freeN + s.otherN;
+  return `<span class="ownchip" style="color:var(--red)">${have ? `${have}/${c.qty}` : icon("close", "s")} ${icon("inbox", "s")}</span>`;
 }

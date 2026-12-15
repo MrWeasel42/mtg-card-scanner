@@ -208,3 +208,47 @@ function setIcon(code, cls = "") {
   if (typeof KEYRUNE !== "undefined" && !KEYRUNE.has(c)) { const p = c.slice(1); c = KEYRUNE.has(p) ? p : KEYRUNE.has(c.slice(0, 3)) ? c.slice(0, 3) : "default"; }
   return `<i class="ss ss-${c} ${cls}"></i>`;
 }
+
+/** Does a card (and optionally the collection line it's on) match a Scryfall-style query? Same syntax as search, so the
+    collection can use the search filter page. Words without a key match the name. */
+function cardMatches(c, q, item = null) {
+  if (!c) return false;
+  const words = q.match(/-?\w+(?::|<=|>=|!=|=|<|>)"[^"]*"|-?\w+(?::|<=|>=|!=|=|<|>)\S+|"[^"]*"|\S+/g) || [];
+  const RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3, special: 4, bonus: 5 };
+  const cmp = (a, op, b) => a == null || isNaN(a) ? false : op === ":" || op === "=" ? a === b : op === "!=" ? a !== b : op === "<" ? a < b : op === ">" ? a > b : op === "<=" ? a <= b : a >= b;
+  const has = (s, v) => (s || "").toLowerCase().includes(v.toLowerCase());
+  for (const w of words) {
+    const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
+    let ok;
+    if (!m) ok = has(c.name, w.replace(/"/g, ""));
+    else {
+      let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
+      const num = { mv: c.manaValue, cmc: c.manaValue, pow: parseFloat(c.power), power: parseFloat(c.power), tou: parseFloat(c.toughness), toughness: parseFloat(c.toughness), loy: parseFloat(c.loyalty), usd: Cards.price(c, item?.finish || "nonfoil") }[k];
+      if (k === "t" || k === "type") ok = has(c.typeLine, v);
+      else if (k === "o" || k === "oracle") ok = v.split("~").every(part => has((c.oracleText || "").replaceAll(c.name, "~"), part) || has(c.oracleText, part));
+      else if (k === "m" || k === "mana") { const want = v.toUpperCase().replace(/(\d+|[WUBRGCXS])(?![^{]*\})/g, "{$1}"); ok = (c.manaCost || "").toUpperCase().includes(want) || (c.manaCost || "").toUpperCase().includes(v.toUpperCase()); }
+      else if (k === "s" || k === "set" || k === "e") ok = (c.setCode || "").toLowerCase() === v.toLowerCase();
+      else if (k === "r" || k === "rarity") { const want = RANK[{ c: "common", u: "uncommon", r: "rare", m: "mythic", s: "special", b: "bonus" }[v[0]] || v] ?? 9; ok = cmp(RANK[c.rarity] ?? 9, op, want); }
+      else if (num !== undefined && ["mv", "cmc", "pow", "power", "tou", "toughness", "loy", "usd"].includes(k)) ok = cmp(num, op, Number(v));
+      else if (["c", "color", "id", "ci", "identity"].includes(k)) {
+        const col = ["id", "ci", "identity"].includes(k) ? (c.colorIdentity || "") : (c.colors || ""), cs = v.toUpperCase().replace(/[^WUBRGC]/g, "");
+        const want = cs.replace("C", "").split("").filter(Boolean), mine = col.replace(/[^WUBRG]/g, "").split("");
+        if (cs === "C") ok = !mine.length;
+        else if (op === "=") ok = want.length === mine.length && want.every(x => mine.includes(x));
+        else if (op === "<=" || (op === ":" && col === c.colorIdentity)) ok = mine.every(x => want.includes(x));
+        else ok = want.every(x => mine.includes(x));
+      }
+      else if (k === "f" || k === "format" || k === "legal") ok = (c.legal || []).includes(v.toLowerCase());
+      else if (k === "banned") ok = (c.banned || []).includes(v.toLowerCase());
+      else if (k === "lang" || k === "language") ok = v === "any" || (item?.lang || c.lang || "en") === v;
+      else if (k === "layout") ok = c.layout === v;
+      else if (k === "is") ok = { gamechanger: !!c.gameChanger, reserved: !!c.reserved, dfc: !!c.imageBack, commander: /Legendary.*Creature/.test(c.typeLine || "") || /can be your commander/.test(c.oracleText || ""),
+        foil: item ? item.finish === "foil" : (c.finishes || []).includes("foil"), nonfoil: item ? item.finish === "nonfoil" : (c.finishes || []).includes("nonfoil"), etched: item ? item.finish === "etched" : (c.finishes || []).includes("etched"),
+        token: /Token/.test(c.typeLine || ""), promo: false, legal: (c.legal || []).length > 0, funny: false }[v] ?? true;
+      else ok = true;   // artist and anything else the card data here doesn't have
+      if (neg) ok = !ok;
+    }
+    if (!ok) return false;
+  }
+  return true;
+}

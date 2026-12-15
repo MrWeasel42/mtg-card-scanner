@@ -81,7 +81,7 @@ const NAV = () => PHONE
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export" };
-const NAV_OF = { card: "search", set: "search", folder: "collection", deck: "decks", deckfolder: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", deckfolder: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 function drawShell(body, v) {
   const navKey = NAV_OF[v] || v;
@@ -164,7 +164,7 @@ function pie(data, { size = 300, labels = false } = {}) {
   }
   return `<svg class="pie" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${out}${pills}</svg>`;
 }
-const legend = data => `<div class="legend">${data.filter(d => d.v).map(d => `<span><i style="background:${d.c}"></i>${esc(d.label)} ${d.v}</span>`).join("")}</div>`;
+const legend = data => `<div class="legend">${data.filter(d => d.v).map(d => `<span><i style="background:${d.c}"></i>${esc(d.label)} ${typeof d.v === "number" ? d.v : esc(d.v)}</span>`).join("")}</div>`;
 /** A ring of colored segments with a label inside (collection value). */
 function donut(parts, inner) {
   const tot = parts.reduce((t, p) => t + p.v, 0) || 1, C = 2 * Math.PI * 44; let off = 0;
@@ -240,8 +240,8 @@ const CONDITIONS = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily
 const COND_SHORT = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", "Damaged": "DMG" };
 const folders = kind => Store.rows("folders").filter(f => !kind || f.kind === kind).sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name));
 const folderName = id => Store.get("folders", id)?.name || "";
-const KIND_LABEL = { binder: "Binder", list: "List", wishlist: "Wishlist", box: "Box", trade: "Trade binder", deckfolder: "Deck folder" };
-const KIND_ICON = { binder: "collection", list: "list", wishlist: "wish", box: "box", trade: "swap", deckfolder: "folder" };
+const KIND_LABEL = { binder: "Binder", list: "List", wishlist: "Wishlist", box: "Box", trade: "Trade binder", deckfolder: "Deck folder", deckbox: "Deck box" };
+const KIND_ICON = { binder: "collection", list: "list", wishlist: "wish", box: "box", trade: "swap", deckfolder: "folder", deckbox: "decks" };
 const artCrop = url => (url || "").replace("/normal/", "/art_crop/").replace("/large/", "/art_crop/");
 function itemFromCard(c, extra = {}) {
   return { card_id: c.id, name: c.name, set_code: c.setCode, set_name: c.setName || "", number: c.number || "", rarity: c.rarity || "",

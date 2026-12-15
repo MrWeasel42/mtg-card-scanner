@@ -7,7 +7,9 @@
 let SR = { q: "", tab: "cards", res: null, busy: false, view: "grid", showRes: false, seq: 0, setq: "", open: {} };
 const FS_DEFAULT = () => ({ lang: "en", sort: "name", dir: "asc", unique: true, legalOnly: false, legal: [], moreFmt: false, cmode: "=", ident: false,
   colors: [], ncol: [0, 5], type: "", artist: "", adv: "", advOpen: false, added: [], op: { price: "=", stat: "=" }, stat: "mv", rarity: "mythic", finish: "foil", layout: "normal", misc: "reserved", setop: "=" });
-let FS = FS_DEFAULT();
+let FS = FS_DEFAULT(), SEARCH_FS = FS;
+/** The filter page edits FS: the card search's filters, or the collection's while you're on "Filter collection". */
+function setFS(x) { FS = x; if (route.v === "cfilter") IB.fs = x; else SEARCH_FS = x; }
 const LANGS = [["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["ko", "Korean"], ["ru", "Russian"], ["zhs", "Chinese (Simplified)"], ["zht", "Chinese (Traditional)"], ["any", "Any language"]];
 const SORTS_S = [["name", "Name"], ["usd", "Price"], ["cmc", "Mana value"], ["released", "Release date"], ["rarity", "Rarity"], ["set", "Set number"]];
 const FMTS_MAIN = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "oathbreaker", "brawl", "timeless", "historic", "pauper"];
@@ -22,9 +24,9 @@ const MISC = [["reserved", "Reserved list"], ["gamechanger", "Game Changer"], ["
 const COLOR_MODES = [["=", "Exactly these"], ["<=", "At most these"], [">=", "Including these"], ["cmd", "Commander colors"]];
 
 /** The whole filter page as one Scryfall query. */
-function searchQuery() {
-  const p = [];
-  if (SR.q.trim()) p.push(SR.q.trim());
+function searchQuery(F = FS, text = SR.q) {
+  const FS = F; const p = [];
+  if ((text || "").trim()) p.push(text.trim());
   if (FS.adv.trim()) p.push(FS.adv.trim());
   if (FS.lang !== "en") p.push(`lang:${FS.lang}`);
   if (FS.legalOnly) p.push("is:legal");
@@ -40,6 +42,7 @@ function addFilter(sec, label, q) { FS.added = FS.added.filter(f => f.q !== q); 
 const addedChips = sec => { const xs = FS.added.map((f, i) => [f, i]).filter(([f]) => f.sec === sec); return xs.length ? `<div class="added">${xs.map(([f, i]) => `<button class="chip on" onclick="FS.added.splice(${i},1);redraw()">${esc(f.label)} <span class="x">✕</span></button>`).join("")}</div>` : ""; };
 
 V.search = () => {
+  if (FS !== SEARCH_FS) FS = SEARCH_FS;
   const sets = SR.tab === "sets", val = sets ? SR.setq : SR.q, res = !sets && (SR.showRes || SR.q.trim());
   const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${sets ? "Search sets" : "Search cards"}" value="${esc(val)}" autocomplete="off" enterkeyhint="search">
         ${val ? `<button class="ib" onclick="${sets ? "SR.setq=''" : "SR.q='';SR.res=null;SR.showRes=false"};redraw()">${icon("close")}</button>` : ""}</div>
@@ -53,11 +56,12 @@ V.search.after = () => {
   i.oninput = () => { clearTimeout(t); if (SR.tab === "sets") { SR.setq = i.value; t = setTimeout(redraw, 150); return; } SR.q = i.value; t = setTimeout(() => { if (SR.q.trim() || SR.showRes) runSearch(); else { SR.res = null; redraw(); } }, 260); };
   i.onkeydown = e => { if (e.key === "Enter") { i.blur(); SR.showRes = true; runSearch(); } };
   if (SR.tab === "sets" && !SETS_LIST) Cards.sets().then(s => { SETS_LIST = s; redraw(); });
-  const r = $(".range2"); if (r) r.querySelectorAll("input").forEach(x => x.oninput = () => { const [a, b] = [...r.querySelectorAll("input")].map(y => +y.value); FS.ncol = [Math.min(a, b), Math.max(a, b)]; ncolPaint(); });
+  fsWire();
 };
+function fsWire() { const r = $(".range2"); if (r) r.querySelectorAll("input").forEach(x => x.oninput = () => { const [a, b] = [...r.querySelectorAll("input")].map(y => +y.value); FS.ncol = [Math.min(a, b), Math.max(a, b)]; ncolPaint(); }); ncolPaint(); }
 function resultsBlock() {
   const r = SR.res;
-  const fl = FS.added.length || FS.legal.length || FS.colors.length ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...FS.added.map(f => f.label)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="FS=FS_DEFAULT();runSearch()">Clear filters</button></div>` : "";
+  const fl = FS.added.length || FS.legal.length || FS.colors.length ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...FS.added.map(f => f.label)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="setFS(FS_DEFAULT());runSearch()">Clear filters</button></div>` : "";
   if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
   const owned = ownedMap();
   const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} cards</div>`;
@@ -89,15 +93,15 @@ async function runSearch() {
 }
 
 // ------------------------------------------------------------------------------------------------ the filter page
-function filterPage() {
+function filterPage(coll = false) {
   const opPill = k => `<button class="opbtn" onclick="fsOp('${k}')">${OPS2.find(o => o[0] === FS.op[k])[1]}</button>`;
   const addB = (fn, on = false, id = "") => `<button class="addbtn ${on ? "on" : ""}" ${id ? `id="${id}"` : ""} onclick="${fn}">Add</button>`;
   const live = `oninput="this.closest('.line').querySelector('.addbtn').classList.toggle('on',!!this.value.trim())"`;
   const fmt = f => `<button class="${FS.legal.includes(f) ? "on" : ""}" onclick="fsToggle(FS.legal,'${f}')">${cap(f.replace("paupercommander", "pauper EDH").replace("standardbrawl", "std. brawl"))}</button>`;
-  return `<div class="row" style="margin-top:16px;gap:12px">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe") })}
+  return `${coll ? "" : `<div class="row" style="margin-top:16px;gap:12px">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe") })}
       ${dropBtn(SORTS_S.find(s => s[0] === FS.sort)[1], "fsSort()", { icon: icon(FS.dir === "asc" ? "up" : "down") })}<span class="grow"></span><button class="ib" onclick="syntaxHelp()">${icon("book")}</button></div>
     <div class="togrow"><span>Group printings</span>${sw(FS.unique, "FS.unique=!FS.unique;redraw()")}</div>
-    <div class="togrow"><span>Ignore not legal cards <small>(tokens, un-cards, ...)</small></span>${sw(FS.legalOnly, "FS.legalOnly=!FS.legalOnly;redraw()")}</div>
+    <div class="togrow"><span>Ignore not legal cards <small>(tokens, un-cards, ...)</small></span>${sw(FS.legalOnly, "FS.legalOnly=!FS.legalOnly;redraw()")}</div>`}
     <div class="row" style="margin-top:22px"><div class="hd teal grow" style="margin:0">Filters</div><button class="btn text" onclick="loadFilters()">${icon("filter")} Load</button></div>
     <div style="margin:18px 0 0 20px"><button class="btn text" style="font-size:18px" onclick="FS.advOpen=!FS.advOpen;redraw()">${icon(FS.advOpen ? "remove" : "add")} Advanced</button></div>
     ${FS.advOpen ? `<div class="flt"><input id="f_adv" placeholder="Scryfall syntax, e.g. o:&quot;draw a card&quot; pow>=4 -t:legendary" value="${esc(FS.adv)}" oninput="FS.adv=this.value"><div class="hint">Anything Scryfall understands. Combined with the filters below.</div></div>` : ""}
@@ -120,14 +124,13 @@ function filterPage() {
     <div class="flt"><div class="lbl">Artist</div><input placeholder="Artist" value="${esc(FS.artist)}" oninput="FS.artist=this.value"></div>
     <div class="flt"><div class="lbl">Layout</div><div class="line">${dropBtn(LAYOUTS.find(l => l[0] === FS.layout)[1], "fsLayout()")}${addB("fbLayout()", true)}</div>${addedChips("layout")}</div>
     <div class="flt"><div class="lbl">Miscellaneous</div><div class="line">${dropBtn(MISC.find(m => m[0] === FS.misc)[1], "fsMisc()")}${addB("fbMisc()", true)}</div>${addedChips("misc")}</div>
-    <div class="row" style="margin:26px 0 90px;gap:12px"><button class="btn outline grow" onclick="FS=FS_DEFAULT();SR.res=null;redraw()">${icon("trash")} Clear</button><button class="btn tonal grow" onclick="saveFilter()">${icon("save")} Save filter</button></div>`;
+    <div class="row" style="margin:26px 0 90px;gap:12px"><button class="btn outline grow" onclick="setFS(FS_DEFAULT());SR.res=null;redraw()">${icon("trash")} Clear</button><button class="btn tonal grow" onclick="saveFilter()">${icon("save")} Save filter</button></div>`;
 }
 function ncolPaint() {
   const r = $(".range2"); if (!r) return; const [a, b] = FS.ncol;
   r.querySelector(".fill").style.left = a / 5 * 100 + "%"; r.querySelector(".fill").style.width = (b - a) / 5 * 100 + "%";
   const h = $("#ncolhint"); if (h) h.textContent = a === 0 && b === 5 ? "Any combination of colors" : a === b ? `Exactly ${a} color${a === 1 ? "" : "s"}` : `${a} to ${b} colors`;
 }
-const _searchAfter = V.search.after; V.search.after = () => { _searchAfter(); ncolPaint(); };
 function fsToggle(arr, v) { const i = arr.indexOf(v); i >= 0 ? arr.splice(i, 1) : arr.push(v); redraw(); }
 async function fsLang() { const v = await pick("Language", LANGS, FS.lang); if (v) { FS.lang = v; redraw(); } }
 async function fsSort() {
@@ -167,7 +170,7 @@ async function saveFilter() {
 async function loadFilters() {
   const all = savedFilters(); if (!all.length) return toast("No saved filters yet: set some up, then Save filter.");
   const v = await pick("Load filters", all.map((f, i) => [String(i), esc(f.name), icon("filter")]), "");
-  if (v != null) { FS = { ...FS_DEFAULT(), ...all[+v].fs }; redraw(); }
+  if (v != null) { setFS({ ...FS_DEFAULT(), ...all[+v].fs }); redraw(); }
 }
 function syntaxHelp() {
   sheet(`<div class="shead">Search syntax</div><div style="padding:6px 4px 10px;font-size:15.5px;line-height:1.6">Type these in the search bar, mixed with names:<br>

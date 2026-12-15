@@ -142,15 +142,16 @@ class Cloud:
             gone = [dict(r) for r in inv.con.execute("SELECT * FROM tomb2")]
             folders = {r["name"].lower(): r["id"] for r in inv.con.execute("SELECT * FROM cloud_folders WHERE deleted = 0 AND kind != 'wishlist'")}
         boxes = {}
+        kind = self.s.get("newLocationKind", "box") if self.s.get("newLocationKind") in ("box", "binder") else "box"
         for r in rows:
             loc = (r.get("location") or "").strip()
             if loc and loc.lower() not in folders and loc.lower() not in boxes:
-                boxes[loc.lower()] = {"id": self._id("box", loc.lower()), "user_id": user, "name": loc, "kind": "box", "deleted": False}
+                boxes[loc.lower()] = {"id": self._id("box", loc.lower()), "user_id": user, "name": loc, "kind": kind, "deleted": False}
         if boxes:
             _call("POST", "/rest/v1/folders?on_conflict=id", list(boxes.values()), tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
             folders.update({k: v["id"] for k, v in boxes.items()})
             with inv.lock:
-                inv.con.executemany("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, 'box', 0)", [(b["id"], b["name"]) for b in boxes.values()])
+                inv.con.executemany("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, ?, 0)", [(b["id"], b["name"], b["kind"]) for b in boxes.values()])
                 inv.con.commit()
         out = []
         for r in rows:
