@@ -42,6 +42,7 @@ import ops                    # noqa: E402
 import pricing                # noqa: E402
 import rules                  # noqa: E402
 import sessions               # noqa: E402
+import tokens                 # noqa: E402
 import sorter as sorter_mod   # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -67,11 +68,12 @@ DEFAULT_SETTINGS = {
     "notifyNtfy": "",                # ntfy.sh topic: a push message on a phone with the ntfy app
     "cardLists": {},                 # saved card lists {name: "4 Lightning Bolt\n..."} to use in a bin or the watch list
     "defaultStore": "", "defaultLocation": "",
+    "tokenPass2Order": "same",       # token mode: pass 2 is scanned in the same order as pass 1 ("same") or flipped over ("reversed")
 }
 PUBLIC_KEYS = ("identifyOn", "priceShow", "sleepMinutes", "brightness", "lastMode", "lastName", "exportFormats",
                "assumeNonFoil", "theme", "lastSetLock", "priceSource", "priceAverage", "alertSound", "notifyKinds",
                "notifyEmail", "smtpHost", "smtpPort", "smtpUser", "smtpStartTls", "notifyNtfy", "cardLists",
-               "defaultStore", "defaultLocation")
+               "defaultStore", "defaultLocation", "tokenPass2Order")
 
 
 def log(msg: str) -> None:
@@ -112,6 +114,7 @@ class Machine:
         else:                                  # the same recognition engine as the PC app, on the Pi
             from engine.local import LocalIdentifier
             self.local = LocalIdentifier(data_dir, threads=idc.get("machine_threads"), log=log)
+        self.tokenreader = tokens.TokenReader(lambda: getattr(self.local, "rec", None), data_dir)
         self.pc_pool = cf.ThreadPoolExecutor(8, thread_name_prefix="pc-identify")
         self.local_pool = cf.ThreadPoolExecutor(2, thread_name_prefix="machine-identify")   # never queues behind the PC
         self.pc_rest_until = 0.0               # a PC that stopped answering gets a rest before it's asked again
@@ -378,6 +381,59 @@ class Machine:
         except Exception:
             pass
 
+    def identify_token(self, jpeg: bytes) -> dict:
+        """Token mode: what is on this photo (a token face, a normal back, an ad back, or unknown)? Always answers."""
+        loc = self.local
+        if not self.tokenreader.ready() and hasattr(loc, "wait_ready") and loc.status()["state"] in ("starting", "loading"):
+            loc.wait_ready(self.local_wait_s)
+        if self.tokenreader.ready():
+            return self.tokenreader.read(jpeg)
+        if self.sim:                           # pretend: mostly token faces, some ad backs, so the screens can be tried
+            import hashlib
+            h = int(hashlib.md5(jpeg).hexdigest()[:6], 16) + len(self.session.cards if self.session else [])
+            kinds = ["face", "face", "face", "adback", "unknown"]
+            kind = kinds[h % len(kinds)]
+            names = ["Treasure", "Dinosaur", "Pirate", "Soldier", "Goblin"]
+            nm = names[(h // 7) % len(names)]
+            cands = [{"id": f"sim-{nm.lower()}", "sim": 0.9, "name": nm, "setCode": "sim", "number": str(h % 20), "typeLine": "Token",
+                      "imageUrl": "", "side": "front", "card": {"id": f"sim-{nm.lower()}", "name": nm, "setCode": "sim", "setName": "Sim",
+                                                             "number": str(h % 20), "rarity": "common", "colors": "", "typeLine": "Token",
+                                                             "lang": "en", "finishes": ["nonfoil"], "prices": {"nonfoil": 0.1}, "imageUrl": ""}}]
+            return {"found": True, "kind": kind, "sim": 0.9 if kind == "face" else 0.2, "candidates": cands if kind == "face" else [], "crop": jpeg}
+        return {"found": False, "kind": "unknown", "sim": 0.0, "candidates": [], "crop": None, "error": "card reader not ready"}
+
+    def token_pass2(self, sid: str) -> dict:
+        """Token mode: scan the same stack again, flipped over (pass 2)."""
+        s = self.store.get(sid)
+        if not s or not s.tokens:
+            return {"ok": False, "error": "That isn't a token session."}
+        if not any((c.get("tok") or {}).get("pass") == 1 for c in s.cards):
+            return {"ok": False, "error": "Scan pass 1 first."}
+        return self.start("", "Tokens", {}, keep_going=sid, next_pass=True)
+
+    def token_teach(self, s, n: int, label: str) -> dict:
+        """You said scan n is a normal Magic back / an ad back: remember its look, then re-read every unknown scan of
+        this session with what the machine knows now."""
+        if label not in tokens.LABELS:
+            return {"ok": False, "error": "label must be mtgback or adback"}
+        if not self.tokenreader.ready():
+            return {"ok": False, "error": "The card reader isn't ready, so it can't learn this yet."}
+        path = s.crop_path(n)
+        if not os.path.exists(path):
+            return {"ok": False, "error": "No picture saved for that scan."}
+        self.tokenreader.teach(label, open(path, "rb").read())
+        changed = 0
+        with s.lock:
+            for c in s.cards:
+                t = c.get("tok")
+                if t and t["kind"] == "unknown" and os.path.exists(s.crop_path(c["n"])):
+                    r = self.tokenreader.reclassify(open(s.crop_path(c["n"]), "rb").read(), t.get("coll"))
+                    if r and r["kind"] != "unknown":
+                        t.update(kind=r["kind"], sim=r["sim"], candidates=r["candidates"][:8], libSim=r.get("libSim"))
+                        changed += 1
+            s.save()
+        return {"ok": True, "reclassified": changed, "library": self.tokenreader.library.counts()}
+
     def _build_sorter(self) -> sorter_mod.Sorter:
         cfg = copy.deepcopy(self.cfg)
         cfg["bins"]["in_use"] = self.bins_in_use
@@ -407,7 +463,7 @@ class Machine:
         return sorter_mod.Sorter(cfg, m, doors, beams, levels, cam, brain, logs)
 
     # ------------------------------------------------------------------ sessions
-    def start(self, name: str, mode: str, setup: dict, sets=None, keep_going: str = "") -> dict:
+    def start(self, name: str, mode: str, setup: dict, sets=None, keep_going: str = "", next_pass: bool = False) -> dict:
         """A new session, or keep_going = an unfinished session's id: carry on scanning into it (Windows: Continue
         session). sets = the set lock: only those printings are considered, anything else is flagged."""
         with self.lock:
@@ -421,6 +477,8 @@ class Machine:
                     return {"ok": False, "error": "No such session."}
                 if old.d["state"] == "finished":
                     return {"ok": False, "error": "That session is finished: start a new one."}
+                if next_pass and old.d["mode"] == "Tokens":
+                    old.d["pass"] = int(old.d.get("pass", 1)) + 1
                 old.d["state"] = "running"
                 old.save()
                 self.session = old
@@ -432,6 +490,9 @@ class Machine:
                 self.settings.update({"lastMode": mode, "lastSetup": setup, "lastName": name, "lastSetLock": sets})
                 self.save_settings()
                 self.session = self.store.new(name, mode, setup, sets, self.settings.get("assumeNonFoil", False))
+                if mode == "Tokens":
+                    self.session.d.update({"pass": 1, "tokenBin": 1, "pass2Order": self.settings.get("tokenPass2Order", "same")})
+                    self.session.save()
             self.paused = False
             self.stop_requested = False
             self.error = ""
@@ -750,6 +811,15 @@ class Brain:
             return {"ok": False, "stop": True, "error": "session stopped before this card was read"}
         if m.paused:
             return {"paused": True}
+        if m.session.tokens:                       # token mode: every scan is kept, in order, and goes to the one bin
+            read = m.identify_token(jpeg)
+            c = m.session.add_token_scan(jpeg, read)
+            m.last_card = c
+            top = (read.get("candidates") or [{}])[0].get("name") if read.get("kind") == "face" else {
+                "mtgback": "Magic back", "adback": "Ad back", "unknown": "Not recognized"}.get(read.get("kind"), "?")
+            return {"ok": True, "n": c["n"], "name": f"{top} (pass {c['tok']['pass']})", "bin": c["bin"], "binLabel": "Tokens",
+                    "binWanted": c["bin"], "binReason": "token mode", "flagged": False, "price": None, "setCode": "", "number": "",
+                    "scan": c["n"], "error": None}
         ident = m.identify_card(jpeg, m.session.d.get("setLock"))
         c = m.session.add_card(jpeg, ident, m.price_snapshot)
         m.last_card = c
@@ -904,6 +974,8 @@ class Handler(BaseHTTPRequestHandler):
             b = self.body()
             return self.json(m.start(b.get("name", ""), b.get("mode", "Catalog"), b.get("setup") or {},
                                      b.get("sets"), b.get("keepGoing", "")))
+        if method == "POST" and a == ["session", "pass2"]:
+            return self.json(m.token_pass2(self.body().get("id", "")))
         if method == "POST" and a == ["session", "pause"]:
             return self.json(m.pause(True))
         if method == "POST" and a == ["session", "resume"]:
@@ -938,6 +1010,47 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and len(rest) == 2 and rest[0] == "file":
                 p = os.path.normpath(os.path.join(s.folder, rest[1]))
                 return self.file(p, download=rest[1]) if p.startswith(s.folder) else self.json({}, 404)
+            if s.tokens:
+                if method == "GET" and len(rest) == 2 and rest[0] == "crop":
+                    p = s.crop_path(int(rest[1]))
+                    return self.file(p if os.path.exists(p) else s.photo_path(int(rest[1])))
+                if method == "GET" and rest == ["tokens"]:
+                    res = s.token_pairs()
+                    rec = getattr(m.local, "rec", None)
+                    for p in res["pairs"]:                   # catalog pictures for the flip card: front and (double-sided) back
+                        p["images"] = {"front": None, "back": None}
+                        if rec and p.get("cardId"):
+                            try:
+                                got = rec.catalog.get_many([p["cardId"], p["cardId"] + ":b"])
+                                f, b = got.get(p["cardId"]), got.get(p["cardId"] + ":b")
+                                p["images"] = {"front": f.image_url if f else None, "back": b.image_url if b else None}
+                                if f:
+                                    p["cardName"], p["cardNumber"] = f.name, f.collector_number
+                            except Exception:                                      # noqa: BLE001
+                                pass
+                    return self.json({"ok": True, **res, "library": m.tokenreader.library.counts(),
+                                     "scans": {c["n"]: {k: c["tok"][k] for k in ("pass", "pos", "kind", "sim")} | {
+                                         "top": (c["tok"]["candidates"] or [{}])[0].get("name")} for c in s.cards if c.get("tok")}})
+                if method == "POST" and rest == ["token-set"]:
+                    b = self.body()
+                    s.token_override(int(b["pos"]), None if b.get("clear") else {"mode": b.get("mode"), "cardId": b.get("cardId")})
+                    if b.get("teach") in tokens.LABELS and b.get("n"):
+                        m.token_teach(s, int(b["n"]), b["teach"])
+                    return self.json({"ok": True, **s.token_pairs()})
+                if method == "POST" and rest == ["token-order"]:
+                    order = "reversed" if self.body().get("order") == "reversed" else "same"
+                    s.d["pass2Order"] = order
+                    s.save()
+                    m.settings["tokenPass2Order"] = order
+                    m.save_settings()
+                    return self.json({"ok": True, **s.token_pairs()})
+                if method == "POST" and rest == ["token-label"]:
+                    b = self.body()
+                    return self.json(m.token_teach(s, int(b["n"]), b.get("label", "")))
+                if method == "POST" and rest == ["token-finalize"]:
+                    rec = getattr(m.local, "rec", None)
+                    lookup = (lambda cid: (rec.catalog.get(cid).json() if rec and rec.catalog.get(cid) else None)) if rec else None
+                    return self.json({"ok": True, **s.token_finalize(lookup), "session": s.summary()})
             if method == "GET" and rest == ["bundle.zip"]:
                 return self._send(200, s.zip_bytes(), "application/zip",
                                   {"Content-Disposition": f'attachment; filename="{os.path.basename(s.folder)}.zip"'})
@@ -1025,7 +1138,9 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and len(a) == 2 and a[0] == "card-image":
             img = None
             ident = m.identifier() or m.pc
-            if ident:
+            if q.get("back") and hasattr(m.local, "rec"):       # the other face of a double-faced card
+                img = m.local.image(a[1], back=True)
+            elif ident:
                 img = ident.image(a[1])
             if not img:
                 return self.json({"ok": False}, 404)

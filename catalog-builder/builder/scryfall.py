@@ -268,4 +268,27 @@ def to_record(card: dict, languages: set[str] = LANGUAGES, english_sets: set[str
         "cmc": card.get("cmc"),
         "reserved": int(bool(card.get("reserved"))),
         "legal": ",".join(f for f in LEGAL_FORMATS if (card.get("legalities") or {}).get(f) in ("legal", "restricted")),
+        "back_of": None,
     }
+
+
+def to_back_record(card: dict, front: dict) -> dict | None:
+    """The back face of a double-faced token (Pirate // Treasure) as its own row, so the machine can match a
+    flipped token by its picture. id is "<front id>:b" and `back_of` points at the front's id. Other double-faced
+    cards aren't given back rows: only tokens are scanned from both sides."""
+    faces = card.get("card_faces") or []
+    if card.get("layout") != "double_faced_token" or len(faces) < 2:
+        return None
+    back = faces[1]
+    uris = back.get("image_uris") or {}
+    url = uris.get("normal") or uris.get("large")
+    if not url:
+        return None
+    colors = back.get("colors")
+    rec = dict(front)
+    rec.update({
+        "id": front["id"] + ":b", "name": back.get("name") or front["name"], "sort_name": sort_name(back.get("name") or front["name"]),
+        "layout": "token_back", "type_line": back.get("type_line") or front["type_line"],
+        "colors": "".join(colors) if colors is not None else front["colors"], "image_url": url, "back_of": front["id"],
+    })
+    return rec

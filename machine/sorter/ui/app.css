@@ -223,3 +223,11 @@ textarea.input { padding: 10px 14px; line-height: 1.35; }
 .crow.sel { border-color: var(--accent); background: var(--panel2); }
 .crow .q { font-size: 24px; font-weight: 800; min-width: 52px; font-variant-numeric: tabular-nums; }
 .filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+
+.bigflip { position: relative; flex: 1; perspective: 1200px; background: none !important; }
+.bigflip .in { position: absolute; inset: 0; transition: transform .7s; transform-style: preserve-3d; }
+.bigflip.on .in { transform: rotateY(180deg); }
+.bigflip .face { position: absolute; inset: 0; backface-visibility: hidden; background: #000 center/contain no-repeat; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #9aa; }
+.bigflip .face.b { transform: rotateY(180deg); }
+.bigflip .flipbtn { position: absolute; top: 10px; right: 10px; z-index: 4; width: 44px; height: 44px; border-radius: 22px; border: 0; background: rgba(0,0,0,.6); color: #fff; font-size: 24px; cursor: pointer; }
+#compare.bottoms .bigflip .face { background-size: 100% auto; background-position: center bottom; }

@@ -91,6 +91,24 @@ class Pictures:
                 continue
         return None
 
+    def back_path(self, card) -> str | None:
+        """The back face of a double-faced card (Scryfall keeps it at the same address with /back/ in place of /front/)."""
+        url = card.image_url or ""
+        if "/front/" not in url:
+            return None
+        f = os.path.join(self.folder, card.id + "_back.jpg")
+        if os.path.exists(f):
+            return f
+        for u in (url.replace("/normal/", "/large/").replace("/front/", "/back/"), url.replace("/front/", "/back/")):
+            try:
+                data = urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": catalog_mod.UA}), timeout=self.timeout).read()
+                open(f + ".tmp", "wb").write(data)
+                os.replace(f + ".tmp", f)
+                return f
+            except Exception:
+                continue
+        return None
+
     def paths(self, cards) -> list[str | None]:
         return list(self.pool.map(self.path, cards))
 
@@ -349,9 +367,9 @@ class LocalIdentifier:
     def search(self, text: str) -> list[dict]:
         return [c.json() for c in self.rec.catalog.search_names(text)] if self.rec else []
 
-    def image(self, card_id: str) -> bytes | None:
+    def image(self, card_id: str, back: bool = False) -> bytes | None:
         c = self.rec.catalog.get(card_id) if self.rec else None
-        p = self.pictures.path(c) if c else None
+        p = (self.pictures.back_path(c) if back else self.pictures.path(c)) if c else None
         return open(p, "rb").read() if p else None
 
     def setup(self):

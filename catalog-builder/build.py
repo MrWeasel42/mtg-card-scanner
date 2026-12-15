@@ -89,7 +89,15 @@ def main(argv: list[str] | None = None) -> int:
     db_path.unlink(missing_ok=True)
     con = db.connect(db_path)
     en_sets = scryfall.english_set_codes(bulk)
-    records = (r for r in (scryfall.to_record(c, english_sets=en_sets) for c in scryfall.iter_raw_cards(bulk)) if r)
+    def all_records():
+        for c in scryfall.iter_raw_cards(bulk):
+            r = scryfall.to_record(c, english_sets=en_sets)
+            if r:
+                yield r
+                back = scryfall.to_back_record(c, r)     # double-faced tokens also get their back face as a row
+                if back:
+                    yield back
+    records = all_records()
     n_cards = db.replace_cards(con, records)
     print(f"{n_cards:,} printings")
     try:

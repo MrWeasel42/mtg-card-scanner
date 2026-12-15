@@ -154,3 +154,18 @@ def test_record_keeps_tcgplayer_ids():
     r = scryfall.to_record(base)
     assert r["tcgplayer_id"] == "37442" and r["tcgplayer_etched_id"] is None
     assert scryfall.to_record(dict(base, tcgplayer_id=None))["tcgplayer_id"] is None
+
+
+def test_double_faced_token_back_row():
+    from builder import scryfall
+    card = {"id": "abc", "oracle_id": "o", "name": "Pirate // Treasure", "set": "f17", "collector_number": "12", "layout": "double_faced_token",
+            "lang": "en", "games": ["paper"], "rarity": "common", "type_line": "Token Creature // Token Artifact",
+            "card_faces": [{"name": "Pirate", "type_line": "Token Creature — Pirate", "colors": ["R"], "image_uris": {"normal": "http://x/front.jpg"}},
+                           {"name": "Treasure", "type_line": "Token Artifact — Treasure", "colors": [], "image_uris": {"normal": "http://x/back.jpg"}}]}
+    front = scryfall.to_record(card)
+    back = scryfall.to_back_record(card, front)
+    assert front["back_of"] is None and front["image_url"] == "http://x/front.jpg"
+    assert back["id"] == "abc:b" and back["back_of"] == "abc" and back["name"] == "Treasure"
+    assert back["layout"] == "token_back" and back["image_url"] == "http://x/back.jpg" and back["set_code"] == "f17"
+    card["layout"] = "token"
+    assert scryfall.to_back_record(card, front) is None

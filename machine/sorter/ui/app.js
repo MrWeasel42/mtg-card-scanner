@@ -185,7 +185,7 @@ const VIEWS = {
       <div class="row"><span class="binbadge ${lc.flagged ? "flag" : ""}">→ Bin ${lc.bin} · ${esc(lc.flagged ? "Flagged: " + (lc.flagReason || "") : lc.binLabel)}</span>
         ${showLast ? `<span class="binbadge">${money(lc.price)}</span>` : ""}</div>`
       : `<div class="photo"></div><div class="name muted">${s.phase === "homing" ? "Homing the belt…" : "Waiting for the first card…"}</div>`;
-    const controls = stopped ? `
+    const controls = stopped && ss.mode === "Tokens" ? tokenRunControls(ss) : stopped ? `
         <button class="btn big primary" data-go="review" data-arg="${ss.id}" ${ss.toReview ? "" : "disabled"}>⚑ Review flagged (${ss.toReview})</button>
         <button class="btn big" data-act="finish">✓ Finish${ss.mode === "Catalog" ? " & save CSVs" : ""}</button>
         ${ss.mode === "Catalog" ? `<button class="btn big" data-act="tocollection" data-arg="${ss.id}">＋ Collection</button>` : ""}`
@@ -294,8 +294,8 @@ function startView() {
   return `<div class="start">
     <div class="panel">
       <div class="field"><h3>Session name</h3><input id="sname" class="input" value="${esc(ST.name)}" data-kbd></div>
-      <div class="field"><h3>Mode</h3><span class="seg full"><button class="${ST.mode === "Catalog" ? "on" : ""}" data-mode="Catalog">📋 Catalog</button><button class="${ST.mode === "Sort" ? "on" : ""}" data-mode="Sort">🗂 Sort only</button></span>
-        <div class="muted small">${ST.mode === "Catalog" ? "Identify, sort, and save " + ((S?.settings.exportFormats || ["ManaBox", "Moxfield"]).join(" + ")) + " (Settings → Export formats)." : "Sort into bins; no CSVs."}</div></div>
+      <div class="field"><h3>Mode</h3><span class="seg full"><button class="${ST.mode === "Catalog" ? "on" : ""}" data-mode="Catalog">📋 Catalog</button><button class="${ST.mode === "Sort" ? "on" : ""}" data-mode="Sort">🗂 Sort only</button><button class="${ST.mode === "Tokens" ? "on" : ""}" data-mode="Tokens">🪙 Tokens</button></span>
+        <div class="muted small">${ST.mode === "Catalog" ? "Identify, sort, and save " + ((S?.settings.exportFormats || ["ManaBox", "Moxfield"]).join(" + ")) + " (Settings → Export formats)." : ST.mode === "Tokens" ? "Every token goes to the same bin, in order. Run the stack, flip it over, run pass 2: the two sides are paired by scan order. Nothing is flagged or sent to an unknown bin." : "Sort into bins; no CSVs."}</div></div>
       <div class="field"><h3>Only these sets (optional): set lock</h3><input id="ssets" class="input" value="${esc(ST.sets)}" data-kbd placeholder="e.g. HOB, HOC   (blank = every set)">
         <div class="muted small">Opening boosters? Lock to their sets: only those printings are considered, so it can't drift to a reprint. A card from any other set is flagged. Add any bonus sheet the boosters include (e.g. SPG).</div></div>
       <div class="field"><h3>Identifying on</h3><div>${esc(S?.identifier || "")}</div></div>
@@ -364,6 +364,7 @@ function sessionView() {
     ${bins}
     <div class="row" style="flex-wrap:wrap">
       <button class="btn big ${s.toReview ? "primary" : ""}" data-go="review" data-arg="${s.id}">⚑ Review cards (${s.toReview} to check)</button>
+      ${s.mode === "Tokens" ? tokenSessionButtons(s) : ""}
       ${open && s.source !== "photos" ? `<button class="btn big" data-act="keepgoing" data-arg="${s.id}">⏯ Keep scanning into it</button>` : ""}
       ${open && !KIOSK ? `<button class="btn big" data-go="photos" data-arg="${s.id}">＋ Add photos</button>` : ""}
       ${open ? `<button class="btn big" data-act="finishsess" data-arg="${s.id}">✓ Finish${s.mode === "Catalog" ? " & save CSVs" : ""}</button>` : ""}
@@ -522,6 +523,12 @@ async function reidentify(turn) {
 }
 function nextReview(c) { RV.cards.splice(RV.cards.indexOf(c), 1); clearCard(); render(true); }
 
+// a picture that flips over (3D) to its back face: front url, back url (null = no flip button), note when the back has no picture
+function bigFlip(front, back, note) {
+  const face = (u, cls, txt) => `<div class="face ${cls}" ${u ? `style="background-image:url('${u}')"` : ""}>${u ? "" : esc(txt || "")}</div>`;
+  return `<div class="bigflip pic">${back != null ? `<button class="flipbtn" data-flip="1" title="Flip the card over">⟳</button>` : ""}
+    <div class="in">${face(front, "")}${face(back || "", "b", note || "no picture of the back")}</div></div>`;
+}
 // big side-by-side: your photo and a candidate's picture (◀ ▶ through the candidates, bottoms only = Z)
 let CMP = null;
 function openCompare() {
@@ -532,13 +539,17 @@ function openCompare() {
   let el = $("#compare");
   if (!el) { el = document.createElement("div"); el.id = "compare"; document.body.appendChild(el); }
   el.className = CMP.bottoms ? "bottoms" : "";
-  el.innerHTML = `<div class="side"><div class="cap">YOUR PHOTO · scan ${c.n}</div><div class="pic" style="background-image:url('/api/sessions/${RV.sid}/photo/${c.n}')"></div></div>
+  const dfc = ["transform", "modal_dfc", "reversible_card", "double_faced_token"].includes(x.card?.layout || x.layout);
+  const own = `/api/sessions/${RV.sid}/photo/${c.n}`;
+  const cat = x.id ? `/api/card-image/${encodeURIComponent(x.id)}` : "";
+  el.innerHTML = `<div class="side"><div class="cap">YOUR PHOTO · scan ${c.n}</div>${bigFlip(own, dfc ? "" : null, dfc ? "Back side not scanned" : "")}</div>
     <div class="side"><div class="cap">${esc(x.name || "")} · ${esc((x.setCode || "").toUpperCase())} #${esc(x.number || "")} (${CMP.i + 1} of ${list.length})</div>
-      <div class="pic" style="background-image:url('${x.id ? `/api/card-image/${encodeURIComponent(x.id)}` : ""}')"></div></div>
+      ${bigFlip(cat, dfc && cat ? cat + "?back=1" : null, "")}</div>
     <div class="row" style="grid-column:1/3;justify-content:center;flex-wrap:wrap">
       <button class="btn" data-c="prev">◀ Previous option</button><button class="btn" data-c="bottoms">${CMP.bottoms ? "Whole cards" : "Bottoms only"}</button>
       <button class="btn primary" data-c="pick">✓ This printing</button><button class="btn" data-c="next">Next option ▶</button><button class="btn" data-c="close">✕ Close</button></div>`;
   el.onclick = async e => {
+    const fl = e.target.closest("[data-flip]"); if (fl) { const on = !fl.closest(".bigflip").classList.contains("on"); el.querySelectorAll(".bigflip").forEach(f => f.classList.toggle("on", on)); return; }
     const b = e.target.closest("[data-c]"); if (!b) return;
     const k = b.dataset.c;
     if (k === "close") { el.remove(); return; }

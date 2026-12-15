@@ -12,7 +12,7 @@ CARD_COLUMNS = [
     "color_identity", "frame", "border_color", "full_art", "finishes", "promo_types",
     "special_foil", "price_usd", "price_usd_foil", "price_usd_etched", "image_url",
     "image_status", "lang", "tcgplayer_id", "tcgplayer_etched_id",
-    "cmc", "reserved", "legal",
+    "cmc", "reserved", "legal", "back_of",
 ]
 
 SCHEMA = f"""

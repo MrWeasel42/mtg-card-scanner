@@ -206,6 +206,87 @@ class Session:
             self.save()
             return len(self.cards)
 
+    # ------------------------------------------------------------ tokens (see tokens.py)
+    @property
+    def tokens(self) -> bool: return self.d["mode"] == "Tokens"
+
+    def add_token_scan(self, jpeg: bytes, read: dict) -> dict:
+        """A token mode scan: always kept, always counted (the order matters), always the same bin."""
+        with self.lock:
+            n = len(self.cards) + 1
+            os.makedirs(os.path.join(self.folder, "photos"), exist_ok=True)
+            with open(self.photo_path(n), "wb") as f:
+                f.write(jpeg)
+            if read.get("crop"):
+                os.makedirs(os.path.join(self.folder, "crops"), exist_ok=True)
+                with open(self.crop_path(n), "wb") as f:
+                    f.write(read["crop"])
+            p = int(self.d.get("pass", 1))
+            pos = 1 + sum(1 for o in self.cards if (o.get("tok") or {}).get("pass") == p)
+            tok = {"pass": p, "pos": pos, "kind": read.get("kind", "unknown"), "sim": read.get("sim"), "found": bool(read.get("found")),
+                   "candidates": (read.get("candidates") or [])[:8], "crop": bool(read.get("crop")), "libSim": read.get("libSim"), "coll": read.get("coll")}
+            b = int(self.d.get("tokenBin", 1))
+            c = {"n": n, "time": now(), "ident": {"id": None, "source": "token reader", "pinReason": "", "error": read.get("error")},
+                 "noCard": False, "offline": False, "pinned": True, "candidates": [], "finishes": [], "finish": "nonfoil",
+                 "finishUnsure": False, "card": None, "verdict": "", "note": "", "condition": self.setup.get("defaultCondition") or "Near Mint",
+                 "altered": False, "misprint": False, "bin": b, "dropped": None, "alerts": [], "priceSnapshot": None, "price": None,
+                 "priceAssumed": False, "flagged": False, "flagReason": None, "deckBin": None, "deckLine": -1, "wanted": b,
+                 "binLabel": "Tokens", "binReason": "token mode: every token goes to the same bin", "tok": tok}
+            self.cards.append(c)
+            self.save()
+            return c
+
+    def crop_path(self, n: int) -> str:
+        return os.path.join(self.folder, "crops", f"{n:04d}.jpg")
+
+    def token_pairs(self) -> dict:
+        import tokens
+        return tokens.pair_up(self.d)
+
+    def token_override(self, pos: int, change: dict | None) -> None:
+        """The review screen's answer for pair `pos`: {"mode": single|double|ad, "cardId": ...}; None takes it back."""
+        with self.lock:
+            ov = self.d.setdefault("tokenOverrides", {})
+            if change:
+                ov[str(pos)] = {**ov.get(str(pos), {}), **{k: v for k, v in change.items() if v not in (None, "")}}
+            else:
+                ov.pop(str(pos), None)
+            self.save()
+
+    def token_finalize(self, lookup=None) -> dict:
+        """Writes every resolved pair into the scans: the scan that matched a token carries the card (it is what the
+        collection and the CSVs use), its partner is marked as part of the pair. Pairs that need a look stay flagged."""
+        import tokens
+        with self.lock:
+            res = tokens.pair_up(self.d)
+            for c in self.cards:
+                if c.get("tok"):
+                    c.update(card=None, verdict="", flagged=False, flagReason=None, noCard=False, price=None)
+            counts = {"ok": 0, "check": 0}
+            for pr in res["pairs"]:
+                scans = [self.cards[n - 1] for n in pr["scans"] if n]
+                if not scans:
+                    continue
+                card = tokens.find_card(self.d, pr, lookup)
+                face = [c for c in scans if c["tok"]["kind"] == "face"]
+                anchor = (face or scans)[0]
+                sure = pr["status"] == "ok" or bool(pr.get("override"))
+                anchor["card"] = card
+                anchor["noCard"] = card is None
+                if card:
+                    anchor["price"] = price_for(card, "nonfoil")
+                anchor["verdict"] = "ok" if (sure and card) else ""
+                anchor["flagged"] = not (sure and card)
+                anchor["flagReason"] = None if sure and card else (pr["reason"] or "check this token")
+                anchor["tokenMode"] = pr["mode"]
+                counts["ok" if sure and card else "check"] += 1
+                for c in scans:
+                    if c is not anchor:
+                        c.update(committed=True, verdict="ok", flagged=False, card=None, noCard=False, tokenPartOf=anchor["n"])
+            self.d["tokenSummary"] = {"pairs": len(res["pairs"]), **counts, "pass1": res["pass1"], "pass2": res["pass2"]}
+            self.save()
+            return {**res, **counts}
+
     def mark_dropped(self, n: int, bin_no: int) -> None:
         with self.lock:
             c = self.cards[n - 1]
@@ -296,6 +377,7 @@ class Session:
                 counts[b] = counts.get(b, 0) + 1
         top = max((c for c in cards if c.get("price") is not None and c.get("card")), key=lambda c: c["price"], default=None)
         return {"id": self.id, "name": self.name, "mode": self.d["mode"], "state": self.d["state"],
+                "pass": self.d.get("pass"), "tokenSummary": self.d.get("tokenSummary"),
                 "started": self.d["started"], "ended": self.d.get("ended"), "cards": len(cards),
                 "flagged": sum(1 for c in cards if c["flagged"]), "toReview": len(self.to_review()),
                 "noCard": sum(1 for c in cards if c["noCard"]), "binCounts": counts,

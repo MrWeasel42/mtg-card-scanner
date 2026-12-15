@@ -113,6 +113,7 @@ class CardInfo:
     cmc: float | None = None
     reserved: bool | None = None
     legal: str | None = None
+    layout: str | None = None
 
     @property
     def language_name(self) -> str:
@@ -134,7 +135,7 @@ class CardInfo:
                 "prices": {"nonfoil": self.price_usd, "foil": self.price_usd_foil, "etched": self.price_usd_etched},
                 "imageUrl": self.image_url, "tcgplayerId": self.tcgplayer_id, "tcgplayerEtchedId": self.tcgplayer_etched_id,
                 "releasedAt": self.released_at, "setType": self.set_type, "manaValue": self.cmc,
-                "reserved": self.reserved, "legal": None if self.legal is None else [x for x in self.legal.split(",") if x]}
+                "layout": self.layout, "reserved": self.reserved, "legal": None if self.legal is None else [x for x in self.legal.split(",") if x]}
 
 
 _BASE_COLUMNS = ("id, name, set_code, set_name, collector_number, released_at, frame, finishes, promo_types, "
@@ -154,7 +155,7 @@ class CardCatalog:
         self._cols += (", tcgplayer_id, tcgplayer_etched_id"
                        if has("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'tcgplayer_id'") else ", NULL, NULL")
         # newer catalogs also carry what the bin rules use (set type, mana value, Reserved List, formats)
-        for col in ("set_type", "cmc", "reserved", "legal"):
+        for col in ("set_type", "cmc", "reserved", "legal", "layout"):
             self._cols += f", {col}" if has(f"SELECT 1 FROM pragma_table_info('cards') WHERE name = '{col}'") else ", NULL"
         self.set_sizes: dict[str, set[int]] = {}
         if has("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'set_info'"):
