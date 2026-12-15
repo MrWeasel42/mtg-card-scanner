@@ -1,0 +1,206 @@
+package com.mrweasel.mtgscanner
+
+import android.content.Context
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.webkit.JavascriptInterface
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** What the page can call as window.NativeBridge.*. Everything returns strings (JSON where it's structured). */
+class NativeBridge(private val app: AppActivity) {
+    private val prefs = app.getSharedPreferences("app", Context.MODE_PRIVATE)
+    private val catalog = Catalog.get(app)
+    private val ai by lazy { Ai(app) }
+    @Volatile private var downloading = false
+    @Volatile private var progress = ""
+
+    fun startup() {
+        if (catalog.ready() && wifiOrAllowed() && System.currentTimeMillis() - prefs.getLong("catalogChecked", 0) > 3 * 86_400_000L) catalogDownload()
+        app.lifecycleScope.launch(Dispatchers.IO) { ai.prepare() }
+    }
+
+    @JavascriptInterface fun version(): String = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+    @JavascriptInterface fun exit() { app.runOnUiThread { app.finish() } }
+
+    // ---------------------------------------------------------------------------------------------- catalog
+    @JavascriptInterface fun catalogReady(): String = catalog.ready().toString()
+    @JavascriptInterface fun catalogStatus(): String = JSONObject().apply {
+        put("ready", catalog.ready()); put("downloading", downloading); put("progress", progress)
+        put("wifiOnly", prefs.getBoolean("wifiOnly", true))
+        if (catalog.ready()) {
+            put("cards", catalog.count()); put("size", "${catalog.file.length() / 1_048_576} MB")
+            put("updated", SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(catalog.file.lastModified())))
+        }
+    }.toString()
+    @JavascriptInterface fun setWifiOnly(v: Boolean) { prefs.edit().putBoolean("wifiOnly", v).apply() }
+    private fun wifiOrAllowed(): Boolean {
+        if (!prefs.getBoolean("wifiOnly", true)) return true
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+    @JavascriptInterface fun catalogDownload() {
+        if (downloading) return
+        downloading = true
+        app.lifecycleScope.launch(Dispatchers.IO) {
+            val msg = try {
+                catalog.download { p -> progress = p; app.send("catalog", JSONObject().put("progress", p).toString()) }
+            } catch (e: Exception) { "Download failed: ${e.message}" }
+            prefs.edit().putLong("catalogChecked", System.currentTimeMillis()).apply()
+            downloading = false; progress = ""
+            app.send("catalog", JSONObject().put("message", msg).toString())
+        }
+    }
+    @JavascriptInterface fun sql(query: String, argsJson: String): String = try {
+        val args = JSONArray(argsJson).let { a -> Array(a.length()) { i -> a.get(i).toString() } }
+        catalog.query(query, args).toString()
+    } catch (e: Exception) { "[]" }
+
+    // ---------------------------------------------------------------------------------------------- rules
+    private val rulesFile get() = File(app.filesDir, "rules.txt")
+    @JavascriptInterface fun rulesStatus(): String = JSONObject().apply {
+        put("ready", rulesFile.exists()); put("date", prefs.getString("rulesDate", ""))
+    }.toString()
+    @JavascriptInterface fun rulesText(): String = if (rulesFile.exists()) rulesFile.readText(Charsets.UTF_8).removePrefix("﻿") else ""
+    @JavascriptInterface fun rulesDownload() {
+        app.lifecycleScope.launch(Dispatchers.IO) {
+            val msg = try {
+                // the rules page links the current TXT ("MagicCompRules 20260619.txt"): find it, download it
+                val page = fetch("https://magic.wizards.com/en/rules").toString(Charsets.UTF_8)
+                val link = Regex("""https://media\.wizards\.com/[^"' ]+?\.txt""").find(page)?.value?.replace(" ", "%20")
+                    ?: throw Exception("couldn't find the rules file on magic.wizards.com/rules")
+                val bytes = fetch(link)
+                var text = try { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString() } catch (_: Exception) { String(bytes, Charsets.ISO_8859_1) }
+                text = text.replace("\r\n", "\n").replace('\r', '\n')
+                File(app.filesDir, "rules.tmp").apply { writeText(text, Charsets.UTF_8); renameTo(rulesFile) }
+                val date = Regex("""(\d{8})""").find(link)?.value?.let { "${it.substring(4, 6)}/${it.substring(6)}/${it.substring(0, 4)}" } ?: ""
+                prefs.edit().putString("rulesDate", date).apply()
+                "Rules downloaded (effective $date)."
+            } catch (e: Exception) { "Rules download failed: ${e.message}" }
+            app.send("rules", JSONObject().put("message", msg).toString())
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------- AI (Gemini Nano)
+    @JavascriptInterface fun aiStatus(): String = ai.status
+    @JavascriptInterface fun ask(prompt: String) {
+        app.lifecycleScope.launch(Dispatchers.IO) {
+            val out = JSONObject()
+            try { out.put("text", ai.ask(prompt)) } catch (e: Exception) { out.put("error", "The on-phone AI couldn't answer: ${e.message}") }
+            app.send("ask", out.toString())
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------- scanner, files, PC link
+    @JavascriptInterface fun scanStart(mode: String) {
+        app.runOnUiThread { app.scanLauncher.launch(Intent(app, ScanActivity::class.java)) }
+    }
+    @JavascriptInterface fun saveFile(name: String, text: String) {
+        val dir = File(app.cacheDir, "exports").apply { mkdirs() }
+        val f = File(dir, name.replace(Regex("""[\\/:*?"<>|]"""), "_")).apply { writeText(text) }
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", f)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = if (name.endsWith(".csv")) "text/csv" else "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        app.runOnUiThread { app.startActivity(Intent.createChooser(send, name)) }
+    }
+    @JavascriptInterface fun openPcLink() { app.runOnUiThread { app.startActivity(Intent(app, MainActivity::class.java)) } }
+
+    companion object {
+        fun fetch(url: String): ByteArray {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.setRequestProperty("User-Agent", "SchmidtTCG/1.0 (Android)")
+            c.connectTimeout = 15000; c.readTimeout = 60000
+            try {
+                if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode} from ${URL(url).host}")
+                return c.inputStream.use { it.readBytes() }
+            } finally { c.disconnect() }
+        }
+    }
+}
+
+/** The offline card catalog: the sorter's catalog.sqlite from the GitHub release, kept in the app's files. */
+class Catalog private constructor(ctx: Context) {
+    val file = File(ctx.filesDir, "catalog.sqlite")
+    private val tmp = File(ctx.filesDir, "catalog.download")
+    @Volatile private var db: SQLiteDatabase? = null
+
+    fun ready() = file.exists() && file.length() > 1_000_000
+    @Synchronized fun open(): SQLiteDatabase? {
+        if (db == null && ready()) db = try { SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY) } catch (_: Exception) { null }
+        return db
+    }
+    fun count(): Int = try { open()?.rawQuery("SELECT COUNT(*) FROM cards", null)?.use { it.moveToFirst(); it.getInt(0) } ?: 0 } catch (_: Exception) { 0 }
+
+    fun query(sql: String, args: Array<String>): JSONArray {
+        val out = JSONArray()
+        val d = open() ?: return out
+        d.rawQuery(sql, args).use { c ->
+            val n = c.columnCount
+            while (c.moveToNext()) {
+                val o = JSONObject()
+                for (i in 0 until n) {
+                    when (c.getType(i)) {
+                        android.database.Cursor.FIELD_TYPE_NULL -> o.put(c.getColumnName(i), JSONObject.NULL)
+                        android.database.Cursor.FIELD_TYPE_INTEGER -> o.put(c.getColumnName(i), c.getLong(i))
+                        android.database.Cursor.FIELD_TYPE_FLOAT -> o.put(c.getColumnName(i), c.getDouble(i))
+                        else -> o.put(c.getColumnName(i), c.getString(i))
+                    }
+                }
+                out.put(o)
+            }
+        }
+        return out
+    }
+
+    /** Downloads the newest catalog next to the old one, then swaps it in (the old one keeps working meanwhile). */
+    fun download(onProgress: (String) -> Unit): String {
+        val url = "https://github.com/MrWeasel42/mtg-card-scanner/releases/download/catalog-latest/catalog.sqlite"
+        var conn = URL(url).openConnection() as HttpURLConnection
+        conn.instanceFollowRedirects = true
+        conn.setRequestProperty("User-Agent", "SchmidtTCG/1.0 (Android)")
+        conn.connectTimeout = 20000; conn.readTimeout = 60000
+        var hops = 0
+        while (conn.responseCode in 300..399 && hops++ < 5) {           // GitHub release downloads redirect to another host
+            val next = conn.getHeaderField("Location"); conn.disconnect()
+            conn = URL(next).openConnection() as HttpURLConnection
+            conn.connectTimeout = 20000; conn.readTimeout = 60000
+        }
+        if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
+        val total = conn.contentLengthLong
+        conn.inputStream.use { input ->
+            tmp.outputStream().use { out ->
+                val buf = ByteArray(1 shl 16); var got = 0L; var last = 0L; var n: Int
+                while (input.read(buf).also { n = it } > 0) {
+                    out.write(buf, 0, n); got += n
+                    if (got - last > 2_000_000) { last = got; onProgress(if (total > 0) "${got * 100 / total}%" else "${got / 1_048_576} MB") }
+                }
+            }
+        }
+        conn.disconnect()
+        // check it opens before swapping it in
+        SQLiteDatabase.openDatabase(tmp.path, null, SQLiteDatabase.OPEN_READONLY).use { it.rawQuery("SELECT COUNT(*) FROM cards", null).use { c -> c.moveToFirst() } }
+        synchronized(this) { db?.close(); db = null; tmp.renameTo(file) }
+        CardMatcher.reset()
+        return "Card data updated: ${count()} printings."
+    }
+
+    companion object {
+        @Volatile private var inst: Catalog? = null
+        fun get(ctx: Context) = inst ?: synchronized(this) { inst ?: Catalog(ctx.applicationContext).also { inst = it } }
+    }
+}

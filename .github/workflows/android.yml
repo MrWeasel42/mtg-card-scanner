@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "android/**"
+      - "app/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -41,19 +42,19 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/release/app-release.apk dist/MTGScanner.apk
+          cp android/app/build/outputs/apk/release/app-release.apk dist/SchmidtTCG.apk
+          cp dist/SchmidtTCG.apk dist/MTGScanner.apk
           ls -la dist
 
       - uses: actions/upload-artifact@v4
         with:
           name: MTGScanner-${{ env.VERSION_NAME }}
-          path: dist/MTGScanner.apk
+          path: dist/SchmidtTCG.apk
 
       - name: Publish to the phone-app prerelease
         run: |
           if ! gh release view phone-app >/dev/null 2>&1; then
-            gh release create phone-app --prerelease --latest=false --title "Phone scanner app (Android)" \
-              --notes "Sideload APK for the MTG Card Scanner phone link. On the phone: download MTGScanner.apk, open it, allow installing from your browser. Needs the PC app 0.3.1+ with Settings → Phone link turned on."
+            gh release create phone-app --prerelease --latest=false --title "Schmidt TCG phone app (Android)" --notes "Phone app"
           fi
-          gh release upload phone-app dist/MTGScanner.apk --clobber
-          gh release edit phone-app --notes "Sideload APK for the MTG Card Scanner phone link (build ${VERSION_NAME}). On the phone: download MTGScanner.apk, open it, allow installing from your browser. Needs the PC app 0.3.1+ with Settings → Phone link turned on."
+          gh release upload phone-app dist/SchmidtTCG.apk dist/MTGScanner.apk --clobber
+          gh release edit phone-app --title "Schmidt TCG phone app (Android)" --notes "Schmidt TCG for Android (build ${VERSION_NAME}): collection, decks, binders, wishlist, card search, phone scanner, life counter, rules, trades; syncs with the web app and the card sorter. Download SchmidtTCG.apk on the phone, open it, allow installing from your browser. (MTGScanner.apk is the same app under its old name.)"

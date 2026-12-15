@@ -52,4 +52,15 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("com.google.mlkit:text-recognition:16.0.1")       // on-phone OCR for the card scanner (offline)
+    implementation("com.google.mlkit:genai-prompt:1.0.0")            // Gemini Nano (AICore) for rules answers
 }
+
+// The app's screens are the shared web app in /app (the same code as the web site), bundled into the APK.
+val copyWebApp by tasks.registering(Copy::class) {
+    from(rootProject.file("../app"))
+    into(layout.buildDirectory.dir("webapp/app"))
+}
+android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("webapp"))
+tasks.named("preBuild") { dependsOn(copyWebApp) }
