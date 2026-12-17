@@ -17,7 +17,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const money = v => v == null || isNaN(v) ? "—" : "$" + Number(v).toFixed(2);
 const uuid = () => crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 const nowIso = () => new Date().toISOString();
-function toast(t, ms = 2600) { const el = $("#toast"); el.textContent = t; el.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => el.hidden = true, ms); }
+/** Little popup message: stays at least 5 seconds, then fades out. */
+function toast(t, ms = 5000) { const el = $("#toast"); el.textContent = t; el.hidden = false; el.classList.remove("out"); clearTimeout(toast.t); clearTimeout(toast.f);
+  toast.t = setTimeout(() => { el.classList.add("out"); toast.f = setTimeout(() => { el.hidden = true; el.classList.remove("out"); }, 600); }, Math.max(5000, ms)); }
 
 // ------------------------------------------------------------------------------------------------ local store
 const Store = {
