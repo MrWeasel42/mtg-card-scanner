@@ -11,7 +11,7 @@ const TYPE_PLURAL = { Creature: "Creatures", Planeswalker: "Planeswalkers", Batt
 const TYPE_COLOR = { Creature: "#ff6b63", Artifact: "#d0d0d0", Land: "#4a4a4c", Instant: "#6b8cff", Sorcery: "#7bd14f", Enchantment: "#ffd75e", Planeswalker: "#b07cff", Battle: "#ff9f43", Other: "#888" };
 const typeOf = tl => { const front = (tl || "").split(" // ")[0]; return TYPE_ORDER.find(t => front.includes(t)) || "Other"; };
 const deckCards = id => Store.rows("deck_cards").filter(c => c.deck_id === id);
-function ownedCount(name) { return Store.rows("items").filter(i => i.name === name && Store.get("folders", i.folder_id)?.kind !== "wishlist").reduce((t, i) => t + i.qty, 0); }
+function ownedCount(name) { return Store.byName(name).filter(i => Store.get("folders", i.folder_id)?.kind !== "wishlist").reduce((t, i) => t + i.qty, 0); }
 const fmtLabel = f => f ? f[0].toUpperCase() + f.slice(1) : "";
 const deckTarget = d => ["commander", "oathbreaker"].includes(d.format) ? 100 : d.format === "brawl" ? 60 : 60;
 
@@ -105,14 +105,20 @@ V.deck.title = id => { const d = Store.get("decks", id); if (!d) return ""; cons
   return `${esc(d.name)}<span class="sub" style="display:flex;justify-content:center;align-items:center;gap:6px">${fmtLabel(d.format)} ${i.n}${i.n !== deckTarget(d) ? ` / ${deckTarget(d)}` : ""} cards ${colorPips(i.colors)}</span>`; };
 V.deck.actions = id => `<button class="ib" onclick="deckMenu('${id}')">${icon("more")}</button>`;
 V.deck.after = () => {
-  const i = $("#dq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { DV.q = i.value; deckSearch(); }, 260); }; }
+  const i = $("#dq"); if (i) { let t; i.oninput = () => { const x = $("#dqx"); if (x) x.hidden = !i.value; clearTimeout(t); t = setTimeout(() => { DV.q = i.value; deckSearch(); }, 260); }; }
 };
 async function deckSearch() {
-  const q = DV.q.trim(); if (!q) { DV.res = null; return redraw(); }
+  const q = DV.q.trim(); if (!q) { DV.res = null; return deckRefresh(); }
   if (DV.fromColl) { const seen = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && it.name.toLowerCase().includes(q.toLowerCase()) && !seen.has(it.name)) seen.set(it.name, it.card_id);
     const m = await Cards.getMany([...seen.values()]); DV.res = [...m.values()]; }
   else DV.res = await Cards.search(q, { unique: true, limit: 60 }).catch(() => []);
-  if (route.v === "deck") redraw();
+  if (route.v === "deck" && DV.q.trim() === q) deckRefresh();
+}
+/** Swap in just the list under the search box, so typing keeps its text box (rebuilding the page dropped the keyboard). */
+function deckRefresh() {
+  if (route.v !== "deck") return;
+  const tmp = document.createElement("div"); tmp.innerHTML = V.deck(route.arg);
+  const n = tmp.querySelector("#dres"), o = $("#dres"); if (n && o) o.replaceWith(n); else redraw();
 }
 function deckLine(c, cmdRow = false) {
   const cd = DV.cards.get(c.card_id), pr = Cards.price(cd);
@@ -135,24 +141,25 @@ function deckListTab(d, cs) {
   const srt = (a, b) => DV.sort === "mv" ? (a.mana_value ?? 99) - (b.mana_value ?? 99) || a.name.localeCompare(b.name) : DV.sort === "price" ? (Cards.price(DV.cards.get(b.card_id)) || 0) - (Cards.price(DV.cards.get(a.card_id)) || 0) : a.name.localeCompare(b.name);
   const value = xs => xs.reduce((t, c) => t + (Cards.price(DV.cards.get(c.card_id)) || 0) * c.qty, 0);
   const head = (title, xs, plus = "") => `<div class="grp">${GROUP_ICON[title] ? `<i class="ms ms-${GROUP_ICON[title]}"></i>` : `<i class="ms ms-multiple"></i>`}<div class="t">${esc(title)}</div>${plus || `<div class="r">${xs.reduce((t, c) => t + c.qty, 0)} card${xs.reduce((t, c) => t + c.qty, 0) === 1 ? "" : "s"}<br>${moneyK(value(xs))}</div>`}</div>`;
-  const bar = `<div class="sbar" style="margin:10px 0"><div class="searchbar">${icon("search")}<input id="dq" placeholder="Add cards" value="${esc(DV.q)}" autocomplete="off" enterkeyhint="search">${DV.q ? `<button class="ib" onclick="DV.q='';DV.res=null;redraw()">${icon("close")}</button>` : ""}
+  const bar = `<div class="sbar" style="margin:10px 0"><div class="searchbar">${icon("search")}<input id="dq" placeholder="${DV.board === "commander" ? "Search for your commander" : "Add cards"}" value="${esc(DV.q)}" autocomplete="off" enterkeyhint="search"><button class="ib" id="dqx" ${DV.q ? "" : "hidden"} onclick="DV.q='';DV.res=null;$('#dq').value='';this.hidden=true;deckRefresh();$('#dq').focus()">${icon("close")}</button>
       <button class="ib f" onclick="DV.q=DV.q||'';go('search')" title="Full search with filters">${icon("filter")}</button></div>
       <button class="ib sq ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Search my collection">${icon("inbox")}</button><button class="ib sq" onclick="deckBoard()">${icon("caret")}</button></div>`;
   if (DV.q.trim()) {
     const r = DV.res;
-    return bar + `<div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? r.length + " cards" : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()">Collection</button><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
+    return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? r.length + " cards" : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()">Collection</button><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
       ${r ? r.map(c => `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(c.image))}')" onclick="go('card','${c.id}')">${Cards.price(c) != null ? `<span class="badge p">${moneyK(Cards.price(c))}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
-        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc"><button class="ib" onclick="deckAddId('${c.id}')">${icon("add", "l")}</button></div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}`;
+        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc"><button class="ib" onclick="deckAddId('${c.id}')">${icon("add", "l")}</button></div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);
   const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format);
-  return bar + (isCmdFmt || cmd.length ? head("Commander", cmd, `<button class="ib" onclick="DV.board='commander';$('#dq').focus();toast('Search for your commander')">${icon("add")}</button>`) + cmd.map(c => deckLine(c, true)).join("") : "")
+  return bar + `<div id="dres">` + (isCmdFmt || cmd.length ? head("Commander", cmd, `<button class="ib" onclick="deckCmdAdd()">${icon("add")}</button>`) + cmd.map(c => deckLine(c, true)).join("") : "")
     + deckGroups(main).map(([t, xs]) => head(t, xs) + xs.map(c => deckLine(c)).join("")).join("")
     + [["side", "Sideboard"], ["maybe", "Maybeboard"]].map(([k, l]) => { const xs = cs.filter(c => c.board === k).sort(srt); return xs.length ? head(l, xs) + xs.map(c => deckLine(c)).join("") : ""; }).join("")
     + (!cs.length ? `<div class="empty">${icon("decks")}Empty deck. Search above to add cards, or ⋮ → Import to paste a list.</div>` : "")
-    + `<div style="height:100px"></div><div class="fabs"><button class="fab mini" onclick="DV.locked=!DV.locked;redraw()" title="Lock quantities">${icon(DV.locked ? "lock" : "lockopen")}</button><button class="fab mini" onclick="deckGroupSort()">${icon("sort")}</button><button class="fab" onclick="window.scrollTo(0,0);$('#dq').focus()">${icon("search")}</button></div>`;
+    + `<div style="height:100px"></div><div class="fabs"><button class="fab mini" onclick="DV.locked=!DV.locked;redraw()" title="Lock quantities">${icon(DV.locked ? "lock" : "lockopen")}</button><button class="fab mini" onclick="deckGroupSort()">${icon("sort")}</button><button class="fab" onclick="window.scrollTo(0,0);$('#dq').focus()">${icon("search")}</button></div></div>`;
 }
-async function deckAddId(id) { const c = DV.res?.find(x => x.id === id) || await Cards.get(id); if (!c) return; deckAdd(DV.id, c, 1, DV.board); toast(`Added ${c.name}${DV.board !== "main" ? " to " + BOARDS.find(b => b[0] === DV.board)[1] : ""}`); if (DV.board === "commander") DV.board = "main"; redraw(); }
+function deckCmdAdd() { DV.board = "commander"; window.scrollTo(0, 0); const i = $("#dq"); if (i) { i.placeholder = "Search for your commander"; i.focus(); } }
+async function deckAddId(id) { const c = DV.res?.find(x => x.id === id) || await Cards.get(id); if (!c) return; deckAdd(DV.id, c, 1, DV.board); toast(`Added ${c.name}${DV.board !== "main" ? " to " + BOARDS.find(b => b[0] === DV.board)[1] : ""}`); if (DV.board === "commander") { DV.board = "main"; const i = $("#dq"); if (i) i.placeholder = "Add cards"; } deckRefresh(); }
 async function deckAddName(name) { const c = await Cards.named(name); if (!c) return toast("Card not found."); deckAdd(DV.id, c, 1, DV.board); redraw(); }
 async function deckBoard() { const v = await pick("Add cards to", BOARDS, DV.board); if (v) { DV.board = v; redraw(); } }
 async function deckGroupSort() {
@@ -330,7 +337,7 @@ function deckBox(d) {
 /** Where your copies of a card are: [{fid, label, qty, deck}] (deck = the deck whose box holds them). */
 function whereIs(name) {
   const m = new Map();
-  for (const i of Store.rows("items")) { if (i.name !== name || isWish(i)) continue; const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : "";
+  for (const i of Store.byName(name)) { if (isWish(i)) continue; const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : "";
     const e = m.get(k) || m.set(k, { fid: k, qty: 0, deck: boxDeck(k), label: k ? folderName(k) : "Not in a binder" }).get(k); e.qty += i.qty; }
   return [...m.values()].sort((a, b) => (!!a.deck - !!b.deck) || b.qty - a.qty);
 }
@@ -349,7 +356,7 @@ function moveQty(item, qty, to) {
 }
 function takeCopies(name, qty, to, fromFilter) {
   let left = qty;
-  const its = Store.rows("items").filter(i => i.name === name && !isWish(i) && fromFilter(i)).sort((a, b) => (a.price || 0) - (b.price || 0));
+  const its = Store.byName(name).filter(i => !isWish(i) && fromFilter(i)).sort((a, b) => (a.price || 0) - (b.price || 0));
   for (const i of its) { if (left <= 0) break; const n = Math.min(left, i.qty); moveQty(i, n, to); left -= n; }
   return qty - left;
 }

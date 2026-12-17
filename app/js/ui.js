@@ -75,7 +75,9 @@ function draw() {
   drawShell(html, route.v);
   V[route.v]?.after?.(route.arg);
 }
-function redraw() { const y = window.scrollY, f = document.activeElement?.id; draw(); window.scrollTo(0, y); if (f && $("#" + f)) { const e = $("#" + f); e.focus(); try { e.setSelectionRange(e.value.length, e.value.length); } catch { /* not text */ } } }
+function redraw() { const a = document.activeElement, y = window.scrollY, f = a?.id, txt = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox" ? a.value : null;
+  draw(); window.scrollTo(0, y);
+  if (f && $("#" + f)) { const e = $("#" + f); if (txt != null && e.value !== txt) e.value = txt; e.focus(); try { e.setSelectionRange(e.value.length, e.value.length); } catch { /* not text */ } } }
 const NAV = () => PHONE
   ? [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["scan", "camera", "Scan"]]
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];

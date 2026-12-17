@@ -30,7 +30,7 @@ const Store = {
     });
     for (const t of CONFIG.tables) {
       const rows = await this._all(t);
-      for (const row of rows) this.data[t].set(row.id, row);
+      for (const row of rows) this.data[t].set(row.id, row); this.ver++;
     }
     for (const [k, v] of await this._entries("meta")) this.meta[k] = v;
   },
@@ -50,13 +50,20 @@ const Store = {
   cacheSet(k, v) { this._put("cache", k, v); },
 
   rows(t) { return [...this.data[t].values()].filter(r => !r.deleted); },
+  ver: 0,                                                              // bumps on every change; caches below key off it
+  /** Collection lines grouped by card name (no wishlist filtering), rebuilt only after something changes. Big collections
+      (10k+ lines) made per-card lookups like "where is this card" freeze the deck screen. */
+  byName(name) {
+    if (this._bnVer !== this.ver) { const m = new Map(); for (const r of this.data.items.values()) if (!r.deleted) (m.get(r.name) || m.set(r.name, []).get(r.name)).push(r); this._bn = m; this._bnVer = this.ver; }
+    return this._bn.get(name) || [];
+  },
   get(t, id) { const r = this.data[t].get(id); return r && !r.deleted ? r : null; },
   /** Create or change a row: it's saved on the device now and synced when there's signal. */
   save(t, row) {
     const old = this.data[t].get(row.id) || {};
     const r = { ...old, ...row, id: row.id || old.id || uuid(), updated_at: nowIso(), _dirty: true };
     if (!r.user_id && Sync.user) r.user_id = Sync.user.id;
-    this.data[t].set(r.id, r); this._put(t, r.id, r);
+    this.data[t].set(r.id, r); this._put(t, r.id, r); this.ver++;
     Sync.soon();
     return r;
   },
@@ -65,10 +72,10 @@ const Store = {
   merge(t, row) {
     const mine = this.data[t].get(row.id);
     if (mine && mine._dirty && mine.updated_at > row.updated_at) return;
-    this.data[t].set(row.id, row); this._put(t, row.id, row);
+    this.data[t].set(row.id, row); this._put(t, row.id, row); this.ver++;
   },
   async clearAll() {
-    for (const t of CONFIG.tables) { this.data[t].clear(); await new Promise(ok => { const r = this._tx(t, "readwrite").clear(); r.onsuccess = ok; r.onerror = ok; }); }
+    this.ver++; for (const t of CONFIG.tables) { this.data[t].clear(); await new Promise(ok => { const r = this._tx(t, "readwrite").clear(); r.onsuccess = ok; r.onerror = ok; }); }
     this.meta = {}; await new Promise(ok => { const r = this._tx("meta", "readwrite").clear(); r.onsuccess = ok; r.onerror = ok; });
   },
 };
