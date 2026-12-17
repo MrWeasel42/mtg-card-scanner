@@ -101,7 +101,7 @@ function peekPanel() {
   const p = $(".peek .pk-panel"); if (!p) return;
   const id = PK.order[PK.i], c = Store.get("deck_cards", id); if (!c) return;
   const cd = DV.cards?.get(c.card_id), pr = Cards.price(cd), own = ownedCount(c.name), probs = DV.probs?.cards.get(id) || [];
-  const boards = [["commander", `<i class="ms ms-commander"></i>`], ["main", "Mainboard"], ["side", "SB"], ["maybe", "Maybe"]];
+  const boards = [["commander", `<i class="ms ms-commander"></i>`], ["main", "Mainboard"], ["side", "SB"], ["maybe", "Considering"]];
   p.innerHTML = `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${c.qty > 1 ? `${c.qty}× ` : ""}${esc(c.name)}${gcCategory(c.name) ? ` <span class="tag gold" style="margin:0">GC</span>` : ""}</div>
       <div class="pk-s">${cd ? setIcon(cd.setCode) + " " + esc(cd.setName || cd.setCode) + ` <span class="muted">#${esc(cd.number || "")}</span>` : ""}</div>
       <div class="pk-s"><b style="color:var(--blue)">MARKET</b> ${pr != null ? money(pr) : "–"}<span style="margin-left:22px">${own} ${icon("inbox", "s")}</span>${!isBasic(c) ? `<span class="muted" style="margin-left:10px;font-size:15px">${esc(peekWhere(c))}</span>` : ""}</div></div>
@@ -128,3 +128,45 @@ async function peekAct(a, v) {
 }
 /** Re-check problems and refresh the list behind the popup. */
 function afterDeckChange() { const d = Store.get("decks", DV.id); if (d) DV.probs = deckProblems(d, deckCards(d.id)); if (route.v === "deck") deckRefresh(); }
+
+// ------------------------------------------------------------------------------------------------ deck search with filters
+// The filter button on a deck opens the full card search (all the filters) in "add to this deck" mode: results get a +,
+// show how many you own, and the back arrow returns to the deck. It keeps its own filters and results.
+const DSR = { q: "", tab: "cards", res: null, busy: false, view: "list", showRes: false, seq: 0, setq: "", open: {} };
+let MAIN_SR = null, MAIN_FS = null;
+const ownChip = name => { const n = ownedCount(name); return `<span class="ownchip ${n ? "ok" : ""}" style="${n ? "" : "color:var(--muted)"}">${icon("inbox", "s")} ${n}</span>`; };
+function deckFilterOpen(id) {
+  if (!DV.fs) DV.fs = FS_DEFAULT();
+  if (DV.board === "commander" && !DV.fs.added.some(f => f.q === "is:commander")) DV.fs.added.push({ sec: "misc", label: "Can be your commander", q: "is:commander" });
+  if (DV.board !== "commander") DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");
+  DSR.q = DV.q || ""; DSR.res = null; DSR.showRes = !!DSR.q.trim();
+  go("dsearch", id); if (DSR.showRes) runSearch();
+}
+V.dsearch = id => {
+  const d = Store.get("decks", id); if (!d) return `<div class="empty">Deck deleted.</div>`;
+  if (SR !== DSR) { MAIN_SR = SR; SR = DSR; } if (!DV.fs) DV.fs = FS_DEFAULT(); if (FS !== DV.fs) { MAIN_FS = FS; FS = DV.fs; }
+  const res = SR.showRes || SR.q.trim();
+  const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${DV.board === "commander" ? "Search for your commander" : "Search cards to add"}" value="${esc(SR.q)}" autocomplete="off" enterkeyhint="search">
+      ${SR.q ? `<button class="ib" onclick="SR.q='';SR.res=null;SR.showRes=false;redraw()">${icon("close")}</button>` : ""}</div>
+      ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;redraw()" title="Filters">${icon("filter")}</button>` : ""}</div>
+    <div class="row center" style="margin:6px 0 4px;gap:10px"><span class="muted grow">${res && SR.res ? SR.res.length + " cards" : res ? "" : "Set filters, then tap search"}</span><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div></div>`;
+  return bar + (res ? deckResults(d) : filterPage()) + `<div class="fabs"><button class="fab" onclick="SR.showRes=true;runSearch()">${icon("search")}</button></div>`;
+};
+V.dsearch.title = id => `Add to ${esc(Store.get("decks", id)?.name || "deck")}`;
+V.dsearch.after = () => V.search.after();
+function deckResults(d) {
+  const r = SR.res; if (!r) return `<div class="empty"><span class="spinner"></span></div>`;
+  if (!r.length) return `<div class="empty">${icon("search")}No cards found.</div>`;
+  const inDeck = new Map(); for (const c of deckCards(d.id)) inDeck.set(c.name, (inDeck.get(c.name) || 0) + c.qty);
+  return r.map(c => { const pr = Cards.price(c), n = inDeck.get(c.name);
+    return `<div class="dline" onclick="go('card','${c.id}')"><div class="art" style="background-image:url('${esc(artCrop(c.image))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
+      <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${n ? `<div class="muted small" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
+      <div class="qc"><button class="ib" onclick="event.stopPropagation();dsAdd('${c.id}')">${icon("add", "l")}</button>${ownChip(c.name)}</div></div>`; }).join("");
+}
+async function dsAdd(cardId) {
+  const id = route.arg, c = SR.res?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
+  const was = DV.board; deckAdd(id, c, 1, was);
+  toast(`Added ${c.name}${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`);
+  if (was === "commander") { DV.board = "main"; DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander"); return back(); }
+  redraw();
+}

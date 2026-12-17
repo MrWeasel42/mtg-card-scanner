@@ -9,7 +9,7 @@ const FS_DEFAULT = () => ({ lang: "en", sort: "name", dir: "asc", unique: true, 
   colors: [], ncol: [0, 5], type: "", artist: "", adv: "", advOpen: false, added: [], op: { price: "=", stat: "=" }, stat: "mv", rarity: "mythic", finish: "foil", layout: "normal", misc: "reserved", setop: "=" });
 let FS = FS_DEFAULT(), SEARCH_FS = FS;
 /** The filter page edits FS: the card search's filters, or the collection's while you're on "Filter collection". */
-function setFS(x) { FS = x; if (route.v === "cfilter") IB.fs = x; else SEARCH_FS = x; }
+function setFS(x) { FS = x; if (route.v === "cfilter") IB.fs = x; else if (route.v === "dsearch") DV.fs = x; else SEARCH_FS = x; }
 const LANGS = [["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["ko", "Korean"], ["ru", "Russian"], ["zhs", "Chinese (Simplified)"], ["zht", "Chinese (Traditional)"], ["any", "Any language"]];
 const SORTS_S = [["name", "Name"], ["usd", "Price"], ["cmc", "Mana value"], ["released", "Release date"], ["rarity", "Rarity"], ["set", "Set number"]];
 const FMTS_MAIN = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "oathbreaker", "brawl", "timeless", "historic", "pauper"];
@@ -42,7 +42,7 @@ function addFilter(sec, label, q) { FS.added = FS.added.filter(f => f.q !== q); 
 const addedChips = sec => { const xs = FS.added.map((f, i) => [f, i]).filter(([f]) => f.sec === sec); return xs.length ? `<div class="added">${xs.map(([f, i]) => `<button class="chip on" onclick="FS.added.splice(${i},1);redraw()">${esc(f.label)} <span class="x">✕</span></button>`).join("")}</div>` : ""; };
 
 V.search = () => {
-  if (FS !== SEARCH_FS) FS = SEARCH_FS;
+  if (FS !== SEARCH_FS) FS = SEARCH_FS; if (typeof DSR !== "undefined" && SR === DSR && MAIN_SR) SR = MAIN_SR;
   const sets = SR.tab === "sets", val = sets ? SR.setq : SR.q, res = !sets && (SR.showRes || SR.q.trim());
   const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${sets ? "Search sets" : "Search cards"}" value="${esc(val)}" autocomplete="off" enterkeyhint="search">
         ${val ? `<button class="ib" onclick="${sets ? "SR.setq=''" : "SR.q='';SR.res=null;SR.showRes=false"};redraw()">${icon("close")}</button>` : ""}</div>

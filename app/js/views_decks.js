@@ -5,7 +5,7 @@
 "use strict";
 
 const FORMATS = ["commander", "standard", "pioneer", "modern", "legacy", "vintage", "pauper", "brawl", "oathbreaker", "cube", "casual"];
-const BOARDS = [["commander", "Commander"], ["main", "Mainboard"], ["side", "Sideboard"], ["maybe", "Maybeboard"]];
+const BOARDS = [["commander", "Commander"], ["main", "Mainboard"], ["side", "Sideboard"], ["maybe", "Considering"]];
 const TYPE_ORDER = ["Creature", "Planeswalker", "Battle", "Instant", "Sorcery", "Artifact", "Enchantment", "Land"];
 const TYPE_PLURAL = { Creature: "Creatures", Planeswalker: "Planeswalkers", Battle: "Battles", Instant: "Instants", Sorcery: "Sorceries", Artifact: "Artifacts", Enchantment: "Enchantments", Land: "Lands", Other: "Other" };
 const TYPE_COLOR = { Creature: "#ff6b63", Artifact: "#d0d0d0", Land: "#4a4a4c", Instant: "#6b8cff", Sorcery: "#7bd14f", Enchantment: "#ffd75e", Planeswalker: "#b07cff", Battle: "#ff9f43", Other: "#888" };
@@ -137,22 +137,22 @@ function deckGroups(list) {
   const order = DV.group === "type" ? TYPE_ORDER.map(t => TYPE_PLURAL[t]).concat("Other") : null;
   return [...g.entries()].sort((a, b) => order ? order.indexOf(a[0]) - order.indexOf(b[0]) : a[0].localeCompare(b[0], undefined, { numeric: true }));
 }
-const GROUP_ICON = { Creatures: "creature", Planeswalkers: "planeswalker", Battles: "battle", Instants: "instant", Sorceries: "sorcery", Artifacts: "artifact", Enchantments: "enchantment", Lands: "land", Commander: "commander", Sideboard: "multiple", Maybeboard: "multiple" };
+const GROUP_ICON = { Creatures: "creature", Planeswalkers: "planeswalker", Battles: "battle", Instants: "instant", Sorceries: "sorcery", Artifacts: "artifact", Enchantments: "enchantment", Lands: "land", Commander: "commander", Sideboard: "multiple", Considering: "multiple" };
 function deckListTab(d, cs) {
   const srt = (a, b) => DV.sort === "mv" ? (a.mana_value ?? 99) - (b.mana_value ?? 99) || a.name.localeCompare(b.name) : DV.sort === "price" ? (Cards.price(DV.cards.get(b.card_id)) || 0) - (Cards.price(DV.cards.get(a.card_id)) || 0) : a.name.localeCompare(b.name);
   const value = xs => xs.reduce((t, c) => t + (Cards.price(DV.cards.get(c.card_id)) || 0) * c.qty, 0);
   const head = (title, xs, plus = "") => `<div class="grp">${GROUP_ICON[title] ? `<i class="ms ms-${GROUP_ICON[title]}"></i>` : `<i class="ms ms-multiple"></i>`}<div class="t">${esc(title)}</div>${plus || `<div class="r">${xs.reduce((t, c) => t + c.qty, 0)} card${xs.reduce((t, c) => t + c.qty, 0) === 1 ? "" : "s"}<br>${moneyK(value(xs))}</div>`}</div>`;
   const bar = `<div class="sbar" style="margin:10px 0"><div class="searchbar">${icon("search")}<input id="dq" placeholder="${DV.board === "commander" ? "Search for your commander" : "Add cards"}" value="${esc(DV.q)}" autocomplete="off" enterkeyhint="search"><button class="ib" id="dqx" ${DV.q ? "" : "hidden"} onclick="DV.q='';DV.res=null;$('#dq').value='';this.hidden=true;deckRefresh();$('#dq').focus()">${icon("close")}</button>
-      <button class="ib f" onclick="DV.q=DV.q||'';go('search')" title="Full search with filters">${icon("filter")}</button></div>
+      <button class="ib f" onclick="deckFilterOpen('${d.id}')" title="Search with filters">${icon("filter")}</button></div>
       <button class="ib sq ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Search my collection">${icon("inbox")}</button><button class="ib sq" onclick="deckBoard()">${icon("caret")}</button></div>`;
   if (DV.q.trim()) {
     const r = DV.res;
     return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? r.length + " cards" : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()">Collection</button><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
       ${r ? r.map(c => `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(c.image))}')" onclick="go('card','${c.id}')">${Cards.price(c) != null ? `<span class="badge p">${moneyK(Cards.price(c))}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
-        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc"><button class="ib" onclick="deckAddId('${c.id}')">${icon("add", "l")}</button></div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
+        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc"><button class="ib" onclick="deckAddId('${c.id}')">${icon("add", "l")}</button>${ownChip(c.name)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);
-  const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format), groups = deckGroups(main), extra = [["side", "Sideboard"], ["maybe", "Maybeboard"]].map(([k, l]) => [l, cs.filter(c => c.board === k).sort(srt)]);
+  const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format), groups = deckGroups(main), extra = [["side", "Sideboard"], ["maybe", "Considering"]].map(([k, l]) => [l, cs.filter(c => c.board === k).sort(srt)]);
   DV.order = [...cmd, ...groups.flatMap(([, xs]) => xs), ...extra.flatMap(([, xs]) => xs)].map(c => c.id);
   return bar + `<div id="dres">` + (isCmdFmt || cmd.length ? head("Commander", cmd, `<button class="ib" onclick="deckCmdAdd()">${icon("add")}</button>`) + cmd.map(c => deckLine(c, true)).join("") : "")
     + groups.map(([t, xs]) => head(t, xs) + xs.map(c => deckLine(c)).join("")).join("")
@@ -189,7 +189,7 @@ async function deckLineMenu(id) {
 function deckText(d, arena) {
   const cs = deckCards(d.id);
   return BOARDS.map(([k, l]) => { const xs = cs.filter(c => c.board === k); if (!xs.length) return "";
-    return (arena ? (k === "commander" ? "Commander\n" : k === "main" ? "Deck\n" : k === "side" ? "\nSideboard\n" : "") : (k === "main" ? "" : `\n${l}\n`)) + xs.map(c => { const cd = DV.cards?.get(c.card_id); return `${c.qty} ${c.name}${cd && !arena ? ` (${cd.setCode}) ${cd.number}` : ""}`; }).join("\n"); }).filter(Boolean).join("\n").trim();
+    return (arena ? (k === "commander" ? "Commander\n" : k === "main" ? "Deck\n" : k === "side" ? "\nSideboard\n" : "") : (k === "main" ? "" : `\n${k === "maybe" ? "Maybeboard" : l}\n`)) + xs.map(c => { const cd = DV.cards?.get(c.card_id); return `${c.qty} ${c.name}${cd && !arena ? ` (${cd.setCode}) ${cd.number}` : ""}`; }).join("\n"); }).filter(Boolean).join("\n").trim();
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
@@ -285,7 +285,7 @@ async function deckNotes(id) { const d = Store.get("decks", id); const t = await
 async function importDeckList(deckId, text) {
   let board = "main"; const lines = [];
   for (let raw of text.split(/\r?\n/)) {
-    let s = raw.trim(); if (!s || s.startsWith("//") || s.startsWith("#")) { const h = s.replace(/^\/\/\s*/, "").toLowerCase(); if (h.startsWith("commander")) board = "commander"; else if (h.startsWith("side")) board = "side"; else if (h.startsWith("maybe")) board = "maybe"; continue; }
+    let s = raw.trim(); if (!s || s.startsWith("//") || s.startsWith("#")) { const h = s.replace(/^\/\/\s*/, "").toLowerCase(); if (h.startsWith("commander")) board = "commander"; else if (h.startsWith("side")) board = "side"; else if (h.startsWith("maybe") || h.startsWith("consider")) board = "maybe"; continue; }
     const head = s.replace(/[:()]/g, "").trim().toLowerCase();
     if (["commander", "commanders"].includes(head)) { board = "commander"; continue; }
     if (["deck", "main", "mainboard", "main deck", "companion"].includes(head)) { board = "main"; continue; }
