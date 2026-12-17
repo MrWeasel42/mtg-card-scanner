@@ -136,7 +136,7 @@ const DSR = { q: "", tab: "cards", res: null, busy: false, view: "list", showRes
 let MAIN_SR = null, MAIN_FS = null;
 const ownChip = name => { const n = ownedCount(name); return `<span class="ownchip ${n ? "ok" : ""}" style="${n ? "" : "color:var(--muted)"}">${icon("inbox", "s")} ${n}</span>`; };
 function deckFilterOpen(id) {
-  if (!DV.fs) DV.fs = FS_DEFAULT();
+  if (!DV.fs || DV.fsDeck !== id) { DV.fs = FS_DEFAULT(); DV.fsDeck = id; const f = deckFmt(); if (f) DV.fs.legal = [f]; }
   if (DV.board === "commander" && !DV.fs.added.some(f => f.q === "is:commander")) DV.fs.added.push({ sec: "misc", label: "Can be your commander", q: "is:commander" });
   if (DV.board !== "commander") DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");
   DSR.q = DV.q || ""; DSR.res = null; DSR.showRes = !!DSR.q.trim();

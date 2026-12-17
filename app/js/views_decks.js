@@ -108,11 +108,13 @@ V.deck.actions = id => `<button class="ib" onclick="deckMenu('${id}')">${icon("m
 V.deck.after = () => {
   const i = $("#dq"); if (i) { let t; i.oninput = () => { const x = $("#dqx"); if (x) x.hidden = !i.value; clearTimeout(t); t = setTimeout(() => { DV.q = i.value; deckSearch(); }, 260); }; }
 };
+/** The format deck searches are limited to ("" for casual/cube). */
+const deckFmt = () => { const f = Store.get("decks", DV.id)?.format; return f && !["casual", "cube"].includes(f) ? f : ""; };
 async function deckSearch() {
   const q = DV.q.trim(); if (!q) { DV.res = null; return deckRefresh(); }
   if (DV.fromColl) { const seen = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && it.name.toLowerCase().includes(q.toLowerCase()) && !seen.has(it.name)) seen.set(it.name, it.card_id);
-    const m = await Cards.getMany([...seen.values()]); DV.res = rankByName(q, [...m.values()]); }
-  else DV.res = await cardNameSearch(q, 60);
+    const m = await Cards.getMany([...seen.values()]); DV.res = rankByName(q, [...m.values()]).filter(c => !deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())); }
+  else DV.res = await cardNameSearch(q, 60, deckFmt());
   if (route.v === "deck" && DV.q.trim() === q) deckRefresh();
 }
 /** Swap in just the list under the search box, so typing keeps its text box (rebuilding the page dropped the keyboard). */
@@ -147,7 +149,7 @@ function deckListTab(d, cs) {
       <button class="ib sq ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Search my collection">${icon("inbox")}</button><button class="ib sq" onclick="deckBoard()">${icon("caret")}</button></div>`;
   if (DV.q.trim()) {
     const r = DV.res;
-    return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? r.length + " cards" : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()">Collection</button><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
+    return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()">Collection</button><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
       ${r ? r.map(c => `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(c.image))}')" onclick="go('card','${c.id}')">${Cards.price(c) != null ? `<span class="badge p">${moneyK(Cards.price(c))}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
         <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc"><button class="ib" onclick="deckAddId('${c.id}')">${icon("add", "l")}</button>${ownChip(c.name)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
