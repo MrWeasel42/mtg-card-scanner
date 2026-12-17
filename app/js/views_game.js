@@ -20,7 +20,9 @@ window.onNative = (ev, data) => {
   }
 };
 SC.opt = (() => { try { return { preferFoil: false, showValue: true, ignoreLow: false, showOwned: true, ...JSON.parse(localStorage.getItem("scanOpt") || "{}") }; } catch { return { preferFoil: false, showValue: true, ignoreLow: false, showOwned: true }; } })();
-SC.lang = "en"; SC.target = null;
+SC.target = null; SC.lang = "en";
+try { Object.assign(SC, JSON.parse(localStorage.getItem("scanDefs") || "{}")); } catch { /* none */ }
+const scanSaveDefs = () => { try { localStorage.setItem("scanDefs", JSON.stringify({ finish: SC.finish, condition: SC.condition, lang: SC.lang })); } catch { /* full */ } };
 const scanSaveOpt = () => { try { localStorage.setItem("scanOpt", JSON.stringify(SC.opt)); } catch { /* full */ } };
 /** Cards the camera read. They go to the scan list, or straight into one side of a trade when scanning from the trade. */
 async function scanResults(cards) {
@@ -46,9 +48,9 @@ V.scan = arg => {
   return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
       <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()">${icon("settings")}</button></div>
       ${PHONE ? `<button class="go" onclick="startScan()">${icon("camera")}Scan</button>` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
-      <div class="defs"><button onclick="scanDef('finish')">${FINISHES.find(f => f[0] === SC.finish)[1]}</button><button onclick="scanDef('cond')">${COND_SHORT[SC.condition]}</button><button onclick="scanDef('lang')">${SC.lang.toUpperCase()}</button></div></div>
+</div>
     <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()">${icon("add")}</button></div>
-      ${!n ? `<div class="bigc"><svg viewBox="0 0 24 24" width="74" height="74"><path fill="#ccc" d="M12 2 3 7v10l9 5 9-5V7z" opacity=".25"/><path fill="#f5c542" d="M12 2l4.5 2.5-4.5 2.5-4.5-2.5z"/><path fill="#4f7df7" d="M21 7v5l-4.5-2.5V4.5z"/><path fill="#e8473f" d="M12 22l-4.5-2.5 4.5-2.5 4.5 2.5z"/><path fill="#55c24a" d="M3 7v5l4.5-2.5V4.5z"/></svg><b>0 cards scanned</b></div>`
+      ${!n ? `<div class="bigc"><img src="img/logo-card.png" alt="" style="height:96px;width:auto;opacity:.9;margin-bottom:8px"><b>0 cards scanned</b></div>`
         : `<div class="row" style="margin:8px 2px"><div class="grow muted">${n} card${n === 1 ? "" : "s"} scanned</div><button class="btn text danger" onclick="scanClear()">Clear</button><button class="btn tonal small" onclick="scanCommitSheet()">${icon("check", "s")} Add all</button></div>
           ${SC.list.map((x, i) => { const p = Cards.price(x.c, x.finish); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="viewCard(SC.list[${i}].c,SC.list[${i}].finish)">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
             <div class="info" onclick="scanFix(${i})"><div class="n">${esc(x.c.name)}</div><div class="muted" style="margin-top:2px">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)} · ${COND_SHORT[x.condition] || ""}${x.lang !== "en" ? " · " + esc(x.lang.toUpperCase()) : ""}</div>
@@ -63,11 +65,13 @@ async function scanDef(k) {
   if (k === "finish") { const v = await pick("Finish for new scans", FINISHES, SC.finish); if (v) SC.finish = v; }
   if (k === "cond") { const v = await pick("Condition for new scans", CONDITIONS.map(c => [c, c]), SC.condition); if (v) SC.condition = v; }
   if (k === "lang") { const v = await pick("Language for new scans", LANGS.filter(l => l[0] !== "any"), SC.lang); if (v) SC.lang = v; }
-  redraw();
+  scanSaveDefs(); scanSettings();
 }
 function scanSettings() {
   const row = (k, l, sub = "") => `<div class="togrow" style="font-weight:500"><span>${l}${sub ? `<br><small>${sub}</small>` : ""}</span>${cb(SC.opt[k], `SC.opt.${k}=!SC.opt.${k};scanSaveOpt();this.classList.toggle('on')`)}</div>`;
-  sheet(`<div class="shead" style="margin:-14px -18px 10px">Settings</div><div class="hd muted" style="font-size:18px">Filters</div>${row("preferFoil", "Prefer foil if possible")}
+  const def = (k, l, v) => `<div class="togrow" style="font-weight:500;cursor:pointer" onclick="scanDef('${k}')"><span>${l}</span><span class="muted">${esc(v)} ›</span></div>`;
+  sheet(`<div class="shead" style="margin:-14px -18px 10px">Settings</div><div class="hd muted" style="font-size:18px">New scans</div>${def("finish", "Finish", FINISHES.find(f => f[0] === SC.finish)?.[1] || SC.finish)}${def("cond", "Condition", SC.condition)}${def("lang", "Language", (LANGS.find(l => l[0] === SC.lang)?.[1]) || SC.lang.toUpperCase())}
+    <div class="hd muted" style="font-size:18px">Filters</div>${row("preferFoil", "Prefer foil if possible")}
     <div class="hd muted" style="font-size:18px">On screen</div>${row("showValue", "Display total value")}${row("ignoreLow", "Ignore low values (< $1)")}${row("showOwned", "Display copies in collection")}
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" onclick="closeSheet();redraw()">Done</button></div>`);
 }
