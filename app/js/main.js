@@ -6,10 +6,20 @@
   const { data } = await Sync.sb.auth.getSession();
   Sync.user = data?.session?.user || null;
   if (Store.meta.lastSync) Sync.last = new Date(Store.meta.lastSync);
+  // Phone app, once: the copy bundled in the APK uploads anything unsynced and hands its sign-in and settings to the
+  // live site (the native side then opens schmidt-tcg.vercel.app).
+  if (/[?&]moveToLive=1/.test(location.search) && window.NativeBridge?.moveOut) {
+    document.body.innerHTML = `<div class="empty" style="margin-top:40vh;text-align:center"><span class="spinner"></span><br><br>Updating the app…</div>`;
+    if (Sync.user) await Promise.race([Sync.run(), new Promise(ok => setTimeout(ok, 15000))]).catch(() => {});
+    const o = {}; for (let k = 0; k < localStorage.length; k++) { const key = localStorage.key(k); o[key] = localStorage.getItem(key); }
+    return NativeBridge.moveOut(JSON.stringify(o));
+  }
   const [v, a] = location.hash.slice(1).split("/");
   route = { v: Sync.user ? (v && V[v] ? v : "home") : "login", arg: a ? decodeURIComponent(a) : null };
   draw();
   if (Sync.user) Sync.run().finally?.(() => setTimeout(() => { refreshPrices(); snapValue(); }, 2000));
   else setTimeout(() => Sync.user && refreshPrices(), 5000);
   if (LF.open && route.v === "life") lifeDraw();
+  if ("serviceWorker" in navigator && location.protocol === "https:" && !location.hostname.startsWith("appassets")) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  setTimeout(() => checkAppUpdate(), 4000);
 })();

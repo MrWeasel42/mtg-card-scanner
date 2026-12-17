@@ -31,7 +31,7 @@ V.home = () => {
       <button class="ib" onclick="go('settings')">${icon("settings")}</button></div>
     <div class="card-s" onclick="go('collection')" style="cursor:pointer;display:flex;align-items:center;gap:16px"><div class="ico-c" style="background:var(--teal2);color:#cdeee8">${icon("inbox")}</div>
       <div class="grow"><div class="muted small">Collection value</div><div style="font-size:30px;font-weight:700">${moneyK(value)}</div><div class="muted">${cards.toLocaleString()} cards · ${Store.rows("decks").length} decks</div></div>${icon("chev")}</div>
-    ${alertsCard()}
+    ${updateCard()}${alertsCard()}
     ${PHONE && !Cards.offline() ? `<div class="card-s"><div style="font-weight:600;font-size:17px">Offline card data</div><p class="muted" style="margin:6px 0 12px">Download the card database (about 60 MB) so search, prices and scanning work with no signal at the LGS.</p><button class="btn primary" onclick="go('settings')">Set it up</button></div>` : ""}
     <div class="tiles">${tiles.map(([v, i, t]) => `<button class="tile" onclick="go('${v}')"><div class="ico-c">${icon(i)}</div>${t}</button>`).join("")}</div>
     ${decks.length ? `<div class="row" style="margin-top:8px"><div class="hd grow">Recent decks</div><button class="btn text" onclick="go('decks')">All</button></div><div class="hscroll">${decks.map(deckTile).join("")}</div>` : ""}
@@ -471,6 +471,8 @@ V.settings = () => {
       <div class="muted small">Last synced: ${Store.meta.lastSync ? new Date(Store.meta.lastSync).toLocaleString() : "never"}${Sync.error ? ` · <span class="bad">${esc(Sync.error)}</span>` : ""}</div>
       <div class="row" style="margin-top:10px"><button class="btn" onclick="Sync.run()">↻ Sync now</button><button class="btn danger" onclick="signOutNow()">Sign out</button></div>
       <p class="muted small">Your library syncs between this ${PHONE ? "phone" : "browser"}, the web app and the card sorter (sorter: Settings → Account).</p></div>
+    ${PHONE && NativeBridge.versionCode ? `<div class="panel"><h2 style="margin-top:0">App updates</h2><p class="muted small" style="margin-top:0">Screens and features update by themselves from schmidt-tcg.vercel.app. New phone features (camera, notifications…) come as an app update you install from the home screen. This is build ${esc(NativeBridge.versionCode())}.</p>
+      <button class="btn" onclick="checkAppUpdate(true)">${icon("sync", "s")} Check for an app update</button></div>` : ""}
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Display size</h2><div class="chips">${[["0.72", "Compact"], ["0.78", "Default"], ["0.85", "Large"], ["0.95", "Extra large"]].map(([v, l]) => `<button class="chip ${Math.abs((window.UI_SCALE || 1) - +v) < 0.01 ? "on" : ""}" onclick="try{localStorage.setItem('uiScale','${v}')}catch(e){};location.reload()">${l}</button>`).join("")}</div>
       <p class="muted small" style="margin-bottom:0">How big everything looks in the app. Default matches apps like ManaBox.</p></div>` : ""}
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Offline card data</h2>

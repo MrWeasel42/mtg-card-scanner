@@ -10,6 +10,7 @@ window.onNative = (ev, data) => {
   if (ev === "scan") { scanResults(data); }
   else if (ev === "insets") setInsets(data);
   else if (ev === "catalog" || ev === "rules") { if (route.v === "settings" || route.v === "home") redraw(); if (data?.message) toast(data.message, 4000); }
+  else if (ev === "update") onUpdateEvent(data);
   else if (ev === "ask") { RU.answer = data; RU.asking = false; redraw(); }
   else if (ev === "back") {
     if ($("#sheet")) closeSheet();

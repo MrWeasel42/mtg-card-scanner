@@ -6,9 +6,10 @@ name: Build phone app
 on:
   push:
     branches: [main]
+    # Only the native shell needs a new APK: the screens (app/) load live from schmidt-tcg.vercel.app. The APK still
+    # bundles app/ as its offline fallback, refreshed whenever the shell is rebuilt.
     paths:
       - "android/**"
-      - "app/**"
       - ".github/workflows/android.yml"
   workflow_dispatch:
 
@@ -57,4 +58,4 @@ jobs:
             gh release create phone-app --prerelease --latest=false --title "Schmidt TCG phone app (Android)" --notes "Phone app"
           fi
           gh release upload phone-app dist/SchmidtTCG.apk dist/MTGScanner.apk --clobber
-          gh release edit phone-app --title "Schmidt TCG phone app (Android)" --notes "Schmidt TCG for Android (build ${VERSION_NAME}): collection, decks, binders, wishlist, card search, phone scanner, life counter, rules, trades; syncs with the web app and the card sorter. Download SchmidtTCG.apk on the phone, open it, allow installing from your browser. (MTGScanner.apk is the same app under its old name.)"
+          gh release edit phone-app --title "Schmidt TCG phone app (Android)" --notes "Schmidt TCG for Android (build ${VERSION_NAME}, versionCode: ${VERSION_CODE}): collection, decks, binders, wishlist, card search, phone scanner, life counter, rules, trades; syncs with the web app and the card sorter. Download SchmidtTCG.apk on the phone, open it, allow installing from your browser. (MTGScanner.apk is the same app under its old name.)"

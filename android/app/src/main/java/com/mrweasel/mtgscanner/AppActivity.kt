@@ -3,6 +3,7 @@ package com.mrweasel.mtgscanner
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -19,8 +20,10 @@ import androidx.webkit.WebViewClientCompat
 import org.json.JSONObject
 
 /**
- * Schmidt TCG: the phone app. Its screens are the shared web app (the /app folder, bundled in the APK and served
- * from https://appassets.androidplatform.net so storage and sign-in work like on a web site). The native side
+ * Schmidt TCG: the phone app. Its screens are the shared web app, loaded live from https://schmidt-tcg.vercel.app so
+ * every web deploy reaches the phone without a new APK (a service worker keeps a copy for offline use). A copy bundled
+ * in the APK (served from https://appassets.androidplatform.net) is the fallback when the phone has never been online
+ * with this version, and it hands the old sign-in and settings over to the live site once. The native side
  * (NativeBridge) adds what a web page can't do: the offline card catalog, the camera scanner, the rules download
  * and Gemini Nano answers on the phone.
  */
@@ -71,14 +74,19 @@ class AppActivity : AppCompatActivity() {
             setSupportZoom(false)
         }
         web.webViewClient = object : WebViewClientCompat() {
-            override fun onPageFinished(view: WebView, url: String) { pushInsets() }
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { trusted = trustedHost(Uri.parse(url).host) }
+            override fun onPageFinished(view: WebView, url: String) { trusted = trustedHost(Uri.parse(url).host); pushInsets() }
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: androidx.webkit.WebResourceErrorCompat) {
+                // offline with nothing cached yet: use the copy bundled in the APK
+                if (request.isForMainFrame && request.url.host == LIVE_HOST) view.loadUrl(BUNDLED + linkHash(intent))
+            }
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                 loader.shouldInterceptRequest(request.url)
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
-                if (u.host == "appassets.androidplatform.net") return false
-                startActivity(Intent(Intent.ACTION_VIEW, u))      // TCGplayer etc. open in the browser
-                return true
+                if (trustedHost(u.host)) return false
+                startActivity(Intent(Intent.ACTION_VIEW, u))      // TCGplayer etc. open in the browser; only our own pages
+                return true                                       // stay in the app, so only they can use NativeBridge
             }
         }
         bridge = NativeBridge(this)
@@ -86,14 +94,27 @@ class AppActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { send("back", "{}") }
         })
-        if (savedInstanceState == null) web.loadUrl("https://appassets.androidplatform.net/assets/app/index.html" + linkHash(intent))
-        else web.restoreState(savedInstanceState)
+        if (savedInstanceState != null) web.restoreState(savedInstanceState)
+        else if (!prefs.getBoolean("movedToLive", false)) web.loadUrl("$BUNDLED?moveToLive=1")   // once: hand sign-in over
+        else web.loadUrl(LIVE + linkHash(intent))
         bridge.startup()
+    }
+
+    val prefs by lazy { getSharedPreferences("app", MODE_PRIVATE) }
+    @Volatile var trusted = false
+    fun trustedHost(h: String?) = h == LIVE_HOST || h == "appassets.androidplatform.net"
+    /** The bundled page saved the old sign-in and settings (NativeBridge.moveOut): open the live site. */
+    fun openLive() = runOnUiThread { prefs.edit().putBoolean("movedToLive", true).apply(); web.loadUrl(LIVE + linkHash(intent)) }
+
+    companion object {
+        const val LIVE_HOST = "schmidt-tcg.vercel.app"
+        const val LIVE = "https://$LIVE_HOST/"
+        const val BUNDLED = "https://appassets.androidplatform.net/assets/app/index.html"
     }
 
     /** A label QR (https://schmidt-tcg.vercel.app/#folder/<id>) opened with the app: go to that place. */
     private fun linkHash(i: Intent?): String { val f = i?.data?.fragment ?: return ""; return if (Regex("^[a-z]+(/[A-Za-z0-9%_-]+)?$").matches(f)) "#$f" else "" }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); val h = linkHash(intent); if (h.isNotEmpty()) web.evaluateJavascript("location.hash=${JSONObject.quote(h)}", null) }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); val h = linkHash(intent); if (h.isNotEmpty()) web.evaluateJavascript("location.hash=${JSONObject.quote(h)}", null) }
 
     @Volatile var cssInsets = "{\"top\":24,\"bottom\":16,\"left\":0,\"right\":0}"
     fun pushInsets() { send("insets", cssInsets) }

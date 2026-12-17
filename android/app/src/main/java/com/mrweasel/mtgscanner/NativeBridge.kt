@@ -48,6 +48,38 @@ class NativeBridge(private val app: AppActivity) {
             try { nm.notify((System.currentTimeMillis() % 100000).toInt(), n) } catch (_: SecurityException) { }
         }
     }
+    // ---------------------------------------------------------------------------------------------- live site + updates
+    /** The build number of this APK (the GitHub run number), to compare with the newest release. */
+    @JavascriptInterface fun versionCode(): String = try { androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(app.packageManager.getPackageInfo(app.packageName, 0)).toString() } catch (_: Exception) { "0" }
+    /** Bundled page, once: keep its localStorage (sign-in, settings, life profiles…) and open the live site. */
+    @JavascriptInterface fun moveOut(json: String) { if (!app.trusted) return; prefs.edit().putString("moveData", json).apply(); app.openLive() }
+    /** Live site, on start: the data handed over by moveOut (once), or "". */
+    @JavascriptInterface fun moveIn(): String { if (!app.trusted) return ""; val s = prefs.getString("moveData", "") ?: ""; if (s.isNotEmpty()) prefs.edit().remove("moveData").apply(); return s }
+    /** Download the newest APK and open Android's installer. Progress comes back as onNative("update", {...}). */
+    @JavascriptInterface fun installUpdate(url: String) {
+        if (!app.trusted || !url.startsWith("https://github.com/MrWeasel42/mtg-card-scanner/")) return
+        if (android.os.Build.VERSION.SDK_INT >= 26 && !app.packageManager.canRequestPackageInstalls()) {
+            app.send("update", JSONObject().put("state", "permission").toString())
+            app.runOnUiThread { app.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${app.packageName}"))) }
+            return
+        }
+        app.lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val dir = File(app.cacheDir, "exports").apply { mkdirs() }
+                val f = File(dir, "SchmidtTCG-update.apk")
+                var c = URL(url).openConnection() as HttpURLConnection
+                var hops = 0
+                while (c.responseCode in 300..399 && hops++ < 5) { val next = c.getHeaderField("Location"); c.disconnect(); c = URL(next).openConnection() as HttpURLConnection }
+                val total = c.contentLengthLong; var got = 0L; var last = 0L
+                c.inputStream.use { input -> f.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024); while (true) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n); got += n
+                        if (got - last > 512 * 1024) { last = got; app.send("update", JSONObject().put("state", "downloading").put("got", got).put("total", total).toString()) } } } }
+                val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", f)
+                app.send("update", JSONObject().put("state", "installing").toString())
+                app.runOnUiThread { app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            } catch (e: Exception) { app.send("update", JSONObject().put("state", "error").put("error", e.message ?: "download failed").toString()) }
+        }
+    }
     @JavascriptInterface fun exit() { app.runOnUiThread { app.finish() } }
 
     // ---------------------------------------------------------------------------------------------- catalog
@@ -79,7 +111,7 @@ class NativeBridge(private val app: AppActivity) {
             app.send("catalog", JSONObject().put("message", msg).toString())
         }
     }
-    @JavascriptInterface fun sql(query: String, argsJson: String): String = try {
+    @JavascriptInterface fun sql(query: String, argsJson: String): String = if (!app.trusted) "[]" else try {
         val args = JSONArray(argsJson).let { a -> Array(a.length()) { i -> a.get(i).toString() } }
         catalog.query(query, args).toString()
     } catch (e: Exception) { "[]" }
@@ -124,6 +156,7 @@ class NativeBridge(private val app: AppActivity) {
         app.runOnUiThread { app.scanLauncher.launch(Intent(app, ScanActivity::class.java)) }
     }
     @JavascriptInterface fun saveFile(name: String, text: String) {
+        if (!app.trusted) return
         val dir = File(app.cacheDir, "exports").apply { mkdirs() }
         val f = File(dir, name.replace(Regex("""[\\/:*?"<>|]"""), "_")).apply { writeText(text) }
         val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", f)

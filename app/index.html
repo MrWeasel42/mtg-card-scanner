@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>/* Phone app on the live site: take over the sign-in and settings the old bundled copy handed over (once). */
+try { if (window.NativeBridge && NativeBridge.moveIn) { var mv = NativeBridge.moveIn(); if (mv) { var o = JSON.parse(mv); for (var k in o) if (localStorage.getItem(k) == null) localStorage.setItem(k, o[k]); } } } catch (e) {}
+</script>
 <script>/* Phone app: lay the page out a little wider and let the WebView fit it to the screen, so it matches native app density
    (Settings > Display size). The web app is left alone. */
 window.UI_SCALE = 1;
@@ -35,6 +38,7 @@ if (window.NativeBridge) { var s = 0.78; try {
 <script src="js/views_game.js"></script>
 <script src="js/views_life.js"></script>
 <script src="js/views_extra.js"></script>
+<script src="js/update.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>
