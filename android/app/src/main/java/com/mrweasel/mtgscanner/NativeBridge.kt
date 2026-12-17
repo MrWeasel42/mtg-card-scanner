@@ -126,8 +126,12 @@ class NativeBridge(private val app: AppActivity) {
         app.lifecycleScope.launch(Dispatchers.IO) {
             val msg = try {
                 // the rules page links the current TXT ("MagicCompRules 20260619.txt"): find it, download it
+                // the file name has a space in it ("MagicCompRules 20261106.txt"); links may also be JSON-escaped or %20-encoded
                 val page = fetch("https://magic.wizards.com/en/rules").toString(Charsets.UTF_8)
-                val link = Regex("""https://media\.wizards\.com/[^"' ]+?\.txt""").find(page)?.value?.replace(" ", "%20")
+                    .replace("\\/", "/").replace("\\u0020", " ").replace("&#32;", " ").replace("&#x20;", " ").replace("%20", " ")
+                val found = Regex("""https?://media\.wizards\.com/[^"'<>\\]*?MagicCompRules[^"'<>\\]*?\.txt""", RegexOption.IGNORE_CASE).findAll(page)
+                    .map { it.value.trim() }.maxByOrNull { Regex("""(\d{8})""").find(it)?.value ?: "" }
+                val link = found?.replace(" ", "%20")
                     ?: throw Exception("couldn't find the rules file on magic.wizards.com/rules")
                 val bytes = fetch(link)
                 var text = try { Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString() } catch (_: Exception) { String(bytes, Charsets.ISO_8859_1) }
