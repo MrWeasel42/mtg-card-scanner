@@ -123,7 +123,7 @@ function deckRefresh() {
 function deckLine(c, cmdRow = false) {
   const cd = DV.cards.get(c.card_id), pr = Cards.price(cd);
   return `<div class="dline"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="go('card','${c.card_id}')">${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
-    <div class="info" onclick="deckLineMenu('${c.id}')"><div class="n">${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${cd?.gameChanger ? `<span class="tag gold" style="margin:0">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}</div></div>
+    <div class="info" onclick="deckLineMenu('${c.id}')"><div class="n">${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}</div></div>
     <div class="qc">${cmdRow || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)">${icon("add")}</button></div>`}
       ${whereChip(Store.get("decks", DV.id), c)}</div></div>`;
 }
@@ -265,13 +265,11 @@ function deckInfoTab(d, cs) {
   const illegal = main.filter(c => { const cd = get(c); return cd && !["casual", "cube"].includes(d.format) && cd.legal.length && !cd.legal.includes(d.format); });
   const singletonBad = ["commander", "brawl", "oathbreaker"].includes(d.format) ? main.filter(c => c.qty > 1 && !/Basic Land/.test(c.type_line) && !/any number of cards named/.test(get(c)?.oracleText || "")) : [];
   const isCmd = ["commander", "brawl", "oathbreaker"].includes(d.format);
-  const bracket = gc.length === 0 ? ["1–2", "(Exhibition / Core)"] : gc.length <= 3 ? ["3", "(Upgraded)"] : ["4 +", "(Optimized)"];
   const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
   return `<div style="margin-top:12px">
     <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div></div>
     ${(r => r ? `<div class="card-s" onclick="go('games')" style="cursor:pointer"><div class="row"><div class="grow"><div class="t" style="margin:0">Record</div><div class="muted small">from the life counter</div></div><b style="font-size:22px">${r.w}–${r.g - r.w}</b><span class="muted" style="margin-left:10px">${pct(r)}</span></div></div>` : "")(deckRecord(d.id))}
-    ${isCmd ? `<div class="card-s"><div class="t">Bracket <small>(estimate)</small></div><div style="text-align:center;font-size:24px;font-weight:600;margin-bottom:10px">${bracket[0]} <span class="muted" style="font-weight:400">${bracket[1]}</span></div>
-      <div class="otext" style="font-size:15.5px">This is just a <b>minimum</b>, from the Game Changers count (${gc.length}). Combos, mass land denial and extra turns raise it too, so decide on your deck's intent.${gc.length ? `<br><br><span class="warn">${gc.map(c => esc(c.name)).join(", ")}</span>` : ""}</div></div>` : ""}
+    ${isCmd ? bracketCard(d, cs) : ""}
     <div class="card-s"><div class="t">Total value <small>(${counted.reduce((t, c) => t + c.qty, 0)} cards)</small></div>
       <div class="vtri"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${moneyK(market)}</div></div><div><div class="k warn">ALL FOIL</div><div class="v">${moneyK(foil)}</div></div><div><div class="k" style="color:var(--green)">CARDMARKET</div><div class="v">${eur ? "€" + Math.round(eur).toLocaleString() : "–"}</div></div></div>
       <div class="row center" style="margin-top:16px;gap:10px"><div style="text-align:center"><div class="muted small">You own</div><b style="font-size:20px">${rows.length - miss.length} / ${rows.length}</b></div><div style="text-align:center;margin-left:20px"><div class="muted small">To finish it</div><b style="font-size:20px">${moneyK(missCost)}</b></div></div>
