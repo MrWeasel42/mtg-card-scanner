@@ -98,7 +98,8 @@ V.deck = id => {
   const cs = deckCards(id), ids = cs.map(c => c.card_id);
   if (!DV.cards || ids.some(x => !DV.cards.has(x))) { DV.cards = DV.cards || new Map(); Cards.getMany(ids).then(m => { for (const [k, v] of m) DV.cards.set(k, v); if (route.v === "deck") redraw(); }); }
   const tabs = [["list", "decks"], ["stats", "chart"], ["info", "info"]];
-  return `<div class="sticky" style="padding-top:0"><div class="tabbar icons" style="margin-top:0">${tabs.map(([k, i]) => `<button class="${DV.tab === k ? "on" : ""}" onclick="DV.tab='${k}';redraw()">${icon(i)}</button>`).join("")}</div></div>
+  DV.probs = deckProblems(d, cs);
+  return `<div class="sticky" style="padding-top:0"><div class="tabbar icons" style="margin-top:0">${tabs.map(([k, i]) => `<button class="${DV.tab === k ? "on" : ""}" onclick="DV.tab='${k}';redraw()" style="position:relative">${icon(i)}${k === "info" && DV.probs.any ? `<span class="tdot">${icon("warn", "s")}</span>` : ""}</button>`).join("")}</div></div>
     ${DV.tab === "list" ? deckListTab(d, cs) : DV.tab === "stats" ? deckStatsTab(d, cs) : deckInfoTab(d, cs)}`;
 };
 V.deck.title = id => { const d = Store.get("decks", id); if (!d) return ""; const i = deckInfo(d);
@@ -122,9 +123,9 @@ function deckRefresh() {
 }
 function deckLine(c, cmdRow = false) {
   const cd = DV.cards.get(c.card_id), pr = Cards.price(cd);
-  return `<div class="dline"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="go('card','${c.card_id}')">${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
-    <div class="info" onclick="deckLineMenu('${c.id}')"><div class="n">${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}</div></div>
-    <div class="qc">${cmdRow || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)">${icon("add")}</button></div>`}
+  return `<div class="dline ${DV.probs?.cards.has(c.id) ? "hasprob" : ""}"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="deckPeek('${c.id}')">${probBadge(c.id)}${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
+    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}</div>${probLine(c.id)}</div>
+    <div class="qc">${(cmdRow && c.qty < 2) || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)">${icon("add")}</button></div>`}
       ${whereChip(Store.get("decks", DV.id), c)}</div></div>`;
 }
 function deckGroups(list) {
@@ -151,10 +152,11 @@ function deckListTab(d, cs) {
         <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc"><button class="ib" onclick="deckAddId('${c.id}')">${icon("add", "l")}</button></div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);
-  const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format);
+  const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format), groups = deckGroups(main), extra = [["side", "Sideboard"], ["maybe", "Maybeboard"]].map(([k, l]) => [l, cs.filter(c => c.board === k).sort(srt)]);
+  DV.order = [...cmd, ...groups.flatMap(([, xs]) => xs), ...extra.flatMap(([, xs]) => xs)].map(c => c.id);
   return bar + `<div id="dres">` + (isCmdFmt || cmd.length ? head("Commander", cmd, `<button class="ib" onclick="deckCmdAdd()">${icon("add")}</button>`) + cmd.map(c => deckLine(c, true)).join("") : "")
-    + deckGroups(main).map(([t, xs]) => head(t, xs) + xs.map(c => deckLine(c)).join("")).join("")
-    + [["side", "Sideboard"], ["maybe", "Maybeboard"]].map(([k, l]) => { const xs = cs.filter(c => c.board === k).sort(srt); return xs.length ? head(l, xs) + xs.map(c => deckLine(c)).join("") : ""; }).join("")
+    + groups.map(([t, xs]) => head(t, xs) + xs.map(c => deckLine(c)).join("")).join("")
+    + extra.map(([l, xs]) => { return xs.length ? head(l, xs) + xs.map(c => deckLine(c)).join("") : ""; }).join("")
     + (!cs.length ? `<div class="empty">${icon("decks")}Empty deck. Search above to add cards, or ⋮ → Import to paste a list.</div>` : "")
     + `<div style="height:100px"></div><div class="fabs"><button class="fab mini" onclick="DV.locked=!DV.locked;redraw()" title="Lock quantities">${icon(DV.locked ? "lock" : "lockopen")}</button><button class="fab mini" onclick="deckGroupSort()">${icon("sort")}</button><button class="fab" onclick="window.scrollTo(0,0);$('#dq').focus()">${icon("search")}</button></div></div>`;
 }
@@ -262,8 +264,6 @@ function deckInfoTab(d, cs) {
   const sum = f => counted.reduce((t, c) => t + (f(get(c)) || 0) * c.qty, 0);
   const market = sum(cd => Cards.price(cd)), foil = sum(cd => cd?.prices?.usd_foil ?? Cards.price(cd)), eur = sum(cd => cd?.prices?.eur);
   const rows = counted.map(c => ({ c, own: ownedCount(c.name) })), miss = rows.filter(r => r.own < r.c.qty), missCost = miss.reduce((t, r) => t + (Cards.price(get(r.c)) || 0) * (r.c.qty - r.own), 0);
-  const illegal = main.filter(c => { const cd = get(c); return cd && !["casual", "cube"].includes(d.format) && cd.legal.length && !cd.legal.includes(d.format); });
-  const singletonBad = ["commander", "brawl", "oathbreaker"].includes(d.format) ? main.filter(c => c.qty > 1 && !/Basic Land/.test(c.type_line) && !/any number of cards named/.test(get(c)?.oracleText || "")) : [];
   const isCmd = ["commander", "brawl", "oathbreaker"].includes(d.format);
   const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
   return `<div style="margin-top:12px">
@@ -274,8 +274,7 @@ function deckInfoTab(d, cs) {
       <div class="vtri"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${moneyK(market)}</div></div><div><div class="k warn">ALL FOIL</div><div class="v">${moneyK(foil)}</div></div><div><div class="k" style="color:var(--green)">CARDMARKET</div><div class="v">${eur ? "€" + Math.round(eur).toLocaleString() : "–"}</div></div></div>
       <div class="row center" style="margin-top:16px;gap:10px"><div style="text-align:center"><div class="muted small">You own</div><b style="font-size:20px">${rows.length - miss.length} / ${rows.length}</b></div><div style="text-align:center;margin-left:20px"><div class="muted small">To finish it</div><b style="font-size:20px">${moneyK(missCost)}</b></div></div>
       ${miss.length ? `<div class="row center" style="margin-top:14px;gap:10px"><button class="btn tonal" onclick="buyMissing('${d.id}')">${icon("cart")} Buy missing</button><button class="btn outline" onclick="wishAllMissing('${d.id}')">${icon("wish")} Wishlist missing</button></div>` : ""}</div>
-    ${illegal.length || singletonBad.length ? `<div class="card-s"><div class="t bad">Legality</div>${illegal.map(c => `<div class="bad">✗ ${esc(c.name)}: not legal in ${fmtLabel(d.format)}</div>`).join("")}${singletonBad.map(c => `<div class="bad">✗ ${c.qty}× ${esc(c.name)}: singleton format</div>`).join("")}</div>`
-      : main.length ? `<div class="card-s good" style="text-align:center">✓ No legality problems for ${fmtLabel(d.format)}</div>` : ""}
+    ${legalityCard(d)}
     <div class="card-s"><div class="t" style="position:relative">Notes <button class="ib" style="position:absolute;right:-6px;top:-8px" onclick="deckNotes('${d.id}')">${icon("edit")}</button></div><div style="white-space:pre-wrap;font-size:16px">${d.description ? esc(d.description) : `<span class="muted">Strategy, win conditions, combos to remember…</span>`}</div></div>
     ${miss.length ? `<div class="card-s"><div class="t">Missing</div>${miss.map(r => `<div class="row" style="padding:6px 0"><div class="grow">${r.c.qty - r.own}× ${esc(r.c.name)}</div><div class="muted">${money(Cards.price(get(r.c)))}</div><button class="ib" onclick="wishMissing('${r.c.id}',${r.c.qty - r.own})">${icon("wish", "s")}</button></div>`).join("")}</div>` : ""}
     </div>`;

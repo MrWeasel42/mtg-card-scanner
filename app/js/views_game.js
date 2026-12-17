@@ -14,6 +14,7 @@ window.onNative = (ev, data) => {
   else if (ev === "ask") { RU.answer = data; RU.asking = false; redraw(); }
   else if (ev === "back") {
     if ($("#sheet")) closeSheet();
+    else if ($(".peek")) peekClose();
     else if ($(".life")) { $(".life").remove(); LF.open = false; lifeSave(); go("life"); }
     else if (route.v === "home" || route.v === "login") NativeBridge.exit();
     else back();
