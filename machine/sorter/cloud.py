@@ -196,7 +196,9 @@ class Cloud:
     lookup = None                  # card_id -> card JSON from the machine's catalog (set by the machine)
 
     def _pull(self, inv, tok) -> dict:
-        since = self.s.get("cloudPullSince") or "1970-01-01T00:00:00+00:00"
+        # Pull format 2 sorts by id after updated_at: a 500-row upload shares one timestamp, and paging on the timestamp
+        # alone could skip rows at a page edge. Machines on the older format re-download everything once.
+        since = (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 2 else None) or "1970-01-01T00:00:00+00:00"
         enc = lambda t: urllib.request.quote(t, safe="")
         newest, changed = since, 0
         # folders first: their names are the machine's "locations"
@@ -208,7 +210,7 @@ class Cloud:
             fmap = {r["id"]: dict(r) for r in inv.con.execute("SELECT * FROM cloud_folders")}
         off = 0
         while True:
-            rows = _call("GET", f"/rest/v1/items?select=*&updated_at=gt.{enc(since)}&order=updated_at&offset={off}&limit=1000", None, tok) or []
+            rows = _call("GET", f"/rest/v1/items?select=*&updated_at=gt.{enc(since)}&order=updated_at.asc,id.asc&offset={off}&limit=1000", None, tok) or []
             with inv.lock:
                 con = inv.con
                 for it in rows:
@@ -253,4 +255,5 @@ class Cloud:
                 break
             off += 1000
         self.s["cloudPullSince"] = newest
+        self.s["cloudPullV"] = 2
         return {"changed": changed}

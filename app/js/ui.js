@@ -257,7 +257,7 @@ function itemFromCard(c, extra = {}) {
     price: Cards.price(c, extra.finish || "nonfoil") ?? null, ...extra };
 }
 function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [] } = {}) {
-  const same = Store.rows("items").find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null));
+  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null));
   if (same) return Store.save("items", { ...same, qty: same.qty + qty });
   return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags }));
 }
@@ -345,3 +345,56 @@ function parseCsv(text) {
   if (cell || row.length) { row.push(cell); row.line = start; rows.push(row); }
   return rows.filter(r => r.some(x => x.trim()));
 }
+
+/* ------------------------------------------------------------------------------------------------ swipe between tabs
+   Swipe left/right on any screen with tabs (deck list / stats / info, Cards / Sets, Collection / Lists, Built / Ideas /
+   All, a card's Versions / Rulings, the tabs inside the add sheets) to go to the next tab, like flipping through photos.
+   Binder pages flip the same way. Sliders, text boxes, things that scroll sideways and the life counter keep their own
+   gestures. */
+(function swipeTabs() {
+  let st = null;
+  const sideScroll = el => { for (let e = el; e && e !== document.body; e = e.parentElement) { const o = getComputedStyle(e).overflowX; if ((o === "auto" || o === "scroll") && e.scrollWidth > e.clientWidth + 2) return true; } return false; };
+  const scopeOf = el => el.closest("#sheet .box") || el.closest("main");
+  function target(scope) {
+    const tb = [...scope.querySelectorAll(".tabbar")].find(t => t.querySelector(":scope > button.on"));
+    if (tb) { const bs = [...tb.querySelectorAll(":scope > button")]; return { tb, n: bs.length, i: bs.findIndex(b => b.classList.contains("on")), go: k => bs[k].click() }; }
+    const r = scope.querySelector(".pnav input[type=range]");
+    if (r && typeof IB !== "undefined") { const step = innerWidth > 720 ? 2 : 1; return { pages: true, n: +r.max + 1, i: IB.page || 0, go: k => { IB.page = k; redraw(); }, step }; }
+    return null;
+  }
+  const movers = (scope, tb) => [...scope.children].filter(c => !(tb && c.contains(tb)) && !c.classList.contains("fabs") && getComputedStyle(c).position !== "fixed");
+  document.addEventListener("touchstart", e => {
+    st = null; if (e.touches.length !== 1) return;
+    const el = e.target, scope = scopeOf(el);
+    if (!scope || el.closest("input,textarea,select,.life,.lfdlg,.fabs,nav.tabs,[data-noswipe]") || sideScroll(el)) return;
+    st = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), scope, horiz: null, T: null, els: [] };
+  }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (!st) return; const dx = e.touches[0].clientX - st.x, dy = e.touches[0].clientY - st.y;
+    if (st.horiz === null && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
+      st.T = Math.abs(dx) > Math.abs(dy) * 1.5 ? target(st.scope) : null; st.horiz = !!st.T;
+      if (st.horiz && st.scope.tagName === "MAIN") st.els = movers(st.scope, st.T.tb);
+    }
+    if (!st.horiz) return;
+    const k = st.T.i + (dx < 0 ? 1 : -1), edge = k < 0 || k >= st.T.n;            // nothing that way: rubber-band
+    for (const el of st.els) { el.style.transition = "none"; el.style.transform = `translateX(${edge ? dx * 0.25 : dx}px)`; }
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (!st?.horiz) { st = null; return; }
+    const s = st; st = null;
+    const dx = e.changedTouches[0].clientX - s.x, fast = Math.abs(dx) / Math.max(1, Date.now() - s.t) > 0.45;
+    const dir = dx < 0 ? 1 : -1, k = s.T.i + dir * (s.T.step || 1);
+    const go = (Math.abs(dx) > innerWidth * 0.22 || (fast && Math.abs(dx) > 40)) && (s.T.pages ? k >= 0 && k < s.T.n || (k >= s.T.n && s.T.i < s.T.n - 1) : k >= 0 && k < s.T.n);
+    if (!go) { for (const el of s.els) { el.style.transition = "transform .2s ease-out"; el.style.transform = ""; } return; }
+    const finish = () => {
+      s.T.go(s.T.pages ? Math.min(Math.max(0, k), s.T.n - 1) : k);
+      if (s.scope.tagName !== "MAIN") return;                                    // sheets just switch
+      const T2 = $("main") && target($("main")), els = $("main") ? movers($("main"), T2?.tb) : [];
+      for (const el of els) { el.style.transition = "none"; el.style.transform = `translateX(${dir * innerWidth * 0.35}px)`; el.style.opacity = "0"; }
+      requestAnimationFrame(() => requestAnimationFrame(() => { for (const el of els) { el.style.transition = "transform .22s ease-out, opacity .18s"; el.style.transform = ""; el.style.opacity = ""; } }));
+    };
+    if (!s.els.length) return finish();
+    for (const el of s.els) { el.style.transition = "transform .14s ease-in, opacity .14s"; el.style.transform = `translateX(${-dir * innerWidth}px)`; el.style.opacity = "0"; }
+    setTimeout(finish, 140);
+  });
+})();

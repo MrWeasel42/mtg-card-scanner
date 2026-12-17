@@ -63,7 +63,7 @@ const Store = {
     const old = this.data[t].get(row.id) || {};
     const r = { ...old, ...row, id: row.id || old.id || uuid(), updated_at: nowIso(), _dirty: true };
     if (!r.user_id && Sync.user) r.user_id = Sync.user.id;
-    this.data[t].set(r.id, r); this._put(t, r.id, r); this.ver++;
+    this.data[t].set(r.id, r); this._put(t, r.id, r); this._bump(t, old, r);
     Sync.soon();
     return r;
   },
@@ -72,7 +72,15 @@ const Store = {
   merge(t, row) {
     const mine = this.data[t].get(row.id);
     if (mine && mine._dirty && mine.updated_at > row.updated_at) return;
-    this.data[t].set(row.id, row); this._put(t, row.id, row); this.ver++;
+    this._bump(t, mine, row); this.data[t].set(row.id, row); this._put(t, row.id, row);
+  },
+  /** One row changed: bump the version, and patch the by-name index in place (a big import saves 10k rows). */
+  _bump(t, old, r) {
+    const fresh = this._bnVer === this.ver; this.ver++;
+    if (t !== "items" || !fresh || !this._bn) return;
+    if (old?.name != null) { const xs = this._bn.get(old.name); if (xs) { const k = xs.findIndex(x => x.id === r.id); if (k >= 0) xs.splice(k, 1); } }
+    if (!r.deleted) (this._bn.get(r.name) || this._bn.set(r.name, []).get(r.name)).push(r);
+    this._bnVer = this.ver;
   },
   async clearAll() {
     this.ver++; for (const t of CONFIG.tables) { this.data[t].clear(); await new Promise(ok => { const r = this._tx(t, "readwrite").clear(); r.onsuccess = ok; r.onerror = ok; }); }
@@ -105,12 +113,16 @@ const Sync = {
           for (const r of dirty.slice(i, i + 500)) { const cur = Store.data[t].get(r.id); if (cur && cur.updated_at === r.updated_at) { cur._dirty = false; Store._put(t, cur.id, cur); } }
         }
       }
-      // pull: everything changed anywhere since this device last looked
+      // pull: everything changed anywhere since this device last looked. Pull format 2 fixed rows skipped at page
+      // edges, so a device on an older format re-downloads everything once.
+      const full = Store.meta.pullV !== 2;
       for (const t of CONFIG.tables) {
-        const since = Store.meta["since_" + t] || "1970-01-01T00:00:00Z";
-        let newest = since, from = 0;
+        // Look back 2 minutes past the last pull (a row can commit a moment after its timestamp), and sort by id too:
+        // a 500-row upload shares one timestamp, and paging on timestamp alone can skip rows at a page edge.
+        const last = full ? null : Store.meta["since_" + t], since = last ? new Date(Date.parse(last) - 120e3).toISOString() : "1970-01-01T00:00:00Z";
+        let newest = last || since, from = 0;
         for (;;) {
-          const { data, error } = await this.sb.from(t).select("*").gt("updated_at", since).order("updated_at").range(from, from + 999);
+          const { data, error } = await this.sb.from(t).select("*").gt("updated_at", since).order("updated_at").order("id").range(from, from + 999);
           if (error) throw new Error(`${t}: ${error.message}`);
           for (const r of data) { Store.merge(t, r); if (r.updated_at > newest) newest = r.updated_at; }
           if (data.length < 1000) break;
@@ -118,6 +130,7 @@ const Sync = {
         }
         Store.setMeta("since_" + t, newest);
       }
+      if (full) Store.setMeta("pullV", 2);
       this.last = new Date(); Store.setMeta("lastSync", this.last.toISOString());
     } catch (e) { this.error = String(e.message || e); console.warn("sync", e); }
     this.busy = false; this.emit();

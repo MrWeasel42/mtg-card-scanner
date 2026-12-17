@@ -87,12 +87,12 @@ V.collection = () => {
   if (sorter) fs = [...fs].sort(sorter);
   const parts = wheelParts(coll);
   const q = CH.q.toLowerCase(); fs = fs.filter(f => !q || f.name.toLowerCase().includes(q));
-  const moveTxt = Math.abs(move) >= 0.005 ? `<span class="${move > 0 ? "good" : "bad"}" style="font-size:14px;font-weight:600">${move > 0 ? "+" : "−"}${Math.abs(move).toFixed(2)} (${move > 0 ? "+" : "−"}${base ? Math.abs(move / base * 100).toFixed(2) : "0"}%)</span>` : "";
+  const moveTxt = Math.abs(move) >= 0.005 ? `<span class="${move > 0 ? "good" : "bad"}" style="font-size:14px;font-weight:600">${move > 0 ? "+" : "−"}${moneyK(Math.abs(move))} (${move > 0 ? "+" : "−"}${base ? Math.abs(move / base * 100).toFixed(2) : "0"}%)</span>` : "";
   const card = (f, id, name, kind) => { const s = by[id] || { n: 0, v: 0 }, mv = Store.rows("items").filter(i => (i.folder_id || "") === id).reduce((t, i) => t + dayMove(i), 0);
     return `<div class="binder" style="--c:${f ? folderColor(f) : "#3d3d3d"}" onclick="go('folder','${id || "none"}')"><div class="grow"><div class="n">${esc(name)}</div><div class="c">${s.n.toLocaleString()} card${s.n === 1 ? "" : "s"}</div><div class="k">${icon(KIND_ICON[kind] || "inbox", "s")} ${KIND_LABEL[kind] || "Not in a binder"}</div></div>
       <div class="v">${moneyK(s.v)}${Math.abs(mv) >= 0.005 ? `<div class="${mv > 0 ? "good" : "bad"}" style="font-size:15px;font-weight:500">${mv > 0 ? "+" : "−"}${Math.abs(mv).toFixed(2)}</div>` : ""}</div></div>`; };
   const movers = coll.filter(i => dayMove(i)).sort((a, b) => Math.abs(dayMove(b)) - Math.abs(dayMove(a)));
-  const pct = base ? ` (${move >= 0 ? "+" : "−"}${Math.abs(move / base * 100).toFixed(2)}%)` : "", sign = v => (v >= 0 ? "+" : "−") + "$" + Math.abs(v).toFixed(2);
+  const pct = base ? ` (${move >= 0 ? "+" : "−"}${Math.abs(move / base * 100).toFixed(2)}%)` : "", sign = v => (v >= 0 ? "+" : "−") + moneyK(Math.abs(v));
   const top = movers[0];
   const mid = CH.center === "cards" ? `<b>${cards.toLocaleString()}</b><span>cards · ${new Set(coll.map(i => i.name)).size.toLocaleString()} unique</span><span class="muted" style="font-size:13px">${moneyK(value)}</span>`
     : CH.center === "change" ? `<b class="${move >= 0 ? "good" : "bad"}" style="font-size:26px">${sign(move)}</b><span>${pct ? pct.trim() : "no change yet"} today</span><span class="muted" style="font-size:13px">${moneyK(value)}</span>`
