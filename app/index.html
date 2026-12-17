@@ -6,7 +6,9 @@
 <script>/* Phone app: lay the page out a little wider and let the WebView fit it to the screen, so it matches native app density
    (Settings > Display size). The web app is left alone. */
 window.UI_SCALE = 1;
-if (window.NativeBridge) { var s = 0.85; try { s = parseFloat(localStorage.getItem("uiScale") || "0.85") || 0.85; } catch (e) {}
+if (window.NativeBridge) { var s = 0.78; try {
+    if (localStorage.getItem("uiScaleV") !== "2") { if ((localStorage.getItem("uiScale") || "0.85") === "0.85") localStorage.setItem("uiScale", "0.78"); localStorage.setItem("uiScaleV", "2"); }
+    s = parseFloat(localStorage.getItem("uiScale") || "0.78") || 0.78; } catch (e) {}
   if (s < 0.99) { window.UI_SCALE = s; document.querySelector('meta[name=viewport]').setAttribute("content", "width=" + Math.round(screen.width / s) + ", viewport-fit=cover"); } }
 </script>
 <meta name="theme-color" content="#121212">

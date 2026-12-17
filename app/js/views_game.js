@@ -70,8 +70,8 @@ function scanSettings() {
     <div class="hd muted" style="font-size:18px">On screen</div>${row("showValue", "Display total value")}${row("ignoreLow", "Ignore low values (< $1)")}${row("showOwned", "Display copies in collection")}
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" onclick="closeSheet();redraw()">Done</button></div>`);
 }
-async function scanAddName(name) {
-  const c = await Cards.named(name); if (!c) return toast("Card not found.");
+async function scanAddName(name, picked) {
+  const c = picked || await Cards.named(name); if (!c) return toast("Card not found.");
   addSheet(c, { noDest: true, addLabel: "Add to scans", done: (c2, st) => { SC.list.unshift({ c: c2, qty: st.qty, finish: st.finish, condition: SC.condition, lang: SC.lang, sure: true }); redraw(); } });
 }
 function startScan(target = null) { SC.target = target; NativeBridge.scanStart(Cards.offline() ? "offline" : "online"); }
@@ -159,7 +159,7 @@ V.rules = () => {
     ${has && ai !== "available" && ai !== "unavailable" ? `<p class="muted small">AI answers: ${esc(ai)}</p>` : ""}`;
 };
 V.rules.after = () => { $("#rq").addEventListener("keydown", e => { if (e.key === "Enter") rulesGo(); }); };
-async function rulesCard(name) { const c = await Cards.named(name); if (c) { RU.card = { c, r: await Cards.rulings(c) }; redraw(); } }
+async function rulesCard(name, picked) { const c = picked || await Cards.named(name); if (c) { RU.card = { c, r: await Cards.rulings(c) }; redraw(); } }
 function rulesGo() {
   RU.q = $("#rq").value.trim(); if (!RU.q) return;
   RU.hits = rulesSearch(RU.q); RU.answer = null;
@@ -234,24 +234,12 @@ async function tradeFillEur() {
   for (const x of need) { x.c._eurTried = true; const d = await Cards.api(`/cards/${x.c.id}`).catch(() => null); if (d?.prices) { x.c.prices = { ...x.c.prices, eur: d.prices.eur ? +d.prices.eur : null, eur_foil: d.prices.eur_foil ? +d.prices.eur_foil : null }; } }
   tradeSave(); if (route.v === "trade") redraw();
 }
-/** Search sheet that stays open so you can add several cards in a row. */
+/** Search sheet that stays open so you can add several cards in a row (the shared card picker). */
 function tradeSearch(side) {
   TR.active = side;
-  const d = sheet(`<div class="shead" style="margin:-14px -18px 12px">Add to: ${esc(TR.names[side])}</div><div class="searchbar">${icon("search")}<input id="tsq" placeholder="Card name" autocomplete="off" enterkeyhint="search"></div>
-    <div id="tsr" style="margin-top:8px;min-height:200px"></div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-x="1">Done</button></div>`, async e => {
-    if (e.target.closest("[data-x]")) { closeSheet(); return redraw(); }
-    const r = e.target.closest("[data-id]"); if (!r) return;
-    const c = (d._res || []).find(x => x.id === r.dataset.id); if (!c) return;
-    if (e.target.closest("[data-pr]")) { closeSheet(); return addSheet(c, { noDest: true, addLabel: "Add to trade", done: (c2, st) => { for (let k = 0; k < st.qty; k++) tradePush(side, c2, st.finish); redraw(); } }); }
-    tradePush(side, c); r.querySelector(".end").innerHTML = `<span class="good">${icon("check")}</span>`; setTimeout(() => { if (r.isConnected) r.querySelector(".end").innerHTML = icon("add"); }, 900); toast(`${c.name} added`);
-  });
-  const inp = d.querySelector("#tsq"); let t;
-  inp.oninput = () => { clearTimeout(t); t = setTimeout(async () => {
-    const q = inp.value.trim(); if (q.length < 2) { d.querySelector("#tsr").innerHTML = ""; return; }
-    const res = await Cards.search(q, { unique: true, limit: 30 }).catch(() => []); if (inp.value.trim() !== q) return; d._res = res;
-    d.querySelector("#tsr").innerHTML = res.map(c => `<div class="li" data-id="${c.id}"><div class="thumb" style="background-image:url('${esc(c.image)}')"></div><div class="grow"><div class="t1">${esc(c.name)}</div><div class="t2">${setIcon(c.setCode)} ${esc(c.setCode)} · ${trMoney(trPrice({ c, finish: "nonfoil" }))} <button class="btn text small" data-pr="1" style="height:24px">other printing</button></div></div><div class="end">${icon("add")}</div></div>`).join("") || `<div class="empty">No cards found.</div>`;
-  }, 250); };
-  setTimeout(() => inp.focus(), 60);
+  cardFind({ title: `Add to: ${TR.names[side]}`, keepOpen: true, price: c => trMoney(trPrice({ c, finish: "nonfoil" })),
+    onPick: c => tradePush(side, c),
+    more: c => addSheet(c, { noDest: true, addLabel: "Add to trade", done: (c2, st) => { for (let k = 0; k < st.qty; k++) tradePush(side, c2, st.finish); redraw(); } }) });
 }
 async function tradeEdit(side, k) {
   const x = TR.sides[side][k]; if (!x) return;

@@ -252,3 +252,25 @@ function cardMatches(c, q, item = null) {
   }
   return true;
 }
+
+/* ------------------------------------------------------------------------------------------------ best-match ranking
+   Scryfall sorts by name, so "fear" listed Ace, Fearless Rebel before Fear. Rank: the exact name (or a face of a
+   double-faced card) first, then names starting with the text, then a word starting with it, then anywhere. */
+const normName = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+function rankByName(q, cs) {
+  const t = normName(q); if (!t || !cs?.length) return cs || [];
+  const score = c => { const nm = normName(c.name), faces = (c.name || "").split(" // ").map(normName);
+    if (nm === t || faces.includes(t)) return 0; if (faces.some(f => f.startsWith(t))) return 1;
+    if ((" " + nm).includes(" " + t)) return 2; return nm.includes(t) ? 3 : 4; };
+  return cs.map((c, i) => [score(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+}
+/** A name search for pickers: results ranked best-first, and the exact card pulled in if the result page missed it. */
+async function cardNameSearch(q, limit = 40) {
+  const plain = !/[:<>=!]/.test(q);
+  let res = await Cards.search(q, { unique: true, limit: Math.max(limit, 60) }).catch(() => []);
+  if (plain && !res.some(c => normName(c.name) === normName(q) || c.name.split(" // ").some(f => normName(f) === normName(q)))) {
+    const ex = await Cards.named(q).catch(() => null);
+    if (ex && (normName(ex.name) === normName(q) || ex.name.split(" // ").some(f => normName(f) === normName(q)))) res = [ex, ...res];
+  }
+  return (plain ? rankByName(q, res) : res).slice(0, limit);
+}

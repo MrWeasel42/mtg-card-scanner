@@ -211,6 +211,7 @@ function itemTile(i, showBinder) {
   const f = Store.get("folders", i.folder_id);
   return `<div class="gc icard" onclick="editItem('${i.id}')"><div class="img" style="background-image:url('${cardImg(i.card_id)}')"><span class="badge q">${i.qty}</span>
       ${i.price != null ? `<span class="badge p">${i.finish !== "nonfoil" ? `<span class="fbadge">${i.finish === "etched" ? "E" : "F"}</span>` : ""}${moneyK(i.price)}</span>` : ""}${i.lang && i.lang !== "en" ? `<span class="badge tl">${esc(i.lang.toUpperCase())}</span>` : ""}</div>
+    <div class="nm">${esc(i.name)}</div>
     <div class="sl">${setIcon(i.set_code)} <span>${esc((i.set_code || "").toUpperCase())}</span><span class="n">#${esc(i.number)}</span></div>
     ${showBinder && f ? `<div class="bnd"><span>${icon(KIND_ICON[f.kind] || "inbox", "s")}${esc(f.name)}</span></div>` : ""}</div>`;
 }
@@ -244,7 +245,12 @@ V.folder = key => {
     <div class="count">${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> loading card details (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} cards · ${moneyK(value)}</div>${body}<div style="height:90px"></div>
     <div class="fabs"><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="IB.mode=IB.mode==='collector'?'grid':'collector';redraw()">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="ibSort()">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()">${icon("add")}</button>` : ""}</div>`;
 };
-async function folderAddAsk() { const n = await ask(isWish({ folder_id: route.arg }) ? "Add to the wishlist" : "Add a card", "", "Card name"); if (n) folderAdd(n); }
+function folderAddAsk() {
+  const fid = ["all", "none"].includes(route.arg) ? "" : route.arg, wish = isWish({ folder_id: fid }), f = Store.get("folders", fid);
+  cardFind({ title: wish ? "Add to the wishlist" : `Add to ${f ? f.name : "the collection"}`, keepOpen: true,
+    onPick: c => addCopies(c, { qty: 1, folder_id: fid || null }),      // "Done" refreshes the binder
+    more: c => addSheet(c, { dest: wish ? "wishlist" : "collection", folder: fid }) });
+}
 V.folder.title = key => key === "all" ? "All collection" : key === "none" ? "Not in a binder" : esc(Store.get("folders", key)?.name || "");
 V.folder.actions = () => `<button class="ib" onclick="folderMenu()">${icon("more")}</button>`;
 V.folder.after = () => { const i = $("#ibq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { IB.q = i.value; IB.limit = 150; IB.pageJump = true; redraw(); $("#ibq")?.focus(); }, 220); }; } };
@@ -332,7 +338,7 @@ async function folderMenu() {
   if (k === "label") return go("label", "folder:" + key);
   if (k === "csv") exportRows(rows, f ? f.name : "Collection");
   else if (k === "tcg") tcgMassEntry(key);
-  else if (k === "add") { const n = await ask("Add a card", "", "Card name"); if (n) folderAdd(n); }
+  else if (k === "add") folderAddAsk();
   else if (k === "ren") renameFolder(key);
   else if (k === "kind") { const v = await pick("Type", ["binder", "box", "trade", "wishlist", "list"].map(x => [x, KIND_LABEL[x], icon(KIND_ICON[x])]), f.kind); if (v) { Store.save("folders", { ...f, kind: v }); redraw(); } }
   else if (k === "del") deleteFolder(key);
@@ -465,7 +471,7 @@ V.settings = () => {
       <div class="muted small">Last synced: ${Store.meta.lastSync ? new Date(Store.meta.lastSync).toLocaleString() : "never"}${Sync.error ? ` · <span class="bad">${esc(Sync.error)}</span>` : ""}</div>
       <div class="row" style="margin-top:10px"><button class="btn" onclick="Sync.run()">↻ Sync now</button><button class="btn danger" onclick="signOutNow()">Sign out</button></div>
       <p class="muted small">Your library syncs between this ${PHONE ? "phone" : "browser"}, the web app and the card sorter (sorter: Settings → Account).</p></div>
-    ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Display size</h2><div class="chips">${[["0.78", "Compact"], ["0.85", "Default"], ["0.92", "Large"], ["1", "Extra large"]].map(([v, l]) => `<button class="chip ${Math.abs((window.UI_SCALE || 1) - +v) < 0.01 ? "on" : ""}" onclick="try{localStorage.setItem('uiScale','${v}')}catch(e){};location.reload()">${l}</button>`).join("")}</div>
+    ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Display size</h2><div class="chips">${[["0.72", "Compact"], ["0.78", "Default"], ["0.85", "Large"], ["0.95", "Extra large"]].map(([v, l]) => `<button class="chip ${Math.abs((window.UI_SCALE || 1) - +v) < 0.01 ? "on" : ""}" onclick="try{localStorage.setItem('uiScale','${v}')}catch(e){};location.reload()">${l}</button>`).join("")}</div>
       <p class="muted small" style="margin-bottom:0">How big everything looks in the app. Default matches apps like ManaBox.</p></div>` : ""}
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Offline card data</h2>
       <p class="small">${cat.ready ? `✓ On the phone: ${esc(cat.cards || "")} printings, updated ${esc(cat.updated || "")} (${esc(cat.size || "")})` : cat.downloading ? `Downloading… ${esc(cat.progress || "")}` : "Not downloaded yet: search and prices use the internet."}</p>

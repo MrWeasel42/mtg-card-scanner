@@ -471,3 +471,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; } table.t td,
 .lfdlg .tiles { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 6px; }
 .lfdlg .tile { padding: 7px 4px; } .lfdlg .tile .ic { font-size: 20px; height: 24px; } .lfdlg .tile .lb { font-size: 11px; } .lfdlg .tile b { font-size: 16px; }
 .lfdlg .box { padding: 12px 14px 12px; } .lfdlg .dh0 { padding-bottom: 6px; } .lfdlg .seg { margin-bottom: 10px; } .lfdlg .hint { margin-top: 8px; font-size: 12px; }
+
+/* collection tiles: the card name, then set and number, a little smaller */
+.icard .nm { font-size: 15px; margin-top: 6px; }
+.icard .sl { font-size: 13px; margin-top: 3px; color: var(--muted); } .icard .sl span:first-of-type { color: var(--text); }
+.icard .bnd span { font-size: 13px; padding: 2px 10px; }

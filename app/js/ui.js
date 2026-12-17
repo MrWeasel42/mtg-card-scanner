@@ -221,7 +221,7 @@ function sugBox(id, placeholder, onpick, value = "") {
 }
 let sugTimer = null;
 document.addEventListener("input", e => {
-  const inp = e.target.closest?.("[data-sugin]"); if (!inp) return;
+  const inp = e.target.closest?.("[data-sugin]"); if (!inp || true) return;   // replaced by cardFind (kept for reference)
   clearTimeout(sugTimer);
   sugTimer = setTimeout(async () => {
     const q = inp.value, drop = inp.parentElement.querySelector(".drop");
@@ -398,3 +398,47 @@ function parseCsv(text) {
     setTimeout(finish, 140);
   });
 })();
+
+/* ------------------------------------------------------------------------------------------------ the card picker
+   The one card search used everywhere you pick a card: results with art as you type, best match first ("fear" puts
+   Fear on top). opts: title, onPick(c) (tap a result), keepOpen (stay open to add several, e.g. trade),
+   more(c) (the "⋯" on a row: printing, finish and quantity), price(c) (price text, default market). */
+function cardFind({ title = "Add a card", onPick, keepOpen = false, more = null, price = c => money(Cards.price(c)), placeholder = "Card name", value = "" } = {}) {
+  const hint = `<div class="muted small" style="padding:16px 4px">Type at least 2 letters of a card name.</div>`;
+  const d = sheet(`<div class="shead" style="margin:-14px -18px 12px">${esc(title)}</div>
+    <div class="searchbar">${icon("search")}<input id="cfq" placeholder="${esc(placeholder)}" autocomplete="off" enterkeyhint="search" value="${esc(value)}"><button class="ib" id="cfx" ${value ? "" : "hidden"}>${icon("close")}</button></div>
+    <div id="cfr" style="margin-top:8px;min-height:220px">${hint}</div>
+    ${keepOpen ? `<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-x="1">Done</button></div>` : ""}`, e => {
+    if (e.target.closest("[data-x]")) { closeSheet(); return redraw(); }
+    if (e.target.closest("#cfx")) { inp.value = ""; run(); return inp.focus(); }
+    const r = e.target.closest("[data-id]"); if (!r) return;
+    const c = (d._res || []).find(x => x.id === r.dataset.id); if (!c) return;
+    if (more && e.target.closest("[data-more]")) { closeSheet(); return more(c); }
+    if (!keepOpen) { closeSheet(); return onPick(c); }
+    onPick(c); const end = r.querySelector(".ad"); end.innerHTML = `<span class="good">${icon("check")}</span>`;
+    setTimeout(() => { if (end.isConnected) end.innerHTML = icon("add"); }, 900); toast(`${c.name} added`);
+  });
+  const inp = d.querySelector("#cfq"); let t, seq = 0;
+  const row = c => `<div class="li" data-id="${c.id}"><div class="thumb" style="background-image:url('${esc(c.image || cardImg(c.id))}')"></div>
+    <div class="grow"><div class="t1">${esc(c.name)}</div><div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())} · ${price(c)} ${mana(c.manaCost)}</div></div>
+    ${more ? `<button class="ib" data-more="1" title="Printing, finish and quantity">${icon("more")}</button>` : ""}<div class="end ad">${icon("add")}</div></div>`;
+  function run() {
+    clearTimeout(t); d.querySelector("#cfx").hidden = !inp.value;
+    t = setTimeout(async () => {
+      const q = inp.value.trim(), my = ++seq, box = d.querySelector("#cfr"); if (!box) return;
+      if (q.length < 2) { d._res = []; box.innerHTML = hint; return; }
+      if (!d._res?.length) box.innerHTML = `<div class="empty"><span class="spinner"></span></div>`;
+      const res = await cardNameSearch(q, 40); if (my !== seq || !box.isConnected) return;
+      d._res = res; box.innerHTML = res.map(row).join("") || `<div class="empty">No cards found.</div>`;
+    }, 220);
+  }
+  inp.oninput = run; inp.onkeydown = e => { if (e.key === "Enter" && d._res?.[0]) { e.preventDefault(); d.querySelector(`[data-id="${d._res[0].id}"]`)?.click(); } };
+  if (value) run(); setTimeout(() => inp.focus(), 60);
+  return d;
+}
+/* the old inline name boxes (scanner, rules) now open the picker instead of a name-only dropdown */
+document.addEventListener("focusin", e => {
+  const inp = e.target.closest?.("[data-sugin]"); if (!inp) return;
+  const fn = inp.closest(".sug")?.dataset.onpick; inp.blur();
+  cardFind({ title: inp.placeholder || "Find a card", onPick: c => window[fn]?.(c.name, c) });
+});

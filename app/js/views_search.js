@@ -89,6 +89,14 @@ async function runSearch() {
   try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175 }); } catch (e) { toast(String(e.message || e)); }
   if (seq !== SR.seq) return;
   if (FS.ncol[0] > 0 || FS.ncol[1] < 5) res = res.filter(c => { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; return n >= FS.ncol[0] && n <= FS.ncol[1]; });
+  const txt = (SR.q || "").trim();
+  if (txt && FS.sort === "name" && FS.dir === "asc" && !/[:<>=!]/.test(txt)) {             // best match first, like ManaBox
+    if (!res.some(c => normName(c.name) === normName(txt) || c.name.split(" // ").some(f => normName(f) === normName(txt)))) {
+      const ex = await Cards.named(txt).catch(() => null); if (seq !== SR.seq) return;
+      if (ex && (normName(ex.name) === normName(txt) || ex.name.split(" // ").some(f => normName(f) === normName(txt))) && searchQuery() === txt) res = [ex, ...res];
+    }
+    res = rankByName(txt, res);
+  }
   SR.res = res; SR.busy = false; redraw();
 }
 

@@ -110,8 +110,8 @@ V.deck.after = () => {
 async function deckSearch() {
   const q = DV.q.trim(); if (!q) { DV.res = null; return deckRefresh(); }
   if (DV.fromColl) { const seen = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && it.name.toLowerCase().includes(q.toLowerCase()) && !seen.has(it.name)) seen.set(it.name, it.card_id);
-    const m = await Cards.getMany([...seen.values()]); DV.res = [...m.values()]; }
-  else DV.res = await Cards.search(q, { unique: true, limit: 60 }).catch(() => []);
+    const m = await Cards.getMany([...seen.values()]); DV.res = rankByName(q, [...m.values()]); }
+  else DV.res = await cardNameSearch(q, 60);
   if (route.v === "deck" && DV.q.trim() === q) deckRefresh();
 }
 /** Swap in just the list under the search box, so typing keeps its text box (rebuilding the page dropped the keyboard). */
