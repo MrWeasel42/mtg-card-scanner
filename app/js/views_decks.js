@@ -150,7 +150,7 @@ function deckListTab(d, cs) {
   if (DV.q.trim()) {
     const r = DV.res;
     return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()">Collection</button><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
-      ${r ? r.map(c => `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(c.image))}')" onclick="go('card','${c.id}')">${Cards.price(c) != null ? `<span class="badge p">${moneyK(Cards.price(c))}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
+      ${r ? r.map(c => `<div class="dline"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')" onclick="resView('${c.id}')">${Cards.price(c) != null ? `<span class="badge p">${moneyK(Cards.price(c))}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
         <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);

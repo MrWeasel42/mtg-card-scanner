@@ -148,7 +148,7 @@ function deckResults(d) {
   if (!r.length) return `<div class="empty">${icon("search")}No cards found.</div>`;
   const inDeck = new Map(); for (const c of deckCards(d.id)) inDeck.set(c.name, (inDeck.get(c.name) || 0) + c.qty);
   return r.map(c => { const pr = Cards.price(c), n = inDeck.get(c.name);
-    return `<div class="dline" onclick="go('card','${c.id}')"><div class="art" style="background-image:url('${esc(artCrop(c.image))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
+    return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
       <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${n ? `<div class="muted small indeck" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
       <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("");
 }
@@ -194,3 +194,6 @@ function deckIdent(id = DV.id) {
 }
 /** Extra query for a deck's quick search: the commander's colors. */
 const deckColorQ = () => { if (DV.board === "commander") return ""; const ci = deckIdent(); return ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`; };
+
+/** Tap a search result while adding to a deck: the card popup, swiping through the results. */
+function resView(id) { const list = (route.v === "dsearch" ? SR.res : DV.res) || []; const c = list.find(x => x.id === id); if (c) viewCard(c, "nonfoil", list); }

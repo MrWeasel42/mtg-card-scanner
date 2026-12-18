@@ -15,6 +15,7 @@ window.onNative = (ev, data) => {
   else if (ev === "back") {
     if ($("#sheet")) closeSheet();
     else if ($(".peek")) cardPopClose();
+    else if (route.v === "deck" && (DV.q || "").trim()) { DV.q = ""; DV.res = null; DV.board = DV.board === "commander" ? "main" : DV.board; redraw(); window.scrollTo(0, 0); }
     else if ($(".life")) { $(".life").remove(); LF.open = false; lifeSave(); go("life"); }
     else if (route.v === "home" || route.v === "login") NativeBridge.exit();
     else back();
