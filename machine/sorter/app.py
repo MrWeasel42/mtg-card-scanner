@@ -14,6 +14,7 @@ Everything the screen does goes through the JSON API below; the page itself is u
 from __future__ import annotations
 
 import argparse
+import guest
 import copy
 import datetime as dt
 import io
@@ -1101,8 +1102,16 @@ class Handler(BaseHTTPRequestHandler):
         # ---- running a session
         if method == "POST" and a == ["session", "start"]:
             b = self.body()
-            return self.json(m.start(b.get("name", ""), b.get("mode", "Catalog"), b.get("setup") or {},
-                                     b.get("sets"), b.get("keepGoing", "")))
+            r = m.start(b.get("name", ""), b.get("mode", "Catalog"), b.get("setup") or {}, b.get("sets"), b.get("keepGoing", ""))
+            if r.get("ok") and b.get("guest") and m.session:           # scanning for a friend: his login goes on this session
+                guest.attach(m.session, b["guest"])
+            return self.json(r)
+        if method == "POST" and a == ["guest", "signin"]:
+            b = self.body()
+            return self.json(guest.sign_in(b.get("email", ""), b.get("password", "")))
+        if method == "POST" and a == ["guest", "cancel"]:
+            guest.cancel(self.body().get("id", ""))
+            return self.json({"ok": True})
         if method == "POST" and a == ["session", "pass2"]:
             return self.json(m.token_pass2(self.body().get("id", "")))
         if method == "POST" and a == ["session", "pause"]:
@@ -1231,7 +1240,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"ok": True, "card": sessions.card_brief(c), "session": s.summary()})
             if method == "POST" and rest == ["finish"]:
                 return self.json(m.finish(s.id))
+            if method == "POST" and rest == ["send-friend"]:
+                return self.json(guest.send(s))
+            if method == "POST" and rest == ["forget-friend"]:
+                return self.json(guest.forget(s))
             if method == "POST" and rest == ["commit"]:
+                if s.d.get("guest"):
+                    return self.json({"ok": False, "error": f"This session is {s.d['guest'].get('email')}'s: send it to his account instead."})
                 b = self.body()
                 if b.get("newKind") in ("box", "binder") and m.settings.get("newLocationKind") != b["newKind"]:
                     m.settings["newLocationKind"] = b["newKind"]; m.save_settings()

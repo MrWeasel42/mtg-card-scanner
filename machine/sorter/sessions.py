@@ -23,6 +23,7 @@ import threading
 import zipfile
 
 import exports
+import guest
 import rules
 import pricing
 from identify import price_for
@@ -388,7 +389,7 @@ class Session:
                 "exports": self.d.get("exports", []), "folder": os.path.basename(self.folder),
                 "pinned": sum(1 for c in cards if not c["flagged"] and not c["verdict"] and c.get("card") and not c["noCard"]),
                 "reviewed": sum(1 for c in cards if c["verdict"]), "setLock": self.d.get("setLock", []),
-                "source": self.d.get("source", "machine"), "binNow": self.bin_now(),
+                "source": self.d.get("source", "machine"), "binNow": self.bin_now(), "guest": guest.info(self),
                 "lots": {i + 1: r["limit"] for i, r in enumerate(rules.effective_rules(self.setup)) if r and r.get("limit")},
                 "scanOnly": bool(self.setup.get("scanOnly"))}
 

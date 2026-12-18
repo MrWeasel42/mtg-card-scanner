@@ -453,3 +453,45 @@ def test_bin_targets_go_to_binders():
     assert any(l.endswith(",,") and ",1," in l for l in lines)                      # bin 2: no binder
     assert "Binder Name" in text["ManaBox.csv"].splitlines()[0] and "Green box" in text["All details.csv"]
     assert rules.bin_target(setup, cards[4])["name"] == "Trade binder"
+
+
+def test_scan_for_a_friend(monkeypatch):
+    """A friend's session: his login sits only on the session, Send uploads only its cards to his account (bins → his
+    binders, a missing box made for him), then he's signed out and no token is left."""
+    import cloud, guest, rules
+    calls = []
+
+    def fake(method, path, body=None, token=None, headers=None, timeout=30):
+        calls.append((method, path, body, token))
+        if path.startswith("/auth/v1/token?grant_type=password"):
+            assert body["password"] == "pw"
+            return {"access_token": "A1", "refresh_token": "R1", "user": {"id": "friend-1"}}
+        if path.startswith("/auth/v1/token?grant_type=refresh_token"):
+            return {"access_token": "A2", "refresh_token": "R2", "user": {"id": "friend-1"}}
+        if path.startswith("/rest/v1/folders?select"):
+            return [{"id": "f-green", "name": "Green box", "kind": "box"}]
+        return None
+    monkeypatch.setattr(cloud, "_call", fake)
+
+    r = guest.sign_in("buddy@example.com", "pw")
+    assert r["ok"] and r["folders"] == [{"name": "Green box", "kind": "box"}] and "refresh" not in r
+
+    class S:
+        id = "s1"; saved = 0
+        def __init__(self):
+            self.d = {}
+            self.setup = rules.normalize({"binsInUse": 4, "binTargets": {"1": {"name": "Green box", "kind": "box"}, "2": {"name": "Trades", "kind": "trade"}}})
+            card = {"id": "c1", "name": "Llanowar Elves", "setCode": "dom", "number": "168", "rarity": "common", "lang": "en", "prices": {"nonfoil": 0.25}}
+            self.cards = [{"n": 1, "card": card, "finish": "nonfoil", "bin": 1}, {"n": 2, "card": card, "finish": "nonfoil", "bin": 1},
+                          {"n": 3, "card": card, "finish": "nonfoil", "bin": 2}, {"n": 4, "card": card, "finish": "nonfoil", "bin": 4, "flagged": True}]
+        def save(self): self.saved += 1
+    s = S()
+    assert guest.attach(s, r["id"]) and s.d["guest"]["refresh"] == "R1" and "pw" not in str(s.d)
+    assert guest.info(s) == {"email": "buddy@example.com", "sentAt": None, "sent": None, "lines": None, "skipped": None}
+    out = guest.send(s)
+    assert out["ok"] and out["sent"] == 3 and out["skipped"] == 1 and out["newBoxes"] == ["Trades"], out
+    items = [c for c in calls if c[1].startswith("/rest/v1/items")][0][2]
+    assert {i["user_id"] for i in items} == {"friend-1"} and sorted((i["folder_id"] is not None, i["qty"]) for i in items) == [(True, 1), (True, 2)]
+    assert any(c[1].startswith("/auth/v1/logout") for c in calls)
+    assert "refresh" not in s.d["guest"] and s.d["guest"]["sent"] == 3
+    assert not guest.send(s)["ok"]                                 # can't send twice without signing in again

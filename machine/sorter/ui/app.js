@@ -193,7 +193,7 @@ const VIEWS = {
     const controls = stopped && ss.mode === "Tokens" ? tokenRunControls(ss) : stopped ? `
         <button class="btn big primary" data-go="review" data-arg="${ss.id}" ${ss.toReview ? "" : "disabled"}>⚑ Review flagged (${ss.toReview})</button>
         <button class="btn big" data-act="finish">✓ Finish${ss.mode === "Catalog" ? " & save CSVs" : ""}</button>
-        ${ss.mode === "Catalog" ? `<button class="btn big" data-act="tocollection" data-arg="${ss.id}">＋ Collection</button>` : ""}`
+        ${ss.guest ? friendSendBtn(ss) : ss.mode === "Catalog" ? `<button class="btn big" data-act="tocollection" data-arg="${ss.id}">＋ Collection</button>` : ""}`
       : s.state === "stopping" ? `<button class="btn big" disabled>Clearing the track…</button>`
       : `<button class="btn big ${s.paused ? "primary" : "warnb"}" data-act="${s.paused ? "resume" : "pause"}">${s.paused ? "▶ Resume" : "⏸ Pause"}</button>
          <button class="btn big danger" data-act="stop">■ Stop session</button>`;
@@ -306,7 +306,8 @@ function startView() {
       <div class="field"><h3>Only these sets (optional): set lock</h3>${setPicker("ssets", ST.sets)}
         <div class="muted small">Opening boosters? Lock to their sets: only those printings are considered, so it can't drift to a reprint. A card from any other set is flagged. Add any bonus sheet the boosters include (e.g. SPG).</div></div>
       <div class="field"><h3>Identifying on</h3><div>${esc(S?.identifier || "")}</div></div>
-      <div class="row" style="margin-top:20px"><button class="btn big primary grow" data-act="go">▶ Start</button></div>
+      ${friendHtml()}
+      <div class="row" style="margin-top:20px"><button class="btn big primary grow" data-act="go">▶ Start${ST.guest ? " for " + esc(ST.guest.email) : ""}</button></div>
       ${(o.unfinished || []).filter(u => u.source !== "photos").length ? `<h3 style="margin-top:22px">Or continue a session</h3><div class="list">${o.unfinished.filter(u => u.source !== "photos").map(u =>
         `<button class="item" data-act="keepgoing" data-arg="${u.id}"><div class="grow" style="text-align:left"><div style="font-weight:700">⏯ ${esc(u.name)}</div>
           <div class="muted small">${esc(u.mode)} · ${u.cards} cards so far · its own bins</div></div></button>`).join("")}</div>` : ""}
@@ -343,7 +344,7 @@ function sessionsView() {
   const items = SL.map(s => {
     const tag = s.state === "finished" ? `<span class="tag ok">finished</span>` : s.state === "running" ? `<span class="tag">running</span>` : `<span class="tag warn">not finished</span>`;
     return `<div class="item" data-go="session" data-arg="${s.id}"><div class="grow"><div style="font-weight:700">${s.source === "photos" ? "🖼 " : ""}${esc(s.name)}</div>
-      <div class="muted small">${new Date(s.started).toLocaleString()} · ${esc(s.mode)} · ${s.cards} cards · ${money(s.total)}</div></div>
+      <div class="muted small">${s.guest ? `👤 For ${esc(s.guest.email)} · ` : ""}${new Date(s.started).toLocaleString()} · ${esc(s.mode)} · ${s.cards} cards · ${money(s.total)}</div></div>
       ${s.toReview ? `<span class="tag warn">⚑ ${s.toReview} to review</span>` : ""}${tag}</div>`;
   }).join("") || `<div class="panel muted">No sessions match.</div>`;
   const f = SLF;
@@ -378,7 +379,7 @@ function sessionView() {
       ${open && s.source !== "photos" ? `<button class="btn big" data-act="keepgoing" data-arg="${s.id}">⏯ Keep scanning into it</button>` : ""}
       ${open && !KIOSK ? `<button class="btn big" data-go="photos" data-arg="${s.id}">＋ Add photos</button>` : ""}
       ${open ? `<button class="btn big" data-act="finishsess" data-arg="${s.id}">✓ Finish${s.mode === "Catalog" ? " & save CSVs" : ""}</button>` : ""}
-      ${s.mode === "Catalog" ? `<button class="btn big" data-act="tocollection" data-arg="${s.id}">＋ Add to collection</button>` : ""}
+      ${s.guest ? friendSendBtn(s) : s.mode === "Catalog" ? `<button class="btn big" data-act="tocollection" data-arg="${s.id}">＋ Add to collection</button>` : ""}
       ${s.cards > 0 ? `<button class="btn big" data-go="labels" data-arg="${s.id}">🏷 Box labels</button>` : ""}
       ${s.cards > 0 ? `<button class="btn big" data-go="plan" data-arg="${s.id}">🔤 Plan a full A–Z sort</button>` : ""}
       ${s.source !== "photos" ? `<button class="btn big" data-act="rerun" data-arg="${s.id}">↻ Run again with these settings</button>` : ""}
@@ -645,8 +646,8 @@ const ACT = {
   go: async () => {
     readRunOptions();
     ST.name = $("#sname").value; ST.sets = $("#ssets").value;
-    const r = await api("session/start", { name: ST.name, mode: ST.mode, setup: ST.setup, sets: ST.sets });
-    if (r.ok) go("run"); return r;
+    const r = await api("session/start", { name: ST.name, mode: ST.mode, setup: ST.setup, sets: ST.sets, guest: ST.guest?.id });
+    if (r.ok) { ST.guest = null; go("run"); } return r;
   },
   keepgoing: async sid => {   // Windows: Continue session. Carries on scanning into an unfinished session.
     const r = await api("session/start", { keepGoing: sid });
@@ -880,12 +881,12 @@ document.addEventListener("input", e => {
 // its cards are added there, and the CSVs' Binder Name / Binder Type columns carry it into the app or ManaBox.
 const BIN_KIND = { binder: "binder", box: "box", trade: "trade binder", list: "list", deckbox: "deck box" };
 function binTargetsHtml() {
-  const fx = ST.fx || { binders: [], locations: [] }, tg = ST.setup.binTargets || {};
+  const fx = ST.guest ? { binders: ST.guest.folders, locations: [] } : ST.fx || { binders: [], locations: [] }, tg = ST.setup.binTargets || {};
   const opts = [...(fx.binders || []).map(b => [b.name, b.kind]), ...(fx.locations || []).filter(l => !(fx.binders || []).some(b => b.name === l)).map(l => [l, "box"])];
   const rows = ST.labels.map((l, i) => { const b = i + 1, cur = tg[b]?.name || "";
     return `<div class="row" style="align-items:center;gap:10px;margin:6px 0"><div style="min-width:150px"><b>Bin ${b}</b> <span class="muted small">${esc(l)}</span></div>
-      <select class="input grow" data-bintarget="${b}"><option value="">Same as the session (pick when adding)</option>${opts.map(([n, k]) => `<option value="${esc(n)}" data-kind="${esc(k)}" ${n === cur ? "selected" : ""}>${esc(n)} · ${esc(BIN_KIND[k] || k)}</option>`).join("")}</select></div>`; }).join("");
-  return `<h3 style="margin-top:18px">Where each bin's cards go</h3>
+      <select class="input grow" data-bintarget="${b}"><option value="">${ST.guest ? "No binder (just his collection)" : "Same as the session (pick when adding)"}</option>${opts.map(([n, k]) => `<option value="${esc(n)}" data-kind="${esc(k)}" ${n === cur ? "selected" : ""}>${esc(n)} · ${esc(BIN_KIND[k] || k)}</option>`).join("")}</select></div>`; }).join("");
+  return `<h3 style="margin-top:18px">Where each bin's cards go${ST.guest ? ` (${esc(ST.guest.email)}'s binders)` : ""}</h3>
     <div class="muted small">Tag a bin with one of your binders or boxes: its cards are added there in the collection (and the app after sync), and the CSV's Binder column says so. ${opts.length ? "" : "No binders yet: make them in the phone app (they sync here) or add a location on the Collection page."}</div>${rows}`;
 }
 document.addEventListener("change", e => {
@@ -895,4 +896,45 @@ document.addEventListener("change", e => {
   if (el.value) ST.setup.binTargets[b] = { name: el.value, kind: opt?.dataset.kind || "box" }; else delete ST.setup.binTargets[b];
   ST.name = $("#sname")?.value ?? ST.name; ST.sets = $("#ssets")?.value ?? ST.sets; if (typeof readRunOptions === "function") readRunOptions();
   render(true);
+});
+
+
+// --------------------------------------------------------------------------------------------- scanning for a friend
+// He signs in here just for this session (the password goes to the account server and isn't kept). At the end,
+// "Send to his account" uploads only this session's cards to his library and signs him out of the machine.
+function friendHtml() {
+  if (ST.guest) return `<div class="field"><h3>Scanning for a friend</h3><div class="row" style="align-items:center;gap:10px"><div class="grow">👤 <b>${esc(ST.guest.email)}</b>
+      <div class="muted small">His cards go to his account when you send them at the end, not into this machine's collection. The bins can go to his binders (below).</div></div>
+      <button class="btn small" data-act="friendcancel">✕ Not for him</button></div></div>`;
+  if (!ST.gform) return `<div class="field"><button class="btn" data-act="friendform">👤 Scanning for a friend?</button></div>`;
+  return `<div class="field"><h3>His Schmidt TCG account</h3>
+    <input id="g_email" class="input" placeholder="his email" autocomplete="off" data-kbd style="margin-bottom:8px">
+    <input id="g_pass" class="input" type="password" placeholder="his password" autocomplete="off" data-kbd>
+    <div class="row" style="margin-top:8px"><button class="btn primary" data-act="friendsignin">Sign him in</button><button class="btn" data-act="friendform">Cancel</button></div>
+    <div class="muted small">Only for this session: the password isn't saved, and he's signed out again after his cards are sent. No account? He makes one in the app (Sign in → Create account).</div></div>`;
+}
+function friendSendBtn(s) {
+  const g = s.guest;
+  if (g.sentAt) return `<span class="binbadge">✓ Sent ${g.sent} cards to ${esc(g.email)}</span>`;
+  if (g.forgotten) return `<span class="binbadge">${esc(g.email)} signed out: not sent (the CSVs still have his cards)</span>`;
+  return `<button class="btn big primary" data-act="sendfriend" data-arg="${s.id}">📤 Send to ${esc(g.email)}</button><button class="btn" data-act="forgetfriend" data-arg="${s.id}">Sign him out without sending</button>`;
+}
+Object.assign(ACT, {
+  friendform: () => { readRunOptions(); ST.name = $("#sname")?.value ?? ST.name; ST.sets = $("#ssets")?.value ?? ST.sets; ST.gform = !ST.gform; render(true); },
+  friendsignin: async () => {
+    readRunOptions(); ST.name = $("#sname")?.value ?? ST.name; ST.sets = $("#ssets")?.value ?? ST.sets;
+    const r = await api("guest/signin", { email: $("#g_email").value, password: $("#g_pass").value });
+    if (!r.ok) return toast("⚠ " + r.error);
+    ST.guest = r; ST.gform = false; ST.setup.binTargets = {};            // his binders, not yours
+    toast(`Signed in as ${r.email} for this session`); render(true);
+  },
+  friendcancel: async () => { if (ST.guest) await api("guest/cancel", { id: ST.guest.id }); ST.guest = null; ST.setup.binTargets = {}; render(true); },
+  sendfriend: async sid => {
+    if (!await confirmBox("Send these cards to his account?", "Only this session's cards are added to his collection (flagged cards nobody checked are left out). He's then signed out of this machine.", "📤 Send")) return;
+    const r = await api(`sessions/${sid}/send-friend`, {});
+    if (!r.ok) return toast("⚠ " + r.error);
+    toast(`Sent ${r.sent} cards to ${r.email}${r.skipped ? ` · ${r.skipped} unchecked flagged cards left out` : ""}${r.newBoxes?.length ? ` · made ${r.newBoxes.join(", ")} for him` : ""}`);
+    render(true); return r;
+  },
+  forgetfriend: async sid => { if (!await confirmBox("Sign him out without sending?", "His cards won't be added anywhere. The session and its CSVs stay, so he can import the ManaBox CSV in his app.", "Sign out")) return; await api(`sessions/${sid}/forget-friend`, {}); render(true); },
 });
