@@ -21,7 +21,8 @@ async function post(path: string, main: string[], commanders: string[]) {
 
 const name = (c: any) => c?.card?.name ?? c?.name ?? "";
 const shape = (v: any) => ({ id: v.id, cards: (v.uses || []).map(name), needs: (v.requires || []).map((t: any) => t?.template?.name).filter(Boolean),
-  results: (v.produces || []).map((p: any) => p?.feature?.name).filter(Boolean).slice(0, 4), tag: v.bracketTag ?? null });
+  results: (v.produces || []).map((p: any) => p?.feature?.name).filter(Boolean).slice(0, 4), tag: v.bracketTag ?? null,
+  salt: typeof v.salt === "number" ? Math.round(v.salt * 100) / 100 : null });
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -40,6 +41,9 @@ Deno.serve(async (req: Request) => {
       if (seen.has(v.id)) continue; seen.add(v.id);
       combos.push({ ...shape(v), twoCard: false, arguablyTwoCard: false, speed: null, relevant: false, mld: false, extraTurn: false, lock: false, skipTurns: false });
     }
+    // the estimator's combos have no salt: take it from Find My Combos
+    const saltById = new Map((fmc?.results?.included || []).map((v: any) => [v.id, typeof v.salt === "number" ? Math.round(v.salt * 100) / 100 : null]));
+    for (const x of combos) if (x.salt == null && saltById.has(x.id)) x.salt = saltById.get(x.id);
     return json({ spellbookTag: est.bracketTag ?? null, cards, combos, comboSearch: fmc?.error ? "failed" : "ok", checkedAt: new Date().toISOString() });
   } catch (e) {
     return json({ error: String((e as Error).message || e) }, 502);

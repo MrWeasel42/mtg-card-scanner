@@ -20,7 +20,7 @@ const gcCategory = name => GC_OF.get((name || "").toLowerCase()) || GC_OF.get((n
 
 /** Spellbook results per deck, kept until the deck's card list changes. */
 const BK = { cache: (() => { try { return JSON.parse(localStorage.getItem("bracketCache") || "{}"); } catch { return {}; } })(), busy: new Set() };
-const deckSig = cs => "v2|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v2: combos of every size
+const deckSig = cs => "v3|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v3: combos of every size + combo salt
 async function bracketCheck(d, cs, force = false) {
   const sig = deckSig(cs), hit = BK.cache[d.id];
   if (!force && hit && hit.sig === sig) return hit;
@@ -69,16 +69,15 @@ function bracketCard(d, cs) {
   return `<div class="card-s"><div class="row"><div class="t grow" style="margin:0">Bracket <small>(estimate)</small></div><button class="ib" onclick="bracketRecheck('${d.id}')" title="Check again">${icon("sync")}</button></div>
     <div style="text-align:center;font-size:24px;font-weight:600;margin:8px 0 10px">${e.label} <span class="muted" style="font-weight:400">${e.name}</span></div>
     ${e.why.length ? `<div class="otext" style="font-size:14.5px">${e.why.map(w => `<div>• ${esc(w.text)} → at least ${w.n} ${BRACKETS[w.n]}</div>`).join("")}</div>` : `<div class="otext" style="font-size:14.5px">Nothing here pushes it past Battlecruiser. Exhibition vs Battlecruiser is about your deck's intent.</div>`}
-    ${e.gcs.length ? `<div class="hd" style="margin-top:12px">Game Changers</div><div class="small">${Object.keys(GC_CATEGORIES).map(cat => { const xs = e.gcs.filter(x => x.cat === cat); return xs.length ? `<div><span class="muted">${cat}:</span> <span class="warn">${list(xs.map(x => x.name))}</span></div>` : ""; }).join("")}</div>` : ""}
-    ${e.two.length ? `<div class="hd" style="margin-top:12px">Two-card combos</div>${e.two.map(comboLine).join("")}` : ""}
-    ${e.maybeTwo.length ? `<div class="hd" style="margin-top:12px">Arguably two-card <small class="muted">(need something common, e.g. a sac outlet)</small></div>${e.maybeTwo.map(comboLine).join("")}` : ""}
-    ${e.three.length || e.four.length || e.otherTwo.length ? `<div class="muted small" style="margin-top:12px">Combos with more pieces don't change the bracket under Wizards' rules, but they're worth mentioning in rule 0.</div>` : ""}
-    ${e.three.length ? `<div class="hd" style="margin-top:8px">3-card combos <small class="muted">(${e.three.length})</small></div>${e.three.map(comboLine).join("")}` : ""}
-    ${e.four.length ? `<div class="hd" style="margin-top:12px">4+ card combos <small class="muted">(${e.four.length})</small></div>${e.four.map(comboLine).join("")}` : ""}
-    ${e.otherTwo.length ? `<div class="hd" style="margin-top:12px">Other 2-card combos <small class="muted">(Commander Spellbook doesn't count these toward brackets)</small></div>${e.otherTwo.map(comboLine).join("")}` : ""}
+    ${e.gcs.length ? `<div class="bsec gold">Game Changers <span class="bn">${e.gcs.length}</span></div><div class="small">${Object.keys(GC_CATEGORIES).map(cat => { const xs = e.gcs.filter(x => x.cat === cat); return xs.length ? `<div><span class="muted">${cat}:</span> <span class="warn">${list(xs.map(x => x.name))}</span></div>` : ""; }).join("")}</div>` : ""}
+    ${e.two.length ? `<div class="bsec red">Two-card combos <span class="bn">${e.two.length}</span></div>${e.two.map(comboLine).join("")}` : ""}
+    ${e.maybeTwo.length ? `<div class="bsec gold">Arguably two-card <span class="bn">${e.maybeTwo.length}</span><div class="bsub">need something common, e.g. a sac outlet</div></div>${e.maybeTwo.map(comboLine).join("")}` : ""}
+    ${e.three.length ? `<div class="bsec teal">3-card combos <span class="bn">${e.three.length}</span><div class="bsub">don't change the bracket, but worth mentioning in rule 0</div></div>${e.three.map(comboLine).join("")}` : ""}
+    ${e.four.length ? `<div class="bsec blue">4+ card combos <span class="bn">${e.four.length}</span><div class="bsub">don't change the bracket, but worth mentioning in rule 0</div></div>${e.four.map(comboLine).join("")}` : ""}
+    ${e.otherTwo.length ? `<div class="bsec gray">Other 2-card combos <span class="bn">${e.otherTwo.length}</span><div class="bsub">Commander Spellbook doesn't count these toward brackets</div></div>${e.otherTwo.map(comboLine).join("")}` : ""}
     ${sb && !sb.error && sb.comboSearch === "failed" ? `<div class="small warn" style="margin-top:8px">Couldn't search for 3+ card combos this time. Tap ⟳ to try again.</div>` : ""}
-    ${e.mldCards.length || e.mldCombos.length ? `<div class="hd" style="margin-top:12px">Mass land denial</div><div class="small warn">${list([...e.mldCards, ...e.mldCombos.map(c => c.cards.join(" + "))])}</div>` : ""}
-    ${e.extra.length ? `<div class="hd" style="margin-top:12px">Extra-turn cards</div><div class="small">${list(e.extra)}${e.extra.length === 1 ? ` <span class="muted">(one is fine in every bracket)</span>` : ""}</div>` : ""}
-    <div class="muted small" style="margin-top:12px">${status}<br>Rules: Wizards' Commander Brackets update, ${BRACKET_RULES_DATE}. Combos and land denial: Commander Spellbook. A guide for rule 0 talks, not a verdict.</div></div>`;
+    ${e.mldCards.length || e.mldCombos.length ? `<div class="bsec red">Mass land denial</div><div class="small warn">${list([...e.mldCards, ...e.mldCombos.map(c => c.cards.join(" + "))])}</div>` : ""}
+    ${e.extra.length ? `<div class="bsec gold">Extra-turn cards <span class="bn">${e.extra.length}</span></div><div class="small">${list(e.extra)}${e.extra.length === 1 ? ` <span class="muted">(one is fine in every bracket)</span>` : ""}</div>` : ""}
+    <div class="muted small bfoot">${status}<br>Rules: Wizards' Commander Brackets update, ${BRACKET_RULES_DATE}. Combos and land denial: Commander Spellbook. A guide for rule 0 talks, not a verdict.</div></div>`;
 }
 async function bracketRecheck(id) { const d = Store.get("decks", id); delete BK.cache[id]; redraw(); await bracketCheck(d, deckCards(id), true); }

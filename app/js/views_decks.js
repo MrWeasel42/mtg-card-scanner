@@ -271,7 +271,7 @@ function deckInfoTab(d, cs) {
   return `<div style="margin-top:12px">
     <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div></div>
     ${(r => r ? `<div class="card-s" onclick="go('games')" style="cursor:pointer"><div class="row"><div class="grow"><div class="t" style="margin:0">Record</div><div class="muted small">from the life counter</div></div><b style="font-size:22px">${r.w}–${r.g - r.w}</b><span class="muted" style="margin-left:10px">${pct(r)}</span></div></div>` : "")(deckRecord(d.id))}
-    ${isCmd ? bracketCard(d, cs) : ""}
+    ${isCmd ? bracketCard(d, cs) + powerCard(d, cs) : ""}
     <div class="card-s"><div class="t">Total value <small>(${counted.reduce((t, c) => t + c.qty, 0)} cards)</small></div>
       <div class="vtri"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${moneyK(market)}</div></div><div><div class="k warn">ALL FOIL</div><div class="v">${moneyK(foil)}</div></div><div><div class="k" style="color:var(--green)">CARDMARKET</div><div class="v">${eur ? "€" + Math.round(eur).toLocaleString() : "–"}</div></div></div>
       <div class="row center" style="margin-top:16px;gap:10px"><div style="text-align:center"><div class="muted small">You own</div><b style="font-size:20px">${rows.length - miss.length} / ${rows.length}</b></div><div style="text-align:center;margin-left:20px"><div class="muted small">To finish it</div><b style="font-size:20px">${moneyK(missCost)}</b></div></div>
