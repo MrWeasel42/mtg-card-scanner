@@ -97,10 +97,10 @@ V.deck = id => {
   if (DV.id !== id) DV = { ...DV, id, tab: "list", board: "main", cards: null, q: "", res: null };
   const cs = deckCards(id), ids = cs.map(c => c.card_id);
   if (!DV.cards || ids.some(x => !DV.cards.has(x))) { DV.cards = DV.cards || new Map(); Cards.getMany(ids).then(m => { for (const [k, v] of m) DV.cards.set(k, v); if (route.v === "deck") redraw(); }); }
-  const tabs = [["list", "decks"], ["stats", "chart"], ["info", "info"]];
+  const tabs = [["list", "decks"], ["stats", "chart"], ["suggest", "bulb"], ["info", "info"]];
   DV.probs = deckProblems(d, cs);
   return `<div class="sticky" style="padding-top:0"><div class="tabbar icons" style="margin-top:0">${tabs.map(([k, i]) => `<button class="${DV.tab === k ? "on" : ""}" onclick="DV.tab='${k}';redraw()" style="position:relative">${icon(i)}${k === "info" && DV.probs.any ? `<span class="tdot">${icon("warn", "s")}</span>` : ""}</button>`).join("")}</div></div>
-    ${DV.tab === "list" ? deckListTab(d, cs) : DV.tab === "stats" ? deckStatsTab(d, cs) : deckInfoTab(d, cs)}`;
+    ${DV.tab === "list" ? deckListTab(d, cs) : DV.tab === "stats" ? deckStatsTab(d, cs) : DV.tab === "suggest" ? deckSuggestTab(d, cs) : deckInfoTab(d, cs)}`;
 };
 V.deck.title = id => { const d = Store.get("decks", id); if (!d) return ""; const i = deckInfo(d);
   return `${esc(d.name)}<span class="sub" style="display:flex;justify-content:center;align-items:center;gap:6px">${fmtLabel(d.format)} ${i.n}${i.n !== deckTarget(d) ? ` / ${deckTarget(d)}` : ""} cards ${colorPips(i.colors)}</span>`; };
