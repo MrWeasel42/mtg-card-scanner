@@ -125,13 +125,16 @@ class NativeBridge(private val app: AppActivity) {
     @JavascriptInterface fun rulesDownload() {
         app.lifecycleScope.launch(Dispatchers.IO) {
             val msg = try {
-                // 1) our own copy on the website (a weekly GitHub job keeps it current); 2) Wizards' rules page
+                // 1) our copy (a weekly GitHub job keeps it current) from GitHub, then the website; 2) Wizards' rules page
                 var text: String? = null; var date = ""
-                try {
-                    val meta = JSONObject(fetch("https://schmidt-tcg.vercel.app/rules/rules.json").toString(Charsets.UTF_8))
-                    val t = fetch("https://schmidt-tcg.vercel.app/rules/rules.txt").toString(Charsets.UTF_8)
-                    if (t.contains("100.1")) { text = t; date = meta.optString("date") }
-                } catch (_: Exception) { }
+                for (base in listOf("https://raw.githubusercontent.com/MrWeasel42/mtg-card-scanner/main/app/rules/", "https://schmidt-tcg.vercel.app/rules/")) {
+                    if (text != null) break
+                    try {
+                        val meta = JSONObject(fetch(base + "rules.json").toString(Charsets.UTF_8))
+                        val t = fetch(base + "rules.txt").toString(Charsets.UTF_8)
+                        if (t.contains("100.1")) { text = t; date = meta.optString("date") }
+                    } catch (_: Exception) { }
+                }
                 if (text == null) {
                     // the file name has a space in it ("MagicCompRules 20261106.txt"); links may also be JSON-escaped or %20-encoded
                     val page = fetch("https://magic.wizards.com/en/rules").toString(Charsets.UTF_8)
