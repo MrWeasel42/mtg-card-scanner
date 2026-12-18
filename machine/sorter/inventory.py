@@ -14,6 +14,7 @@ import sqlite3
 import threading
 
 import exports
+import rules
 
 COLUMNS = ("id, card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, "
            "qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, "
@@ -72,7 +73,8 @@ class Inventory:
                 if c.get("flagged") and not c.get("verdict"):
                     skipped += 1
                     continue
-                self._add(card, c, store, location, tags, session)
+                tgt = rules.bin_target(getattr(session, "setup", None), c)       # the bin's binder/box, if it has one
+                self._add(card, c, store, tgt["name"] if tgt else location, tags, session)
                 c["committed"] = True
                 added += 1
             self.con.commit()

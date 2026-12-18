@@ -277,8 +277,8 @@ function machineIdText(m) {
 // --------------------------------------------------------------------------------------------- start screen
 let ST = null;   // {opts, name, mode, setup, labels, src}
 async function openStart() {
-  const o = await api("setup-options");
-  ST = { opts: o, name: o.defaultName, mode: o.lastMode || "Catalog", setup: o.last, src: "last",
+  const [o, fx] = await Promise.all([api("setup-options"), api("collection/facets").catch(() => null)]);
+  ST = { opts: o, fx, name: o.defaultName, mode: o.lastMode || "Catalog", setup: o.last, src: "last",
          sets: (o.lastSetLock || []).join(", ").toUpperCase() };
   if (window.PLAN_SETUP) { ST.setup = PLAN_SETUP.setup; ST.name = PLAN_SETUP.name; ST.mode = "Sort"; ST.src = "plan"; window.PLAN_SETUP = null; }
   await relabel();
@@ -295,7 +295,8 @@ function startView() {
       ["Mana value", "By mana value"], ["Finish", "By finish"], ["Sift", "Sift, then sort"]]);
   const bins = ST.labels.map((l, i) => {
     const b = i + 1, end = b === ST.setup.binsInUse;
-    return `<div class="bin ${end ? "end" : ""}" ${end ? "" : `data-editbin="${b}"`}><div class="n">BIN ${b}${end ? " · END" : " · tap to edit"}</div><div class="l">${esc(l)}</div></div>`;
+    const to = (ST.setup.binTargets || {})[b];
+    return `<div class="bin ${end ? "end" : ""}" ${end ? "" : `data-editbin="${b}"`}><div class="n">BIN ${b}${end ? " · END" : " · tap to edit"}</div><div class="l">${esc(l)}</div>${to ? `<div class="l" style="color:var(--teal)">→ ${esc(to.name)}</div>` : ""}</div>`;
   }).join("");
   return `<div class="start">
     <div class="panel">
@@ -314,6 +315,7 @@ function startView() {
       <h3>Bins (${ST.setup.binsInUse} on this machine)</h3>
       <div class="srcs" style="margin-bottom:12px">${srcs.map(([k, l]) => `<button class="${ST.src === k ? "on" : ""}" data-src="${k}">${esc(l)}</button>`).join("")}</div>
       <div class="binedit">${bins}</div>
+      ${binTargetsHtml()}
       <div class="row" style="margin-top:12px"><button class="btn small" data-act="savesetup">★ Save these bins as…</button>
         ${ST.src.startsWith("saved:") ? `<button class="btn small danger" data-act="delsetup">Delete this saved setup</button>` : ""}
         <span class="muted small grow">Bins are tried from bin 1 (★ priority bins first); the END bin takes flagged cards and anything no bin takes.</span></div>
@@ -870,4 +872,27 @@ document.addEventListener("input", e => {
   RV.sq = e.target.value;
   clearTimeout(rvTimer);
   if (e.target.value.trim().length >= 3) rvTimer = setTimeout(() => ACT["rv-search"](), 450);
+});
+
+
+// --------------------------------------------------------------------------------------------- where each bin's cards go
+// Each bin can be tagged with a binder / box / location from the collection (the phone app's binders sync here):
+// its cards are added there, and the CSVs' Binder Name / Binder Type columns carry it into the app or ManaBox.
+const BIN_KIND = { binder: "binder", box: "box", trade: "trade binder", list: "list", deckbox: "deck box" };
+function binTargetsHtml() {
+  const fx = ST.fx || { binders: [], locations: [] }, tg = ST.setup.binTargets || {};
+  const opts = [...(fx.binders || []).map(b => [b.name, b.kind]), ...(fx.locations || []).filter(l => !(fx.binders || []).some(b => b.name === l)).map(l => [l, "box"])];
+  const rows = ST.labels.map((l, i) => { const b = i + 1, cur = tg[b]?.name || "";
+    return `<div class="row" style="align-items:center;gap:10px;margin:6px 0"><div style="min-width:150px"><b>Bin ${b}</b> <span class="muted small">${esc(l)}</span></div>
+      <select class="input grow" data-bintarget="${b}"><option value="">Same as the session (pick when adding)</option>${opts.map(([n, k]) => `<option value="${esc(n)}" data-kind="${esc(k)}" ${n === cur ? "selected" : ""}>${esc(n)} · ${esc(BIN_KIND[k] || k)}</option>`).join("")}</select></div>`; }).join("");
+  return `<h3 style="margin-top:18px">Where each bin's cards go</h3>
+    <div class="muted small">Tag a bin with one of your binders or boxes: its cards are added there in the collection (and the app after sync), and the CSV's Binder column says so. ${opts.length ? "" : "No binders yet: make them in the phone app (they sync here) or add a location on the Collection page."}</div>${rows}`;
+}
+document.addEventListener("change", e => {
+  const el = e.target.closest("[data-bintarget]"); if (!el || !ST) return;
+  const b = el.dataset.bintarget, opt = el.selectedOptions[0];
+  ST.setup.binTargets = { ...(ST.setup.binTargets || {}) };
+  if (el.value) ST.setup.binTargets[b] = { name: el.value, kind: opt?.dataset.kind || "box" }; else delete ST.setup.binTargets[b];
+  ST.name = $("#sname")?.value ?? ST.name; ST.sets = $("#ssets")?.value ?? ST.sets; if (typeof readRunOptions === "function") readRunOptions();
+  render(true);
 });

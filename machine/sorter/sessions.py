@@ -397,7 +397,7 @@ class Session:
         """Writes the chosen export formats (exports.py, same as the Windows app). Returns the file names."""
         base = safe_name(self.name)
         files = []
-        for suffix, text in exports.write(self.cards, formats or exports.DEFAULT):
+        for suffix, text in exports.write(self.cards, formats or exports.DEFAULT, self.setup):
             p = os.path.join(self.folder, f"{base} - {suffix}")
             with open(p, "w", encoding="utf-8", newline="") as f:
                 f.write(text)

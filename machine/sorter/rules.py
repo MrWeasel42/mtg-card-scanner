@@ -92,7 +92,7 @@ def _money(d: float) -> str:
 
 
 SETUP_DEFAULTS = {"scanOnly": False, "missingPrice": None, "conditionPricing": False, "alertAbove": None, "watch": "",
-                  "defaultCondition": "Near Mint", "siftMin": 10, "thenBy": "Color"}
+                  "defaultCondition": "Near Mint", "siftMin": 10, "thenBy": "Color", "binTargets": {}}
 
 
 def default_setup(bins_in_use: int = 3) -> dict:
@@ -137,7 +137,25 @@ def normalize(s: dict | None, bins_in_use: int | None = None) -> dict:
             mult[k] = _num(v)
     out["conditionMultipliers"] = mult
     out["watch"] = str(out["watch"] or "")
+    # where each bin's cards go in the collection: {"3": {"name": "Green box", "kind": "box"}} (binders/boxes from the app)
+    tg = {}
+    for k, v in (out.get("binTargets") or {}).items():
+        try:
+            b = int(k)
+        except (TypeError, ValueError):
+            continue
+        name = (v.get("name") if isinstance(v, dict) else v) or ""
+        if 1 <= b <= out["binsInUse"] and str(name).strip():
+            kind = v.get("kind") if isinstance(v, dict) else ""
+            tg[str(b)] = {"name": str(name).strip()[:80], "kind": kind if kind in ("binder", "box", "trade", "list", "wishlist", "deckbox") else "box"}
+    out["binTargets"] = tg
     return out
+
+
+def bin_target(setup: dict | None, c: dict) -> dict | None:
+    """The binder/box a sorted card goes to: its bin's target (the bin it physically dropped into), or None."""
+    b = c.get("dropped") or c.get("bin")
+    return ((setup or {}).get("binTargets") or {}).get(str(b)) if b else None
 
 
 def _cond(r) -> dict | None:

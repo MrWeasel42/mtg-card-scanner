@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import pricing
+import rules
 
 LANG_NAMES = {"en": "English", "ja": "Japanese", "de": "German", "fr": "French", "it": "Italian", "es": "Spanish",
               "pt": "Portuguese", "ru": "Russian", "ko": "Korean", "zhs": "Chinese Simplified",
@@ -93,17 +94,19 @@ def _unchecked(c: dict) -> bool:
     return bool(c.get("flagged")) and not c.get("verdict")
 
 
-def _rows(cards: list[dict]) -> list[dict]:
-    """Same printing, finish, condition and tags = one row with a quantity."""
+def _rows(cards: list[dict], setup: dict | None = None) -> list[dict]:
+    """Same printing, finish, condition, tags and binder = one row with a quantity. setup: the session's bins, for
+    each bin's binder/box (Binder Name / Binder Type columns, which the Schmidt TCG app and ManaBox read)."""
     groups: dict[tuple, dict] = {}
     for c in cards:
         if not _usable(c):
             continue
         card = c["card"]
+        t = rules.bin_target(setup, c) or {}
         k = (card["id"], c.get("finish") or "nonfoil", c.get("condition") or "Near Mint", bool(c.get("altered")),
-             bool(c.get("misprint")), _unchecked(c))
+             bool(c.get("misprint")), _unchecked(c), t.get("name", ""), t.get("kind", ""))
         g = groups.setdefault(k, {"card": card, "finish": k[1], "condition": k[2], "altered": k[3], "misprint": k[4],
-                                  "unchecked": k[5], "qty": 0})
+                                  "unchecked": k[5], "binder": k[6], "binderType": k[7], "qty": 0})
         g["qty"] += 1
     return sorted(groups.values(), key=lambda r: r["card"]["name"])
 
@@ -129,13 +132,13 @@ def manabox(rows) -> str:
     b = io.StringIO(); w = _writer(b)
     w.writerow(["Name", "Set code", "Set name", "Collector number", "Foil", "Rarity", "Quantity", "ManaBox ID",
                 "Scryfall ID", "Purchase price", "Misprint", "Altered", "Signed", "Condition", "Language", "Proxy",
-                "Purchase price currency"])
+                "Purchase price currency", "Binder Name", "Binder Type"])
     for r in rows:
         c = r["card"]
         w.writerow([c["name"], c["setCode"].upper(), c.get("setName", ""), c["number"],
                     "normal" if r["finish"] == "nonfoil" else r["finish"], c.get("rarity", ""), r["qty"], "", c["id"],
                     "", _tf(r["misprint"]), _tf(r["altered"]), "false", _mana_cond(r["condition"]),
-                    c.get("lang") or "en", "false", ""])
+                    c.get("lang") or "en", "false", "", r.get("binder", ""), r.get("binderType", "") if r.get("binder") else ""])
     return b.getvalue()
 
 
@@ -201,11 +204,11 @@ def roca(cards: list[dict]) -> str:
     return b.getvalue()
 
 
-def general(cards: list[dict]) -> str:
+def general(cards: list[dict], setup: dict | None = None) -> str:
     b = io.StringIO(); w = _writer(b)
     w.writerow(["Scan", "Name", "Set code", "Set name", "Collector number", "Finish", "Rarity", "Language", "Condition",
                 "Altered", "Misprint", "Price USD", "Price source", "Average USD", "TCGplayer USD", "Card Kingdom USD",
-                "Cardmarket USD", "Mana Pool USD", "Price time", "Colors", "Type", "Bin", "Bin label", "Bin reason", "Pinned by",
+                "Cardmarket USD", "Mana Pool USD", "Price time", "Colors", "Type", "Bin", "Bin label", "Bin reason", "Binder", "Pinned by",
                 "Flagged", "Reviewed", "Scryfall ID", "Photo"])
     for c in sorted(cards, key=lambda c: c["n"]):
         if not _usable(c):
@@ -218,7 +221,7 @@ def general(cards: list[dict]) -> str:
                     "" if c.get("price") is None else f"{c['price']:.2f}", pc["marked source"], pc["average"],
                     pc["TCGplayer"], pc["Card Kingdom"], pc["Cardmarket"], pc["Mana Pool"], pc["time"], card.get("colors", ""),
                     card.get("typeLine", ""), c.get("dropped") or c.get("bin") or "", c.get("binLabel") or "",
-                    c.get("binReason") or "", (c.get("ident") or {}).get("pinReason") or "",
+                    c.get("binReason") or "", (rules.bin_target(setup, c) or {}).get("name", ""), (c.get("ident") or {}).get("pinReason") or "",
                     c.get("flagReason") or "" if c.get("flagged") else "", _tf(bool(c.get("verdict"))), card["id"],
                     f"photos/{c['n']:04d}.jpg"])
     return b.getvalue()
@@ -234,12 +237,12 @@ def write_rows(rows: list[dict], formats: list[str]) -> list[tuple[str, str]]:
     return [(suffix, make[key](rows)) for key, _, _, suffix in FORMATS if key in formats and key in make]
 
 
-def write(cards: list[dict], formats: list[str]) -> list[tuple[str, str]]:
-    """[(file suffix, text)] for the chosen formats (any unknown key is ignored)."""
-    rows = _rows(cards)
+def write(cards: list[dict], formats: list[str], setup: dict | None = None) -> list[tuple[str, str]]:
+    """[(file suffix, text)] for the chosen formats (any unknown key is ignored). setup: the session's bins (binders)."""
+    rows = _rows(cards, setup)
     if not rows:
         return []
     make = {"ManaBox": lambda: manabox(rows), "Moxfield": lambda: moxfield(rows), "Deckbox": lambda: deckbox(rows),
             "TCGplayer": lambda: tcgplayer(rows), "TCGplayerSeller": lambda: tcg_seller(rows),
-            "CardKingdomSell": lambda: ck_sell(rows), "SaleList": lambda: sale_list(rows), "Roca": lambda: roca(cards), "General": lambda: general(cards)}
+            "CardKingdomSell": lambda: ck_sell(rows), "SaleList": lambda: sale_list(rows), "Roca": lambda: roca(cards), "General": lambda: general(cards, setup)}
     return [(suffix, make[key]()) for key, _, _, suffix in FORMATS if key in formats]

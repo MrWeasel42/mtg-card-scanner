@@ -435,3 +435,21 @@ def test_pack_builder():
         assert len(r["packs"]) == 2 and sum(len(p["cards"]) for p in r["packs"]) <= 4
         names = [c["name"] for p in r["packs"] for c in p["cards"]]
         assert len(names) == len(set(map(id, [c for p in r["packs"] for c in p["cards"]])))
+
+
+def test_bin_targets_go_to_binders():
+    """Each bin can be tagged with a binder/box: the CSV's Binder Name column and the collection's location follow it."""
+    import exports, rules
+    setup = rules.normalize({"binsInUse": 4, "binTargets": {"1": {"name": "Green box", "kind": "box"}, "3": {"name": "Trade binder", "kind": "trade"}, "9": {"name": "x"}}})
+    assert setup["binTargets"] == {"1": {"name": "Green box", "kind": "box"}, "3": {"name": "Trade binder", "kind": "trade"}}
+    card = {"id": "c1", "name": "Llanowar Elves", "setCode": "dom", "number": "168", "rarity": "common", "lang": "en"}
+    cards = [{"n": 1, "card": card, "finish": "nonfoil", "bin": 1}, {"n": 2, "card": card, "finish": "nonfoil", "bin": 1},
+             {"n": 3, "card": card, "finish": "nonfoil", "bin": 3}, {"n": 4, "card": card, "finish": "nonfoil", "bin": 2},
+             {"n": 5, "card": card, "finish": "nonfoil", "bin": 2, "dropped": 3}]
+    text = dict(exports.write(cards, ["ManaBox", "General"], setup))
+    lines = [l for l in text["ManaBox.csv"].splitlines()[1:]]
+    assert any(l.endswith(",Green box,box") and ",2," in l for l in lines)
+    assert any(l.endswith(",Trade binder,trade") and ",2," in l for l in lines)     # bin 3 + the card that dropped into bin 3
+    assert any(l.endswith(",,") and ",1," in l for l in lines)                      # bin 2: no binder
+    assert "Binder Name" in text["ManaBox.csv"].splitlines()[0] and "Green box" in text["All details.csv"]
+    assert rules.bin_target(setup, cards[4])["name"] == "Trade binder"
