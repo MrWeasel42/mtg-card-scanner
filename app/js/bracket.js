@@ -20,7 +20,7 @@ const gcCategory = name => GC_OF.get((name || "").toLowerCase()) || GC_OF.get((n
 
 /** Spellbook results per deck, kept until the deck's card list changes. */
 const BK = { cache: (() => { try { return JSON.parse(localStorage.getItem("bracketCache") || "{}"); } catch { return {}; } })(), busy: new Set() };
-const deckSig = cs => cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");
+const deckSig = cs => "v2|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v2: combos of every size
 async function bracketCheck(d, cs, force = false) {
   const sig = deckSig(cs), hit = BK.cache[d.id];
   if (!force && hit && hit.sig === sig) return hit;
@@ -45,6 +45,8 @@ function bracketEstimate(d, cs, sb) {
   const mldCards = flagged.filter(c => c.mld).map(c => c.name), extra = flagged.filter(c => c.extraTurn).map(c => c.name);
   const combos = sb && !sb.error ? sb.combos || [] : [];
   const two = combos.filter(c => c.twoCard), maybeTwo = combos.filter(c => !c.twoCard && c.arguablyTwoCard), mldCombos = combos.filter(c => c.mld);
+  const rest = combos.filter(c => !c.twoCard && !c.arguablyTwoCard), otherTwo = rest.filter(c => c.cards.length <= 2),
+    three = rest.filter(c => c.cards.length === 3), four = rest.filter(c => c.cards.length >= 4);
   const why = []; let b = 1;
   const at = (n, text) => { why.push({ n, text }); if (n > b) b = n; };
   if (gcs.length) at(gcs.length > 6 ? 5 : gcs.length > 3 ? 4 : 3, `${gcs.length} Game Changer${gcs.length > 1 ? "s" : ""} (Clash allows 3, High-Power 6)`);
@@ -53,7 +55,7 @@ function bracketEstimate(d, cs, sb) {
   if (extra.length > 1) at(4, `${extra.length} extra-turn cards (Brackets 1–3: no intent to take more than one extra turn)`);
   if (mldCards.length || mldCombos.length) at(5, `Mass land denial (only allowed in Unlimited)`);
   const label = b === 1 ? "1–2" : String(b), name = b === 1 ? `${BRACKETS[1]} / ${BRACKETS[2]}` : BRACKETS[b];
-  return { b, label, name, why, gcs, fast, two, maybeTwo, mldCards, mldCombos, extra };
+  return { b, label, name, why, gcs, fast, two, maybeTwo, otherTwo, three, four, mldCards, mldCombos, extra };
 }
 function bracketCard(d, cs) {
   const sb = BK.cache[d.id]?.sig === deckSig(cs) ? BK.cache[d.id] : null;
@@ -63,13 +65,18 @@ function bracketCard(d, cs) {
       <div class="t2" style="white-space:normal">${c.results.map(esc).join(" · ")}${c.speed != null ? ` · speed ${c.speed}` : ""}</div></div>${c.id ? `<a class="ib" href="https://commanderspellbook.com/combo/${encodeURIComponent(c.id)}/" target="_blank" rel="noopener">${icon("info")}</a>` : ""}</div>`;
   const status = !sb ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span> checking combos and land denial…`
     : sb.error ? `<span class="warn">Couldn't check combos and land denial (${esc(sb.error)}). Showing Game Changers only.</span>`
-    : `Combos and land denial checked ${new Date(sb.checkedAt || sb.at).toLocaleDateString()}`;
+    : `Combos (all sizes) and land denial checked ${new Date(sb.checkedAt || sb.at).toLocaleDateString()}`;
   return `<div class="card-s"><div class="row"><div class="t grow" style="margin:0">Bracket <small>(estimate)</small></div><button class="ib" onclick="bracketRecheck('${d.id}')" title="Check again">${icon("sync")}</button></div>
     <div style="text-align:center;font-size:24px;font-weight:600;margin:8px 0 10px">${e.label} <span class="muted" style="font-weight:400">${e.name}</span></div>
     ${e.why.length ? `<div class="otext" style="font-size:14.5px">${e.why.map(w => `<div>• ${esc(w.text)} → at least ${w.n} ${BRACKETS[w.n]}</div>`).join("")}</div>` : `<div class="otext" style="font-size:14.5px">Nothing here pushes it past Battlecruiser. Exhibition vs Battlecruiser is about your deck's intent.</div>`}
     ${e.gcs.length ? `<div class="hd" style="margin-top:12px">Game Changers</div><div class="small">${Object.keys(GC_CATEGORIES).map(cat => { const xs = e.gcs.filter(x => x.cat === cat); return xs.length ? `<div><span class="muted">${cat}:</span> <span class="warn">${list(xs.map(x => x.name))}</span></div>` : ""; }).join("")}</div>` : ""}
     ${e.two.length ? `<div class="hd" style="margin-top:12px">Two-card combos</div>${e.two.map(comboLine).join("")}` : ""}
     ${e.maybeTwo.length ? `<div class="hd" style="margin-top:12px">Arguably two-card <small class="muted">(need something common, e.g. a sac outlet)</small></div>${e.maybeTwo.map(comboLine).join("")}` : ""}
+    ${e.three.length || e.four.length || e.otherTwo.length ? `<div class="muted small" style="margin-top:12px">Combos with more pieces don't change the bracket under Wizards' rules, but they're worth mentioning in rule 0.</div>` : ""}
+    ${e.three.length ? `<div class="hd" style="margin-top:8px">3-card combos <small class="muted">(${e.three.length})</small></div>${e.three.map(comboLine).join("")}` : ""}
+    ${e.four.length ? `<div class="hd" style="margin-top:12px">4+ card combos <small class="muted">(${e.four.length})</small></div>${e.four.map(comboLine).join("")}` : ""}
+    ${e.otherTwo.length ? `<div class="hd" style="margin-top:12px">Other 2-card combos <small class="muted">(Commander Spellbook doesn't count these toward brackets)</small></div>${e.otherTwo.map(comboLine).join("")}` : ""}
+    ${sb && !sb.error && sb.comboSearch === "failed" ? `<div class="small warn" style="margin-top:8px">Couldn't search for 3+ card combos this time. Tap ⟳ to try again.</div>` : ""}
     ${e.mldCards.length || e.mldCombos.length ? `<div class="hd" style="margin-top:12px">Mass land denial</div><div class="small warn">${list([...e.mldCards, ...e.mldCombos.map(c => c.cards.join(" + "))])}</div>` : ""}
     ${e.extra.length ? `<div class="hd" style="margin-top:12px">Extra-turn cards</div><div class="small">${list(e.extra)}${e.extra.length === 1 ? ` <span class="muted">(one is fine in every bracket)</span>` : ""}</div>` : ""}
     <div class="muted small" style="margin-top:12px">${status}<br>Rules: Wizards' Commander Brackets update, ${BRACKET_RULES_DATE}. Combos and land denial: Commander Spellbook. A guide for rule 0 talks, not a verdict.</div></div>`;
