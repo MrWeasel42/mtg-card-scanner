@@ -544,3 +544,7 @@ main [data-item] { -webkit-user-select: none; user-select: none; -webkit-touch-c
 .pbig { background: none; padding: 4px 6px; } .prow { gap: 0; } .prow .pbig + .pbig { border-left: 1px solid #ffffff1f; }
 .pstats { grid-template-columns: repeat(3, 1fr); gap: 4px 10px; } .pst { background: none; padding: 2px 0; text-align: left; display: flex; align-items: baseline; gap: 6px; }
 .pst b { display: inline; font-size: 18px; min-width: 30px; text-align: right; } .pst span { font-size: 14px; }
+/* card popup: card sits just above the panel, a bit bigger */
+.pk-strip { align-items: flex-end; padding: 10px 25vw 10px; }
+.pk-c { flex: 0 0 min(78vw, 460px, calc((100dvh - var(--nav) - var(--sab) - 330px) * .717)); }
+.pk-panel { padding-top: 14px; }
