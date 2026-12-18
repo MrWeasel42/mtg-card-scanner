@@ -126,13 +126,14 @@ function deckRefresh() {
 function deckLine(c, cmdRow = false) {
   const cd = DV.cards.get(c.card_id), pr = Cards.price(cd);
   return `<div class="dline ${DV.probs?.cards.has(c.id) ? "hasprob" : ""}"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="deckPeek('${c.id}')">${probBadge(c.id)}${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
-    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}</div>${probLine(c.id)}</div>
+    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div>${probLine(c.id)}</div>
     <div class="qc">${(cmdRow && c.qty < 2) || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)">${icon("add")}</button></div>`}
       ${whereChip(Store.get("decks", DV.id), c)}</div></div>`;
 }
 function deckGroups(list) {
   const g = new Map(), key = c => { const cd = DV.cards.get(c.card_id);
     if (DV.group === "mv") return typeOf(c.type_line) === "Land" ? "Lands" : `Mana value ${Math.min(7, Math.floor(c.mana_value ?? cd?.manaValue ?? 0))}${(c.mana_value ?? 0) >= 7 ? "+" : ""}`;
+    if (DV.group === "tag") return (c.category || "").split(",")[0] || "No tag";
     if (DV.group === "color") { const x = (cd?.colors || c.colors || "").replace(/[^WUBRG]/g, ""); return typeOf(c.type_line) === "Land" ? "Lands" : !x ? "Colorless" : x.length > 1 ? "Multicolor" : { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" }[x]; }
     return TYPE_PLURAL[typeOf(c.type_line)]; };
   for (const c of list) { const k = key(c); (g.get(k) || g.set(k, []).get(k)).push(c); }
@@ -167,7 +168,7 @@ async function deckAddId(id) { const c0 = DV.res?.find(x => x.id === id) || awai
 async function deckAddName(name) { const c0 = await Cards.named(name); const c = c0 && await Cards.standard(c0); if (!c) return toast("Card not found."); deckAdd(DV.id, c, 1, DV.board); redraw(); }
 async function deckBoard() { const v = await pick("Add cards to", BOARDS, DV.board); if (v) { DV.board = v; redraw(); } }
 async function deckGroupSort() {
-  const v = await pick("Group and sort", [["g:type", "Group by type"], ["g:mv", "Group by mana value"], ["g:color", "Group by color"], ["s:name", "Sort by name"], ["s:mv", "Sort by mana value"], ["s:price", "Sort by price"]], `g:${DV.group}`);
+  const v = await pick("Group and sort", [["g:type", "Group by type"], ["g:mv", "Group by mana value"], ["g:color", "Group by color"], ...(deckCards(DV.id).some(c => c.category) ? [["g:tag", "Group by tag"]] : []), ["s:name", "Sort by name"], ["s:mv", "Sort by mana value"], ["s:price", "Sort by price"]], `g:${DV.group}`);
   if (!v) return; const [k, x] = v.split(":"); if (k === "g") DV.group = x; else DV.sort = x; redraw();
 }
 function deckQty(id, d) { const c = Store.get("deck_cards", id); const q = c.qty + d; if (q <= 0) Store.remove("deck_cards", id); else Store.save("deck_cards", { ...c, qty: q }); redraw(); }
@@ -284,32 +285,87 @@ function deckInfoTab(d, cs) {
 }
 async function deckNotes(id) { const d = Store.get("decks", id); const t = await askLong("Notes", d.description || ""); if (t != null) { Store.save("decks", { ...d, description: t }); redraw(); } }
 
-/** Paste-in: "4 Lightning Bolt (M11) 146 *F*", section headers (Commander, Sideboard, Maybeboard), SB: lines, *CMDR*. */
+/** Paste-in from ManaBox, Moxfield, Arena, MTGO, Archidekt: "4 Lightning Bolt (M11) 146 *F* #Removal".
+    Section headers in any style ([COMMANDER], "Commander (1)", "SIDEBOARD:", "// Maybeboard", Arena's Commander/Deck),
+    SB: lines and *CMDR*. Tags (#Ramp, #!Staple) are kept on the card. If nothing is marked as the commander, a
+    legendary creature (or "can be your commander") that sits on its own at the top or bottom of the list, or in the
+    sideboard, becomes the commander. */
+const DECK_HEADS = { commander: "commander", commanders: "commander", "command zone": "commander", deck: "main", main: "main", mainboard: "main", "main deck": "main",
+  companion: "side", sideboard: "side", side: "side", maybeboard: "maybe", maybe: "maybe", considering: "maybe", tokens: "tokens", token: "tokens" };
+const TYPE_HEADS = /^(creatures?|planeswalkers?|artifacts?|enchantments?|instants?|sorcer(y|ies)|lands?|battles?|other|spells?|nonland|kindred|tribal)$/;
+const importCanLead = c => !!c && ((/Legendary/.test(c.typeLine || "") && /Creature/.test(c.typeLine || "")) || /can be your commander/i.test(c.oracleText || "") || /Background/.test(c.typeLine || ""));
 async function importDeckList(deckId, text) {
-  let board = "main"; const lines = [];
+  let board = "main", block = 0, marked = false; const lines = [];
   for (let raw of text.split(/\r?\n/)) {
-    let s = raw.trim(); if (!s || s.startsWith("//") || s.startsWith("#")) { const h = s.replace(/^\/\/\s*/, "").toLowerCase(); if (h.startsWith("commander")) board = "commander"; else if (h.startsWith("side")) board = "side"; else if (h.startsWith("maybe") || h.startsWith("consider")) board = "maybe"; continue; }
-    const head = s.replace(/[:()]/g, "").trim().toLowerCase();
-    if (["commander", "commanders"].includes(head)) { board = "commander"; continue; }
-    if (["deck", "main", "mainboard", "main deck", "companion"].includes(head)) { board = "main"; continue; }
-    if (["sideboard", "side"].includes(head)) { board = "side"; continue; }
-    if (["maybeboard", "maybe", "considering"].includes(head)) { board = "maybe"; continue; }
-    if (/^tokens?$/.test(head)) { board = "tokens"; continue; }
+    let s = raw.trim();
+    if (!s) { if (lines.length && lines[lines.length - 1].block === block) block++; continue; }
+    const head = s.replace(/^\/\/\s*|^#+\s*/, "").replace(/[\[\]:()]/g, " ").replace(/\s\d+\s*$/, "").replace(/\s+/g, " ").trim().toLowerCase();
+    const isHead = !/^\d+x?\s/.test(s) && (DECK_HEADS[head] || TYPE_HEADS.test(head) || s.startsWith("//") || /^\[.*\]$/.test(s));
+    if (isHead) { board = DECK_HEADS[head] || (TYPE_HEADS.test(head) ? "main" : board); if (board === "commander") marked = true; block++; continue; }
+    if (/^(name|about|description)\b/i.test(s) && !/^\d/.test(s)) continue;
     let b = board; if (/^SB:\s*/i.test(s)) { b = "side"; s = s.replace(/^SB:\s*/i, ""); }
-    if (/\*CMDR\*/i.test(s)) { b = "commander"; s = s.replace(/\*CMDR\*/i, ""); }
-    s = s.replace(/\*[A-Z]+\*/g, "").replace(/#\S+/g, "").trim();
-    const m = s.match(/^(\d+)x?\s+(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)\s*([\w★\-]+)?)?\s*$/) || ["", "1", s];
-    lines.push({ qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], board: b });
+    if (/\*CMDR\*/i.test(s)) { b = "commander"; marked = true; s = s.replace(/\*CMDR\*/i, ""); }
+    const tags = [...s.matchAll(/#!?([^#]+?)(?=\s+#|\s*$)/g)].map(m => m[1].trim()).filter(Boolean);
+    s = s.replace(/\s#.*$/, "").replace(/\*[A-Z]+\*/g, "").replace(/\s\^[^^]*\^/g, "").trim();
+    const m = s.match(/^(\d+)x?\s+(.+?)(?:\s+[(\[]([A-Za-z0-9]{2,6})[)\]]\s*([\w★\-]+)?)?\s*$/) || ["", "1", s];
+    lines.push({ qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], board: b, block, tags });
   }
-  if (lines.some(l => l.board === "tokens")) for (const l of lines) if (l.board === "tokens") l.board = "maybe";
-  let missed = [];
-  for (const l of lines) {
-    let c = l.set && l.num ? await Cards.printingAt(l.set, l.num).catch(() => null) : null;
-    if (!c) { c = await Cards.named(l.name).catch(() => null); if (c) c = await Cards.standard(c); }
-    if (!c) { missed.push(l.name); continue; }
-    deckAdd(deckId, c, l.qty, l.board);
+  for (const l of lines) if (l.board === "tokens") l.board = "maybe";
+  const missed = await importResolve(lines);
+  const d = Store.get("decks", deckId), cmdFmt = !d || CMD_FMTS.includes(d.format);
+  const found = lines.filter(l => l.c);
+  if (cmdFmt && !marked && !found.some(l => l.board === "commander") && !deckCards(deckId).some(x => x.board === "commander")) {
+    // where lists put the commander when they don't label it: the sideboard (MTGO), or a block of 1–2 cards on its own
+    const blocks = [...new Set(found.map(l => l.block))], inBlock = k => found.filter(l => l.block === k);
+    const side = found.filter(l => l.board === "side");
+    const tries = [side, inBlock(blocks[blocks.length - 1]), inBlock(blocks[0])];
+    const lead = tries.find(g => g.length >= 1 && g.length <= 2 && g.length < found.length && g.every(l => l.qty === 1 && importCanLead(l.c)));
+    if (lead) lead.forEach(l => l.board = "commander");
   }
-  if (missed.length) toast(`Couldn't find: ${missed.slice(0, 5).join(", ")}${missed.length > 5 ? "…" : ""}`, 6000);
+  let n = 0;
+  for (const l of found) {
+    const row = deckAdd(deckId, l.c, l.qty, l.board); n += l.qty;
+    l.tags = l.tags.filter(t => !/^(commander|commanders|maybeboard|sideboard)$/i.test(t));
+    if (l.tags.length && row) Store.save("deck_cards", { ...row, category: [...new Set([...(row.category || "").split(",").filter(Boolean), ...l.tags])].join(",") });
+  }
+  const cmd = found.filter(l => l.board === "commander").map(l => l.c.name);
+  if (cmd.length && d && /^(Imported deck|New deck)$/.test(d.name || "")) Store.save("decks", { ...Store.get("decks", deckId), name: cmd.map(x => x.split(",")[0]).join(" & ") });
+  toast(`${cmd.length ? `Commander: ${cmd.join(" & ")}. ` : cmdFmt ? "No commander found: tap a card → Move to Commander. " : ""}${missed.length ? `Couldn't find: ${missed.slice(0, 5).join(", ")}${missed.length > 5 ? "…" : ""}` : `${n} cards added.`}`, 6000);
+  return { commander: cmd, missed };
+}
+
+/** Find each line's card. Online: Scryfall's collection lookup, 75 at a time (one request instead of one per card), with
+    the set + number printing when the list gives one and its name matches; name-only lines get the standard printing. */
+async function importResolve(lines) {
+  const front = x => (x || "").split(" // ")[0].trim().toLowerCase(), wait = ms => new Promise(r => setTimeout(r, ms));
+  const same = (c, l) => c && (front(c.name) === front(l.name) || c.name.toLowerCase() === l.name.toLowerCase());
+  if (Cards.offline()) {
+    for (const l of lines) {
+      let c = l.set && l.num ? await Cards.printingAt(l.set, l.num).catch(() => null) : null; if (!same(c, l)) c = null;
+      if (!c) { c = await Cards.named(l.name).catch(() => null); if (c) c = await Cards.standard(c); }
+      if (c) l.c = c;
+    }
+  } else {
+    const ask = async (ids) => { const out = [];
+      for (let i = 0; i < ids.length; i += 75) {
+        const r = await Cards.api("/cards/collection", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifiers: ids.slice(i, i + 75) }) }).catch(() => null);
+        out.push(...(r?.data || []).map(x => Cards.fromScryfall(x))); await wait(120); }
+      return out; };
+    const printed = lines.filter(l => l.set && l.num);
+    const got = await ask(printed.map(l => ({ set: l.set.toLowerCase(), collector_number: String(l.num).replace(/^0+/, "") })));
+    for (const l of printed) { const c = got.find(c => c.setCode === l.set.toUpperCase() && String(c.number).replace(/^0+/, "") === String(l.num).replace(/^0+/, "")); if (same(c, l)) l.c = c; }
+    const rest = lines.filter(l => !l.c), names = [...new Set(rest.map(l => l.name))];
+    const byName = await ask(names.map(name => ({ name })));
+    let k = 0;
+    for (const l of rest) {
+      const c = byName.find(c => same(c, l)); if (!c) continue;
+      if (++k % 8 === 0) toast(`Picking printings… ${k}/${rest.length}`);
+      l.c = await Cards.standard(c).catch(() => c) || c; await wait(90);
+    }
+    // anything the exact lookup missed (typos, old names): one fuzzy try each
+    for (const l of lines.filter(l => !l.c)) { const c = await Cards.named(l.name).catch(() => null); if (c) l.c = await Cards.standard(c).catch(() => c) || c; await wait(110); }
+  }
+  return lines.filter(l => !l.c).map(l => l.name);
 }
 
 function askLong(title, value = "") {
