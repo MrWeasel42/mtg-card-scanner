@@ -196,7 +196,7 @@ function deckText(d, arena) {
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
-  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Missing cards → TCGplayer"], ["del", "trash", "Delete", "bad"]]);
+  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
   const cs = deckCards(id);
   if (k === "built") return deckBuiltToggle(id);
   if (k === "label") return go("label", "deck:" + id);
@@ -210,7 +210,38 @@ async function deckMenu(id) {
     for (const i of Store.rows("items").filter(i => d.box_id && i.folder_id === d.box_id)) moveQty(i, i.qty, i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? i.prev_folder_id : null);
     if (d.box_id) Store.remove("folders", d.box_id); cs.forEach(c => Store.remove("deck_cards", c.id)); Store.remove("decks", id); back(); } }
 }
-function buyMissing(id) { const t = deckCards(id).filter(c => c.board !== "maybe").map(c => [c, Math.max(0, c.qty - ownedCount(c.name))]).filter(([, n]) => n).map(([c, n]) => `${n} ${c.name.split(" // ")[0]}`).join("\n"); navigator.clipboard?.writeText(t); toast(t ? "Missing cards copied: paste at tcgplayer.com/massentry" : "You own everything!"); }
+function buyMissing(id) {
+  const rows = deckCards(id).filter(c => c.board !== "maybe").map(c => ({ qty: Math.max(0, c.qty - ownedCount(c.name)), name: c.name })).filter(r => r.qty);
+  if (!rows.length) return toast("You own everything!");
+  buyCards(rows, `Buy ${rows.reduce((t, r) => t + r.qty, 0)} missing cards`);
+}
+/** Stores that take a whole card list. url(lines) opens the store with the list filled in where the store supports a
+    link for it; the list is also copied, so a store that doesn't fill it in just needs a paste. */
+const SELLERS = [
+  { id: "tcg", name: "TCGplayer", note: "list fills in", sets: true, how: "Check the list, then tap Add to Cart.",
+    url: ls => `https://www.tcgplayer.com/massentry?productline=Magic&c=${encodeURIComponent(ls.join("||"))}` },
+  { id: "ck", name: "Card Kingdom", note: "list fills in", how: "Tap Search, then add the cards to your cart.",
+    url: ls => `https://www.cardkingdom.com/builder?c=${encodeURIComponent(ls.join("\n"))}` },
+  { id: "mp", name: "Mana Pool", note: "paste", how: "Paste the list (it's copied) and tap Search.", url: () => "https://manapool.com/add-deck" },
+  { id: "scg", name: "Star City Games", note: "paste", how: "Paste the list (it's copied) into the Deck Builder.", url: () => "https://starcitygames.com/shop/deck-builder/" },
+  { id: "csi", name: "CoolStuffInc", note: "paste", how: "Paste the list (it's copied) into the Deck Builder.", url: () => "https://www.coolstuffinc.com/main_deckBuilder.php" },
+  { id: "cm", name: "Cardmarket (Europe)", note: "paste", how: "Wants → new list → Add deck list → paste (it's copied).", url: () => "https://www.cardmarket.com/en/Magic/Wants" },
+  { id: "f2f", name: "Face to Face (Canada)", note: "paste", how: "Paste the list (it's copied) into the Deck Builder.", url: () => "https://facetofacegames.com/pages/deck-builder" },
+  { id: "copy", name: "Just copy the list", how: "Copied: paste it anywhere." },
+];
+async function buyCards(rows, title = "Buy cards") {
+  let last = ""; try { last = localStorage.getItem("buySeller") || ""; } catch (e) {}
+  const list = [...SELLERS].sort((a, b) => (b.id === last) - (a.id === last));
+  const k = await menu(title, list.map(x => [x.id, x.url ? "cart" : "copy", `${x.name}${x.note ? ` <small class="muted">· ${x.note}</small>` : ""}${x.id === last ? ` <small class="muted">· last used</small>` : ""}`])); if (!k) return;
+  const sel = SELLERS.find(x => x.id === k); try { localStorage.setItem("buySeller", k); } catch (e) {}
+  const lines = rows.map(r => `${r.qty} ${r.name.split(" // ")[0]}${sel.sets && r.set ? ` [${r.set.toUpperCase()}]` : ""}`);
+  try { await navigator.clipboard?.writeText(lines.join("\n")); } catch (e) {}
+  toast(`${sel.name}: ${sel.how}`, 6000);
+  if (!sel.url) return;
+  const url = sel.url(lines);
+  if (PHONE) location.href = url;                                   // the phone app hands store links to the browser
+  else window.open(url, "_blank", "noopener");
+}
 
 // ------------------------------------------------------------------------------------------------ stats
 const CAT = { W: ["White", COLOR_HEX.W], U: ["Blue", COLOR_HEX.U], B: ["Black", COLOR_HEX.B], R: ["Red", COLOR_HEX.R], G: ["Green", COLOR_HEX.G], C: ["Colorless", COLOR_HEX.C], M: ["Multicolor", COLOR_HEX.M] };

@@ -332,7 +332,7 @@ function collectorView(rows) {
 async function folderMenu() {
   const key = route.arg, f = Store.get("folders", key), rows = ibRows(key);
   const items = [["csv", "download", "Export CSV (ManaBox format)"]];
-  if (f?.kind === "wishlist" || f?.kind === "list") items.push(["tcg", "cart", "Copy TCGplayer Mass Entry list"]);
+  if (f?.kind === "wishlist" || f?.kind === "list") items.push(["tcg", "cart", "Buy these cards"]);
   items.push(["add", "add", "Add a card"], ["sel", "checkc", "Select cards (to move or delete)"]);
   if (f && ["binder", "trade"].includes(f.kind)) items.push(["pages", "grid", `Binder pages: ${f.pockets ? POCKET_COLS[f.pockets] + " × " + f.pockets / POCKET_COLS[f.pockets] : "off"}`]);
   if (f && f.kind !== "wishlist" && f.kind !== "list") items.push(["label", "box", "Print a label (QR)"]);
@@ -358,7 +358,7 @@ async function deleteFolder(id) {
   for (const i of Store.rows("items").filter(i => i.folder_id === id)) f.kind === "wishlist" || f.kind === "list" ? Store.remove("items", i.id) : Store.save("items", { ...i, folder_id: null });
   Store.remove("folders", id); back();
 }
-function tcgMassEntry(id) { const t = ibRows(id).map(i => `${i.qty} ${i.name.split(" // ")[0]} [${(i.set_code || "").toUpperCase()}]`).join("\n"); navigator.clipboard?.writeText(t); toast("Copied: paste it at tcgplayer.com/massentry"); }
+function tcgMassEntry(id) { const rows = ibRows(id).map(i => ({ qty: i.qty, name: i.name, set: i.set_code })); if (!rows.length) return toast("Nothing to buy."); buyCards(rows, `Buy ${rows.reduce((t, r) => t + r.qty, 0)} cards`); }
 function collectionRows(folderId) { return ibRows(folderId === undefined ? "all" : folderId); }
 
 /** One collection line: the card big, quantity, finish, condition, binder, tags, what you paid. */
