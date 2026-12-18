@@ -160,8 +160,8 @@ function deckResults(d) {
   const inDeck = new Map(); for (const c of deckCards(d.id)) inDeck.set(c.name, (inDeck.get(c.name) || 0) + c.qty);
   return r.map(c => { const pr = Cards.price(c), n = inDeck.get(c.name);
     return `<div class="dline" onclick="go('card','${c.id}')"><div class="art" style="background-image:url('${esc(artCrop(c.image))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
-      <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${n ? `<div class="muted small" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
-      <div class="qc"><button class="ib" onclick="event.stopPropagation();dsAdd('${c.id}')">${icon("add", "l")}</button>${ownChip(c.name)}</div></div>`; }).join("");
+      <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${n ? `<div class="muted small indeck" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
+      <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("");
 }
 async function dsAdd(cardId) {
   const id = route.arg, c = SR.res?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
@@ -169,4 +169,29 @@ async function dsAdd(cardId) {
   toast(`Added ${c.name}${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`);
   if (was === "commander") { DV.board = "main"; DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander"); return back(); }
   redraw();
+}
+
+// ------------------------------------------------------------------------------------------------ +/− on search results
+/** A search result's control: "+" when it isn't on the board you're adding to, "− n +" once it is (live). */
+function resCtl(c, did) {
+  const rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board), n = rows.reduce((t, x) => t + x.qty, 0);
+  return `<div class="rq" data-rq="${c.id}">${n ? `<div class="q"><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',-1)">${icon("remove")}</button><b>${n}</b><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)">${icon("add")}</button></div>`
+    : `<button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)">${icon("add", "l")}</button>`}${ownChip(c.name)}</div>`;
+}
+async function resQty(cardId, d) {
+  const did = route.v === "dsearch" ? route.arg : DV.id;
+  const c = (route.v === "dsearch" ? SR.res : DV.res)?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
+  const rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
+  const was = DV.board;
+  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { deckAdd(did, c, 1, was); toast(`Added ${c.name}${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
+  else if (rows.length) { const r = rows[rows.length - 1]; if (r.qty > 1) Store.save("deck_cards", { ...r, qty: r.qty - 1 }); else Store.remove("deck_cards", r.id); }
+  if (was === "commander" && d > 0 && !rows.length) {            // commander picked: back to adding the 99
+    DV.board = "main"; if (DV.fs) DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");
+    if (route.v === "dsearch") return back();
+    const i = $("#dq"); if (i) i.placeholder = "Add cards";
+  }
+  // update just this row's control, so the list and the keyboard stay put
+  const el = document.querySelector(`[data-rq="${cardId}"]`);
+  if (el) { const t = document.createElement("div"); t.innerHTML = resCtl(c, did); el.replaceWith(t.firstElementChild); }
+  if (route.v === "dsearch") { const n = el?.closest(".dline")?.querySelector(".indeck"); if (n) n.remove(); }
 }

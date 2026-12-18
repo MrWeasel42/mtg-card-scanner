@@ -107,7 +107,7 @@ if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(Native
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
   const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? `<span class="bad">${icon("sync", "s")}</span>` : "";
-  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer")) redraw();
+  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
 });
 window.addEventListener("hashchange", () => {
   const [v, a] = location.hash.slice(1).split("/"); const arg = a ? decodeURIComponent(a) : null;
