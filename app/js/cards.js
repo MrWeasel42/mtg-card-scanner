@@ -58,6 +58,7 @@ const Cards = {
     q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
     const order = sort === "set" ? "set" : sort;
     const out = [];
+    if (unique && !/\bprefer:/i.test(q)) q += " prefer:default";      // regular-frame printings, not Secret Lair / showcase art
     let url = `/cards/search?unique=${unique ? "cards" : "prints"}&order=${order}&dir=${dir}&q=${encodeURIComponent(q)}`;
     while (url && out.length < limit) {
       const d = await this.api(url.replace(SCRY, ""));
@@ -166,6 +167,26 @@ const Cards = {
     }
     const d = await this.api(`/cards/named?fuzzy=${encodeURIComponent(name)}`).catch(() => null);
     return d && this.fromScryfall(d);
+  },
+  /** The "standard" printing of a card: a normal black-bordered, regular-frame print from a normal set (no Secret Lair,
+      The List, promos, borderless, showcase, extended or full art), the cheapest of those. Falls back to the card given. */
+  async standard(c) {
+    if (!c?.name) return c;
+    this._std = this._std || new Map(); if (this._std.has(c.name)) return this._std.get(c.name) || c;
+    let best = null;
+    try {
+      if (this.offline()) {
+        const r = this.sql(`SELECT * FROM cards WHERE name = ? AND lang = 'en' AND (promo_types IS NULL OR promo_types = '') AND lower(set_code) NOT IN ('sld','sldc','slc','slp','plst','plist','30a','sum','ptc')
+            AND NOT (length(set_code) = 4 AND lower(substr(set_code, 1, 1)) IN ('p','f','w','o')) AND collector_number NOT GLOB '*[^0-9]*' AND (layout IS NULL OR layout NOT IN ('token','art_series'))
+            ORDER BY (price_usd IS NULL), price_usd ASC, released_at DESC LIMIT 1`, [c.name])[0];
+        best = r && this.fromRow(r);
+      } else {
+        const q = `!"${c.name.replace(/"/g, "")}" game:paper is:default -is:promo -set:sld -set:plst -border:borderless -border:gold -is:full lang:en`;
+        const d = await this.api(`/cards/search?unique=prints&order=usd&dir=asc&q=${encodeURIComponent(q)}`).catch(() => null);
+        const xs = (d?.data || []).map(x => this.fromScryfall(x)); best = xs.find(x => x.prices.usd != null) || xs[0] || null;
+      }
+    } catch { best = null; }
+    this._std.set(c.name, best); return best || c;
   },
   async printings(name) {
     if (this.offline()) return this.sql("SELECT * FROM cards WHERE name = ? ORDER BY released_at DESC", [name]).map(r => this.fromRow(r));
@@ -276,3 +297,7 @@ async function cardNameSearch(q, limit = 40, fmt = "") {
   }
   return (plain ? rankByName(q, res) : res).slice(0, limit);
 }
+/** A search that asks for specific printings (set, number, frame, artist…): keep the printing it found. */
+const wantsPrint = q => /(^|\s)-?(s|set|e|edition|in|cn|number|prefer|frame|border|a|artist)[:=<>]/i.test(q || "") || /\bis:(promo|showcase|borderless|full|extendedart|etched|foil)\b/i.test(q || "");
+/** The printing to add for a picked search result: the standard one, unless the search asked for specific printings. */
+const pickPrint = (c, q) => wantsPrint(q) ? Promise.resolve(c) : Cards.standard(c);

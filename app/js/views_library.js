@@ -346,7 +346,7 @@ async function folderMenu() {
   else if (k === "kind") { const v = await pick("Type", ["binder", "box", "trade", "wishlist", "list"].map(x => [x, KIND_LABEL[x], icon(KIND_ICON[x])]), f.kind); if (v) { Store.save("folders", { ...f, kind: v }); redraw(); } }
   else if (k === "del") deleteFolder(key);
 }
-async function folderAdd(name) { const c = await Cards.named(name); if (!c) return toast("Card not found."); const fid = ["all", "none"].includes(route.arg) ? "" : route.arg; addSheet(c, { dest: isWish({ folder_id: fid }) ? "wishlist" : "collection", folder: fid }); }
+async function folderAdd(name) { const c0 = await Cards.named(name); const c = c0 && await Cards.standard(c0); if (!c) return toast("Card not found."); const fid = ["all", "none"].includes(route.arg) ? "" : route.arg; addSheet(c, { dest: isWish({ folder_id: fid }) ? "wishlist" : "collection", folder: fid }); }
 async function renameFolder(id) { const f = Store.get("folders", id); const n = await ask("Rename", f.name); if (n) { Store.save("folders", { ...f, name: n }); redraw(); } }
 async function deleteFolder(id) {
   const f = Store.get("folders", id);
@@ -428,7 +428,7 @@ async function importCsv(text, defaultFolder) {
     if (qv && !(parseInt(qv) > 0)) { skip(n, r, `Quantity is "${qv}"`); continue; }
     let c = iId >= 0 ? byId.get(r[iId]) : null;
     if (!c && iSet >= 0 && iNum >= 0 && r[iSet] && r[iNum]) c = await Cards.printingAt(r[iSet], r[iNum]).catch(() => null);
-    if (!c && iName >= 0 && r[iName]) c = await Cards.named(r[iName]).catch(() => null);
+    if (!c && iName >= 0 && r[iName]) { c = await Cards.named(r[iName]).catch(() => null); if (c) c = await Cards.standard(c); }
     if (!c) { skip(n, r, ["Not found on Scryfall", iId >= 0 && r[iId] ? "by ID" : "", iSet >= 0 && r[iSet] && iNum >= 0 && r[iNum] ? `as ${r[iSet].toUpperCase()} #${r[iNum]}` : "", nm ? "by name" : ""].filter(Boolean).join(", ").replace("Scryfall, ", "Scryfall ")); continue; }
     const fv = (iFoil >= 0 ? r[iFoil] : "").toLowerCase();
     const finish = fv.includes("etched") ? "etched" : (fv === "foil" || fv === "true" || fv === "yes" || fv.includes("foil")) && !fv.includes("non") && fv !== "normal" ? "foil" : "nonfoil";

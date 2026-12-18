@@ -394,12 +394,13 @@ function cardFind({ title = "Add a card", onPick, keepOpen = false, more = null,
     if (e.target.closest("[data-x]")) { closeSheet(); return redraw(); }
     if (e.target.closest("#cfx")) { inp.value = ""; run(); return inp.focus(); }
     const r = e.target.closest("[data-id]"); if (!r) return;
-    const c = (d._res || []).find(x => x.id === r.dataset.id); if (!c) return;
+    const c0 = (d._res || []).find(x => x.id === r.dataset.id); if (!c0) return;
+    return pickPrint(c0, inp.value).then(c => {
     if (more && e.target.closest("[data-more]")) { closeSheet(); return more(c); }
     if (!keepOpen) { closeSheet(); return onPick(c); }
     onPick(c); const end = r.querySelector(".ad"); end.innerHTML = `<span class="good">${icon("check")}</span>`;
     setTimeout(() => { if (end.isConnected) end.innerHTML = icon("add"); }, 900); toast(`${c.name} added`);
-  });
+    }); });
   const inp = d.querySelector("#cfq"); let t, seq = 0;
   const row = c => `<div class="li" data-id="${c.id}"><div class="thumb" style="background-image:url('${esc(c.image || cardImg(c.id))}')"></div>
     <div class="grow"><div class="t1">${esc(c.name)}</div><div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())} · ${price(c)} ${mana(c.manaCost)}</div></div>

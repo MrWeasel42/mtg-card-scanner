@@ -147,8 +147,8 @@ function deckResults(d) {
       <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("");
 }
 async function dsAdd(cardId) {
-  const id = route.arg, c = SR.res?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
-  const was = DV.board; deckAdd(id, c, 1, was);
+  const id = route.arg, c0 = SR.res?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c0) return;
+  const c = await pickPrint(c0, searchQuery()); const was = DV.board; deckAdd(id, c, 1, was);
   toast(`Added ${c.name}${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`);
   if (was === "commander") { DV.board = "main"; DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander"); return back(); }
   redraw();
@@ -163,10 +163,10 @@ function resCtl(c, did) {
 }
 async function resQty(cardId, d) {
   const did = route.v === "dsearch" ? route.arg : DV.id;
-  const c = (route.v === "dsearch" ? SR.res : DV.res)?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
+  let c = (route.v === "dsearch" ? SR.res : DV.res)?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
   const rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
   const was = DV.board;
-  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { deckAdd(did, c, 1, was); toast(`Added ${c.name}${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
+  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; deckAdd(did, await pickPrint(c, q), 1, was); toast(`Added ${c.name}${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
   else if (rows.length) { const r = rows[rows.length - 1]; if (r.qty > 1) Store.save("deck_cards", { ...r, qty: r.qty - 1 }); else Store.remove("deck_cards", r.id); }
   if (was === "commander" && d > 0 && !rows.length) {            // commander picked: back to adding the 99
     DV.board = "main"; if (DV.fs) DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");

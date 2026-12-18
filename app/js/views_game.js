@@ -77,7 +77,7 @@ function scanSettings() {
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" onclick="closeSheet();redraw()">Done</button></div>`);
 }
 async function scanAddName(name, picked) {
-  const c = picked || await Cards.named(name); if (!c) return toast("Card not found.");
+  const c0 = picked || await Cards.named(name); if (!c0) return toast("Card not found."); const c = await pickPrint(c0, name);
   addSheet(c, { noDest: true, addLabel: "Add to scans", done: (c2, st) => { SC.list.unshift({ c: c2, qty: st.qty, finish: st.finish, condition: SC.condition, lang: SC.lang, sure: true }); redraw(); } });
 }
 function startScan(target = null) { SC.target = target; NativeBridge.scanStart(Cards.offline() ? "offline" : "online"); }

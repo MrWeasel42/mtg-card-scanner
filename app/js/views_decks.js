@@ -163,8 +163,8 @@ function deckListTab(d, cs) {
     + `<div style="height:100px"></div><div class="fabs"><button class="fab mini" onclick="DV.locked=!DV.locked;redraw()" title="Lock quantities">${icon(DV.locked ? "lock" : "lockopen")}</button><button class="fab mini" onclick="deckGroupSort()">${icon("sort")}</button><button class="fab" onclick="window.scrollTo(0,0);$('#dq').focus()">${icon("search")}</button></div></div>`;
 }
 function deckCmdAdd() { DV.board = "commander"; window.scrollTo(0, 0); const i = $("#dq"); if (i) { i.placeholder = "Search for your commander"; i.focus(); } }
-async function deckAddId(id) { const c = DV.res?.find(x => x.id === id) || await Cards.get(id); if (!c) return; deckAdd(DV.id, c, 1, DV.board); toast(`Added ${c.name}${DV.board !== "main" ? " to " + BOARDS.find(b => b[0] === DV.board)[1] : ""}`); if (DV.board === "commander") { DV.board = "main"; const i = $("#dq"); if (i) i.placeholder = "Add cards"; } deckRefresh(); }
-async function deckAddName(name) { const c = await Cards.named(name); if (!c) return toast("Card not found."); deckAdd(DV.id, c, 1, DV.board); redraw(); }
+async function deckAddId(id) { const c0 = DV.res?.find(x => x.id === id) || await Cards.get(id); if (!c0) return; const c = await pickPrint(c0, DV.q); deckAdd(DV.id, c, 1, DV.board); toast(`Added ${c.name}${DV.board !== "main" ? " to " + BOARDS.find(b => b[0] === DV.board)[1] : ""}`); if (DV.board === "commander") { DV.board = "main"; const i = $("#dq"); if (i) i.placeholder = "Add cards"; } deckRefresh(); }
+async function deckAddName(name) { const c0 = await Cards.named(name); const c = c0 && await Cards.standard(c0); if (!c) return toast("Card not found."); deckAdd(DV.id, c, 1, DV.board); redraw(); }
 async function deckBoard() { const v = await pick("Add cards to", BOARDS, DV.board); if (v) { DV.board = v; redraw(); } }
 async function deckGroupSort() {
   const v = await pick("Group and sort", [["g:type", "Group by type"], ["g:mv", "Group by mana value"], ["g:color", "Group by color"], ["s:name", "Sort by name"], ["s:mv", "Sort by mana value"], ["s:price", "Sort by price"]], `g:${DV.group}`);
@@ -304,7 +304,7 @@ async function importDeckList(deckId, text) {
   let missed = [];
   for (const l of lines) {
     let c = l.set && l.num ? await Cards.printingAt(l.set, l.num).catch(() => null) : null;
-    if (!c) c = await Cards.named(l.name).catch(() => null);
+    if (!c) { c = await Cards.named(l.name).catch(() => null); if (c) c = await Cards.standard(c); }
     if (!c) { missed.push(l.name); continue; }
     deckAdd(deckId, c, l.qty, l.board);
   }
