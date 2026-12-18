@@ -1,5 +1,5 @@
 name: Rules
-# Keeps a copy of Wizards' Comprehensive Rules on the website (app/rules/) for the phone app's Rules screen.
+# Keeps a copy of Wizards' Comprehensive Rules (app/rules/) and EDHREC's card salt scores (app/data/salt.json) for the app.
 on:
   schedule: [{ cron: "17 9 * * 1" }]   # Mondays
   workflow_dispatch:
@@ -11,8 +11,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/fetch_rules.py
+      - run: python3 tools/fetch_salt.py
+        continue-on-error: true
       - name: Commit if changed
         run: |
           git config user.name "rules-bot"; git config user.email "rules-bot@users.noreply.github.com"
-          git add app/rules
-          git diff --cached --quiet || { git commit -m "Rules: update to $(python3 -c 'import json;print(json.load(open("app/rules/rules.json"))["date"])')"; git push; }
+          git add app/rules app/data
+          git diff --cached --quiet || { git commit -m "Rules and salt data update"; git push; }
