@@ -89,7 +89,7 @@ function pagesView(key, f, matches) {
   const spread = innerWidth > 720 ? 2 : 1, first = spread === 2 ? IB.page - (IB.page % 2) : IB.page;
   const page = p => { const xs = slots.slice(p * per, p * per + per);
     return `<div class="bpage" style="grid-template-columns:repeat(${cols},1fr)">${Array.from({ length: per }, (_, k) => { const i = xs[k];
-      return i ? `<div class="pk f ${filtering ? hit.has(i.id) ? "hit" : "dim" : ""}" style="background-image:url('${cardImg(i.card_id)}')" onclick="editItem('${i.id}')" title="${esc(i.name)}">${i.finish !== "nonfoil" ? `<span class="fl">${i.finish === "etched" ? "E" : "F"}</span>` : ""}</div>` : `<div class="pk"></div>`; }).join("")}
+      return i ? `<div class="pk f ${IB.sel?.has(i.id) ? "picked" : ""} ${filtering ? hit.has(i.id) ? "hit" : "dim" : ""}" style="background-image:url('${cardImg(i.card_id)}')" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)" title="${esc(i.name)}">${i.finish !== "nonfoil" ? `<span class="fl">${i.finish === "etched" ? "E" : "F"}</span>` : ""}</div>` : `<div class="pk"></div>`; }).join("")}
       <div class="pno">Page ${p + 1}</div></div>`; };
   const shown = [first, first + 1].slice(0, spread).filter(p => p < pages);
   return `${filtering ? `<div class="chips" style="margin:4px 0 8px">${found.length ? `<span class="muted small" style="align-self:center">Found on page${found.length > 1 ? "s" : ""}:</span>${found.slice(0, 30).map(p => `<button class="chip ${shown.includes(p) ? "on" : ""}" onclick="IB.page=${p};redraw()">${p + 1}</button>`).join("")}` : `<span class="muted">No pockets match.</span>`}</div>` : ""}
@@ -147,7 +147,7 @@ V.extras = () => {
       <div class="flt"><div class="lbl">Only cards worth at least</div>${chips("min", [[0, "Any"], [0.5, "$0.50"], [1, "$1"], [5, "$5"], [20, "$20"]])}</div>
       <div class="flt"><div class="lbl">Which copy goes</div>${chips("sell", [["pricey", "Priciest (keep the cheap one)"], ["cheap", "Cheapest (keep the best one)"]])}</div>
       <div class="togrow" style="margin:6px 0 0"><span>Hold back cards my unbuilt decks need<br><small>Cards in deck boxes, lists and basics never count</small></span>${sw(EX.hold, "EX.hold=!EX.hold;exSave()")}</div></div>
-    ${rows.length ? `<div class="list">${rows.slice(0, 400).map(r => `<div class="li" onclick="editItem('${r.i.id}')"><div class="thumb" style="background-image:url('${cardImg(r.i.card_id)}')"></div><div class="grow"><div class="t1">${esc(r.i.name)}</div>
+    ${rows.length ? `<div class="list">${rows.slice(0, 400).map(r => `<div class="li" data-item="${r.i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><div class="thumb" style="background-image:url('${cardImg(r.i.card_id)}')"></div><div class="grow"><div class="t1">${esc(r.i.name)}</div>
         <div class="t2">${setIcon(r.i.set_code)} ${esc((r.i.set_code || "").toUpperCase())} #${esc(r.i.number)}${r.i.finish !== "nonfoil" ? ` · <span class="warn">${esc(r.i.finish)}</span>` : ""} · ${esc(folderName(r.i.folder_id) || "Not in a binder")}</div></div>
         <div class="end"><span class="qty" style="background:var(--s3)">${r.qty}</span><div class="price">${money(r.i.price)}</div></div></div>`).join("")}</div>${rows.length > 400 ? `<div class="muted small" style="text-align:center;margin:10px">Showing the top 400 of ${rows.length}.</div>` : ""}`
     : `<div class="empty">${icon("swap")}No extras with these settings.</div>`}

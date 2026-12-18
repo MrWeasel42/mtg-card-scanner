@@ -14,7 +14,7 @@ window.onNative = (ev, data) => {
   else if (ev === "ask") { RU.answer = data; RU.asking = false; redraw(); }
   else if (ev === "back") {
     if ($("#sheet")) closeSheet();
-    else if ($(".peek")) peekClose();
+    else if ($(".peek")) cardPopClose();
     else if ($(".life")) { $(".life").remove(); LF.open = false; lifeSave(); go("life"); }
     else if (route.v === "home" || route.v === "login") NativeBridge.exit();
     else back();
@@ -53,8 +53,8 @@ V.scan = arg => {
     <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()">${icon("add")}</button></div>
       ${!n ? `<div class="bigc"><img src="img/logo-card.png" alt="" style="height:96px;width:auto;opacity:.9;margin-bottom:8px"><b>0 cards scanned</b></div>`
         : `<div class="row" style="margin:8px 2px"><div class="grow muted">${n} card${n === 1 ? "" : "s"} scanned</div><button class="btn text danger" onclick="scanClear()">Clear</button><button class="btn tonal small" onclick="scanCommitSheet()">${icon("check", "s")} Add all</button></div>
-          ${SC.list.map((x, i) => { const p = Cards.price(x.c, x.finish); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="viewCard(SC.list[${i}].c,SC.list[${i}].finish)">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
-            <div class="info" onclick="scanFix(${i})"><div class="n">${esc(x.c.name)}</div><div class="muted" style="margin-top:2px">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)} · ${COND_SHORT[x.condition] || ""}${x.lang !== "en" ? " · " + esc(x.lang.toUpperCase()) : ""}</div>
+          ${SC.list.map((x, i) => { const p = Cards.price(x.c, x.finish); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="scanPop(${i})">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
+            <div class="info" onclick="scanPop(${i})"><div class="n">${esc(x.c.name)}</div><div class="muted" style="margin-top:2px">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)} · ${COND_SHORT[x.condition] || ""}${x.lang !== "en" ? " · " + esc(x.lang.toUpperCase()) : ""}</div>
               ${x.sure ? "" : `<span class="tag gold" style="margin-top:4px">check printing</span>`}${owned?.get(x.c.name) ? `<span class="ownchip ok" style="margin-top:4px">${icon("inbox", "s")} own ${owned.get(x.c.name)}</span>` : ""}</div>
             <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)">${icon("add")}</button></div></div></div>`; }).join("")}`}
       <div style="height:30px"></div></div>`;
@@ -204,7 +204,7 @@ function tradePush(side, c, finish = "nonfoil", check = false) {
 V.trade = () => {
   const a = trSide(0), b = trSide(1), diff = b - a;
   const missing = TR.sides.flat().filter(x => trPrice(x) == null).length;
-  const col = i => `<div class="trcol">${TR.sides[i].map((x, k) => { const p = trPrice(x); return `<div class="trline" onclick="tradeEdit(${i},${k})"><div class="thumb" style="background-image:url('${esc(x.c.image)}')"></div>
+  const col = i => `<div class="trcol">${TR.sides[i].map((x, k) => { const p = trPrice(x); return `<div class="trline" onclick="tradePop(${i},${k})"><div class="thumb" style="background-image:url('${esc(x.c.image)}')"></div>
       <div class="grow" style="min-width:0"><div class="n">${esc(x.c.name)}${x.finish !== "nonfoil" ? ` <span class="fbadge">F</span>` : ""}</div><div class="s">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)}${x.check ? ` <span class="warn">check</span>` : ""}</div>
         <div class="p">${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div></div></div>`; }).join("")}
       ${+TR.cash[i] ? `<div class="trline cash">${icon("cart", "s")} Cash: <b>${trMoney(+TR.cash[i])}</b></div>` : ""}

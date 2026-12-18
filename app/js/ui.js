@@ -195,25 +195,7 @@ function confirmBox(title, text, yes = "OK") {
     e => { const b = e.target.closest("[data-a]"); if (b) { closeSheet(); ok(b.dataset.a === "1"); } }));
 }
 
-// ------------------------------------------------------------------------------------------------ full card viewer (tap a card image)
-function viewCard(c, finish = "nonfoil") {
-  closeViewer();
-  const d = document.createElement("div"); d.id = "viewer";
-  d.innerHTML = `<div class="flip"><div class="in"><div class="face" style="background-image:url('${esc(c.image)}')"></div><div class="face b" style="background-image:url('${esc(c.imageBack || "")}')"></div></div>
-      ${c.imageBack ? `<button class="fb" data-v="flip">${icon("flip")}</button>` : ""}</div>
-    <div class="pop"><div class="n">${esc(c.name)}</div><div><span class="m">MARKET</span> ${money(Cards.price(c, finish))}${c.prices?.usd_foil && finish === "nonfoil" ? ` · <span class="warn">foil ${money(c.prices.usd_foil)}</span>` : ""}</div>
-      <div class="acts"><button class="ib" data-v="share">${icon("share")}</button><button class="ib" data-v="deck">${icon("decks")}</button><button class="ib" data-v="add">${icon("libadd")}</button><button class="ib" data-v="wish">${icon("wish")}</button></div></div>`;
-  d.addEventListener("click", e => {
-    const b = e.target.closest("[data-v]");
-    if (!b) { if (e.target === d) closeViewer(); return; }
-    const k = b.dataset.v;
-    if (k === "flip") d.querySelector(".flip").classList.toggle("on");
-    else if (k === "share") { const url = `https://scryfall.com/card/${c.setCode.toLowerCase()}/${c.number}`; if (navigator.share) navigator.share({ title: c.name, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast("Link copied"); } }
-    else { closeViewer(); addSheet(c, { dest: k === "deck" ? "deck" : k === "wish" ? "wishlist" : "collection" }); }
-  });
-  document.body.appendChild(d);
-}
-function closeViewer() { $("#viewer")?.remove(); }
+// the card viewer (viewCard) and closeViewer live in cardpop.js: one popup for every card in the app
 
 // ------------------------------------------------------------------------------------------------ card-name autocomplete
 function sugBox(id, placeholder, onpick, value = "") {

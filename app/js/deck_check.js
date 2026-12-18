@@ -74,57 +74,40 @@ function legalityCard(d) {
   return `<div class="card-s"><div class="t bad">Legality</div>${p.general.map(g => `<div class="bad" style="padding:3px 0">✗ ${esc(g)}</div>`).join("")}${lines.join("")}</div>`;
 }
 
-// ------------------------------------------------------------------------------------------------ big card popup
-let PK = { i: 0, t: null };
+// ------------------------------------------------------------------------------------------------ deck card popup (shared cardPop)
 function deckPeek(dcId) {
   const order = (DV.order || []).filter(id => Store.get("deck_cards", id)); if (!order.length) return;
-  PK.i = Math.max(0, order.indexOf(dcId)); PK.order = order;
-  $(".peek")?.remove();
-  const el = document.createElement("div"); el.className = "peek"; el.setAttribute("data-noswipe", "");
-  el.innerHTML = `<div class="pk-strip">${order.map(id => { const c = Store.get("deck_cards", id); return `<div class="pk-c" data-id="${id}"><img src="${cardImg(c.card_id, "normal")}" alt="${esc(c.name)}" loading="lazy"></div>`; }).join("")}</div><div class="pk-panel"></div>`;
-  document.body.appendChild(el);
-  const strip = el.querySelector(".pk-strip");
-  const center = i => { const n = strip.children[i]; if (n) strip.scrollLeft = n.offsetLeft - (strip.clientWidth - n.clientWidth) / 2; };
-  requestAnimationFrame(() => { center(PK.i); peekPanel(); });
-  strip.addEventListener("scroll", () => { clearTimeout(PK.t); PK.t = setTimeout(() => {
-    const mid = strip.scrollLeft + strip.clientWidth / 2; let best = 0, bd = 1e9;
-    [...strip.children].forEach((n, k) => { const dd = Math.abs(n.offsetLeft + n.clientWidth / 2 - mid); if (dd < bd) { bd = dd; best = k; } });
-    if (best !== PK.i) { PK.i = best; peekPanel(); } }, 70); }, { passive: true });
-  el.addEventListener("click", e => {
-    if (e.target === el || e.target === strip) return peekClose();
-    const c = e.target.closest(".pk-c"); if (c && [...strip.children].indexOf(c) !== PK.i) { PK.i = [...strip.children].indexOf(c); strip.scrollTo({ left: c.offsetLeft - (strip.clientWidth - c.clientWidth) / 2, behavior: "smooth" }); peekPanel(); return; }
-    const a = e.target.closest("[data-a]"); if (a) peekAct(a.dataset.a, a.dataset.v);
-  });
+  cardPop({ list: order.map(id => { const c = Store.get("deck_cards", id), cd = DV.cards?.get(c.card_id); return { key: id, img: cardImg(c.card_id, "normal"), back: cd?.imageBack || null }; }),
+    index: Math.max(0, order.indexOf(dcId)), panel: peekPanel, act: peekAct });
 }
-function peekClose() { $(".peek")?.remove(); }
-function peekPanel() {
-  const p = $(".peek .pk-panel"); if (!p) return;
-  const id = PK.order[PK.i], c = Store.get("deck_cards", id); if (!c) return;
-  const cd = DV.cards?.get(c.card_id), pr = Cards.price(cd), own = ownedCount(c.name), probs = DV.probs?.cards.get(id) || [];
+const peekClose = () => cardPopClose();
+function peekPanel(id) {
+  const c = Store.get("deck_cards", id); if (!c) return "";
+  const cd = DV.cards?.get(c.card_id), own = ownedCount(c.name), probs = DV.probs?.cards.get(id) || [];
   const boards = [["commander", `<i class="ms ms-commander"></i>`], ["main", "Mainboard"], ["side", "SB"], ["maybe", "Considering"]];
-  p.innerHTML = `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${c.qty > 1 ? `${c.qty}× ` : ""}${esc(c.name)}${gcCategory(c.name) ? ` <span class="tag gold" style="margin:0">GC</span>` : ""}</div>
-      <div class="pk-s">${cd ? setIcon(cd.setCode) + " " + esc(cd.setName || cd.setCode) + ` <span class="muted">#${esc(cd.number || "")}</span>` : ""}</div>
-      <div class="pk-s"><b style="color:var(--blue)">MARKET</b> ${pr != null ? money(pr) : "–"}<span style="margin-left:22px">${own} ${icon("inbox", "s")}</span>${!isBasic(c) ? `<span class="muted" style="margin-left:10px;font-size:15px">${esc(peekWhere(c))}</span>` : ""}</div></div>
-      ${DV.locked ? "" : `<div class="q"><button class="ib" data-a="qty" data-v="-1">${icon("remove")}</button><b>${c.qty}</b><button class="ib" data-a="qty" data-v="1">${icon("add")}</button></div>`}</div>
+  return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${c.qty}× ${esc(c.name)}${gcCategory(c.name) ? ` <span class="tag gold" style="margin:0">GC</span>` : ""}</div>
+      <div class="pk-set">${cd ? setIcon(cd.setCode) + " " + esc(cd.setName || cd.setCode) + ` <span class="muted">#${esc(cd.number || "")}</span>` : ""}</div></div>
+      ${DV.locked ? "" : popQty(c.qty)}</div>
+    <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`)}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}</div>
+    <div class="pk-s" style="margin-top:6px">${popMoney(Cards.price(cd), null)}</div>
     ${probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join("")}
     <div class="pk-boards">${boards.map(([k, l]) => `<button class="chip ${c.board === k ? "on" : ""}" data-a="board" data-v="${k}">${l}</button>`).join("")}</div>
-    <div class="pk-acts"><button class="ib" data-a="print" title="Change printing">${icon("swap")}</button><button class="ib" data-a="own" title="Add to collection">${icon("libadd")}</button><button class="ib" data-a="card" title="Card page">${icon("info")}</button><button class="ib" data-a="more" title="More">${icon("more")}</button></div>`;
+    ${popActs([["print", "swap", "Change printing"], ["own", "libadd", "Add to collection"], ["card", "info", "Card page"], ["more", "more", "More"], ["rm", "trash", "Remove from deck", "danger"]])}`;
 }
 function peekWhere(c) { const d = Store.get("decks", DV.id); if (!d) return ""; const s = cardStatus(d, c);
   return s.mine >= c.qty ? "in deck box" : s.mine + s.freeN >= c.qty ? (s.free[0]?.label || "") : s.otherN ? `in ${s.other[0].deck.name}` : ""; }
-async function peekAct(a, v) {
-  const id = PK.order[PK.i], c = Store.get("deck_cards", id); if (!c) return;
-  if (a === "qty") { const q = c.qty + +v;
-    if (q <= 0) { Store.remove("deck_cards", id); afterDeckChange(); PK.order.splice(PK.i, 1); const s = $(".peek .pk-strip"); s?.children[PK.i]?.remove(); if (!PK.order.length) return peekClose(); PK.i = Math.min(PK.i, PK.order.length - 1); }
-    else { Store.save("deck_cards", { ...c, qty: q }); afterDeckChange(); } }
+async function peekAct(a, v, id) {
+  const c = Store.get("deck_cards", id); if (!c) return;
+  if (a === "qty" || a === "rm") { const q = a === "rm" ? 0 : c.qty + +v;
+    if (q <= 0) { Store.remove("deck_cards", id); afterDeckChange(); toast(`Removed ${c.name}`); return cardPopDrop(id); }
+    Store.save("deck_cards", { ...c, qty: q }); afterDeckChange(); }
   else if (a === "board") { if (v !== c.board) { Store.save("deck_cards", { ...c, board: v }); afterDeckChange(); } }
-  else if (a === "card") { peekClose(); return go("card", c.card_id); }
-  else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { peekClose(); addSheet(cd, { dest: "collection" }); } return; }
-  else if (a === "more") { peekClose(); return deckLineMenu(id); }
+  else if (a === "card") { cardPopClose(true); return go("card", c.card_id); }
+  else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection" }); } return; }
+  else if (a === "more") { cardPopClose(true); return deckLineMenu(id); }
   else if (a === "print") { const ps = await Cards.printings(c.name); const nv = await pickPrinting(ps, c.card_id);
-    if (nv) { Store.save("deck_cards", { ...c, card_id: nv }); const img = $(`.peek .pk-c[data-id="${id}"] img`); if (img) img.src = cardImg(nv, "normal");
-      const cd = await Cards.get(nv); if (cd) DV.cards.set(nv, cd); afterDeckChange(); } }
-  peekPanel();
+    if (nv) { Store.save("deck_cards", { ...c, card_id: nv }); const cd = await Cards.get(nv); if (cd) DV.cards.set(nv, cd); cardPopImg(id, cardImg(nv, "normal"), cd?.imageBack || null); afterDeckChange(); } }
+  cardPopPanel();
 }
 /** Re-check problems and refresh the list behind the popup. */
 function afterDeckChange() { const d = Store.get("decks", DV.id); if (d) DV.probs = deckProblems(d, deckCards(d.id)); if (route.v === "deck") deckRefresh(); }
