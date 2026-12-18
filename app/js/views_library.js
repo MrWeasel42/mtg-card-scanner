@@ -48,6 +48,10 @@ function folderColor(f) {
   let h = 0; for (const ch of f.name) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length];
 }
 const isWish = i => Store.get("folders", i.folder_id)?.kind === "wishlist";
+/** Tokens, emblems, dungeons…: kept in their own Tokens section, out of the collection's totals unless Settings says otherwise. */
+const isToken = i => /\bToken\b|^Emblem|^Dungeon/.test(i.type_line || "");
+const tokensWithCards = () => lsGet("tokensInColl", "") === "1";
+const inColl = i => !isWish(i) && (tokensWithCards() || !isToken(i));
 function folderStats() {
   const by = {};
   for (const i of Store.rows("items")) { const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : ""; const e = by[k] || (by[k] = { n: 0, v: 0 }); e.n += i.qty; e.v += (i.price || 0) * i.qty; }
@@ -81,7 +85,7 @@ V.collection = () => {
   const kinds = lists ? ["wishlist", "list"] : ["binder", "box", "trade", "deckbox"];
   const mainWish = folders("wishlist")[0]?.id;
   let fs = folders().filter(f => kinds.includes(f.kind) && !(lists && f.id === mainWish));
-  const coll = Store.rows("items").filter(i => !isWish(i)), cards = coll.reduce((t, i) => t + i.qty, 0), value = coll.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
+  const coll = Store.rows("items").filter(inColl), cards = coll.reduce((t, i) => t + i.qty, 0), value = coll.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
   const move = coll.reduce((t, i) => t + dayMove(i), 0), base = value - move;
   const sorter = { name: (a, b) => a.name.localeCompare(b.name), value: (a, b) => ((by[b.id] || {}).v || 0) - ((by[a.id] || {}).v || 0), cards: (a, b) => ((by[b.id] || {}).n || 0) - ((by[a.id] || {}).n || 0) }[CH.sort];
   if (sorter) fs = [...fs].sort(sorter);
@@ -104,7 +108,7 @@ V.collection = () => {
     ${(CH.center === "mover" || CH.center === "change") && movers.length ? `<div class="list" style="margin-top:8px">${movers.slice(0, 6).map(i => `<div class="li ${IB.sel?.has(i.id) ? "picked" : ""}" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><div class="thumb" style="background-image:url('${cardImg(i.card_id)}')"></div><div class="grow"><div class="t1">${esc(i.name)}</div><div class="t2">${setIcon(i.set_code)} ${esc((i.set_code || "").toUpperCase())} · ${money(i.price_prev)} → ${money(i.price)}</div></div><div class="end ${dayMove(i) > 0 ? "good" : "bad"}">${sign(dayMove(i))}</div></div>`).join("")}</div>` : ""}
     ${!lists && coll.length ? valueChart() : ""}
     <div class="tabbar"><button class="${!lists ? "on" : ""}" onclick="CH.tab='collection';redraw()">${icon("inbox")} Collection</button><button class="${lists ? "on" : ""}" onclick="CH.tab='lists';redraw()">${icon("wish")} Lists</button></div>
-    ${!lists ? `<button class="allbtn" onclick="go('folder','all')">${icon("inbox")} View entire collection</button>` : `<button class="allbtn" onclick="go('folder',wishFolder())">${icon("wish")} Wishlist</button>`}
+    ${!lists ? `<button class="allbtn" onclick="go('folder','all')">${icon("inbox")} View entire collection</button>${(() => { const tk = Store.rows("items").filter(i => isToken(i) && !isWish(i)); return tk.length || !tokensWithCards() ? `<button class="allbtn" onclick="go('folder','tokens')">${icon("copy")} Tokens <span class="muted" style="margin-left:6px">${tk.reduce((t, i) => t + i.qty, 0).toLocaleString()}</span></button>` : ""; })()}` : `<button class="allbtn" onclick="go('folder',wishFolder())">${icon("wish")} Wishlist</button>`}
     <div class="searchbar" style="margin-bottom:14px">${icon("search")}<input id="chq" placeholder="Search ${lists ? "lists" : "binders"}" value="${esc(CH.q)}" autocomplete="off"></div>
     ${fs.map(f => card(f, f.id, f.name, f.kind)).join("")}${!lists && by[""] && !q ? card(null, "", "Not in a binder", "") : ""}
     ${!fs.length && !(by[""] && !lists) ? `<div class="empty">${icon(lists ? "wish" : "inbox")}${lists ? "Your wishlist is above. Make other lists (want lists, cube, gifts…) with the button below." : "No binders yet. Scan, search or import cards, or make a binder below."}</div>` : ""}
@@ -177,7 +181,7 @@ function ibRows(key) {
   const num = x => x === "" || x == null ? null : Number(x);
   const pmin = num(f.pmin), pmax = num(f.pmax), mmin = num(f.mvmin), mmax = num(f.mvmax), tl = f.type.toLowerCase().split(/[,\s]+/).filter(Boolean);
   let rows = Store.rows("items").filter(i => {
-    if (key === "all") { if (isWish(i)) return false; } else if (key === "none") { if (i.folder_id && Store.get("folders", i.folder_id)) return false; } else if (i.folder_id !== key) return false;
+    if (key === "all") { if (!inColl(i)) return false; } else if (key === "tokens") { if (isWish(i) || !isToken(i)) return false; } else if (key === "none") { if (i.folder_id && Store.get("folders", i.folder_id)) return false; } else if (i.folder_id !== key) return false;
     if (q && !(i.name.toLowerCase().includes(q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)))) return false;
     if (f.cond.length && !f.cond.includes(i.condition)) return false;
     if (f.finish.length && !f.finish.includes(i.finish)) return false;
@@ -251,7 +255,7 @@ function folderAddAsk() {
     onPick: c => addCopies(c, { qty: 1, folder_id: fid || null }),      // "Done" refreshes the binder
     more: c => addSheet(c, { dest: wish ? "wishlist" : "collection", folder: fid }) });
 }
-V.folder.title = key => key === "all" ? "All collection" : key === "none" ? "Not in a binder" : esc(Store.get("folders", key)?.name || "");
+V.folder.title = key => key === "all" ? "All collection" : key === "tokens" ? "Tokens" : key === "none" ? "Not in a binder" : esc(Store.get("folders", key)?.name || "");
 V.folder.actions = () => `<button class="ib" onclick="folderMenu()">${icon("more")}</button>`;
 V.folder.after = () => { const i = $("#ibq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { IB.q = i.value; IB.limit = 150; IB.pageJump = true; redraw(); $("#ibq")?.focus(); }, 220); }; } };
 async function ibMode() { const f = Store.get("folders", IB.key); const v = await pick("Show as", [...(f?.pockets ? [["pages", "Binder pages", icon("collection")]] : []), ["grid", "Grid", icon("grid")], ["list", "List", icon("list")], ["collector", "Set completion", icon("box")]], IB.mode); if (v) { IB.mode = v; redraw(); } }
@@ -477,6 +481,8 @@ V.settings = () => {
     ${!PHONE && /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone ? `<div class="panel"><h2 style="margin-top:0">Install on this iPhone</h2><p class="small" style="margin:0">In Safari, tap Share ${icon("share", "s")} → <b>Add to Home Screen</b>. It opens like an app, full screen, and stays signed in. Camera scanning, offline card data and AI rule answers are only in the Android app.</p></div>` : ""}
     ${PHONE && NativeBridge.versionCode ? `<div class="panel"><h2 style="margin-top:0">App updates</h2><p class="muted small" style="margin-top:0">Screens and features update by themselves from schmidt-tcg.vercel.app. New phone features (camera, notifications…) come as an app update you install from the home screen. This is build ${esc(NativeBridge.versionCode())}.</p>
       <button class="btn" onclick="checkAppUpdate(true)">${icon("sync", "s")} Check for an app update</button>${updateCard()}</div>` : ""}
+    <div class="panel"><h2 style="margin-top:0">Tokens</h2><label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" ${tokensWithCards() ? "checked" : ""} onchange="try{localStorage.setItem('tokensInColl',this.checked?'1':'')}catch(e){};redraw()"> <span>Count tokens with my cards</span></label>
+      <p class="muted small" style="margin-bottom:0">Off: scanned tokens live in Collection → Tokens and stay out of your collection's card count and value. On: they're mixed in with everything else. Either way, each deck's Info tab shows which of its tokens you have.</p></div>
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Display size</h2><div class="chips">${[["0.72", "Compact"], ["0.78", "Default"], ["0.85", "Large"], ["0.95", "Extra large"]].map(([v, l]) => `<button class="chip ${Math.abs((window.UI_SCALE || 1) - +v) < 0.01 ? "on" : ""}" onclick="try{localStorage.setItem('uiScale','${v}')}catch(e){};location.reload()">${l}</button>`).join("")}</div>
       <p class="muted small" style="margin-bottom:0">How big everything looks in the app. Default matches apps like ManaBox.</p></div>` : ""}
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Offline card data</h2>

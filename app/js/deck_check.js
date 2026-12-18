@@ -197,3 +197,22 @@ const deckColorQ = () => { if (DV.board === "commander") return ""; const ci = d
 
 /** Tap a search result while adding to a deck: the card popup, swiping through the results. */
 function resView(id) { const list = (route.v === "dsearch" ? SR.res : DV.res) || []; const c = list.find(x => x.id === id); if (c) viewCard(c, "nonfoil", list); }
+
+// ------------------------------------------------------------------------------------------------ the deck's tokens
+/** Tokens the deck's cards make (Scryfall's related tokens), and how many of each you have (Collection → Tokens). */
+function deckTokens(cs) {
+  const need = new Map();
+  for (const c of cs) { if (c.board !== "main" && c.board !== "commander") continue; const cd = DV.cards?.get(c.card_id); if (!cd) continue;
+    for (const t of cd.tokens || []) { if (!t?.name) continue; const e = need.get(t.name) || need.set(t.name, { name: t.name, id: t.id, from: [] }).get(t.name); if (!e.from.includes(c.name)) e.from.push(c.name); } }
+  const owned = new Map(); for (const i of Store.rows("items")) if (isToken(i) && !isWish(i)) owned.set(i.name, (owned.get(i.name) || 0) + i.qty);
+  return [...need.values()].map(t => ({ ...t, have: owned.get(t.name) || 0 })).sort((a, b) => (a.have > 0) - (b.have > 0) || a.name.localeCompare(b.name));
+}
+function tokensCard(cs) {
+  const ts = deckTokens(cs); if (!ts.length) return "";
+  const got = ts.filter(t => t.have > 0).length;
+  return `<div class="card-s"><div class="t">Tokens <small>(you have ${got} of ${ts.length})</small></div>
+    ${ts.map(t => `<div class="row" style="padding:7px 0;border-top:1px solid #ffffff14;cursor:pointer" onclick="tokenView('${t.id}')"><span style="width:26px;text-align:center" class="${t.have ? "good" : "bad"}">${t.have ? "✓" : "✗"}</span>
+      <div class="grow"><b>${esc(t.name)}</b><div class="muted small">made by ${esc(t.from.slice(0, 3).join(", "))}${t.from.length > 3 ? ` +${t.from.length - 3} more` : ""}</div></div>${t.have ? `<span class="muted">${t.have} owned</span>` : `<span class="bad small">missing</span>`}</div>`).join("")}
+    <div class="muted small" style="margin-top:8px">Scan your tokens (phone Scan, or the sorter's Tokens mode) and they show up here. Matched by token name.</div></div>`;
+}
+async function tokenView(id) { const c = await Cards.get(id); if (c) viewCard(c); }
