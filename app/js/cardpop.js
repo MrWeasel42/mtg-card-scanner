@@ -163,6 +163,7 @@ function scanPop(k) {
 }
 /** Tap a collection card anywhere: the popup, swiping through the cards on screen in order (select mode: toggles). */
 function itemTap(el) {
+  if (Date.now() - DSEL.endedAt < 500) return;                   // the tap that ends a drag-select
   const id = el.dataset.item;
   if (route.v === "folder" && IB.sel) return ibSelToggle(id);
   const order = [...new Set([...document.querySelectorAll("main [data-item]")].map(e => e.dataset.item))];
@@ -170,6 +171,7 @@ function itemTap(el) {
 }
 /** Long-press a card in a binder: start selecting. */
 function itemHold(el, e) {
+  if (Date.now() - DSEL.lastTouch < 2000) { e.preventDefault(); return false; }   // touch: the drag-select handles it
   if (route.v !== "folder") return true;
   e.preventDefault(); if (!IB.sel) { IB.sel = new Set([el.dataset.item]); redraw(); } else ibSelToggle(el.dataset.item);
   return false;
@@ -196,3 +198,51 @@ function tradePop(side, k) {
       tradeSave(); cardPopPanel(); },
     onClose: () => { if (route.v === "trade") redraw(); } });
 }
+
+// ------------------------------------------------------------------------------------------------ long-press + drag to select (like a phone's photo gallery)
+// Hold a card ~0.4 s to start selecting, then slide your finger: everything between the first card and the one under
+// your finger gets selected (or unselected, if you started on a selected card). Near the top/bottom edge it scrolls.
+const DSEL = { timer: null, active: false, x: 0, y: 0, ids: [], anchor: -1, cur: -1, mode: true, base: null, raf: 0, endedAt: 0, lastTouch: 0 };
+function dselItems() { return [...document.querySelectorAll("main [data-item]")]; }
+function dselPaint() { for (const n of dselItems()) n.classList.toggle("picked", !!IB.sel?.has(n.dataset.item)); ibSelBar(); }
+function dselStart(el) {
+  DSEL.timer = null;
+  if (!document.body.contains(el)) return;
+  if (!IB.sel) { IB.sel = new Set();
+    // show the selection bar without redrawing (a redraw would cut off the finger's touch)
+    const m = $("main"); if (m && !$("#selbar")) m.insertAdjacentHTML("afterbegin", ibSelHtml()); const f = $("main .fabs"); if (f) f.style.display = "none"; }
+  DSEL.ids = dselItems().map(n => n.dataset.item); DSEL.anchor = DSEL.ids.indexOf(el.dataset.item); DSEL.cur = -1;
+  DSEL.mode = !IB.sel.has(el.dataset.item); DSEL.base = new Set(IB.sel); DSEL.active = true;
+  try { navigator.vibrate?.(15); } catch { /* no vibration */ }
+  dselAt(DSEL.x, DSEL.y, el); dselScroll();
+}
+function dselAt(x, y, el = null) {
+  el = el || document.elementFromPoint(x, y)?.closest("main [data-item]"); if (!el) return;
+  const i = DSEL.ids.indexOf(el.dataset.item); if (i < 0 || i === DSEL.cur) return; DSEL.cur = i;
+  const s = new Set(DSEL.base), [a, b] = [Math.min(DSEL.anchor, i), Math.max(DSEL.anchor, i)];
+  for (let k = a; k <= b; k++) DSEL.mode ? s.add(DSEL.ids[k]) : s.delete(DSEL.ids[k]);
+  IB.sel = s; dselPaint();
+}
+function dselScroll() {
+  cancelAnimationFrame(DSEL.raf); if (!DSEL.active) return;
+  const edge = 90, bottom = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav")) || 76) - 20;
+  const v = DSEL.y < edge + 60 ? -Math.ceil((edge + 60 - DSEL.y) / 6) : DSEL.y > bottom - edge ? Math.ceil((DSEL.y - (bottom - edge)) / 6) : 0;
+  if (v) { window.scrollBy(0, v); dselAt(DSEL.x, DSEL.y); }
+  DSEL.raf = requestAnimationFrame(dselScroll);
+}
+document.addEventListener("touchstart", e => {
+  if (route.v !== "folder" || e.touches.length !== 1) return;
+  const el = e.target.closest("main [data-item]"); if (!el) return;
+  const t = e.touches[0]; DSEL.x = t.clientX; DSEL.y = t.clientY; DSEL.lastTouch = Date.now();
+  clearTimeout(DSEL.timer); DSEL.timer = setTimeout(() => dselStart(el), 420);
+}, { passive: true, capture: true });
+document.addEventListener("touchmove", e => {
+  const t = e.touches[0]; if (!t) return;
+  if (DSEL.timer && !DSEL.active) { if (Math.hypot(t.clientX - DSEL.x, t.clientY - DSEL.y) > 10) { clearTimeout(DSEL.timer); DSEL.timer = null; } return; }
+  if (!DSEL.active) return;
+  e.preventDefault(); e.stopPropagation(); DSEL.x = t.clientX; DSEL.y = t.clientY; dselAt(t.clientX, t.clientY);
+}, { passive: false, capture: true });
+const dselEnd = e => { clearTimeout(DSEL.timer); DSEL.timer = null;
+  if (DSEL.active) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); DSEL.active = false; DSEL.endedAt = Date.now(); cancelAnimationFrame(DSEL.raf); redraw(); } };
+document.addEventListener("touchend", dselEnd, { capture: true });
+document.addEventListener("touchcancel", dselEnd, { capture: true });
