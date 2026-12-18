@@ -199,20 +199,47 @@ const deckColorQ = () => { if (DV.board === "commander") return ""; const ci = d
 function resView(id) { const list = (route.v === "dsearch" ? SR.res : DV.res) || []; const c = list.find(x => x.id === id); if (c) viewCard(c, "nonfoil", list); }
 
 // ------------------------------------------------------------------------------------------------ the deck's tokens
-/** Tokens the deck's cards make (Scryfall's related tokens), and how many of each you have (Collection → Tokens). */
+// Tokens are matched exactly: same name, power/toughness, colors and abilities. A deck that needs a 1/1 white Soldier
+// doesn't count your 2/2 Soldiers. Different printings of the same token count together.
+const TOKC = new Map(); let TOKC_LOADING = false;
+const tokenKey = c => [c.name, c.power ?? "", c.toughness ?? "", [...(c.colors || "")].sort().join(""),
+  (c.oracleText || "").toLowerCase().replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim()].join("|");
+const COLOR_WORD = { W: "white", U: "blue", B: "black", R: "red", G: "green" };
+function tokenDesc(c) {
+  const col = [...(c.colors || "")].map(x => COLOR_WORD[x]).filter(Boolean).join(" ") || "colorless";
+  const pt = c.power != null ? `${c.power}/${c.toughness} ` : "";
+  const abil = (c.oracleText || "").replace(/\([^)]*\)/g, "").replace(/\s+/g, " ").trim();
+  return `${pt}${col}${abil ? " · " + abil.slice(0, 80) + (abil.length > 80 ? "…" : "") : ""}`;
+}
+async function tokenLoad(ids) {
+  if (TOKC_LOADING) return; TOKC_LOADING = true;
+  try { const m = await Cards.getMany(ids); for (const [id, c] of m) TOKC.set(id, c); for (const id of ids) if (!TOKC.has(id)) TOKC.set(id, null); }
+  catch { for (const id of ids) if (!TOKC.has(id)) TOKC.set(id, null); }
+  TOKC_LOADING = false; if (route.v === "deck" && DV.tab === "info") redraw();
+}
+/** Tokens the deck makes, matched exactly against your scanned tokens. null while token details are loading. */
 function deckTokens(cs) {
-  const need = new Map();
+  const need = new Map(), ownedItems = Store.rows("items").filter(i => isToken(i) && !isWish(i));
+  const ids = new Set(ownedItems.map(i => i.card_id).filter(Boolean));
   for (const c of cs) { if (c.board !== "main" && c.board !== "commander") continue; const cd = DV.cards?.get(c.card_id); if (!cd) continue;
-    for (const t of cd.tokens || []) { if (!t?.name) continue; const e = need.get(t.name) || need.set(t.name, { name: t.name, id: t.id, from: [] }).get(t.name); if (!e.from.includes(c.name)) e.from.push(c.name); } }
-  const owned = new Map(); for (const i of Store.rows("items")) if (isToken(i) && !isWish(i)) owned.set(i.name, (owned.get(i.name) || 0) + i.qty);
-  return [...need.values()].map(t => ({ ...t, have: owned.get(t.name) || 0 })).sort((a, b) => (a.have > 0) - (b.have > 0) || a.name.localeCompare(b.name));
+    for (const t of cd.tokens || []) if (t?.id) { ids.add(t.id); const e = need.get(t.id) || need.set(t.id, { id: t.id, name: t.name, from: [] }).get(t.id); if (!e.from.includes(c.name)) e.from.push(c.name); } }
+  const missing = [...ids].filter(id => !TOKC.has(id)); if (missing.length) { tokenLoad(missing); return null; }
+  const owned = new Map();
+  for (const i of ownedItems) { const c = TOKC.get(i.card_id); const k = c ? tokenKey(c) : `${i.name}|?`; owned.set(k, (owned.get(k) || 0) + i.qty); }
+  const byKey = new Map();                     // one line per distinct token, even when several cards point at different printings of it
+  for (const t of need.values()) { const c = TOKC.get(t.id); const k = c ? tokenKey(c) : `${t.name}|?`;
+    const e = byKey.get(k) || byKey.set(k, { ...t, desc: c ? tokenDesc(c) : "", have: owned.get(k) || 0, from: [] }).get(k);
+    for (const f of t.from) if (!e.from.includes(f)) e.from.push(f); }
+  return [...byKey.values()].sort((a, b) => (a.have > 0) - (b.have > 0) || a.name.localeCompare(b.name));
 }
 function tokensCard(cs) {
-  const ts = deckTokens(cs); if (!ts.length) return "";
+  const ts = deckTokens(cs);
+  if (ts === null) return `<div class="card-s"><div class="t">Tokens</div><div class="muted"><span class="spinner" style="width:14px;height:14px;border-width:2px"></span> loading token details…</div></div>`;
+  if (!ts.length) return "";
   const got = ts.filter(t => t.have > 0).length;
   return `<div class="card-s"><div class="t">Tokens <small>(you have ${got} of ${ts.length})</small></div>
     ${ts.map(t => `<div class="row" style="padding:7px 0;border-top:1px solid #ffffff14;cursor:pointer" onclick="tokenView('${t.id}')"><span style="width:26px;text-align:center" class="${t.have ? "good" : "bad"}">${t.have ? "✓" : "✗"}</span>
-      <div class="grow"><b>${esc(t.name)}</b><div class="muted small">made by ${esc(t.from.slice(0, 3).join(", "))}${t.from.length > 3 ? ` +${t.from.length - 3} more` : ""}</div></div>${t.have ? `<span class="muted">${t.have} owned</span>` : `<span class="bad small">missing</span>`}</div>`).join("")}
-    <div class="muted small" style="margin-top:8px">Scan your tokens (phone Scan, or the sorter's Tokens mode) and they show up here. Matched by token name.</div></div>`;
+      <div class="grow"><b>${esc(t.name)}</b> <span class="small">${esc(t.desc)}</span><div class="muted small">made by ${esc(t.from.slice(0, 3).join(", "))}${t.from.length > 3 ? ` +${t.from.length - 3} more` : ""}</div></div>${t.have ? `<span class="muted">${t.have} owned</span>` : `<span class="bad small">missing</span>`}</div>`).join("")}
+    <div class="muted small" style="margin-top:8px">Matched exactly: name, power/toughness, colors and abilities (any printing). Scan tokens with the phone or the sorter's Tokens mode.</div></div>`;
 }
 async function tokenView(id) { const c = await Cards.get(id); if (c) viewCard(c); }
