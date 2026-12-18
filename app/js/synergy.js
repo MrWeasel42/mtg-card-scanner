@@ -72,6 +72,7 @@ const SIGNALS = [
     pairs: [
       { id: "mult", label: "Token doublers", why: "doubles the tokens from your {n} token makers", q: '(o:"token would be created" or o:"tokens would be created" or (o:"twice that many" o:token))' },
       { id: "pay", label: "Token payoffs", why: "pays off going wide", q: '(o:"tokens you control" or o:"whenever a creature token" or o:"whenever one or more tokens" or o:"for each creature token")' },
+      { id: "finish", label: "Go-wide finishers", why: "turns your tokens into a lethal swing", q: '(o:"creatures you control get +" or o:"creatures you control gain" or o:"creatures you control can\'t be blocked") (t:instant or t:sorcery or t:enchantment or t:creature or t:artifact)' },
     ] },
   { id: "sac", label: "Sacrifice", spec: 1.1, min: 5,
     detect: t => /sacrifice (a|an|another|any number of|x) (other )?(creature|permanent|artifact|token|nonland permanent)s?/.test(t) || /whenever (a|another) (other )?creature (you control )?dies/.test(t),
@@ -118,6 +119,18 @@ const SIGNALS = [
     pairs: [
       { id: "pay", label: "Equipment & aura payoffs", why: "rewards your {n} equipment and auras", q: '(o:"equipped creature you control" or o:"for each aura" or o:"for each equipment" or o:"whenever an aura" or o:"equip abilities" or o:"equipment you control")' },
     ] },
+  { id: "draw", label: "Card draw engine", spec: 1.2, min: 6,
+    detect: t => /draws? (two|three|four|five|six|seven|x|that many|\d+) cards|each player draws|draw cards equal|draws? cards equal/.test(t),
+    pairs: [
+      { id: "pay", label: "Card-draw payoffs", why: "your {n} draw spells trigger these over and over", q: '(o:"whenever you draw" or o:"whenever a player draws" or o:"for each card you\'ve drawn this turn")' },
+      { id: "hand", label: "No hand size limit", why: "keep everything your {n} draw spells give you", q: 'o:"no maximum hand size"' },
+    ] },
+  { id: "altwin", label: "Alternate wins", spec: 1.8, min: 1,
+    detect: t => /you win the game/.test(t),
+    pairs: [
+      { id: "empty", label: "Empty your library", why: "draws or exiles your library so your win-the-game card ({names}) works", q: '(o:"draws x cards" or o:"draw x cards" or o:"exile your library" or o:"exile the top x cards of your library" or (o:"target player draws" o:"x"))' },
+      { id: "more", label: "Other ways to win", why: "a backup win condition", q: 'o:"you win the game"', more: true },
+    ] },
   { id: "spell", label: "Instants & sorceries", spec: 0.6, min: 18,
     detect: (t, cd) => isType(cd, /Instant|Sorcery/),
     pairs: [
@@ -143,8 +156,10 @@ function deckSignals(cs) {
   const out = [];
   for (const s of SIGNALS) { const a = acc.get(s.id); if (!a || (a.n < s.min && !a.cmd)) continue;
     let spec = s.spec;
-    if (s.id === "spell" && counters >= Math.max(6, instants * 0.4)) spec *= 0.3;   // mostly counterspells: counterspell payoffs, not generic spell ones
-    out.push({ sig: s, ...a, score: Math.min(a.n, 25) * spec * (a.cmd ? 1.5 : 1) }); }
+    if (s.id === "spell" && counters >= Math.max(6, instants * 0.6)) spec *= 0.3;   // mostly counterspells: counterspell payoffs, not generic spell ones
+    const sig = s.id === "altwin" && a.names[0] ? { ...s, label: `Win with ${a.names[0].split(",")[0]}` } : s;
+    out.push({ sig, ...a, score: (s.id === "altwin" ? 14 + a.n * 4 : Math.min(a.n, 25)) * spec * (a.cmd ? 1.5 : 1) }); }
+  const plan = commanderPlan(cs); if (plan) out.push(plan);
   const [ty, tn] = [...types.entries()].sort((a, b) => b[1] - a[1])[0] || [];
   if (ty && tn >= 8) out.push({ sig: { id: "typal", label: `${ty}s`, spec: 1.5, detect: (t, cd) => (cd.typeLine || "").includes(ty), pairs: [
       { id: "lord", label: `${ty} payoffs`, why: `rewards your {n} ${ty}s`, q: `(o:"${ty}s you control" or o:"${ty} spells" or o:"other ${ty}s") -t:${ty}` },
@@ -153,22 +168,24 @@ function deckSignals(cs) {
   return out.sort((a, b) => b.score - a.score);
 }
 
-const SYN = { deck: null, sig: "", busy: false, groups: null, signals: null, off: new Set(), budget: 0, err: "", open: {} };
+const SYN = { deck: null, sig: "", busy: false, groups: null, signals: null, pick: null, budget: 0, err: "", open: {} };
+/** Main theme + sub-theme: the commander's plan (or the strongest mechanic) and the next strongest, unless the user picked. */
+function synPicked(sigs) { if (!SYN.pick || !SYN.pick.every(id => sigs.some(s => s.sig.id === id))) SYN.pick = sigs.slice(0, 2).map(s => s.sig.id); return SYN.pick; }
 const BUDGETS = [[0, "Any price"], [10, "Under $10"], [3, "Under $3"], [1, "Under $1"], [0.25, "Under 25¢"]];
-function synSig(d, cs) { return d.id + "|" + cs.filter(c => c.board === "main" || c.board === "commander").map(c => c.name).sort().join(",") + "|" + [...SYN.off].join(",") + "|" + SYN.budget; }
+function synSig(d, cs) { return d.id + "|" + cs.filter(c => c.board === "main" || c.board === "commander").map(c => c.name).sort().join(",") + "|" + (SYN.pick || []).join(",") + "|" + SYN.budget; }
 
 async function synRun(d, cs) {
   const sig = synSig(d, cs); if (SYN.busy || (SYN.sig === sig && SYN.groups)) return;
   SYN.busy = true; SYN.err = ""; SYN.sig = sig; SYN.deck = d.id;
   try {
     const sigs = deckSignals(cs); SYN.signals = sigs;
-    const on = sigs.filter(s => !SYN.off.has(s.sig.id)).slice(0, 5);
+    const on = synPicked(sigs).map(id => sigs.find(s => s.sig.id === id)).filter(Boolean);
     const ci = deckIdent(d.id), have = new Set(cs.map(c => c.name)), poisonDeck = sigs.some(s => s.sig.id === "poison");
     const base = `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${SYN.budget ? `usd<=${SYN.budget} prefer:usd-low` : "prefer:default"}`;
     const groups = [], seen = new Set();
     for (const s of on) {
       for (const p of s.sig.pairs) {
-        const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`${p.q} ${base}`)}`).catch(() => null);
+        const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${p.q}) ${base}`)}`).catch(() => null);
         await new Promise(res => setTimeout(res, 110));                // Scryfall asks for ~10 requests a second at most
         const other = on.filter(o => o !== s);
         // rank: works with more of the deck's other mechanics first, then how much it's played (the very top staples a bit lower)
@@ -176,7 +193,7 @@ async function synRun(d, cs) {
           .map((c, k) => { const t = (c.oracleText || "").toLowerCase(); const extra = other.filter(o => o.sig.detect(t, c)).length;
             return { c, k: k + (k < 15 && !p.more ? 6 : 0) - extra * 12 }; }).sort((a, b) => a.k - b.k).map(x => x.c);
         const fresh = cards.filter(c => !seen.has(c.name)).slice(0, 12); fresh.forEach(c => seen.add(c.name));
-        if (fresh.length) groups.push({ s, p, why: p.why.replace("{n}", s.n), cards: fresh });
+        if (fresh.length) groups.push({ s, p, why: p.why.replace("{n}", s.n).replace("{names}", (s.names || []).slice(0, 2).join(", ")), cards: fresh });
       }
     }
     SYN.groups = groups;
@@ -186,12 +203,13 @@ async function synRun(d, cs) {
 
 function deckSuggestTab(d, cs) {
   if (cs.some(c => !DV.cards?.get(c.card_id))) return `<div class="empty"><span class="spinner"></span></div>`;
-  if (SYN.deck !== d.id) { SYN.groups = null; SYN.off = new Set(); SYN.sig = ""; SYN.open = {}; }
+  if (SYN.deck !== d.id) { SYN.groups = null; SYN.pick = null; SYN.sig = ""; SYN.open = {}; }
   synRun(d, cs);
-  const sigs = SYN.signals || deckSignals(cs);
+  const sigs = SYN.signals || deckSignals(cs), pick = synPicked(sigs);
+  const role = id => pick[0] === id ? "Main" : pick[1] === id ? "Sub" : "";
   const head = `<div class="card-s"><div class="t" style="text-align:left">Synergy suggestions</div>
-    <div class="muted small">What your cards actually do, and cards that work with it. Tap a mechanic to leave it out.</div>
-    <div class="chips" style="margin-top:10px">${sigs.length ? sigs.map(s => `<button class="chip ${SYN.off.has(s.sig.id) ? "" : "on"}" onclick="synToggle('${s.sig.id}')">${esc(s.sig.label)} <small>${s.n}${s.cmd ? " ★" : ""}</small></button>`).join("") : `<span class="muted">Not enough cards to read the deck yet: add a commander and some cards.</span>`}</div>
+    <div class="muted small">What your deck is trying to do: its main theme and a sub-theme, and cards that push them. Tap another theme to make it the sub-theme.</div>
+    <div class="chips" style="margin-top:10px">${sigs.length ? sigs.map(s => `<button class="chip ${role(s.sig.id) ? "on" : ""}" onclick="synToggle('${s.sig.id}')">${role(s.sig.id) ? `<b>${role(s.sig.id)}:</b> ` : ""}${esc(s.sig.label)}${s.sig.id === "cmdplan" ? "" : ` <small>${s.n}</small>`}</button>`).join("") : `<span class="muted">Not enough cards to read the deck yet: add a commander and some cards.</span>`}</div>
     <div class="chips" style="margin-top:6px">${BUDGETS.map(([v, l]) => `<button class="chip ${SYN.budget === v ? "on" : ""}" onclick="SYN.budget=${v};SYN.groups=null;redraw()">${l}</button>`).join("")}</div></div>`;
   if (SYN.busy || SYN.groups == null) return head + `<div class="empty"><span class="spinner"></span> Reading your deck and looking for cards that fit…</div>`;
   if (SYN.err) return head + `<div class="empty">Couldn't search right now: ${esc(SYN.err)}</div>`;
@@ -201,7 +219,7 @@ function deckSuggestTab(d, cs) {
   let lastSig = null, ci = -1;
   return head + SYN.groups.map(g => {
     const key = g.s.sig.id + ":" + g.p.id, open = SYN.open[key], shown = open ? g.cards : g.cards.slice(0, 4);
-    const sigHead = g.s !== lastSig ? (lastSig = g.s, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${esc(g.s.sig.label)} <span class="bn">${g.s.n}</span>${g.s.cmd ? `<div class="bsub">your commander does this too</div>` : ""}</div>`) : "";
+    const sigHead = g.s !== lastSig ? (lastSig = g.s, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${ci === 0 ? "Main theme" : "Sub-theme"}: ${esc(g.s.sig.label)}${g.s.sig.id === "cmdplan" ? "" : ` <span class="bn">${g.s.n}</span>`}${g.s.cmd && g.s.sig.id !== "cmdplan" ? `<div class="bsub">your commander does this too</div>` : ""}</div>`) : "";
     return sigHead + `<div class="hd" style="margin:10px 0 2px">${esc(g.p.label)}</div><div class="muted small" style="margin-bottom:4px">${esc(g.why)}</div>`
       + shown.map(c => { const pr = Cards.price(c);
         return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}</div>
@@ -210,4 +228,39 @@ function deckSuggestTab(d, cs) {
       + (g.cards.length > 4 ? `<button class="btn text small" onclick="SYN.open['${key}']=${!open};redraw()">${open ? "Show fewer" : `Show ${g.cards.length - 4} more`}</button>` : "");
   }).join("");
 }
-function synToggle(id) { SYN.off.has(id) ? SYN.off.delete(id) : SYN.off.add(id); SYN.groups = null; redraw(); }
+function synToggle(id) {
+  const p = [...(SYN.pick || [])];
+  if (p[0] === id) return;                                         // the main theme stays (pick another sub-theme instead)
+  SYN.pick = p[1] === id ? [p[0]] : [p[0], id].filter(Boolean); SYN.groups = null; redraw();
+}
+
+/** The commander's own game plan, read from its rules text (works for any commander):
+    enters / attacks triggers → blink it, attack more · puts counters → proliferate · makes a spell type cheaper → big
+    spells of that type · cares about a land type → turn lands into it. */
+function commanderPlan(cs) {
+  const cmds = cs.filter(c => c.board === "commander").map(c => DV.cards?.get(c.card_id)).filter(Boolean);
+  if (!cmds.length) return null;
+  const pairs = [];
+  for (const cd of cmds) {
+    const nm = cd.name.split(",")[0], t = (cd.oracleText || "").toLowerCase().replace(new RegExp(cd.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), "this").replace(new RegExp(nm.toLowerCase(), "g"), "this");
+    if (/(when|whenever) this enters/.test(t)) pairs.push({ id: "blink", label: `Blink ${nm}`, why: `re-triggers ${nm}'s enter ability`,
+      q: '((o:"exile target creature you control" or o:"exile another target creature you control" or o:"exile up to one target creature you control" or o:"exile target nontoken creature you control") o:return) or o:"return it to the battlefield under its owner\'s control"' });
+    if (/whenever this (enters or )?attacks|whenever this attacks/.test(t)) pairs.push({ id: "attack", label: `More attacks for ${nm}`, why: `more triggers each time ${nm} attacks`,
+      q: '(o:"additional combat phase" or o:"target creature can\'t be blocked" or o:"untap all creatures you control" o:"after this")' });
+    const ctr = t.match(/put (a|an|one|two|\w+) ([a-z]+) counters? on/);
+    // proliferate only helps when the commander counts the counters themselves ("for each flood counter"), not when it
+    // counts permanents that have one (Eluge: "for each land you control with a flood counter on it")
+    const scales = ctr && new RegExp(`for each ${ctr[2]} counter|number of ${ctr[2]} counters|${ctr[2]} counters on (it|this)|remove (a|x|\\w+) ${ctr[2]} counters?`).test(t);
+    if (ctr && ctr[2] !== "+1/+1" && scales) pairs.push({ id: "prolif", label: "Proliferate", why: `adds more ${ctr[2]} counters on top of ${nm}'s`, q: "o:proliferate" });
+    const cheap = t.match(/(instant or sorcery|instant|sorcery|creature|artifact|enchantment|noncreature|historic)( spells?)?[^.]*costs? [^.]*less/);
+    if (cheap) { const ty = cheap[1], tq = ty === "instant or sorcery" ? "(t:instant or t:sorcery)" : ty === "noncreature" ? "-t:creature -t:land" : ty === "historic" ? "(t:legendary or t:artifact or t:saga)" : `t:${ty}`;
+      pairs.push({ id: "big", label: "Big spells it makes cheap", why: `${nm} knocks the cost down: these become cheap or free`, q: `${tq} mv>=6` }); }
+    const land = t.match(/\b(island|forest|swamp|mountain|plains)s you control|it's an? (island|forest|swamp|mountain|plains)/);
+    if (land) { const L = (land[1] || land[2]); pairs.push({ id: "land", label: `More ${L[0].toUpperCase() + L.slice(1)}s`, why: `${nm} counts ${L}s`,
+      q: `(o:"is an ${L}" or o:"becomes an ${L}" or o:"are ${L}s" or o:"${L}s you control")` }); }
+  }
+  if (!pairs.length) return null;
+  const ORDER = ["big", "blink", "prolif", "land", "attack"]; pairs.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id)); pairs.splice(3);
+  const who = cmds.map(c => c.name.split(",")[0]).join(" & ");
+  return { sig: { id: "cmdplan", label: `${who}'s game plan`, spec: 3, pairs, detect: () => false }, n: pairs.length, cmd: true, names: [], score: 1e6 };
+}
