@@ -49,7 +49,7 @@ V.search = () => {
         ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;SR.qkeep=SR.q;redraw()">${icon("filter")}</button><button class="ib" onclick="SR.view=SR.view==='grid'?'list':'grid';redraw()">${icon(SR.view === "grid" ? "list" : "grid")}</button>` : ""}</div>
       <div class="tabbar"><button class="${!sets ? "on" : ""}" onclick="SR.tab='cards';redraw()">${icon("decks")} Cards</button><button class="${sets ? "on" : ""}" onclick="SR.tab='sets';redraw()">${icon("box")} Sets</button></div></div>`;
   if (sets) return bar + setsTab() + `<div class="fabs"><button class="fab" onclick="$('#sq').focus()">${icon("search")}</button></div>`;
-  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs"><button class="fab" onclick="SR.showRes=true;runSearch()">${icon("search")}</button></div>`;
+  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()">${icon("search")}</button>` : `<button class="fab wide" onclick="SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
 };
 V.search.after = () => {
   const i = $("#sq"); let t;

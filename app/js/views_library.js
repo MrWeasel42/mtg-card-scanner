@@ -310,7 +310,7 @@ V.cfilter = key => {
     <div class="flt"><div class="lbl">Tag</div><input value="${esc(f.tags)}" placeholder="e.g. traded" oninput="IB.f.tags=this.value"></div>
     <div class="flt"><div class="lbl">Price you see <small>(each)</small></div><div class="line"><input inputmode="decimal" placeholder="from $0" value="${esc(f.pmin)}" oninput="IB.f.pmin=this.value"><input inputmode="decimal" placeholder="to ∞" value="${esc(f.pmax)}" oninput="IB.f.pmax=this.value"></div></div>
     ${filterPage(true)}
-    <div class="fabs"><button class="fab wide" onclick="IB.limit=150;back()">${icon("check")} Show cards</button></div>`;
+    <div class="fabs"><button class="fab wide" onclick="IB.limit=150;back()">${icon("check")} Apply filters</button></div>`;
 };
 V.cfilter.title = key => `Filter ${key === "all" ? "collection" : esc(V.folder.title(key))}`;
 V.cfilter.after = () => fsWire();

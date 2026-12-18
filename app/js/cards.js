@@ -287,13 +287,13 @@ function rankByName(q, cs) {
 }
 /** A name search for pickers: results ranked best-first, and the exact card pulled in if the result page missed it. */
 /** Name search ranked best match first. fmt: only cards legal in that format (deck searches). */
-async function cardNameSearch(q, limit = 40, fmt = "") {
+async function cardNameSearch(q, limit = 40, fmt = "", extra = "") {
   const plain = !/[:<>=!]/.test(q);
-  let res = await Cards.search(fmt ? `${q} f:${fmt}` : q, { unique: true, limit: Math.max(limit, 60) }).catch(() => []);
+  let res = await Cards.search([q, fmt ? `f:${fmt}` : "", extra].filter(Boolean).join(" "), { unique: true, limit: Math.max(limit, 60) }).catch(() => []);
   if (fmt) res = res.filter(c => !c.legal?.length || c.legal.includes(fmt));
   if (plain && !res.some(c => normName(c.name) === normName(q) || c.name.split(" // ").some(f => normName(f) === normName(q)))) {
     const ex = await Cards.named(q).catch(() => null);
-    if (ex && (!fmt || ex.legal?.includes(fmt)) && (normName(ex.name) === normName(q) || ex.name.split(" // ").some(f => normName(f) === normName(q)))) res = [ex, ...res];
+    if (ex && (!fmt || ex.legal?.includes(fmt)) && (!extra || cardMatches(ex, extra)) && (normName(ex.name) === normName(q) || ex.name.split(" // ").some(f => normName(f) === normName(q)))) res = [ex, ...res];
   }
   return (plain ? rankByName(q, res) : res).slice(0, limit);
 }

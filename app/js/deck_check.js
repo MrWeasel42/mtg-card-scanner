@@ -120,8 +120,14 @@ let MAIN_SR = null, MAIN_FS = null;
 const ownChip = name => { const n = ownedCount(name); return `<span class="ownchip ${n ? "ok" : ""}" style="${n ? "" : "color:var(--muted)"}">${icon("inbox", "s")} ${n}</span>`; };
 function deckFilterOpen(id) {
   if (!DV.fs || DV.fsDeck !== id) { DV.fs = FS_DEFAULT(); DV.fsDeck = id; const f = deckFmt(); if (f) DV.fs.legal = [f]; }
-  if (DV.board === "commander" && !DV.fs.added.some(f => f.q === "is:commander")) DV.fs.added.push({ sec: "misc", label: "Can be your commander", q: "is:commander" });
-  if (DV.board !== "commander") DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");
+  if (DV.board === "commander") {                                 // picking the commander: legal commanders, any colors
+    if (!DV.fs.added.some(f => f.q === "is:commander")) DV.fs.added.push({ sec: "misc", label: "Can be your commander", q: "is:commander" });
+    if (DV.fs.autoColors) { DV.fs.colors = []; DV.fs.cmode = "="; DV.fs.ident = false; DV.fs.autoColors = false; }
+  } else {
+    DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");
+    const ci = deckIdent();                                       // the 99: only cards in your commander's colors
+    if (ci != null && (!DV.fs.colors.length || DV.fs.autoColors)) { DV.fs.colors = ci ? ci.split("") : ["C"]; DV.fs.cmode = "cmd"; DV.fs.ident = true; DV.fs.autoColors = true; }
+  }
   DSR.q = DV.q || ""; DSR.res = null; DSR.showRes = !!DSR.q.trim();
   go("dsearch", id); if (DSR.showRes) runSearch();
 }
@@ -132,8 +138,8 @@ V.dsearch = id => {
   const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${DV.board === "commander" ? "Search for your commander" : "Search cards to add"}" value="${esc(SR.q)}" autocomplete="off" enterkeyhint="search">
       ${SR.q ? `<button class="ib" onclick="SR.q='';SR.res=null;SR.showRes=false;redraw()">${icon("close")}</button>` : ""}</div>
       ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;redraw()" title="Filters">${icon("filter")}</button>` : ""}</div>
-    <div class="row center" style="margin:6px 0 4px;gap:10px"><span class="muted grow">${res && SR.res ? SR.res.length + " cards" : res ? "" : "Set filters, then tap search"}</span><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div></div>`;
-  return bar + (res ? deckResults(d) : filterPage()) + `<div class="fabs"><button class="fab" onclick="SR.showRes=true;runSearch()">${icon("search")}</button></div>`;
+    <div class="row center" style="margin:6px 0 4px;gap:10px"><span class="muted grow">${res && SR.res ? SR.res.length + " cards" : res ? "" : "Set filters, then tap Apply"}</span><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div></div>`;
+  return bar + (res ? deckResults(d) : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()">${icon("search")}</button>` : `<button class="fab wide" onclick="SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
 };
 V.dsearch.title = id => `Add to ${esc(Store.get("decks", id)?.name || "deck")}`;
 V.dsearch.after = () => V.search.after();
@@ -178,3 +184,13 @@ async function resQty(cardId, d) {
   if (el) { const t = document.createElement("div"); t.innerHTML = resCtl(c, did); el.replaceWith(t.firstElementChild); }
   if (route.v === "dsearch") { const n = el?.closest(".dline")?.querySelector(".indeck"); if (n) n.remove(); }
 }
+
+/** The deck's commander color identity ("UB", "" for colorless), or null when it has no commander (or isn't loaded yet). */
+function deckIdent(id = DV.id) {
+  const d = Store.get("decks", id); if (!d || !CMD_FMTS.includes(d.format)) return null;
+  const cmds = deckCards(id).filter(c => c.board === "commander"); if (!cmds.length) return null;
+  const cds = cmds.map(c => DV.cards?.get(c.card_id)); if (cds.some(x => !x)) return null;
+  return ["W", "U", "B", "R", "G"].filter(k => cds.some(cd => (cd.colorIdentity || "").includes(k))).join("");
+}
+/** Extra query for a deck's quick search: the commander's colors. */
+const deckColorQ = () => { if (DV.board === "commander") return ""; const ci = deckIdent(); return ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`; };
