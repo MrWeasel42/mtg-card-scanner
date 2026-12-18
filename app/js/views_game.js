@@ -118,8 +118,8 @@ function scanCommit() {
 let RU = { q: "", hits: null, card: null, answer: null, asking: false, text: null };
 function rulesText() {
   if (RU.text) return RU.text;
-  const t = PHONE && NativeBridge.rulesText ? NativeBridge.rulesText() : "";
-  if (!t) return null;
+  const t = (PHONE && NativeBridge.rulesText ? NativeBridge.rulesText() : "") || RU.web || "";
+  if (!t) { rulesLoadWeb(); return null; }
   // one entry per numbered rule: "702.85a ..." and glossary terms
   const lines = t.split(/\r?\n/), out = []; let gl = false;
   for (let i = 0; i < lines.length; i++) {
@@ -156,14 +156,16 @@ V.rules = () => {
   const has = !!rulesText();
   const hl = t => { let h = esc(t); for (const w of RU.q.toLowerCase().split(/\s+/).filter(w => w.length > 3 && !STOP.has(w))) h = h.replace(new RegExp(`(${w.replace(/[^\w]/g, "")})`, "ig"), "<mark>$1</mark>"); return h; };
   const ai = PHONE && NativeBridge.aiStatus ? NativeBridge.aiStatus() : "unavailable";
+  const aiNote = ai === "available" ? "" : !PHONE ? "AI answers aren't available on this device: they need the Android app on a phone with Gemini Nano (Pixel 8 Pro or newer, recent Galaxy S). Rule search works the same."
+    : ai === "unavailable" ? "AI answers aren't available on this phone: it doesn't have Gemini Nano (Pixel 8 Pro or newer, recent Galaxy S). Rule search works the same." : `AI answers: ${ai}`;
   return `<div class="row"><input class="grow" id="rq" placeholder="Ask or search: can I respond to cascade? / deathtouch trample / 702.85" value="${esc(RU.q)}"><button class="btn primary" onclick="rulesGo()">Go</button></div>
     <div class="row wrap small muted" style="margin:6px 0 10px">${sugBox("rcard", "…or a card's rulings: type its name", "rulesCard")}</div>
-    ${!has ? `<div class="panel">${PHONE ? `The rules aren't on this phone yet. <button class="btn small" onclick="NativeBridge.rulesDownload();toast('Downloading the rules…')">⇩ Download them</button>` : "Rules search is in the phone app."}</div>` : ""}
+    ${!has ? `<div class="panel">${PHONE && !RU.webFailed ? `The rules aren't on this phone yet. <button class="btn small" onclick="NativeBridge.rulesDownload();toast('Downloading the rules…')">⇩ Download them</button>` : RU.webFailed ? "Couldn't load the rules: check your internet connection and open Rules again." : `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span> Loading the rules…`}</div>` : ""}
     ${RU.asking ? `<div class="panel"><span class="spinner"></span> Thinking (on the phone)…</div>` : RU.answer ? `<div class="panel" style="border-color:var(--teal)"><h3 style="margin-top:0">🤖 Answer (Gemini Nano, on this phone)</h3><div class="ruletext">${esc(RU.answer.text || RU.answer.error || "")}</div>
       <p class="muted small" style="margin-bottom:0">AI can be wrong: the rules below are what it read. A judge has the final word.</p></div>` : ""}
     ${RU.card ? `<div class="panel"><h3 style="margin-top:0">${esc(RU.card.c.name)}</h3><div class="ruletext small">${mana(RU.card.c.oracleText)}</div>${RU.card.r.length ? RU.card.r.map(r => `<p class="small"><b>${esc(r.date)}</b> ${mana(r.text)}</p>`).join("") : `<p class="small muted">No rulings.</p>`}</div>` : ""}
     ${RU.hits ? (RU.hits.length ? RU.hits.map(r => `<div class="panel"><b>${esc(r.id)}</b><div class="ruletext small">${hl(r.text)}</div></div>`).join("") : `<div class="empty">No rules match.</div>`) : ""}
-    ${has && ai !== "available" && ai !== "unavailable" ? `<p class="muted small">AI answers: ${esc(ai)}</p>` : ""}`;
+    ${has && aiNote ? `<p class="muted small">${esc(aiNote)}</p>` : ""}`;
 };
 V.rules.after = () => { $("#rq").addEventListener("keydown", e => { if (e.key === "Enter") rulesGo(); }); };
 async function rulesCard(name, picked) { const c = picked || await Cards.named(name); if (c) { RU.card = { c, r: await Cards.rulings(c) }; redraw(); } }
@@ -275,4 +277,15 @@ async function tradeDone() {
     toast("Trade recorded in your collection.");
   }
   TR.sides = [[], []]; TR.cash = [0, 0]; tradeSave(); redraw();
+}
+
+/** Outside the Android app (iPhone, web): the rules come from the copy on the website (kept current by a weekly job). */
+async function rulesLoadWeb() {
+  if (RU.webLoading || RU.web || (PHONE && !RU.webFailed && NativeBridge.rulesText)) return;
+  RU.webLoading = true;
+  for (const u of ["rules/rules.txt", "https://raw.githubusercontent.com/MrWeasel42/mtg-card-scanner/main/app/rules/rules.txt"]) {
+    try { const r = await fetch(u); if (r.ok) { const t = await r.text(); if (t.includes("100.1")) { RU.web = t; break; } } } catch { /* next */ }
+  }
+  RU.webLoading = false; if (!RU.web) RU.webFailed = true;
+  if (route.v === "rules") redraw();
 }
