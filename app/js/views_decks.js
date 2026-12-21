@@ -108,7 +108,7 @@ function importDeck() {
   const s = sheet(`<div class="shead" style="margin:-14px -18px 14px">Import deck</div>
     <label class="f"><span>Deck link: Moxfield, Archidekt, ManaBox, TappedOut, MTGGoldfish, Deckstats, Scryfall, EDHREC, AetherHub</span><input id="im_u" inputmode="url" autocomplete="off" placeholder="https://moxfield.com/decks/…"></label>
     <div id="im_s" class="muted small" style="margin:-6px 0 10px;min-height:1em"></div>
-    <label class="f"><span>…or paste a list (Moxfield, ManaBox, Arena, MTGO, "4 Card Name")</span><textarea id="im_l" rows="5" placeholder="1 Eluge, the Shoreless Sea *CMDR*&#10;1 Sol Ring (CMM) 400&#10;30 Island"></textarea></label>
+    <label class="f"><span>…or paste a list (Moxfield, ManaBox, Arena, MTGO, "4 Card Name") <a href="#" id="im_p" style="float:right">Paste</a></span><textarea id="im_l" rows="5" placeholder="1 Eluge, the Shoreless Sea *CMDR*&#10;1 Sol Ring (CMM) 400&#10;30 Island"></textarea></label>
     <label class="f"><span>Name</span><input id="im_n" placeholder="Blank = the deck's name, or its commander"></label>
     <label class="f"><span>Format</span><select id="im_f">${FORMATS.map(f => `<option value="${f}" ${f === "commander" ? "selected" : ""}>${fmtLabel(f)}</option>`).join("")}</select></label>
     <label class="f"><span>Folder</span><select id="im_fo"><option value="">None</option>${folders("deckfolder").map(f => `<option value="${f.id}" ${route.v === "deckfolder" && route.arg === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>
@@ -140,13 +140,17 @@ function importDeck() {
       if (!st.touched.n && j.name) $("#im_n").value = j.name;
       if (!st.touched.f && j.format && FORMATS.includes(j.format)) $("#im_f").value = j.format;
       if (!st.touched.d && j.description && !$("#im_d").value) $("#im_d").value = j.description.slice(0, 2000);
-    } catch (err) { say.textContent = err.message; st.linkUrl = ""; }
+    } catch (err) {
+      say.innerHTML = `${esc(err.message)}${/^https?:\/\//i.test(url) ? ` <a href="${esc(url)}" target="_blank" rel="noopener">Open the deck</a>` : ""}`;
+      st.linkUrl = ""; $("#im_u").value = "";   // a refused link falls back to the paste box
+    }
     st.busy = false; go_.disabled = false;
   }
   const u = $("#im_u");
   u.addEventListener("change", () => { const v = u.value.trim(); if (v && v !== st.linkUrl) readLink(v); });
   u.addEventListener("paste", () => setTimeout(() => { const v = u.value.trim(); if (v && v !== st.linkUrl) readLink(v); }, 0));
   $("#im_l").addEventListener("input", e => { if (isDeckLink(e.target.value)) { u.value = e.target.value.trim(); e.target.value = ""; readLink(u.value); } });
+  $("#im_p").addEventListener("click", async e => { e.preventDefault(); try { const t = await navigator.clipboard.readText(); if (t) { $("#im_l").value = t; $("#im_l").dispatchEvent(new Event("input")); } } catch { $("#im_l").focus(); } });
   for (const [id, k] of [["#im_n", "n"], ["#im_f", "f"], ["#im_d", "d"]]) $(id).addEventListener("input", () => st.touched[k] = true);
   setTimeout(() => u.focus(), 50);
   return s;

@@ -1,10 +1,11 @@
 /* Deck link reader: GET /api/deck-link?url=<a public deck link>
-   Moxfield, Archidekt, ManaBox, TappedOut, MTGGoldfish, Deckstats, Scryfall, EDHREC and AetherHub don't let browsers on other sites
-   reading their decks from another site (CORS), so this small Vercel function reads the deck for the app and hands it
+   Deck sites don't let a web page on another site read their decks (CORS), so this small Vercel function reads the
+   deck for the app (identifying itself as Schmidt TCG) and hands it
    back as a plain list the app's normal paste importer already understands:
      { site, name, format, description, text }
    `text` has section headers (Commander / Deck / Sideboard / Maybeboard), "1 Name (SET) 123" lines and #Tags.
-   Only the sites below are fetched (no open proxy). */
+   Only the sites below are fetched (no open proxy). Sites that refuse server requests (Moxfield, TappedOut, MTGGoldfish
+   and EDHREC did in Dec 2026) get a message saying how to copy the list there instead; nothing tries to get around that. */
 "use strict";
 
 const UA = "Mozilla/5.0 (compatible; SchmidtTCG/1.0; +https://schmidt-tcg.vercel.app)";
