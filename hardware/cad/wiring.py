@@ -30,6 +30,8 @@ def gap_x(x):
     for i in range(BINS - 1):
         x0 = BIN_X[i] - PITCH / 2; xs += [x0 + PITCH / 3, x0 + 2 * PITCH / 3]
     xs += [END_X0 + END_L / 3, END_X0 + 2 * END_L / 3]
+    if TAKEUP:
+        xs += [TU_X0 + TU_L / 3, TU_X0 + 2 * TU_L / 3]
     return min(xs, key=lambda g: abs(g - x))
 def down_window(x, z_from):
     """Inside a bin module, down the back wall's inner face into its window, then out into the channel."""
@@ -92,11 +94,12 @@ def runs():
     # --- motor board side
     add("Feed motor", "feeder base back wall (NEMA 17)", "SKR Pico X driver", "down the back of the base -> back window -> tray",
         [(FEED_X, 120, FEED_Z - 25), (FEED_X - 20, 66, 60), (FEED_X - 20, 50, 55), SKR], 1000, "the motor's own 1 m cable (coil the spare)")
-    xe, ze = END_SHAFT_X, PUL_Z
+    xe, ze = DRIVE_X, PUL_Z
     gx = gap_x(xe)
     tm = [(xe, 120, ze - 25), (gx, 70, 70), (gx, CH_Y, CH_Z), BACK_CH(BAY_BACK[0]), BAY_BACK, SKR]
     have = 1000 + (1000 if L(tm) * 1.15 <= 2000 else 2000)
-    add("Track motor", "end module back (NEMA 17)", "SKR Pico Y driver", "down the end module -> back channel -> back window -> tray",
+    mod_nm = "take-up module" if TAKEUP else "end module"
+    add("Track motor", f"{mod_nm} back (NEMA 17)", "SKR Pico Y driver", f"down the {mod_nm} -> back channel -> back window -> tray",
         tm, have, f"its 1 m cable + a {(have - 1000) / 1000:.0f} m 4-pin stepper extension (BUY)")
     add("Card-clear sensor (TCRT5000)", "under the floor at the feeder exit", "SKR X-STOP (3.3 V, GND, signal)", "inside the feeder base",
         [(CARD_CLEAR_X, -22, PATH - 8), (CARD_CLEAR_X, -22, 80), SKR], 300, "female-female jumpers, 30 cm")

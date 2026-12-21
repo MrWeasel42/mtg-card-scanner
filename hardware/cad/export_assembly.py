@@ -17,28 +17,31 @@ put("rail_back", box(-5, L + 5, RAIL_Y - 10, RAIL_Y + 10, 0, 20), "alu")
 put("rail_front", box(-5, SCAN_X1, -RAIL_Y - 10, -RAIL_Y + 10, 0, 20), "alu")
 put("rail_back2", box(BIN_X[0] - PITCH / 2, END_X0, RAIL2_Y - 10, RAIL2_Y + 10, 0, 20), "alu")
 put("motor_feed", box(FEED_X - 21, FEED_X + 21, 60, 108, FEED_Z - 21, FEED_Z + 21), "motor")
-put("motor_track", box(END_SHAFT_X - 21, END_SHAFT_X + 21, WALL_OUT + 30, WALL_OUT + 78, PUL_Z - 21, PUL_Z + 21), "motor")
+put("motor_track", box(DRIVE_X - 21, DRIVE_X + 21, WALL_OUT + 30, WALL_OUT + 78, PUL_Z - 21, PUL_Z + 21), "motor")
 put("standoff_feed", motor_standoff().translate((FEED_X, 60, FEED_Z)), "petg")
-put("standoff_track", motor_standoff().translate((END_SHAFT_X, WALL_OUT, PUL_Z)), "petg")
-put("track_shaft", cyl_y(END_SHAFT_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + 30), "alu")
+put("standoff_track", motor_standoff().translate((DRIVE_X, WALL_OUT, PUL_Z)), "petg")
+put("track_shaft", cyl_y(DRIVE_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + 30), "alu")
 # 10 mm belts above the floor: bottom run pushes cards, top run returns; fins every 122 mm on the belt back
 yc = (BELT_Y0 + BELT_Y1) / 2
 for s in (-1, 1):
     y0, y1 = sorted((s * BELT_Y0, s * BELT_Y1))
-    put(f"belt_low_{s}", box(FIN_START_X, END_SHAFT_X, y0, y1, BELT_BACK_LOW, BELT_BACK_LOW + 1.38), "belt")
-    put(f"belt_high_{s}", box(FIN_START_X, END_SHAFT_X, y0, y1, PUL_Z + PUL_R - 0.9, PUL_Z + PUL_R + 0.45), "belt")
-    for x, drv in ((FIN_START_X, False), (END_SHAFT_X, True)):
-        pul = track_pulley(drv)
+    belts, puls = belt_pieces(s)
+    for i, b in enumerate(belts):
+        put(f"belt_{s}_{i}", b, "belt")
+    for x, z, kind in puls:
+        if kind == "guide":
+            continue                                   # the guide wheel is a printed part (in placed())
+        pul = track_pulley(kind == "drive")
         if s < 0:
             pul = pul.rotate((0, 0, 0), (0, 0, 1), 180)
-        put(f"pulley_{s}_{int(x)}", pul.translate((x, s * yc, PUL_Z)), "alu")
+        put(f"pulley_{s}_{int(x)}_{int(z)}", pul.translate((x, s * yc, z)), "alu")
     fn = fin() if s > 0 else fin().mirror("XZ")
-    nf = int((END_SHAFT_X - FIN_START_X - 20) // PITCH) + 1
+    nf = int((min(END_SHAFT_X, DRIVE_X) - FIN_START_X - 20) // CLEAT_PITCH) + 1
     for i in range(nf):
-        fx = FIN_START_X + 8 + i * PITCH
+        fx = FIN_START_X + 8 + i * CLEAT_PITCH
         put(f"fin_{s}_{i}", fn.translate((fx, s * yc, BELT_BACK_LOW)), "fin")
     for i in range(nf - 1):
-        fx = FIN_START_X + 60 + i * PITCH
+        fx = FIN_START_X + 60 + i * CLEAT_PITCH
         put(f"finr_{s}_{i}", fn.mirror("XY").translate((fx, s * yc, PUL_Z + PUL_R + 0.45)), "fin")
 # cards: in the hopper, under the camera, one dropping in bin 2
 put("stack", box(TOWER_X0 + 0.7, TOWER_X0 + 88.7, -31.5, 31.5, PATH, PATH + 120), "stack")

@@ -140,7 +140,7 @@ def skr():
     side_devices(sh, "left", 700, [
         ("VIN", ["24V", "GND"], "24 V supply +V / -V", "sheet 1", "#e2e8f0", "24 V in"),
         ("X motor (feed)", ["MOT"], "Feed motor, NEMA 17", "feeder base back wall\nits own 1 m cable", "#e5e7eb", "275 mm run"),
-        ("Y motor (track)", ["MOT"], "Track motor, NEMA 17", "end module back\n1 m cable + 1 m extension", "#e5e7eb", "1684 mm run"),
+        ("Y motor (track)", ["MOT"], "Track motor, NEMA 17", "take-up module back (9 bins)\n1 m cable + 1 m extension", "#e5e7eb", "1745 mm run"),
         ("HE0", ["24V", "GND"], "Hood LED strips", "2 COB strips, front + back\nledges, joined in the hood", "#fee2e2", "24 V switched"),
         ("FAN2 (jumper on 24 V)", ["WHT", "GRN"], "Sheen LED", "50 mm COB strip\nhood back wall", "#dcfce7", "white + green pair"),
         ("FAN3", ["24V", "GND"], "Bay fan 30 mm", "on the bay cover\nits own leads", "#e2e8f0", "24 V fan"),

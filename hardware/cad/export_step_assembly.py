@@ -26,9 +26,9 @@ add(box(-5, LENGTH + 5, RAIL_Y - 10, RAIL_Y + 10, 0, 20), name="rail_2020_back",
 add(box(-5, SCAN_X1, -RAIL_Y - 10, -RAIL_Y + 10, 0, 20), name="rail_2020_front", color=alu)
 add(box(BIN_X[0] - PITCH / 2, END_X0, RAIL2_Y - 10, RAIL2_Y + 10, 0, 20), name="rail_2020_back_inner", color=alu)
 add(B.nema17().translate((FEED_X, 90, FEED_Z)), name="motor_feed_NEMA17", color=dark)
-add(B.nema17().translate((END_SHAFT_X, WALL_OUT + 30, PUL_Z)), name="motor_track_NEMA17", color=dark)
+add(B.nema17().translate((DRIVE_X, WALL_OUT + 30, PUL_Z)), name="motor_track_NEMA17", color=dark)
 add(motor_standoff().translate((FEED_X, 60, FEED_Z)), name="motor_standoff_feed", color=petg)
-add(motor_standoff().translate((END_SHAFT_X, WALL_OUT, PUL_Z)), name="motor_standoff_track", color=petg)
+add(motor_standoff().translate((DRIVE_X, WALL_OUT, PUL_Z)), name="motor_standoff_track", color=petg)
 add(B.lrs100().translate((PSU_X0, 0, RAIL_Z + 5)), name="PSU_LRS-100-24_with_wire_space", color=alu)
 add(B.hq_camera().translate((SCAN_X, 0, PATH + CAM_D + 44)), name="Pi_HQ_camera_6mm_lens", color=dark)
 green = cq.Color(0.1, 0.45, 0.25); screen = cq.Color(0.05, 0.05, 0.08)
@@ -41,16 +41,19 @@ yc = (BELT_Y0 + BELT_Y1) / 2
 for s in (-1, 1):
     y0, y1 = sorted((s * BELT_Y0, s * BELT_Y1))
     nm = "back" if s > 0 else "front"
-    add(box(FIN_START_X, END_SHAFT_X, y0, y1, BELT_BACK_LOW, BELT_BACK_LOW + 1.38), name=f"belt_{nm}_bottom_run", color=dark)
-    add(box(FIN_START_X, END_SHAFT_X, y0, y1, PUL_Z + PUL_R - 0.9, PUL_Z + PUL_R + 0.45), name=f"belt_{nm}_top_run", color=dark)
-    for x, drv in ((FIN_START_X, False), (END_SHAFT_X, True)):
+    belts, puls = belt_pieces(s)
+    for i, b in enumerate(belts):
+        add(b, name=f"belt_{nm}_{('bottom_run', 'top_run', 'takeup_left_leg', 'takeup_right_leg')[i]}", color=dark)
+    for x, z, kind in puls:
+        if kind == "guide":
+            continue
         # simplified pulley (teeth left out to keep the file small; the real part is track_pulley_*.step)
         pul = cyl_y(0, 0, PUL_R - 0.25, -5.5, 5.5).union(cyl_y(0, 0, 12, -6.5, -5.5)).union(cyl_y(0, 0, 12, 5.5, 6.5))
-        add(pul.translate((x, s * yc, PUL_Z)), name=f"pulley_{'drive' if drv else 'idler'}_{nm}", color=alu)
+        add(pul.translate((x, s * yc, z)), name=f"pulley_{kind}_{nm}_{int(x)}_{int(z)}", color=alu)
     fn = fin() if s > 0 else fin().mirror("XZ")
-    for i in range(int((END_SHAFT_X - FIN_START_X - 20) // PITCH) + 1):
-        add(fn.translate((FIN_START_X + 8 + i * PITCH, s * yc, BELT_BACK_LOW)), name=f"fin_{nm}_{i + 1}", color=teal)
-add(cyl_y(END_SHAFT_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + 30), name="track_drive_shaft_5mm", color=alu)
+    for i in range(int((min(END_SHAFT_X, DRIVE_X) - FIN_START_X - 20) // CLEAT_PITCH) + 1):
+        add(fn.translate((FIN_START_X + 8 + i * CLEAT_PITCH, s * yc, BELT_BACK_LOW)), name=f"fin_{nm}_{i + 1}", color=teal)
+add(cyl_y(DRIVE_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + 30), name="track_drive_shaft_5mm", color=alu)
 for i, xb in enumerate(BIN_X[:-1]):
     add(servo_placed().translate((xb - PITCH / 2, 0, 0)), name=f"servo_bin{i + 1}", color=cq.Color(0.17, 0.37, 0.68))
 # origin at the centre of the whole machine (bought parts included) so CAD views orbit around the middle;
