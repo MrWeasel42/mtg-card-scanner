@@ -29,6 +29,8 @@ public sealed class SortContext
 {
     /// <summary>Cards in each bin now (bin number → count), since that bin was last emptied.</summary>
     public IReadOnlyDictionary<int, int> Counts { get; init; } = new Dictionary<int, int>();
+    /// <summary>Bins the machine's level sensors say are full: bins that fill in order skip them.</summary>
+    public IReadOnlySet<int> Full { get; init; } = new HashSet<int>();
     /// <summary>Earlier cards this session that are the same printing.</summary>
     public int CopiesExact { get; init; }
     /// <summary>Earlier cards this session with the same name (any printing).</summary>
@@ -526,8 +528,8 @@ public static class BinSorter
     }
 
     /// <summary>Bins (before the end bin) that share bin i+1's rule: several bins with the same rule (names aside)
-    /// and no lot size split its cards, each card going to the one holding the fewest ("Everything else" over bins
-    /// 4 to 8). Same as the machine app's rules.shared_bins.</summary>
+    /// and no lot size fill in order, the first until it is full, then the next ("Everything else" over bins 4 to 8).
+    /// A bin is full when its level sensor says so (<see cref="SortContext.Full"/>). Same as rules.shared_bins.</summary>
     public static List<int> SharedBins(IReadOnlyList<BinRule?> rules, int i, int end)
     {
         var r = rules[i];
@@ -584,10 +586,11 @@ public static class BinSorter
             if (wanted < end)
             {
                 var group = SharedBins(rules, i, end);
-                if (group.Count > 1)                     // same rule in several bins: the emptiest one (first on a tie)
+                if (group.Count > 1)                     // same rule in several bins: the first one that isn't full
                 {
-                    wanted = group.OrderBy(b => counts.GetValueOrDefault(b)).ThenBy(b => b).First();
-                    why += $" · shared by bins {string.Join(", ", group)}";
+                    var sensorFull = ctx?.Full ?? new HashSet<int>();
+                    wanted = group.FirstOrDefault(b => !sensorFull.Contains(b), group[0]);
+                    why += $" · bins {string.Join(", ", group)} fill in order";
                 }
                 return new BinChoice(wanted, rule.Label, wanted, why);
             }

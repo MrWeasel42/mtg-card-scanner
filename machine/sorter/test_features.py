@@ -528,16 +528,20 @@ def test_everything_else_over_several_bins_and_flagged_only_end():
     assert rules.choose(s, {"name": "A", "price": 25, "setCode": "M10"})["bin"] == 2
     assert rules.choose(s, {"name": "A", "price": 1, "setCode": "ltc"})["bin"] == 3
     assert rules.choose(s, bulk)["bin"] == 4                                       # all empty: the first one
-    assert rules.choose(s, bulk, ctx={"counts": {4: 3, 5: 1, 6: 1, 7: 0, 8: 2}})["bin"] == 7   # the emptiest
-    assert rules.choose(s, bulk, ctx={"counts": {4: 1, 5: 1, 6: 1, 7: 1, 8: 1}})["bin"] == 4   # a tie: the first
-    assert "shared by bins 4, 5, 6, 7, 8" in rules.choose(s, bulk)["reason"]
+    assert rules.choose(s, bulk, ctx={"counts": {4: 300, 5: 0}})["bin"] == 4                 # fills in order
+    assert rules.choose(s, bulk, ctx={"full": {4}})["bin"] == 5                              # bin 4 full: on to 5
+    assert rules.choose(s, bulk, ctx={"full": {4, 5, 7}})["bin"] == 6
+    assert rules.choose(s, bulk, ctx={"full": {4, 5, 6, 7, 8}})["bin"] == 4                  # all full: the machine waits
+    assert "bins 4, 5, 6, 7, 8 fill in order" in rules.choose(s, bulk)["reason"]
+    assert rules.has_spare_bin(s, 4, [4]) and not rules.has_spare_bin(s, 4, [4, 5, 6, 7, 8])
+    assert not rules.has_spare_bin(s, 3, [3]) and not rules.has_spare_bin(s, 9, [9])
     assert rules.choose(s, bulk, flagged=True)["bin"] == 9
     assert rules.bin_labels(s)[-1] == "Flagged"
     # a single Everything bin works as before; named copies still share; a lot size keeps the old fill-in-order
     one = setup([{"kind": "Anything"}], bins=5)
     assert rules.choose(one, bulk, ctx={"counts": {1: 50}})["bin"] == 1
     named = setup([{"kind": "Anything", "name": "Bulk A"}, {"kind": "Anything", "name": "Bulk B"}], bins=5)
-    assert rules.choose(named, bulk, ctx={"counts": {1: 2}})["bin"] == 2
+    assert rules.choose(named, bulk, ctx={"full": {1}})["bin"] == 2
     lots = setup([{"kind": "Anything", "limit": 2}, {"kind": "Anything", "limit": 2}], bins=5)
     assert rules.choose(lots, bulk, ctx={"counts": {1: 1}})["bin"] == 1
     assert rules.choose(lots, bulk, ctx={"counts": {1: 2}})["bin"] == 2

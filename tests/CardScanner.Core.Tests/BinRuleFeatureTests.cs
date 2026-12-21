@@ -296,19 +296,22 @@ public class BinRuleFeatureTests
                           new BinRule { Kind = RuleKind.Set, Sets = ["LTR", "LTC"] }, .. Enumerable.Range(0, 5).Select(_ => Everything.Clone())]);
         var bulk = C(price: 0.5m);
         SortContext Ctx(params (int Bin, int N)[] n) => new() { Counts = n.ToDictionary(x => x.Bin, x => x.N) };
+        SortContext Full(params int[] b) => new() { Full = b.ToHashSet() };
         Assert.Equal(1, Bin(s, C(price: 7)));
         Assert.Equal(2, Bin(s, C(price: 25)));
         Assert.Equal(3, Bin(s, C(price: 1) with { SetCode = "ltc" }));
         Assert.Equal(4, Bin(s, bulk));
-        Assert.Equal(7, Bin(s, bulk, Ctx((4, 3), (5, 1), (6, 1), (7, 0), (8, 2))));
-        Assert.Equal(4, Bin(s, bulk, Ctx((4, 1), (5, 1), (6, 1), (7, 1), (8, 1))));
-        Assert.Contains("shared by bins 4, 5, 6, 7, 8", BinSorter.Choose(s, bulk).Reason);
+        Assert.Equal(4, Bin(s, bulk, Ctx((4, 300), (5, 0))));      // fills in order
+        Assert.Equal(5, Bin(s, bulk, Full(4)));
+        Assert.Equal(6, Bin(s, bulk, Full(4, 5, 7)));
+        Assert.Equal(4, Bin(s, bulk, Full(4, 5, 6, 7, 8)));          // all full: the machine waits
+        Assert.Contains("bins 4, 5, 6, 7, 8 fill in order", BinSorter.Choose(s, bulk).Reason);
         Assert.Equal(9, Bin(s, bulk with { Flagged = true }));
         Assert.Equal("Flagged", BinSorter.BinLabels(s)[8]);
 
         Assert.Equal(1, Bin(Setup(5, Everything), bulk, Ctx((1, 50))));
         var named = Setup(5, new BinRule { Kind = RuleKind.Anything, Name = "Bulk A" }, new BinRule { Kind = RuleKind.Anything, Name = "Bulk B" });
-        Assert.Equal(2, Bin(named, bulk, Ctx((1, 2))));
+        Assert.Equal(2, Bin(named, bulk, Full(1)));
         var lots = Setup(5, new BinRule { Kind = RuleKind.Anything, Limit = 2 }, new BinRule { Kind = RuleKind.Anything, Limit = 2 });
         Assert.Equal(1, Bin(lots, bulk, Ctx((1, 1))));
         Assert.Equal(2, Bin(lots, bulk, Ctx((1, 2))));

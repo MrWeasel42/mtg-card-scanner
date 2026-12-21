@@ -380,7 +380,7 @@ public partial class BinSlot : ObservableObject
     internal void Refresh()
     {
         Summary = IsEnd ? _owner.EndLabel : !CanHaveRule ? "End bin only" : ToRule()?.Label ?? "Empty";
-        Role = IsOff ? "off" : IsEnd ? "end of the line" : (Trump ? "★ priority · " : "") + (Bin == 1 ? "first door" : "door");
+        Role = IsOff ? "off" : IsEnd ? "end of the line" : (Trump ? $"★ priority {_owner.PriorityRank(Bin)} · " : "") + (Bin == 1 ? "first door" : "door");
     }
 
     public void Load(BinRule? r)
@@ -520,10 +520,17 @@ public partial class BinEditorViewModel : ObservableObject
 
     public bool SelectedIsOff => Selected?.IsOff == true;
 
+    /// <summary>"1st", "2nd"...: where a ★ priority bin comes among the priority bins (they're tried in bin order).</summary>
+    internal string PriorityRank(int bin)
+    {
+        int n = Slots.Count(x => x.Bin <= bin && x.Bin < Math.Clamp(BinsInUse, 2, BinSetup.MaxBins) && x.Trump);
+        return n switch { 1 => "1st", 2 => "2nd", 3 => "3rd", _ => n + "th" };
+    }
+
     /// <summary>The end bin: "Flagged", or "Flagged + everything else" when no bin takes the leftovers.</summary>
     public string EndLabel => BinSorter.EndLabel(ToSetup());
 
-    // ---- "Use this rule in more bins": the bins share its cards (each card to the emptiest one)
+    // ---- "Use this rule in more bins": the bins fill in order
     /// <summary>"Bins 5–6", "Bins 5–8"...: the bins after the selected one, up to the bin before the end.</summary>
     public IReadOnlyList<string> CopyChoices => Selected is { ShowRule: true } s
         ? [.. Enumerable.Range(s.Bin + 1, Math.Max(0, Math.Clamp(BinsInUse, 2, BinSetup.MaxBins) - 1 - s.Bin))
@@ -562,6 +569,8 @@ public partial class BinEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedIsOff));
         OnPropertyChanged(nameof(SelectedHeader));
         OnPropertyChanged(nameof(TurnOnText));
+        OnPropertyChanged(nameof(CanMoveLeft));
+        OnPropertyChanged(nameof(CanMoveRight));
         CopyChanged();
     }
 
@@ -589,10 +598,36 @@ public partial class BinEditorViewModel : ObservableObject
         }
         OnPropertyChanged(nameof(SelectedIsOff));
         OnPropertyChanged(nameof(SelectedHeader));
+        OnPropertyChanged(nameof(CanMoveLeft));
+        OnPropertyChanged(nameof(CanMoveRight));
         CopyChanged();
     }
 
     [RelayCommand] private void Select(BinSlot? slot) => Selected = slot;
+
+    // ---- moving bins (drag a bin onto another, or the ◀ ▶ buttons): the two bins swap rules
+    /// <summary>Bins that have a rule: 1 to the one before the end bin.</summary>
+    private bool Movable(int bin) => bin >= 1 && bin < Math.Clamp(BinsInUse, 2, BinSetup.MaxBins);
+    public bool CanMoveLeft => Selected is { } s && Movable(s.Bin) && Movable(s.Bin - 1);
+    public bool CanMoveRight => Selected is { } s && Movable(s.Bin) && Movable(s.Bin + 1);
+
+    /// <summary>Swaps the rules of two bins (the end bin can't move: it's always Flagged). The moved bin stays selected.</summary>
+    public bool Swap(int from, int to)
+    {
+        if (from == to || !Movable(from) || !Movable(to)) return false;
+        BinSlot a = Slots[from - 1], b = Slots[to - 1];
+        var ra = a.ToRule()?.Clone();
+        var rb = b.ToRule()?.Clone();
+        a.Load(rb);
+        b.Load(ra);
+        UpdateRoles();
+        Selected = b;
+        Changed?.Invoke();
+        return true;
+    }
+
+    [RelayCommand] private void MoveLeft() { if (Selected is { } s) Swap(s.Bin, s.Bin - 1); }
+    [RelayCommand] private void MoveRight() { if (Selected is { } s) Swap(s.Bin, s.Bin + 1); }
 
     [RelayCommand]
     private void TurnOnUpTo()
@@ -619,7 +654,7 @@ public partial class BinEditorViewModel : ObservableObject
     internal void SlotChanged()
     {
         if (_loading) return;
-        foreach (var x in Slots) if (x.IsEnd) x.Refresh();     // an "Everything else" bin makes the end bin Flagged only
+        foreach (var x in Slots) x.Refresh();     // the end bin's label and the ★ priority order follow the other bins
         Changed?.Invoke();
     }
 

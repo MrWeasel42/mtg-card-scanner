@@ -105,6 +105,7 @@ h1 { font-size: 28px; margin: 0 0 12px; } h2 { font-size: 22px; margin: 18px 0 1
 .srcs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .binedit { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
 .binedit .bin { cursor: pointer; min-height: 96px; }
+.binedit .bin[data-editbin] { touch-action: none; user-select: none; }
 .binedit .bin .l { font-size: 17px; font-weight: 600; }
 
 /* review */

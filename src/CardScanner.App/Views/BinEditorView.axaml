@@ -143,7 +143,7 @@
         <TextBlock Classes="muted" FontSize="11" Text="▶ feeder" />
         <TextBlock Grid.Column="2" Classes="muted" FontSize="11" Text="end of the line ▶" />
       </Grid>
-      <ItemsControl ItemsSource="{Binding Slots}">
+      <ItemsControl x:Name="BinRow" ItemsSource="{Binding Slots}">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
@@ -151,7 +151,7 @@
           <DataTemplate>
             <Button Classes="bin" Classes.selected="{Binding IsSelected}" Classes.off="{Binding IsOff}"
                     Command="{Binding $parent[ItemsControl].DataContext.SelectCommand}" CommandParameter="{Binding}"
-                    ToolTip.Tip="{Binding Summary}">
+                    DragDrop.AllowDrop="True" ToolTip.Tip="{Binding Summary}">
               <StackPanel Spacing="3">
                 <StackPanel Orientation="Horizontal" Spacing="4">
                   <TextBlock Text="{Binding Bin}" FontSize="18" FontWeight="Bold" />
@@ -165,13 +165,21 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
-                 Text="Each card goes to the first bin (from the feeder) whose rule fits; ★ priority bins are tried first. Bins with the same rule share its cards (each card goes to the emptiest of them). Flagged cards and anything no bin takes go to the end bin ⚑." />
+                 Text="Each card goes to the first bin (from the feeder) whose rule fits; ★ priority bins are tried before the rest, in bin order (★ priority 1st, 2nd...). Drag a bin onto another to swap them. Bins with the same rule fill in order: the first until it is full (its level sensor or lot size), then the next. Flagged cards and anything no bin takes go to the end bin ⚑." />
     </StackPanel>
 
     <!-- the selected bin -->
     <Border Classes="card" Padding="14" IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNotNull}}">
       <StackPanel Spacing="10" DataContext="{Binding Selected}">
-        <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding $parent[UserControl].DataContext.SelectedHeader}" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding $parent[UserControl].DataContext.SelectedHeader}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+            <Button Content="◀ Move left" Command="{Binding $parent[UserControl].DataContext.MoveLeftCommand}"
+                    IsEnabled="{Binding $parent[UserControl].DataContext.CanMoveLeft}" ToolTip.Tip="Swap this bin with the one before it (or drag the bin)." />
+            <Button Content="Move right ▶" Command="{Binding $parent[UserControl].DataContext.MoveRightCommand}"
+                    IsEnabled="{Binding $parent[UserControl].DataContext.CanMoveRight}" ToolTip.Tip="Swap this bin with the one after it (or drag the bin)." />
+          </StackPanel>
+        </Grid>
 
         <TextBlock IsVisible="{Binding IsEnd}" TextWrapping="Wrap"
                    Text="The end of the line: cards that aren't sure (Flagged), and anything no other bin takes, land here. Want it Flagged only? Give another bin “Everything else” (and copy that to more bins to spread the rest over them)." />
@@ -198,7 +206,7 @@
             <ComboBox ItemsSource="{Binding $parent[UserControl].DataContext.CopyChoices}"
                       SelectedItem="{Binding $parent[UserControl].DataContext.CopyThru}" Width="130" />
             <Button Content="Copy" Command="{Binding $parent[UserControl].DataContext.CopyRuleCommand}"
-                    ToolTip.Tip="Gives those bins this same rule. Bins with the same rule share its cards: each card goes to the emptiest one. E.g. Everything else in bins 4–8, so the end bin only gets Flagged cards." />
+                    ToolTip.Tip="Gives those bins this same rule. Bins with the same rule fill in order: the first until it is full, then the next. E.g. Everything else in bins 4–8, so the end bin only gets Flagged cards." />
           </StackPanel>
 
           <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Main.IsDeck}">

@@ -487,6 +487,15 @@ def catches_all(s: dict) -> bool:
     return any(r and r["kind"] == "Anything" and not r.get("limit") and not r.get("also") for r in rules[:end - 1])
 
 
+def has_spare_bin(s: dict, b: int, full) -> bool:
+    """Bin b is full but its cards can go on to another bin with the same rule that isn't (so no need to stop)."""
+    rules = effective_rules(s)
+    end = flagged_bin(s)
+    if b >= end or not rules[b - 1]:
+        return False
+    return any(o != b and o not in full for o in shared_bins(rules, b - 1, end))
+
+
 def end_label(s: dict) -> str:
     return "Flagged" if catches_all(s) else "Flagged + everything else"
 
@@ -506,7 +515,8 @@ def _same_rule(a: dict, b: dict) -> bool:
 
 def shared_bins(rules: list, i: int, end: int) -> list[int]:
     """Bins (1-based, before the end bin) that share bin i+1's rule: several bins with the same rule and no lot size
-    split its cards, each card going to the one holding the fewest ("Everything else" over bins 4 to 8)."""
+    fill in order, the first until it is full, then the next ("Everything else" over bins 4 to 8). A bin is full
+    when its level sensor says so (the machine passes those bins in ctx["full"])."""
     r = rules[i]
     if not r or r.get("limit") or r["kind"] in ("Deck", "Overflow"):
         return [i + 1]
@@ -785,9 +795,10 @@ def choose(s: dict, c: dict, flagged: bool = False, flag_reason: str | None = No
         why = _why(r, c, ctx)
         if wanted < end:
             group = shared_bins(rules, i, end)
-            if len(group) > 1:                       # same rule in several bins: the emptiest one (first on a tie)
-                wanted = min(group, key=lambda b: (counts.get(b, 0), b))
-                why += f" · shared by bins {', '.join(map(str, group))}"
+            if len(group) > 1:                       # same rule in several bins: the first one that isn't full
+                full = set(ctx.get("full") or ())
+                wanted = next((b for b in group if b not in full), group[0])
+                why += f" · bins {', '.join(map(str, group))} fill in order"
             return out(wanted, describe(r), wanted, why)
         note = "shares the end bin with Flagged" if wanted == end else f"bin {wanted} is off"
         return out(end, describe(r), wanted, f"{why} · {note}")

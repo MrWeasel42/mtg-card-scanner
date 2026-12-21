@@ -538,12 +538,23 @@ class Machine:
         self._launch(resume=False)
         return {"ok": True, "session": self.session.summary()}
 
+    def _full_bins(self) -> set:
+        """Bins the level sensors last said are full (shared bins skip them and fill the next one)."""
+        sorter = self.sorter
+        if not sorter or not sorter.last_levels:
+            return set()
+        full = self.cfg["levels"]["full_mm"]
+        return {i + 1 for i, v in enumerate(sorter.last_levels) if 0 < v < full}
+
     def _launch(self, resume: bool) -> None:
         def work():
             try:
                 if self.sorter is None:
                     self.sorter = self._build_sorter()
                     self.sorter.on_say = lambda m: self.say(m)
+                    self.sorter.can_skip_full = lambda b, fulls: bool(self.session) and rules.has_spare_bin(self.session.setup, b, fulls)
+                if self.session:
+                    self.session.full_bins = self._full_bins
                 self.sorter.estop = False
                 with self.lock:
                     self.state = "running"

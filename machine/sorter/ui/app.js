@@ -296,7 +296,8 @@ function startView() {
   const bins = ST.labels.map((l, i) => {
     const b = i + 1, end = b === ST.setup.binsInUse;
     const to = (ST.setup.binTargets || {})[b];
-    return `<div class="bin ${end ? "end" : ""}" ${end ? "" : `data-editbin="${b}"`}><div class="n">BIN ${b}${end ? " · END" : " · tap to edit"}</div><div class="l">${esc(l)}</div>${to ? `<div class="l" style="color:var(--teal)">→ ${esc(to.name)}</div>` : ""}</div>`;
+    const r = (ST.setup.rules || [])[i], star = !end && r && r.trump ? ` · ★ ${prioRank(b)}` : "";
+    return `<div class="bin ${end ? "end" : ""}" ${end ? "" : `data-editbin="${b}"`}><div class="n">BIN ${b}${end ? " · END" : star + " · tap to edit"}</div><div class="l">${esc(l)}</div>${to ? `<div class="l" style="color:var(--teal)">→ ${esc(to.name)}</div>` : ""}</div>`;
   }).join("");
   return `<div class="start">
     <div class="panel">
@@ -319,7 +320,7 @@ function startView() {
       ${binTargetsHtml()}
       <div class="row" style="margin-top:12px"><button class="btn small" data-act="savesetup">★ Save these bins as…</button>
         ${ST.src.startsWith("saved:") ? `<button class="btn small danger" data-act="delsetup">Delete this saved setup</button>` : ""}
-        <span class="muted small grow">Bins are tried from bin 1 (★ priority bins first); the END bin takes flagged cards and anything no bin takes. Want a Flagged-only END bin? Give another bin "Everything" (it can span several bins).</span></div>
+        <span class="muted small grow">Bins are tried from bin 1 (★ priority bins first, in bin order: ★1, ★2…). Drag a bin onto another to swap them; the END bin takes flagged cards and anything no bin takes. Want a Flagged-only END bin? Give another bin "Everything" (it can span several bins).</span></div>
       ${runOptionsHtml()}
     </div></div>`;
 }

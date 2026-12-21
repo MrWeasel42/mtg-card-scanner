@@ -146,9 +146,9 @@ function editBin(b) {
     $("#sheet").innerHTML = `<div class="shead"><h1>Bin ${b}</h1><button class="btn" data-b="cancel">✕ Cancel</button></div>
       <div class="field"><h3>Bin name (shown on the sorting screen and in the CSVs)</h3><input id="rname" class="input" value="${esc(r.name)}" data-kbd placeholder="e.g. Trade binder, Bulk, Eluge deck (blank = described from the rule)"></div>
       <div class="toggles" style="margin-bottom:14px">${kinds}</div>${body("m")}${adv}
-      ${last > b ? `<div class="field"><h3>Use this rule in more bins (they share its cards, the emptiest bin first)</h3>
+      ${last > b ? `<div class="field"><h3>Use this rule in more bins (they fill in order: the first until its sensor says full, then the next)</h3>
         <select id="r_thru" class="input" style="width:auto;min-height:48px">${Array.from({ length: last - b + 1 }, (_, i) => b + i).map(t => `<option value="${t}" ${t === thru ? "selected" : ""}>${t === b ? `Just bin ${b}` : `Bins ${b} to ${t}`}</option>`).join("")}</select>
-        <div class="muted small">E.g. "Everything" in bins 4 to 8: every card no other bin takes is spread over bins 4–8, and the END bin only gets Flagged cards.</div></div>` : ""}
+        <div class="muted small">E.g. "Everything" in bins 4 to 8: every card no other bin takes fills bin 4, then 5 when 4 is full, and so on to 8, and the END bin only gets Flagged cards.</div></div>` : ""}
       <div class="row"><button class="btn primary big grow" data-b="save">Save bin ${b}${thru > b ? "–" + thru : ""}</button><button class="btn big" data-b="clear">Clear this bin</button></div>`;
   };
   const read = () => {
@@ -703,3 +703,49 @@ Object.assign(ACT, {
   "cloud-out": async () => { await api("cloud/signout", {}); cloudBox(); },
   "cloud-push": async () => { const r = await api("cloud/push", {}); if (r.ok) toast(`Sent ${r.sent} lines.`); cloudBox(); return r; },
 });
+
+
+// --------------------------------------------------------------------------------------------- move bins (drag to swap)
+// On the start screen, press a bin and drag it onto another bin: the two swap rules (and binders). Works with touch
+// and mouse. A plain tap still opens the bin editor. The END bin can't move: it's always Flagged.
+const prioRank = b => (ST?.setup?.rules || []).slice(0, b).filter((r, i) => r && r.trump && i + 1 < ST.setup.binsInUse).length;
+function swapBins(a, b) {
+  const end = ST.setup.binsInUse; if (a === b || a < 1 || b < 1 || a >= end || b >= end) return false;
+  const rl = (ST.setup.rules || []).slice(); while (rl.length < 8) rl.push(null);
+  [rl[a - 1], rl[b - 1]] = [rl[b - 1], rl[a - 1]];
+  const tg = Object.assign({}, ST.setup.binTargets || {}), ta = tg[a], tb = tg[b];
+  delete tg[a]; delete tg[b]; if (tb) tg[a] = tb; if (ta) tg[b] = ta;
+  ST.setup = Object.assign({}, ST.setup, { rules: rl, binTargets: tg }); ST.src = "custom";
+  return true;
+}
+let BINDRAG = null;   // {from, el, x, y, moved, over}
+document.addEventListener("pointerdown", e => {
+  const el = e.target.closest?.(".binedit [data-editbin]"); if (!el) return;
+  BINDRAG = { from: +el.dataset.editbin, el, x: e.clientX, y: e.clientY, moved: false, over: null };
+});
+document.addEventListener("pointermove", e => {
+  if (!BINDRAG) return;
+  if (!BINDRAG.moved && Math.hypot(e.clientX - BINDRAG.x, e.clientY - BINDRAG.y) < 12) return;
+  if (!BINDRAG.moved) { BINDRAG.moved = true; BINDRAG.el.style.opacity = ".5"; try { BINDRAG.el.setPointerCapture(e.pointerId); } catch { } }
+  e.preventDefault();
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest(".binedit [data-editbin]") || null;
+  if (BINDRAG.over && BINDRAG.over !== over) BINDRAG.over.style.borderColor = "";
+  if (over && over !== BINDRAG.el) over.style.borderColor = "var(--accent)";
+  BINDRAG.over = over;
+}, { passive: false });
+async function binDragEnd(e) {
+  const d = BINDRAG; BINDRAG = null; if (!d || !d.moved) return;
+  d.el.style.opacity = ""; if (d.over) d.over.style.borderColor = "";
+  // the click that follows a drag must not open the editor
+  const eat = x => { x.stopPropagation(); x.preventDefault(); };
+  document.addEventListener("click", eat, { capture: true, once: true });
+  setTimeout(() => document.removeEventListener("click", eat, { capture: true }), 400);
+  setTimeout(() => d.el.releasePointerCapture?.(e.pointerId), 0);
+  const to = d.over ? +d.over.dataset.editbin : 0;
+  if (e.type === "pointerup" && to && swapBins(d.from, to)) {
+    ST.name = $("#sname")?.value ?? ST.name; ST.sets = $("#ssets")?.value ?? ST.sets;
+    await relabel(); render(true); toast(`Bins ${d.from} and ${to} swapped.`);
+  }
+}
+document.addEventListener("pointerup", binDragEnd);
+document.addEventListener("pointercancel", binDragEnd);

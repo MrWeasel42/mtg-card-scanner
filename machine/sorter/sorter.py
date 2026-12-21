@@ -74,6 +74,7 @@ class Sorter:
         self.on_say = None                                # callback(msg)
         self.alert: dict | None = None                    # {"kind": "full"|"empty"|"paused"|..., "text": ...}
         self.last_levels: list[int] = []
+        self.can_skip_full = lambda b, fulls: False        # set by the app: the bin's cards can go to another bin
         self.phase = "idle"
         self.estop = False
         os.makedirs(log_dir, exist_ok=True)
@@ -267,6 +268,8 @@ class Sorter:
                 dist = self.levels.distances()
                 self.last_levels = dist
                 fulls = [i + 1 for i, v in enumerate(dist) if 0 < v < full]
+                # a full bin whose rule carries on in another bin (bins that fill in order) needs no stop
+                fulls = [b for b in fulls if not self.can_skip_full(b, fulls)]
                 if not fulls:
                     return
                 if fulls != said:

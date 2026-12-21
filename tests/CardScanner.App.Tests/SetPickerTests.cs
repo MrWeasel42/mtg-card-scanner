@@ -85,4 +85,26 @@ public class SetPickerTests
         ed.Selected = ed.Slots[8];
         Assert.False(ed.CanCopy);                                                // nothing to copy from the end bin
     }
+
+    [AvaloniaFact]
+    public void Bins_swap_by_drag_or_move_buttons_and_priority_bins_are_numbered()
+    {
+        var ed = new BinEditorViewModel();
+        ed.Load(new BinSetup { BinsInUse = 9, Rules = [new BinRule { Kind = RuleKind.Price, Min = 5, Max = 10, Trump = true },
+                                                       new BinRule { Kind = RuleKind.Price, Min = 10, Trump = true },
+                                                       new BinRule { Kind = RuleKind.Set, Sets = ["LTR"], Trump = true }] });
+        Assert.StartsWith("★ priority 1st", ed.Slots[0].Role);
+        Assert.StartsWith("★ priority 3rd", ed.Slots[2].Role);
+        Assert.True(ed.Swap(3, 1));                                              // drag bin 3 onto bin 1
+        var s = ed.ToSetup();
+        Assert.Equal(RuleKind.Set, s.Rules[0]!.Kind);
+        Assert.Equal(RuleKind.Price, s.Rules[2]!.Kind);
+        Assert.Same(ed.Slots[0], ed.Selected);
+        Assert.False(ed.CanMoveLeft);
+        ed.MoveRightCommand.Execute(null);
+        Assert.Equal(RuleKind.Set, ed.ToSetup().Rules[1]!.Kind);
+        Assert.False(ed.Swap(2, 9));                                             // the end bin stays put
+        ed.Selected = ed.Slots[7];
+        Assert.False(ed.CanMoveRight);
+    }
 }

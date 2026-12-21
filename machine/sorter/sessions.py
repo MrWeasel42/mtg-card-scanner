@@ -46,6 +46,7 @@ class Session:
     def __init__(self, folder: str, data: dict):
         self.folder = folder
         self.d = data
+        self.full_bins = lambda: set()      # bins the level sensors say are full (set by the app while sorting)
         self.lock = threading.RLock()
 
     # ------------------------------------------------------------ basics
@@ -169,7 +170,7 @@ class Session:
                     byname += 1
                     if me_id and oc.get("id") == me_id:
                         exact += 1
-        return {"counts": counts, "copiesExact": exact, "copiesName": byname}
+        return {"counts": counts, "copiesExact": exact, "copiesName": byname, "full": self.full_bins()}
 
     def alerts_for(self, c: dict) -> list[dict]:
         """Things worth a beep when the card was scanned: a valuable card, or one from the watch list."""
