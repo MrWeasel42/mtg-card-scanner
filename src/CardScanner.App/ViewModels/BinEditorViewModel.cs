@@ -433,7 +433,7 @@ public partial class BinSlot : ObservableObject
 public partial class BinEditorViewModel : ObservableObject
 {
     public static readonly int[] BinCountList = [2, 3, 4, 5, 6, 7, 8, 9];
-    public static readonly string[] PresetList = ["Price brackets", "Color", "Alphabetical", "Rarity", "Set (keeps your set lists)", "Card type", "Mana value", "Finish (foil / etched)", "Sift, then sort"];
+    public static readonly string[] PresetList = ["Price brackets", "Color", "Card type", "Alphabetical", "Rarity", "Set (keeps your set lists)", "Mana value", "Finish (foil / etched)", "Sift, then sort"];
     public static readonly string[] ThenByList = ["Color", "Alphabetical", "Rarity", "Set", "Card type", "Mana value", "Finish"];
     private static readonly SortBy[] ThenByOf = [SortBy.Color, SortBy.Alphabet, SortBy.Rarity, SortBy.Set, SortBy.Type, SortBy.ManaValue, SortBy.Finish];
 
@@ -574,7 +574,7 @@ public partial class BinEditorViewModel : ObservableObject
         setup.ThenBy = ThenByOf[Math.Max(0, Array.IndexOf(ThenByList, ThenBy))];
         setup.ApplyPreset(i switch
         {
-            1 => SortBy.Color, 2 => SortBy.Alphabet, 3 => SortBy.Rarity, 4 => SortBy.Set, 5 => SortBy.Type,
+            1 => SortBy.Color, 2 => SortBy.Type, 3 => SortBy.Alphabet, 4 => SortBy.Rarity, 5 => SortBy.Set,
             6 => SortBy.ManaValue, 7 => SortBy.Finish, 8 => SortBy.Sift, _ => SortBy.Price,
         });
         Load(setup);

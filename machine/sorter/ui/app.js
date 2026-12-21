@@ -291,7 +291,7 @@ function startView() {
   const srcs = [["last", "Last used"]].concat(o.pc ? [["pc", "My PC setup"]] : [])
     .concat(o.saved.map((x, i) => ["saved:" + i, "★ " + x.name]))
     .concat((o.pcSaved || []).map((x, i) => ["pcsaved:" + i, "★ " + x.name + " (PC)"]))
-    .concat([["Price", "By price"], ["Alphabet", "Alphabetical"], ["Color", "By color"], ["Rarity", "By rarity"], ["Set", "By set"], ["Type", "By card type"],
+    .concat([["Price", "By price"], ["Color", "By color"], ["Type", "By card type"], ["Alphabet", "Alphabetical"], ["Rarity", "By rarity"], ["Set", "By set"],
       ["Mana value", "By mana value"], ["Finish", "By finish"], ["Sift", "Sift, then sort"]]);
   const bins = ST.labels.map((l, i) => {
     const b = i + 1, end = b === ST.setup.binsInUse;

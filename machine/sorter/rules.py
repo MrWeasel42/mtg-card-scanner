@@ -28,7 +28,7 @@ import re
 import unicodedata
 
 MAX_BINS = 9
-SORT_BY = ["Price", "Alphabet", "Color", "Rarity", "Set", "Type", "Mana value", "Finish", "Sift"]
+SORT_BY = ["Price", "Color", "Type", "Alphabet", "Rarity", "Set", "Mana value", "Finish", "Sift"]   # preset menu order
 KINDS = ["Price", "Color", "Letters", "Rarity", "Set", "Type", "ManaValue", "Foil", "Released", "SetType", "Legal",
          "Reserved", "Language", "GameChanger", "Banned", "Treatment", "Rotation", "Copies", "List", "Overflow", "Anything", "Deck"]
 TREATMENTS = [("borderless", "Borderless"), ("showcase", "Showcase"), ("extendedart", "Extended art"), ("fullart", "Full art"),
