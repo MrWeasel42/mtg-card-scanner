@@ -40,23 +40,31 @@ public static class CsvExport
             .OrderBy(r => r.Card.Name).ToList();
         var files = new List<string>();
         if (rows.Count == 0) return (files, 0, 0);
-        Directory.CreateDirectory(dir);
         foreach (var f in Formats.Where(f => formats.Contains(f.Key)))
-        {
-            string text = f.Key switch
-            {
-                "ManaBox" => ManaBox(rows),
-                "Moxfield" => Moxfield(rows),
-                "Deckbox" => Deckbox(rows),
-                "TCGplayer" => Tcgplayer(rows),
-                "Roca" => Roca(items),
-                _ => General(usable),
-            };
-            var path = Path.Combine(dir, $"{baseName} - {f.FileSuffix}");
-            File.WriteAllText(path, text, new UTF8Encoding(false));
-            files.Add(path);
-        }
+            files.Add(Save(dir, baseName, f, f.Key switch { "Roca" => Roca(items), "General" => General(usable), _ => Grouped(f.Key, rows) }));
         return (files, rows.Sum(r => r.Qty), rows.Where(r => r.Unchecked).Sum(r => r.Qty));
+    }
+
+    /// <summary>The formats the collection can be written in (the others are about one session's scans).</summary>
+    public static IEnumerable<Format> CollectionFormats => Formats.Where(f => f.Key is "ManaBox" or "Moxfield" or "Deckbox" or "TCGplayer");
+
+    /// <summary>Writes lines of the collection. Returns the file.</summary>
+    public static string WriteCollection(IEnumerable<CardScanner.Core.Collection.InventoryExportRow> lines, string dir, string format) =>
+        Save(dir, "Collection", Formats.First(f => f.Key == format),
+             Grouped(format, [.. lines.Select(l => new Row(l.Card, l.Finish, l.Condition, l.Altered, l.Misprint, false, l.Qty))]));
+
+    private static string Grouped(string format, List<Row> rows) => format switch
+    {
+        "ManaBox" => ManaBox(rows), "Moxfield" => Moxfield(rows), "Deckbox" => Deckbox(rows), "TCGplayer" => Tcgplayer(rows),
+        _ => throw new ArgumentException($"Unknown export format {format}."),
+    };
+
+    private static string Save(string dir, string baseName, Format f, string text)
+    {
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, $"{baseName} - {f.FileSuffix}");
+        File.WriteAllText(path, text, new UTF8Encoding(false));
+        return path;
     }
 
     private static string ManaCond(string c) => c switch

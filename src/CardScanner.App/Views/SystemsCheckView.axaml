@@ -1,0 +1,40 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CardScanner.App.ViewModels"
+             xmlns:views="using:CardScanner.App.Views"
+             x:Class="CardScanner.App.Views.SystemsCheckView">
+  <UserControl.Resources>
+    <DataTemplate x:Key="CheckLine">
+      <Grid ColumnDefinitions="38,*" Margin="0,0,0,12">
+        <TextBlock Text="{Binding Icon}" FontSize="20" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="1" Spacing="1">
+          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+          <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding Detail}" />
+          <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource WarnTextBrush}" Text="{Binding FixText}" IsVisible="{Binding HasFix}" />
+        </StackPanel>
+      </Grid>
+    </DataTemplate>
+  </UserControl.Resources>
+  <ScrollViewer>
+    <StackPanel Margin="28,22" MaxWidth="900" Spacing="16">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Button Content="← Back" Command="{Binding BackCommand}" />
+        <TextBlock Grid.Column="1" Classes="h1" Text="{Binding Title}" VerticalAlignment="Center" Margin="14,0" />
+        <Button Grid.Column="2" Classes="accent" Content="↻ Check again" Command="{Binding CheckCommand}" />
+      </Grid>
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Text="This PC" FontSize="16" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding Pc}" ItemTemplate="{StaticResource CheckLine}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card" IsVisible="{Binding HasMachine}">
+        <StackPanel Spacing="12">
+          <TextBlock Text="The card sorter" FontSize="16" FontWeight="SemiBold" />
+          <TextBlock Classes="muted" FontSize="12" Text="Its hardware is only tested while nothing is sorting." />
+          <ItemsControl ItemsSource="{Binding Machine}" ItemTemplate="{StaticResource CheckLine}" />
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

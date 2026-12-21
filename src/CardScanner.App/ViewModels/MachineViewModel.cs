@@ -136,6 +136,7 @@ public partial class MachineViewModel : ObservableObject
     public void Show()
     {
         Host = Scan.MachineHost;
+        _lastNotice = null;
         _timer.Start();
         _ = PollAsync();
         _ = LoadSessionsAsync();
@@ -222,6 +223,7 @@ public partial class MachineViewModel : ObservableObject
                 "error" => "Stopped by a problem",
                 _ => "Ready",
             };
+            ShowNotices(O(s, "notices"));
             var alert = O(s, "alert");
             AlertKind = S(alert, "kind");
             AlertText = S(alert, "text");
@@ -289,6 +291,21 @@ public partial class MachineViewModel : ObservableObject
         }
         catch (Exception ex) { Log.Error("Machine page", ex); }
         finally { _polling = false; }
+    }
+
+    private int? _lastNotice;
+    /// <summary>The machine's alerts since the last look. What happened before this page opened stays quiet.</summary>
+    private void ShowNotices(JsonElement list)
+    {
+        if (list.ValueKind != JsonValueKind.Array) return;
+        int top = 0;
+        foreach (var n in list.EnumerateArray())
+        {
+            int id = I(n, "id");
+            top = Math.Max(top, id);
+            if (_lastNotice is { } last && id > last) Notices.Show(Scan.Settings, S(n, "kind"), S(n, "text"));
+        }
+        _lastNotice = top;                                   // (the count starts over when the machine restarts)
     }
 
     private async Task LoadPhotoAsync(string sid, int n)
@@ -388,7 +405,7 @@ public partial class MachineViewModel : ObservableObject
 
     /// <summary>The machine's own page (review, downloads), in the browser.</summary>
     [RelayCommand] private void OpenWeb() => OpenUrl(WebAddress);
-    [RelayCommand] private void OpenBackups() => HomeViewModel.OpenFolder(Path.Combine(IdentifyViewModel.ExportFolder, "Machine"));
+    [RelayCommand] private void OpenBackups() => HomeViewModel.OpenFolder(Path.Combine(Scan.ExportFolder, "Machine"));
 
     private static void OpenUrl(string url)
     {
@@ -396,5 +413,6 @@ public partial class MachineViewModel : ObservableObject
         catch (Exception ex) { Log.Error("Open machine page", ex); }
     }
 
-    [RelayCommand] private void Back() { Hide(); _main.GoBack(); }
+    [RelayCommand] private void Back() => _main.GoBack();          // (leaving the page stops its timer)
+    [RelayCommand] private void OpenChecks() => _main.ShowChecks();
 }

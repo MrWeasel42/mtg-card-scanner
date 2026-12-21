@@ -376,8 +376,25 @@ public sealed class BinSetup
     /// <summary>"Sift, then sort": what the rest are sorted by (anything but Price or Sift).</summary>
     public SortBy ThenBy { get; set; } = SortBy.Color;
 
+    // ---- run options: the same keys as the machine app's setup (rules.py SETUP_DEFAULTS)
+    /// <summary>Identify and record every card, but sort nothing: they all go to the end bin.</summary>
+    public bool ScanOnly { get; set; }
+    /// <summary>Price to use for a card that has none (null = no stand-in: a price-sorted setup flags it).</summary>
+    public decimal? MissingPrice { get; set; }
+    /// <summary>Multiply prices by the factor for the card's condition.</summary>
+    public bool ConditionPricing { get; set; }
+    public Dictionary<string, decimal> ConditionMultipliers { get; set; } = RunOptions.DefaultMultipliers();
+    /// <summary>Alert for cards worth at least this much (null = off).</summary>
+    public decimal? AlertAbove { get; set; }
+    /// <summary>Alert when one of these cards is scanned (a card list, one per line).</summary>
+    public string Watch { get; set; } = "";
+    /// <summary>The condition scanned cards start with.</summary>
+    public string DefaultCondition { get; set; } = "Near Mint";
+
     public BinSetup Clone() => new()
     {
+        ScanOnly = ScanOnly, MissingPrice = MissingPrice, ConditionPricing = ConditionPricing, AlertAbove = AlertAbove,
+        ConditionMultipliers = new(ConditionMultipliers ?? []), Watch = Watch, DefaultCondition = DefaultCondition,
         BinsInUse = BinsInUse, By = By, PriceBreaks = [.. PriceBreaks], AlphaRanges = [.. AlphaRanges], SetGroups = [.. SetGroups],
         SiftMin = SiftMin, ThenBy = ThenBy, Rules = [.. Rules.Select(r => r?.Clone())],
     };
@@ -548,6 +565,7 @@ public static class BinSorter
     {
         int end = s.FlaggedBin;
         if (c.Flagged) return new BinChoice(end, "Flagged", 0, c.FlagReason ?? "flagged");
+        if (s.ScanOnly) return new BinChoice(end, "Scan only", end, "scan only: nothing is sorted");
         var rules = s.EffectiveRules();
         // Deck bins go first, whatever their number: a card the deck still needs wins over any other bin.
         for (int i = 0; i < rules.Count; i++)

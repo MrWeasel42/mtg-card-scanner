@@ -201,6 +201,9 @@ class Inventory:
         note / lang (set), qty (set), priceSet, priceFactor (x), addTags, removeTags, delete (true)."""
         where, args = self._where(f)
         with self.lock:
+            # picked once, up front: changing what the filter looks at (say, the location) mustn't lose the lines halfway
+            ids = [r["id"] for r in self.con.execute(f"SELECT id FROM items WHERE {where}", args).fetchall()]
+            where, args = f"id IN ({','.join(map(str, ids))})", []
             if changes.get("delete"):
                 n = self.con.execute(f"DELETE FROM items WHERE {where}", args).rowcount
                 self.con.commit()
@@ -228,7 +231,7 @@ class Inventory:
                     cur = [t for t in _tags(r["tags"]) if t.lower() not in rem]
                     self.con.execute("UPDATE items SET tags = ?, updated_at = ? WHERE id = ?",
                                      (",".join(_tags(cur + add)), _now(), r["id"]))
-                    n = max(n, 1)
+                n = len(ids)
             self.con.execute("DELETE FROM items WHERE qty <= 0")
             self.con.commit()
             return n

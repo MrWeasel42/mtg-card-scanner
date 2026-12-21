@@ -1,17 +1,10 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Text.Json;
 using CardScanner.Core;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
 namespace CardScanner.App.ViewModels;
-
-/// <summary>A past session on the Home page.</summary>
-public sealed record RecentSession(string Name, string When, string Summary, string Folder, bool Finished)
-{
-    public string StateText => Finished ? "" : "not finished";
-}
 
 /// <summary>
 /// The page the app opens on (and the logo in the top left goes back to): start or continue a session, the scan
@@ -21,15 +14,15 @@ public partial class HomeViewModel : ObservableObject
 {
     private readonly MainViewModel _main;
     public IdentifyViewModel Scan { get; }
-    public ObservableCollection<RecentSession> Recent { get; } = [];
+    public ObservableCollection<PastSession> Recent { get; } = [];
 
     [ObservableProperty] private string _continueText = "";
     [ObservableProperty] private bool _hasRecent;
-    [ObservableProperty] private RecentSession? _renaming;
+    [ObservableProperty] private PastSession? _renaming;
     [ObservableProperty] private string _renameText = "";
     [ObservableProperty] private string _recentNote = "";
     public bool IsRenaming => Renaming is not null;
-    partial void OnRenamingChanged(RecentSession? value) => OnPropertyChanged(nameof(IsRenaming));
+    partial void OnRenamingChanged(PastSession? value) => OnPropertyChanged(nameof(IsRenaming));
 
     public HomeViewModel(MainViewModel main, IdentifyViewModel scan)
     {
@@ -61,29 +54,13 @@ public partial class HomeViewModel : ObservableObject
     {
         UpdateContinue();
         Recent.Clear();
-        try
-        {
-            var root = IdentifyViewModel.ExportFolder;
-            if (Directory.Exists(root))
-                foreach (var dir in Directory.GetDirectories(root).OrderByDescending(d => d).Take(30))
-                {
-                    var json = Path.Combine(dir, "session.json");
-                    if (!File.Exists(json)) continue;
-                    using var doc = JsonDocument.Parse(File.ReadAllText(json));
-                    var r = doc.RootElement;
-                    string name = r.TryGetProperty("Name", out var n) ? n.GetString() ?? "" : Path.GetFileName(dir);
-                    bool finished = r.TryGetProperty("Ended", out var en) && en.ValueKind == JsonValueKind.String;
-                    int cards = r.TryGetProperty("Cards", out var c) ? c.GetInt32() : 0;
-                    int flagged = r.TryGetProperty("Flagged", out var f) ? f.GetInt32() : 0;
-                    bool catalog = !r.TryGetProperty("Catalog", out var cat) || cat.GetBoolean();
-                    string when = r.TryGetProperty("Started", out var st) && st.TryGetDateTime(out var t) ? t.ToString("ddd MMM d, h:mm tt") : "";
-                    Recent.Add(new RecentSession(name, when, $"{cards} cards · {flagged} flagged · {(catalog ? "Catalog" : "Sort")}", dir, finished));
-                    if (Recent.Count == 6) break;
-                }
-        }
-        catch (Exception ex) { Log.Error("Recent sessions", ex); }
+        foreach (var s in PastSession.All(Scan.ExportFolder).Take(6)) Recent.Add(s);
         HasRecent = Recent.Count > 0;
     }
+
+    [RelayCommand] private void OpenHistory() => _main.ShowHistory();
+    [RelayCommand] private void OpenCollection() => _main.ShowCollection();
+    [RelayCommand] private void OpenChecks() => _main.ShowChecks();
 
     [RelayCommand]
     private void StartSession()
@@ -96,18 +73,18 @@ public partial class HomeViewModel : ObservableObject
     [RelayCommand] private void OpenScanPage() => _main.ShowScan();
     [RelayCommand] private void OpenSettings() => _main.ShowSettings();
 
-    [RelayCommand] private void OpenSessionsFolder() => OpenFolder(IdentifyViewModel.ExportFolder);
+    [RelayCommand] private void OpenSessionsFolder() => OpenFolder(Scan.ExportFolder);
     [RelayCommand] private void OpenDataFolder() => OpenFolder(Scan.AppPaths.Root);
     [RelayCommand] private void OpenExportsFolder() => OpenFolder(Scan.AppPaths.ExportsDir);
     [RelayCommand] private void OpenLogsFolder() => OpenFolder(Scan.AppPaths.LogsDir);
     [RelayCommand] private void OpenPhonePhotosFolder() => OpenFolder(Scan.AppPaths.PhonePhotosDir);
     public string DataFolderText => Scan.AppPaths.Root;
-    [RelayCommand] private void OpenRecent(RecentSession? s) { if (s is not null) OpenFolder(s.Folder); }
+    [RelayCommand] private void OpenRecent(PastSession? s) { if (s is not null) OpenFolder(s.Folder); }
     [RelayCommand] private void OpenMachine() => _main.ShowMachine();
 
     // ---- rename / delete a past session (the same as on the machine's screen)
     [RelayCommand]
-    private void StartRename(RecentSession? s)
+    private void StartRename(PastSession? s)
     {
         if (s is null) return;
         Renaming = s;
@@ -120,40 +97,17 @@ public partial class HomeViewModel : ObservableObject
     private void SaveRename()
     {
         if (Renaming is not { } s) return;
-        var name = RenameText.Trim();
         Renaming = null;
-        if (name.Length == 0 || name == s.Name) return;
-        try
-        {
-            var json = Path.Combine(s.Folder, "session.json");
-            var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(json))!.AsObject();
-            node["Name"] = name;
-            File.WriteAllText(json, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            RecentNote = $"Renamed to “{name}”. (Its folder and CSV file names stay as they were.)";
-        }
-        catch (Exception ex) { Log.Error("Rename session", ex); RecentNote = "Couldn't rename it: " + ex.Message; }
+        RecentNote = s.Rename(RenameText, Scan);
         Refresh();
     }
 
     /// <summary>The session's folder goes to the Recycle Bin (so it can be put back).</summary>
     [RelayCommand]
-    private void DeleteRecent(RecentSession? s)
+    private void DeleteRecent(PastSession? s)
     {
         if (s is null) return;
-        if (Scan.SessionActive && Scan.SessionFolder is { } open && Path.GetFullPath(open) == Path.GetFullPath(s.Folder))
-        {
-            RecentNote = "That session is open: finish it first.";
-            return;
-        }
-        try
-        {
-            if (OperatingSystem.IsWindows())
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(s.Folder, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                    Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-            else Directory.Delete(s.Folder, recursive: true);
-            RecentNote = $"“{s.Name}” moved to the Recycle Bin.";
-        }
-        catch (Exception ex) { Log.Error("Delete session", ex); RecentNote = "Couldn't delete it: " + ex.Message; }
+        RecentNote = s.Delete(Scan);
         Refresh();
     }
 
@@ -203,6 +157,10 @@ public partial class SettingsViewModel : ObservableObject
         Formats.Clear();
         foreach (var f in CsvExport.Formats)
             Formats.Add(new FormatPick(f, Scan.Settings.ExportFormats.Contains(f.Key), SaveFormats));
+        MessageKinds.Clear();
+        foreach (var (key, text) in Kinds) MessageKinds.Add(new KindPick(key, text, Scan.Settings.NotifyKinds.Contains(key), SaveKinds));
+        MessageNote = ListNote = NewPassword = "";
+        RefreshLists();
         _shown = false;
         Scan.LoadSetupDefaults();
         BinsSavedText = "";
@@ -254,4 +212,131 @@ public partial class SettingsViewModel : ObservableObject
 
     public string DataFolderText => Scan.AppPaths.Root;
     [RelayCommand] private void OpenDataFolder() => HomeViewModel.OpenFolder(Scan.AppPaths.Root);
+
+    // ---- alerts ----
+    /// <summary>An event that can also send a message.</summary>
+    public sealed partial class KindPick(string key, string text, bool on, Action changed) : ObservableObject
+    {
+        public string Key { get; } = key;
+        public string Text { get; } = text;
+        [ObservableProperty] private bool _isOn = on;
+        partial void OnIsOnChanged(bool value) => changed();
+    }
+    public ObservableCollection<KindPick> MessageKinds { get; } = [];
+    private static readonly (string Key, string Text)[] Kinds =
+        [("valuable", "A valuable card was scanned"), ("watch", "A watch-list card was scanned"), ("lot", "A lot is complete"), ("done", "A session was finished")];
+    [ObservableProperty] private string _messageNote = "";
+    [ObservableProperty] private string _newPassword = "";
+    public string PasswordHint => Scan.Settings.SmtpPasswordLocked.Length > 0 ? "password saved (type to change)" : "app password";
+
+    private void Save<T>(T now, T value, Action<T> set, [System.Runtime.CompilerServices.CallerMemberName] string name = "")
+    {
+        if (value is null || EqualityComparer<T>.Default.Equals(now, value)) return;
+        set(value);
+        Scan.Settings.Save();
+        OnPropertyChanged(name);
+    }
+    public bool AlertSound { get => Scan.Settings.AlertSound; set => Save(AlertSound, value, v => Scan.Settings.AlertSound = v); }
+    public string Ntfy { get => Scan.Settings.NotifyNtfy; set => Save(Ntfy, value, v => Scan.Settings.NotifyNtfy = v); }
+    public string Email { get => Scan.Settings.NotifyEmail; set => Save(Email, value, v => Scan.Settings.NotifyEmail = v); }
+    public string SmtpHost { get => Scan.Settings.SmtpHost; set => Save(SmtpHost, value, v => Scan.Settings.SmtpHost = v); }
+    public string SmtpUser { get => Scan.Settings.SmtpUser; set => Save(SmtpUser, value, v => Scan.Settings.SmtpUser = v); }
+    public string SmtpPort
+    {
+        get => Scan.Settings.SmtpPort.ToString();
+        set { if (int.TryParse(value, out var p) && p is > 0 and < 65536) Save(Scan.Settings.SmtpPort, p, v => Scan.Settings.SmtpPort = v); }
+    }
+
+    private void SaveKinds()
+    {
+        Scan.Settings.NotifyKinds = [.. MessageKinds.Where(k => k.IsOn).Select(k => k.Key)];
+        Scan.Settings.Save();
+    }
+
+    [RelayCommand]
+    private void MailPreset(string host)
+    {
+        SmtpHost = host;
+        SmtpPort = "587";
+        MessageNote = host + " filled in. Now your email, user name and app password.";
+    }
+
+    [RelayCommand]
+    private void SavePassword()
+    {
+        try
+        {
+            Scan.Settings.SmtpPasswordLocked = Secret.Protect(NewPassword);
+            Scan.Settings.Save();
+            MessageNote = NewPassword.Length > 0 ? "Password saved, locked to your Windows account." : "Password removed.";
+            NewPassword = "";
+            OnPropertyChanged(nameof(PasswordHint));
+        }
+        catch (Exception ex) { Log.Error("Save email password", ex); MessageNote = "Couldn't save the password: " + ex.Message; }
+    }
+
+    [RelayCommand]
+    private async Task TestMessage(string channel)
+    {
+        MessageNote = "Sending a test message…";
+        var m = Scan.Settings.Messages();
+        const string title = "Card sorter test", body = "Test message from the Schmidt TCG app on your PC. Alerts will look like this.";
+        var problem = channel == "email" ? await CardScanner.Core.Alerts.Messenger.SendEmailAsync(m, title, body)
+                                         : await CardScanner.Core.Alerts.Messenger.SendNtfyAsync(m, title, body);
+        MessageNote = problem is null ? "✓ Test message sent." : "⚠ " + problem;
+    }
+    [RelayCommand] private void TestSound() => Notices.Show(Scan.Settings, "valuable", "Black Lotus is worth $20,000.00 (just a test, sorry)");
+
+    // ---- collection defaults ----
+    public string DefaultStore { get => Scan.Settings.DefaultStore; set => Save(DefaultStore, value, v => Scan.Settings.DefaultStore = v); }
+    public string DefaultLocation { get => Scan.Settings.DefaultLocation; set => Save(DefaultLocation, value, v => Scan.Settings.DefaultLocation = v); }
+
+    // ---- saved card lists ----
+    public sealed record SavedList(string Name, string Summary);
+    public ObservableCollection<SavedList> CardLists { get; } = [];
+    [ObservableProperty] private string _listName = "";
+    [ObservableProperty] private string _listText = "";
+    [ObservableProperty] private string _listNote = "";
+
+    private void RefreshLists()
+    {
+        CardLists.Clear();
+        foreach (var (name, text) in Scan.Settings.CardLists.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            int n = CardScanner.Core.Sorting.DeckList.Parse(text).Count;
+            CardLists.Add(new SavedList(name, $"{n} card{(n == 1 ? "" : "s")}"));
+        }
+        Scan.BinEditor.RefreshCardLists();
+    }
+
+    [RelayCommand]
+    private void SaveList()
+    {
+        var name = ListName.Trim();
+        if (name.Length == 0) { ListNote = "Give the list a name."; return; }
+        Scan.Settings.CardLists[name] = ListText.Trim();
+        Scan.Settings.Save();
+        ListName = ListText = "";
+        ListNote = $"✓ Saved “{name}”.";
+        RefreshLists();
+    }
+
+    [RelayCommand]
+    private void EditList(SavedList l)
+    {
+        ListName = l.Name;
+        ListText = Scan.Settings.CardLists.GetValueOrDefault(l.Name, "");
+        ListNote = "";
+    }
+
+    [RelayCommand]
+    private void DeleteList(SavedList l)
+    {
+        ListName = l.Name;                                   // the text stays in the boxes, so a slip can be saved again
+        ListText = Scan.Settings.CardLists.GetValueOrDefault(l.Name, "");
+        Scan.Settings.CardLists.Remove(l.Name);
+        Scan.Settings.Save();
+        ListNote = $"Deleted “{l.Name}”. (Save list puts it back.)";
+        RefreshLists();
+    }
 }

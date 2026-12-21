@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using CardScanner.Core;
+using CardScanner.Core.Collection;
 using CardScanner.Core.Sorting;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -106,6 +107,16 @@ public partial class IdentifyViewModel
         SetupOpen = true;
     }
 
+    /// <summary>History's "Run again": the start panel, filled in with a past session's settings.</summary>
+    internal void OpenSessionSetup(SessionRecord like)
+    {
+        OpenSessionSetup();
+        SetupName = like.Name;
+        SetupCatalog = like.Catalog;
+        SetupSetLock = string.Join(", ", like.SetLock.Select(x => x.ToUpperInvariant()));
+        BinsToSetup(like.Bins);
+    }
+
     [RelayCommand]
     private void CancelSessionSetup() => SetupOpen = false;
 
@@ -124,6 +135,7 @@ public partial class IdentifyViewModel
     /// <summary>Starts a session (from the start panel, or from the phone / machine with the last setup).</summary>
     private void BeginSession(string name, bool catalog, BinSetup bins, List<string>? setLock = null)
     {
+        FlushSessionCards();                     // the last session's late review answers
         if (_recognizer is not null) _recognizer.SetLock = setLock is { Count: > 0 } ? new HashSet<string>(setLock) : null;
         _session = new SessionRecord
         {
@@ -173,17 +185,19 @@ public partial class IdentifyViewModel
         _settings.Save();
     }
 
-    internal static string ExportFolder => ExportRoot;
-    /// <summary>The open session's folder (null when none is open).</summary>
-    internal string? SessionFolder => _sessionDir.Length > 0 ? _sessionDir : null;
-
-    private static string ExportRoot => Log.Paths.SessionsDir;
+    internal string ExportFolder => ExportRoot;
+    private string ExportRoot => _paths.SessionsDir;
 
     /// <summary>Every card scanned during the session: give it a bin and count it.</summary>
     private void AddToSession(ResultItemViewModel item)
     {
         if (_session is null) return;
+        item.Setup = _session.Bins;
+        item.Condition = RunOptions.DefaultCondition(_session.Bins);
         var choice = ChooseBin(item);
+        if (item.ShownCard is { } found && item.HasResult)
+            foreach (var a in RunOptions.Alerts(_session.Bins, found.Name, item.Price, choice, BinNow()))
+                Notices.Raise(_settings, a.Kind, a.Text, _session.Name);
         item.Bin = choice;
         item.SessionId = _session.Id;
         item.BinText = choice.WantedBin == 0 ? $"→ Bin {choice.Bin} · Flagged ({choice.Reason})"
@@ -195,20 +209,24 @@ public partial class IdentifyViewModel
         Recount();
     }
 
+    /// <summary>Why a card needs a look before it counts as sure; null when it doesn't.</summary>
+    private static string? FlagWhy(ResultItemViewModel item, bool catalog) =>
+        !item.IsPinned ? "not sure of the printing"
+        : item.ShownCard is { IsListReprint: true } && item.Price is null ? "List card with no price"
+        : catalog && item.FinishUnsure ? "foil or not?" : null;
+
     private BinChoice ChooseBin(ResultItemViewModel item)
     {
         var bins = _session!.Bins;
         var card = item.ShownCard;
         if (card is null || !item.HasResult) return new BinChoice(bins.FlaggedBin, "Flagged", 0, "no card read");
-        bool listNoPrice = card.IsListReprint && item.Price is null;
-        bool flagged = !item.IsPinned || (_session.Catalog && item.FinishUnsure) || listNoPrice;
-        string? why = !item.IsPinned ? "not sure of the printing" : listNoPrice ? "List card with no price" : flagged ? "foil or not?" : null;
+        var why = FlagWhy(item, _session.Catalog);
         // copies the deck bins already hold, from the cards sorted so far (a deck only takes what its list needs)
         var deck = new DeckProgress();
         foreach (var o in _sessionItems)
             if (!ReferenceEquals(o, item) && o.Bin is { IsDeckHit: true } b) deck.Add(b.DeckBin, b.DeckLine);
         var finish = item.SelectedFinish?.Key;
-        return BinSorter.Choose(bins, BinSorter.Facts(card, item.Price, finish, flagged, why), deck, Context(item, card));
+        return BinSorter.Choose(bins, BinSorter.Facts(card, item.Price, finish, why is not null, why), deck, Context(item, card));
     }
 
     /// <summary>What the cards before this one already hold: cards in each bin since it was last emptied (lot sizes)
@@ -276,7 +294,7 @@ public partial class IdentifyViewModel
         int n = _sessionItems.Count;
         int open = _sessionItems.Count(i => i.Bin?.WantedBin == 0 && i.Verdict == Verdict.None);
         SessionTitle = $"{(_session.Catalog ? "📋 Catalog" : "🗂 Sort")} · {_session.Name}" +
-            (_session.SetLock.Count > 0 ? $" · 🔒 {string.Join(", ", _session.SetLock.Select(x => x.ToUpperInvariant()))}" : "") + (SessionPaused ? " · paused" : "") +
+            (_session.SetLock.Count > 0 ? $" · 🔒 {string.Join(", ", _session.SetLock.Select(x => x.ToUpperInvariant()))}" : "") + (_session.Bins.ScanOnly ? " · scan only" : "") + (SessionPaused ? " · paused" : "") +
                        (SessionReviewing ? " · stopped" : "");
         SessionStats = $"{n} card{(n == 1 ? "" : "s")} · {n / mins:0.0} per minute" +
                        (_session.NoCardPhotos > 0 ? $" · {_session.NoCardPhotos} photo{(_session.NoCardPhotos == 1 ? "" : "s")} with no card skipped" : "");
@@ -322,10 +340,14 @@ public partial class IdentifyViewModel
         if (_session.Catalog) WriteExports(_sessionItems, _sessionDir, _session);
         else ExportText = $"Sort session saved: {_sessionItems.Count} cards.";
         SaveSession();
+        SessionCardsChanged();
+        FlushSessionCards();
+        Notices.Raise(_settings, "done", $"Session finished: {_session.Name} ({_sessionItems.Count} cards)", _session.Name);
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{_sessionDir}\"") { UseShellExecute = true }); }
         catch (Exception ex) { Log.Error("Open session folder", ex); }
         SessionActive = false;
         SessionReviewing = false;
+        _lastCatalog = _session.Catalog;
         _session = null;
         if (_recognizer is not null) _recognizer.SetLock = null;
         _stopRequested = false;
@@ -530,6 +552,7 @@ public partial class IdentifyViewModel
     private (int, object) UndoScan(string scan)
     {
         if (!_phoneItems.TryGetValue(scan, out var e)) return (404, new { ok = false, error = "That scan isn't on the PC list." });
+        if (e.Item.Committed) return (409, new { ok = false, error = "Already in your collection; change it there." });
         if (e.Item.Verdict != Verdict.None) return (409, new { ok = false, error = "Already reviewed on the PC; change it there." });
         Results.Remove(e.Item);
         _sessionItems.Remove(e.Item);

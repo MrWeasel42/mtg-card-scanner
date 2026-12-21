@@ -7,7 +7,7 @@ namespace CardScanner.Core;
 ///   Exports\                     CSVs exported outside a session
 ///   Logs\                        results log, errors.log, Crops\ for scans outside a session
 ///   Phone photos\&lt;date&gt;\      photos the phone (or the machine) sent
-///   catalog\, cache\, settings.json   the app's own files
+///   catalog\, cache\, settings.json, inventory.sqlite (the collection)   the app's own files
 /// </summary>
 public sealed class AppPaths
 {
@@ -21,6 +21,9 @@ public sealed class AppPaths
     public string PhonePhotosDir => Path.Combine(Root, "Phone photos");
     /// <summary>Crops of cards scanned outside a session (a session keeps its own in its folder).</summary>
     public string LooseCropsDir => Path.Combine(LogsDir, "Crops");
+
+    /// <summary>The collection (cards added from sessions).</summary>
+    public string Inventory => Path.Combine(Root, "inventory.sqlite");
 
     public string Manifest => Path.Combine(CatalogDir, "manifest.json");
     public string Database => Path.Combine(CatalogDir, "catalog.sqlite");
