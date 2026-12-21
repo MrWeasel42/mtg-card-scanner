@@ -49,8 +49,12 @@ def run(P, check):
                     ok=eng_top >= 4.0, note="screw from under the boss, into the insert in the block's underside"))
     check("Take-up walls vs end module walls (butt joint)", walls, P["end_side_back"].union(P["end_side_front"]), 0.0)
     check("Card stop vs end bin, end ramp", P["takeup_stop"], P[f"bin_{BINS - 1}"].union(P["end_ramp"]), 1.0)
-    trk_m = __import__("bought").nema17().translate((xd, WALL_OUT + 30, PUL_Z))
+    trk_m = __import__("bought").nema17().translate((xd, TRACK_SO_Y + STANDOFF_L, PUL_Z))
     check("Track motor vs take-up blocks", trk_m, P["takeup_block_back"], 2.0)
+    so = motor_standoff().translate((xd, TRACK_SO_Y, PUL_Z))
+    check("Track-motor standoff vs take-up wall (stands on the pad)", so, P["takeup_side_back"], 0.0)
+    nut = cq.Workplane("XZ").polygon(6, 8.0 / math.cos(math.pi / 6)).extrude(-4.7).translate((TU_X0 + GUIDE_U, WALL_OUT + TU_PAD - 5.8, GUIDE_Z))
+    check("Guide wheel nyloc (back) vs the track-motor standoff", nut.union(cyl_y(TU_X0 + GUIDE_U, GUIDE_Z, 2.5, WALL_OUT - 1, 43.5 + 16.0)), so, 0.09, "M5 x 16 tip ends level with the pad")
     bb = P["takeup_side_back"].val().BoundingBox()
     out.append(dict(label="Take-up walls fit the Neptune 4 Pro upright (225 x 225 x 265)", overlap=0, gap=round(265 - bb.zlen, 1), need=0.0,
                     ok=bb.zlen <= 265 and bb.xlen <= 225 and bb.ylen <= 225, note=f"{bb.xlen:.0f} x {bb.ylen:.0f} x {bb.zlen:.0f} mm"))

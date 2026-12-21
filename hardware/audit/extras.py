@@ -7,19 +7,30 @@ import bought as B
 def extras():
     E = {}
     E["motor_standoff_feed"] = motor_standoff().translate((FEED_X, 60.0, FEED_Z))
-    E["motor_standoff_track"] = motor_standoff().translate((END_SHAFT_X, WALL_OUT, PUL_Z))
-    E["nema_feed"] = B.nema17().translate((FEED_X, 60.0 + 30, FEED_Z))
-    E["nema_track"] = B.nema17().translate((END_SHAFT_X, WALL_OUT + 30, PUL_Z))
+    E["motor_standoff_track"] = motor_standoff().translate((DRIVE_X, TRACK_SO_Y, PUL_Z))
+    E["nema_feed"] = B.nema17().translate((FEED_X, 60.0 + STANDOFF_L, FEED_Z))
+    E["nema_track"] = B.nema17().translate((DRIVE_X, TRACK_SO_Y + STANDOFF_L, PUL_Z))
     E["coupler_feed"] = cyl_y(FEED_X, FEED_Z, 9.5, 60 + 2.5, 60 + 27.5)
-    E["coupler_track"] = cyl_y(END_SHAFT_X, PUL_Z, 9.5, WALL_OUT + 2.5, WALL_OUT + 27.5)
+    E["coupler_track"] = cyl_y(DRIVE_X, PUL_Z, 9.5, TRACK_SO_Y + 0.5, TRACK_SO_Y + 25.5)
     for sg, nm in ((1, "b"), (-1, "f")):
         E[f"idler_{nm}"] = track_pulley(False).translate((FIN_START_X, sg * 42.0, PUL_Z))
-        E[f"drive_{nm}"] = (track_pulley(True) if sg > 0 else track_pulley(True).mirror("XZ")).translate((END_SHAFT_X, sg * 42.0, PUL_Z))
+        E[f"drive_{nm}"] = (track_pulley(True) if sg > 0 else track_pulley(True).mirror("XZ")).translate((DRIVE_X, sg * 42.0, PUL_Z))
         y0, y1 = sorted((sg * 36.6, sg * 59.8))
         E[f"idler_stub_{nm}"] = cyl_y(FIN_START_X, PUL_Z, 2.5, y0, y1)
+        if TAKEUP:                                       # take-up idler on its stub, guide wheel hardware
+            E[f"takeup_idler_{nm}"] = track_pulley(False).translate((DRIVE_X, sg * 42.0, TU_Z))
+            y0, y1 = sorted((sg * 35.0, sg * 58.0))
+            E[f"takeup_stub_{nm}"] = cyl_y(DRIVE_X, TU_Z, 2.5, y0, y1)
+            xg = TU_X0 + GUIDE_U
+            def ring_y(r0, r1, a, b): return cyl_y(xg, GUIDE_Z, r1, *sorted((sg * a, sg * b))).cut(cyl_y(xg, GUIDE_Z, r0, -99, 99))
+            E[f"guide_bearing_{nm}"] = ring_y(2.6, 5.5, 44.5, 49.5)
+            hw = cyl_y(xg, GUIDE_Z, 2.45, *sorted((sg * 41.0, sg * 59.5)))                      # M5 x 16, under-head at 43.5
+            hw = hw.union(cyl_y(xg, GUIDE_Z, 4.75, *sorted((sg * 40.75, sg * 43.5))))           # button head
+            hw = hw.union(ring_y(2.4, 4.5, 43.5, 44.5)).union(ring_y(2.4, 4.5, 49.5, 50.5))      # DIN 433 washers
+            E[f"guide_bolt_{nm}"] = hw.union(ring_y(2.4, 4.0, 53.8, 58.5))                      # nyloc (as its inscribed circle)
     E["shaft_feed"] = cyl_y(FEED_X, FEED_Z, 2.5, -58, 62.5 + 12)
     E["shaft_exit"] = cyl_y(EXIT_X, EXIT_Z, 2.5, -58, 58)
-    E["shaft_track"] = cyl_y(END_SHAFT_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + 2.5 + 12)
+    E["shaft_track"] = cyl_y(DRIVE_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + 2.5 + 12)
     E["shaft_pressure"] = cyl_y(EXIT_X, PR_Z, 2.5, -20, 20)
     E["loop_pulleys_122"] = cyl_y(FEED_X, FEED_Z, 8, -55, -39).union(cyl_y(EXIT_X, EXIT_Z, 8, -55, -39))
     E["psu_body"] = box(PSU_X0, PSU_X0 + PSU_L, PSU_Y[0], PSU_Y[1], RAIL_Z + 6, RAIL_Z + 6 + 97)
@@ -72,6 +83,8 @@ def extras():
         ys, zs = SERVO_S; zcs = zs - 5.75
         E[f"v_servo_tab_{i}"] = box(x0 + SERVO_TOP_X + 3.5, x0 + SERVO_TOP_X + 6.0, ys - 5.75, ys + 5.75, zcs - 16.25, zcs + 16.25)
     for y in (-RAIL_Y, RAIL_Y):
-        E[f"rail_{int(y)}"] = box(0, SCAN_X1 if y < 0 else END_X0 + END_L, y - 10, y + 10, 0, RAIL_Z)
+        E[f"rail_{int(y)}"] = box(0, SCAN_X1 if y < 0 else LENGTH - 4.0, y - 10, y + 10, 0, RAIL_Z)
+    if TAKEUP:      # the front rail stops at the scan module: a 55 mm piece of its own under the take-up module's front foot
+        E["rail_tu"] = box(TU_X0, TU_X0 + TU_L, -RAIL_Y - 10, -RAIL_Y + 10, 0, RAIL_Z)
     E["rail2"] = box(BIN_X[0] - PITCH / 2, END_X0, RAIL2_Y - 10, RAIL2_Y + 10, 0, RAIL_Z)
     return E
