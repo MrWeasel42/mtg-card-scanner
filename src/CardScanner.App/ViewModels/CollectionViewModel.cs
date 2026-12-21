@@ -10,13 +10,16 @@ using CommunityToolkit.Mvvm.Input;
 namespace CardScanner.App.ViewModels;
 
 /// <summary>A line of the collection.</summary>
-public sealed partial class CollectionRow(InventoryItem item, Action changed) : ObservableObject
+public sealed partial class CollectionRow(InventoryItem item, Action changed, ThumbnailCache? pictures = null) : ObservableObject
 {
     public InventoryItem Item { get; } = item;
     [ObservableProperty] private bool _isSelected;
     partial void OnIsSelectedChanged(bool value) => changed();
 
     public string Qty => $"{Item.Qty}×";
+    public CardPicture Picture { get; } = new(pictures, item.CardId, item.ImageUrl);
+    public bool IsFoil => Item.Finish != "nonfoil";
+    public string SetLine => $"{Item.SetCode.ToUpperInvariant()} #{Item.Number}";
     public string Extras => string.Join(" · ", new[]
     {
         Item.Finish == "nonfoil" ? "" : Item.Finish, Item.Altered ? "altered" : "", Item.Misprint ? "misprint" : "",
@@ -86,6 +89,11 @@ public partial class CollectionViewModel : ObservableObject
         nameof(Language), nameof(Set), nameof(Rarity), nameof(Color), nameof(Type), nameof(MinPrice), nameof(MaxPrice),
     ];
 
+    /// <summary>A list instead of card pictures; remembered.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(AsGrid))] private bool _asList;
+    public bool AsGrid => !AsList;
+    partial void OnAsListChanged(bool value) { _scan.Settings.CollectionAsList = value; _scan.Settings.Save(); }
+
     // ---- edit panel (blank = leave as is)
     [ObservableProperty] private bool _editOpen;
     [ObservableProperty] private string _editCondition = Leave;
@@ -113,6 +121,7 @@ public partial class CollectionViewModel : ObservableObject
     {
         _main = main;
         _scan = scan;
+        _asList = scan.Settings.CollectionAsList;
         _typing.Tick += (_, _) => { _typing.Stop(); Load(); };
     }
 
@@ -183,7 +192,7 @@ public partial class CollectionViewModel : ObservableObject
         var f = Filter();
         var page = inv.Query(f, SortKeys.First(k => k.Text == (Sort ?? SortList[0])).Key, Descending, PageSize, more ? Rows.Count : 0);
         if (!more) Rows.Clear();
-        foreach (var i in page.Items) Rows.Add(new CollectionRow(i, SelectionChanged));
+        foreach (var i in page.Items) Rows.Add(new CollectionRow(i, SelectionChanged, _scan.Thumbs));
         var text = $"{page.Lines:N0} lines · {page.Cards:N0} cards · {Numbers.Dollars(page.Value)}";
         if (!f.IsEverything && inv.Query(new(), limit: 1) is var all) text += $"   (matching; the whole collection is {all.Cards:N0} cards, {Numbers.Dollars(all.Value)})";
         Summary = text;

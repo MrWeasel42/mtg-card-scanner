@@ -35,6 +35,9 @@ public sealed class UiSettings
     /// machine's touchscreen keeps; the machine also offers these as "★ name (PC)".</summary>
     public List<NamedSetup> SavedSetups { get; set; } = [];
 
+    /// <summary>The Collection page as a list instead of card pictures.</summary>
+    public bool CollectionAsList { get; set; }
+
     /// <summary>Export formats ticked last time (Finish writes these too).</summary>
     public List<string> ExportFormats { get; set; } = ["ManaBox", "Moxfield"];
 

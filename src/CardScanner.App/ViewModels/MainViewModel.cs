@@ -53,7 +53,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         DataMigration.Run(Paths);
         Cloud = new CloudLink(Paths);
         Web = new WebAppViewModel(this, Cloud) { SkipSignIn = Environment.GetCommandLineArgs().Contains("--show-web-pages") };
-        Cloud.Received += () => { if (CurrentPage is CollectionViewModel c) c.CloudChanged(); };
+        Cloud.Received += () => { if (CurrentPage is CollectionViewModel c) c.CloudChanged(); else if (CurrentPage is HomeViewModel h) h.LoadCollection(); };
         CurrentPage = Setup;
         UiSettings.ApplyTheme(UiSettings.Load(Paths).Theme);
     }
@@ -101,7 +101,46 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         Open(Web);
         Web.Go(route, title);
+        OnPropertyChanged(nameof(NavKey));
     }
+
+    // ---- the side menu, the same as the web app's
+    /// <summary>Which button in the side menu is lit.</summary>
+    public string NavKey => CurrentPage switch
+    {
+        IdentifyViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel => "collection", SettingsViewModel => "settings",
+        WebAppViewModel w => w.Route == "collection" ? "library" : w.Route, _ => "home",
+    };
+    /// <summary>The name in the bar on top; blank for a page that has its own heading.</summary>
+    public string PageTitle => CurrentPage switch
+    {
+        MachineViewModel => "Card sorter", CollectionViewModel => "Collection", SettingsViewModel => "Settings",
+        HistoryViewModel => "Session history", SystemsCheckViewModel => "Systems check", IdentifyViewModel => "Scan", _ => "",
+    };
+    /// <summary>Home (and the first start) show the logo and name instead of a title.</summary>
+    public bool ShowBrand => CurrentPage is null or HomeViewModel or SetupViewModel;
+
+    [RelayCommand]
+    private void Nav(string key)
+    {
+        if (!Ready) return;
+        _back.Clear();
+        switch (key)
+        {
+            case "home": GoHome(); break;
+            case "scan": ShowScan(); break;
+            case "sorter": ShowMachine(); break;
+            case "collection": ShowCollection(); break;
+            case "settings": ShowSettings(); break;
+            case "library": ShowWeb("collection", "Library"); break;
+            case "decks": ShowWeb("decks", "Decks"); break;
+            case "search": ShowWeb("search", "Card search"); break;
+            case "trade": ShowWeb("trade", "Trade"); break;
+            case "rules": ShowWeb("rules", "Rules"); break;
+        }
+    }
+
+    [RelayCommand] private void Back() => GoBack();
 
     public void ShowHistory() => Open(HistoryPage);
     public void ShowCollection() => Open(CollectionPage);
@@ -116,6 +155,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         // edits made in the web pages are in the cloud a moment later
         if (ReferenceEquals(oldValue, Web)) _ = Cloud.SyncAsync();
         OnPropertyChanged(nameof(WebOpen));
+        OnPropertyChanged(nameof(NavKey));
+        OnPropertyChanged(nameof(PageTitle));
+        OnPropertyChanged(nameof(ShowBrand));
         OnPropertyChanged(nameof(NativePage));
     }
 

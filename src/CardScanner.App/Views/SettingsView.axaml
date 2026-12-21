@@ -17,11 +17,6 @@
 
   <ScrollViewer>
     <StackPanel Margin="28,22" MaxWidth="1040" HorizontalAlignment="Center" Spacing="16">
-      <StackPanel Orientation="Horizontal" Spacing="14">
-        <Button Content="← Back" Command="{Binding BackCommand}" />
-        <TextBlock Classes="h1" Text="Settings" VerticalAlignment="Center" />
-      </StackPanel>
-
       <!-- Account -->
       <Border Classes="card">
         <StackPanel Spacing="12">

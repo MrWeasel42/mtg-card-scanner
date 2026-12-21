@@ -34,19 +34,134 @@
       <views:SystemsCheckView />
     </DataTemplate>
   </Window.DataTemplates>
+  <Window.Styles>
+    <Style Selector="Button.rail, Button.flat">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Padding" Value="4" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.flat">
+      <Setter Property="Padding" Value="11" />
+    </Style>
+    <Style Selector="Button.rail">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.rail:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.rail Border.lamp">
+      <Setter Property="Width" Value="60" />
+      <Setter Property="Height" Value="32" />
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style Selector="Button.rail PathIcon">
+      <Setter Property="Width" Value="19" />
+      <Setter Property="Height" Value="19" />
+    </Style>
+    <Style Selector="Button.rail TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="Medium" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.rail:pointerover Border.lamp">
+      <Setter Property="Background" Value="{DynamicResource PillBrush}" />
+    </Style>
+    <Style Selector="Button.rail.on Border.lamp">
+      <Setter Property="Background" Value="{DynamicResource TonalBrush}" />
+    </Style>
+    <Style Selector="Button.rail.on PathIcon">
+      <Setter Property="Foreground" Value="{DynamicResource TealBrush}" />
+    </Style>
+    <Style Selector="Button.rail.on TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource TealBrush}" />
+    </Style>
+  </Window.Styles>
 
   <Panel>
   <DockPanel>
-    <!-- Header -->
-    <Border DockPanel.Dock="Top" Padding="18,10" Background="{DynamicResource HeaderBackground}"
+    <!-- Side menu: the web app's, plus the scanner and the sorter -->
+    <Border DockPanel.Dock="Left" Width="92" Background="{DynamicResource RailBackground}" IsVisible="{Binding Ready}"
+            BorderThickness="0,0,1,0" BorderBrush="{DynamicResource PanelEdgeBrush}">
+      <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,14" Spacing="6">
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=home}" Command="{Binding NavCommand}" CommandParameter="home">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.home}" /></Border>
+              <TextBlock Text="Home" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=scan}" Command="{Binding NavCommand}" CommandParameter="scan">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.camera}" /></Border>
+              <TextBlock Text="Scan" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=sorter}" Command="{Binding NavCommand}" CommandParameter="sorter">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.box}" /></Border>
+              <TextBlock Text="Sorter" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=collection}" Command="{Binding NavCommand}" CommandParameter="collection">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.inbox}" /></Border>
+              <TextBlock Text="Collection" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=library}" Command="{Binding NavCommand}" CommandParameter="library">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.collection}" /></Border>
+              <TextBlock Text="Library" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=decks}" Command="{Binding NavCommand}" CommandParameter="decks">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.decks}" /></Border>
+              <TextBlock Text="Decks" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=search}" Command="{Binding NavCommand}" CommandParameter="search">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.search}" /></Border>
+              <TextBlock Text="Search" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=trade}" Command="{Binding NavCommand}" CommandParameter="trade">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.swap}" /></Border>
+              <TextBlock Text="Trade" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=rules}" Command="{Binding NavCommand}" CommandParameter="rules">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.gavel}" /></Border>
+              <TextBlock Text="Rules" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=settings}" Command="{Binding NavCommand}" CommandParameter="settings">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.settings}" /></Border>
+              <TextBlock Text="Settings" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <!-- Top bar: the logo and name on Home, else Back and the page's name. The web app's pages bring their own. -->
+    <Border DockPanel.Dock="Top" MinHeight="64" Padding="18,8" Background="{DynamicResource HeaderBackground}" IsVisible="{Binding !WebOpen}"
             BorderThickness="0,0,0,1" BorderBrush="{DynamicResource PanelEdgeBrush}">
-      <Grid ColumnDefinitions="Auto,*,Auto">
-        <!-- logo and name: back to Home -->
-        <Button Command="{Binding GoHomeCommand}" IsEnabled="{Binding Ready}" Background="Transparent" BorderThickness="0"
-                Padding="4,2" Cursor="Hand" ToolTip.Tip="Home">
-        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+      <Panel>
+        <TextBlock Text="{Binding PageTitle}" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Button Classes="flat" Command="{Binding BackCommand}" ToolTip.Tip="Back" IsVisible="{Binding !ShowBrand}" HorizontalAlignment="Left" VerticalAlignment="Center">
+          <PathIcon Data="{StaticResource Icon.back}" Width="18" Height="18" />
+        </Button>
+        <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding ShowBrand}" HorizontalAlignment="Left" VerticalAlignment="Center">
           <Image Source="/Assets/logo.png" Width="40" Height="40" />
-          <StackPanel VerticalAlignment="Center" Spacing="0">
+          <StackPanel VerticalAlignment="Center">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <TextBlock Text="Schmidt TCG Scanner &amp; Sorter" FontSize="19" FontWeight="Bold" />
               <Border Classes="pill" VerticalAlignment="Center">
@@ -57,9 +172,15 @@
             <TextBlock Classes="muted" FontSize="12" Text="Snap it. Scan it. Sort it." />
           </StackPanel>
         </StackPanel>
-        </Button>
-        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-          <Border Classes="pill" IsVisible="{Binding CatalogText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" VerticalAlignment="Center">
+          <TextBlock Classes="muted" FontSize="12" Text="{Binding Cloud.Status}" VerticalAlignment="Center" />
+          <Border Classes="pill" VerticalAlignment="Center">
+            <Border.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="ShowBrand" />
+                <Binding Path="CatalogText" Converter="{x:Static StringConverters.IsNotNullOrEmpty}" />
+              </MultiBinding>
+            </Border.IsVisible>
             <TextBlock Classes="muted" FontSize="12" Text="{Binding CatalogText}" />
           </Border>
           <Button Content="✨ New cards available — update database" IsVisible="{Binding UpdateAvailable}"
@@ -68,7 +189,7 @@
                   IsVisible="{Binding AppUpdateText, Converter={x:Static ObjectConverters.IsNotNull}}"
                   Command="{Binding InstallAppUpdateCommand}" />
         </StackPanel>
-      </Grid>
+      </Panel>
     </Border>
 
     <Panel>

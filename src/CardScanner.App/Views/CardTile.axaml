@@ -1,0 +1,22 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CardScanner.App.Views.CardTile">
+  <!-- A card's picture with how many and the price on it, like the web app's. The name shows until the picture is there. -->
+  <Border x:Name="Frame" CornerRadius="7" ClipToBounds="True" Background="{DynamicResource InsetBrush}"
+          BorderBrush="{DynamicResource PanelEdgeBrush}" BorderThickness="1">
+    <Panel>
+      <TextBlock Classes="muted" Text="{Binding Item.Name}" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" Margin="8,18"
+                 IsVisible="{Binding Picture.Image, Converter={x:Static ObjectConverters.IsNull}}" />
+      <Image Source="{Binding Picture.Image}" Stretch="UniformToFill" />
+      <Border Classes="badge" HorizontalAlignment="Left"><TextBlock Text="{Binding Item.Qty}" /></Border>
+      <Border Classes="badge" HorizontalAlignment="Right">
+        <StackPanel Orientation="Horizontal" Spacing="5">
+          <Border Background="#C47D11" CornerRadius="8" Width="16" Height="16" VerticalAlignment="Center" IsVisible="{Binding IsFoil}">
+            <TextBlock Text="F" FontSize="10" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <TextBlock Text="{Binding Price}" />
+        </StackPanel>
+      </Border>
+    </Panel>
+  </Border>
+</UserControl>

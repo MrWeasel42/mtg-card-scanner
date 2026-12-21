@@ -16,8 +16,6 @@
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*" Margin="28,22,28,0">
     <Grid ColumnDefinitions="Auto,*,Auto">
-      <Button Content="← Back" Command="{Binding BackCommand}" />
-      <TextBlock Grid.Column="1" Classes="h1" Text="Session history" VerticalAlignment="Center" Margin="14,0" />
       <Button Grid.Column="2" Content="📚 Collection" Command="{Binding OpenCollectionCommand}" />
     </Grid>
 

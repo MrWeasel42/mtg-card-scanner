@@ -1,0 +1,68 @@
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using CardScanner.App.ViewModels;
+using CardScanner.App.Views;
+using CardScanner.Core;
+using CardScanner.Core.Catalog;
+using CardScanner.Core.Collection;
+using Xunit;
+
+namespace CardScanner.App.Tests;
+
+/// <summary>The side menu, the top bar, and card pictures.</summary>
+public class SideMenuTests
+{
+    private static AppPaths NewPaths() => new(Path.Combine(Path.GetTempPath(), "mtgscan-ui-test-" + Guid.NewGuid().ToString("N")));
+
+    [AvaloniaFact]
+    public void Menu_lights_the_open_page_and_the_bar_names_it()
+    {
+        var scan = new IdentifyViewModel(null!, NewPaths());
+        var main = new MainViewModel();
+        var w = new MainWindow { DataContext = main, Width = 1200, Height = 840 };
+        w.Show();
+        foreach (var (page, key, title) in new (object, string, string)[]
+                 {
+                     (new HomeViewModel(main, scan), "home", ""), (scan, "scan", "Scan"), (new CollectionViewModel(main, scan), "collection", "Collection"),
+                     (new HistoryViewModel(main, scan), "home", "Session history"), (new SettingsViewModel(main, scan), "settings", "Settings"),
+                 })
+        {
+            main.CurrentPage = page;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal((key, title), (main.NavKey, main.PageTitle));
+        }
+        main.ShowWeb("decks", "Decks");
+        Assert.Equal("decks", main.NavKey);
+        main.ShowWeb("collection", "Library");
+        Assert.Equal("library", main.NavKey);
+        w.Close();
+    }
+
+    [Fact]
+    public async Task Pictures_only_come_from_Scryfall_and_only_under_a_safe_name()
+    {
+        var paths = NewPaths();
+        var cache = new ThumbnailCache(paths);
+        const string id = "0a1b2c3d-0000-4000-8000-000000000001", url = "https://cards.scryfall.io/normal/front/0/a/x.jpg";
+        Directory.CreateDirectory(paths.ThumbnailDir);
+        var file = Path.Combine(paths.ThumbnailDir, id + "_normal.jpg");
+        File.WriteAllBytes(file, [1]);
+        Assert.Equal(file, await cache.GetSmallAsync(id, url));
+        Assert.Null(await cache.GetSmallAsync("..\\..\\x", url));
+        Assert.Null(await cache.GetSmallAsync(id, "https://example.com/x.jpg"));
+    }
+
+    [AvaloniaFact]
+    public void Home_shows_the_value_and_the_newest_cards()
+    {
+        var scan = new IdentifyViewModel(null!, NewPaths());
+        var card = new CardInfo("x", "Sol Ring", "c21", "Commander 2021", "263", "2021-04-23", "2015", "nonfoil", "", "", 1.5m, null, null, "", "uncommon", "", "Artifact");
+        using (var inv = new Inventory(scan.AppPaths.Inventory))
+            inv.Commit([new SessionCard { Card = card, Price = 1.5m }, new SessionCard { Card = card, Price = 1.5m }], "s", "S", "", "", "");
+        var home = new HomeViewModel(new MainViewModel(), scan);
+        home.Refresh();
+        Assert.Equal("$3.00", home.CollectionValue);
+        Assert.Equal("2 cards · 1 line", home.CollectionCount);
+        Assert.Equal("Sol Ring", Assert.Single(home.NewCards).Item.Name);
+    }
+}

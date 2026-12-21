@@ -18,8 +18,7 @@
   <ScrollViewer>
     <StackPanel Margin="28,22" MaxWidth="900" Spacing="16">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <Button Content="← Back" Command="{Binding BackCommand}" />
-        <TextBlock Grid.Column="1" Classes="h1" Text="{Binding Title}" VerticalAlignment="Center" Margin="14,0" />
+        <TextBlock Grid.Column="1" FontSize="18" FontWeight="SemiBold" Text="{Binding Title}" VerticalAlignment="Center" />
         <Button Grid.Column="2" Classes="accent" Content="↻ Check again" Command="{Binding CheckCommand}" />
       </Grid>
       <Border Classes="card">

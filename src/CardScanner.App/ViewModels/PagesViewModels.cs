@@ -16,6 +16,12 @@ public partial class HomeViewModel : ObservableObject
     public IdentifyViewModel Scan { get; }
     public ObservableCollection<PastSession> Recent { get; } = [];
 
+    /// <summary>The newest cards in the collection, with their pictures.</summary>
+    public ObservableCollection<CollectionRow> NewCards { get; } = [];
+    [ObservableProperty] private bool _hasNewCards;
+    [ObservableProperty] private string _collectionValue = "$0.00";
+    [ObservableProperty] private string _collectionCount = "";
+
     [ObservableProperty] private string _continueText = "";
     [ObservableProperty] private bool _hasRecent;
     [ObservableProperty] private PastSession? _renaming;
@@ -56,6 +62,24 @@ public partial class HomeViewModel : ObservableObject
         Recent.Clear();
         foreach (var s in PastSession.All(Scan.ExportFolder).Take(6)) Recent.Add(s);
         HasRecent = Recent.Count > 0;
+        LoadCollection();
+    }
+
+    /// <summary>The value on top and the newest cards; also after a sync brought something in.</summary>
+    internal void LoadCollection()
+    {
+        try
+        {
+            using var inv = new CardScanner.Core.Collection.Inventory(Scan.AppPaths.Inventory);
+            var page = inv.Query(new(), "added", descending: true, limit: 14);
+            CollectionValue = Numbers.Dollars(page.Value);
+            CollectionCount = page.Cards == 0 ? "No cards yet. Add some from Session history." : $"{page.Cards:N0} cards · {page.Lines:N0} line{(page.Lines == 1 ? "" : "s")}";
+            if (page.Items.Select(i => i.Id).SequenceEqual(NewCards.Select(r => r.Item.Id))) return;
+            NewCards.Clear();
+            foreach (var i in page.Items) NewCards.Add(new CollectionRow(i, () => { }, Scan.Thumbs));
+            HasNewCards = NewCards.Count > 0;
+        }
+        catch (Exception ex) { Log.Error("Home: collection", ex); }
     }
 
     [RelayCommand] private void OpenHistory() => _main.ShowHistory();

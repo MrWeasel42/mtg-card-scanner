@@ -1,19 +1,24 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:CardScanner.App.Views"
              xmlns:vm="using:CardScanner.App.ViewModels"
              x:Class="CardScanner.App.Views.HomeView">
   <UserControl.Styles>
     <Style Selector="Button.tile">
       <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
-      <Setter Property="VerticalContentAlignment" Value="Top" />
-      <Setter Property="Padding" Value="18,16" />
-      <Setter Property="Margin" Value="0,0,14,14" />
+      <Setter Property="Padding" Value="8,16" />
+      <Setter Property="Margin" Value="0,0,12,0" />
       <Setter Property="CornerRadius" Value="16" />
       <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.wide">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="18,16" />
+      <Setter Property="Margin" Value="0" />
     </Style>
     <Style Selector="Button.tile:pointerover /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="BorderBrush" Value="{DynamicResource TealBrush}" />
@@ -28,113 +33,71 @@
 
   <ScrollViewer>
     <StackPanel Margin="28,22" MaxWidth="1100" HorizontalAlignment="Stretch" Spacing="18">
-      <TextBlock Classes="h1" Text="Home" />
+      <!-- what the collection is worth, like the web app's home -->
+      <Button Classes="tile wide" Command="{Binding OpenCollectionCommand}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <Border Classes="ico"><PathIcon Data="{StaticResource Icon.inbox}" /></Border>
+          <StackPanel Grid.Column="1" Margin="16,0">
+            <TextBlock Classes="muted" FontSize="13" Text="Collection value" />
+            <TextBlock Text="{Binding CollectionValue}" FontSize="30" FontWeight="Bold" />
+            <TextBlock Classes="muted" Text="{Binding CollectionCount}" />
+          </StackPanel>
+          <PathIcon Grid.Column="2" Data="{StaticResource Icon.chev}" Width="12" Height="16" />
+        </Grid>
+      </Button>
 
-      <UniformGrid Columns="4" Margin="0,0,-14,0">
-        <Button Classes="tile" Command="{Binding StartSessionCommand}">
-          <StackPanel Spacing="6">
-            <Border Classes="ico"><TextBlock Text="▶" /></Border>
-            <TextBlock Text="Start a session" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Name it, pick Catalog or Sort and the bin rules. The phone and the machine join it." />
+      <UniformGrid Columns="6" Margin="0,0,-12,0">
+        <Button Classes="tile" Command="{Binding StartSessionCommand}" ToolTip.Tip="Name it, pick Catalog or Sort and the bin rules. The phone and the machine join it." ToolTip.ShowOnDisabled="True">
+          <StackPanel Spacing="9" HorizontalAlignment="Center">
+            <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.play}" /></Border>
+            <TextBlock Text="Start a session" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Button>
-        <Button Classes="tile" Command="{Binding ContinueSessionCommand}" IsEnabled="{Binding SessionRunning}">
-          <StackPanel Spacing="6">
-            <Border Classes="ico"><TextBlock Text="⏯" /></Border>
-            <TextBlock Text="Continue session" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding ContinueText}" />
+        <Button Classes="tile" Command="{Binding ContinueSessionCommand}" IsEnabled="{Binding SessionRunning}" ToolTip.Tip="{Binding ContinueText}" ToolTip.ShowOnDisabled="True">
+          <StackPanel Spacing="9" HorizontalAlignment="Center">
+            <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.resume}" /></Border>
+            <TextBlock Text="Continue session" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Button>
-        <Button Classes="tile" Command="{Binding OpenScanPageCommand}">
-          <StackPanel Spacing="6">
-            <Border Classes="ico"><TextBlock Text="🃏" /></Border>
-            <TextBlock Text="Scan page" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Identify photos (drag them in), review and verify cards, compare printings." />
+        <Button Classes="tile" Command="{Binding OpenScanPageCommand}" ToolTip.Tip="Identify photos (drag them in), review and verify cards, compare printings." ToolTip.ShowOnDisabled="True">
+          <StackPanel Spacing="9" HorizontalAlignment="Center">
+            <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.camera}" /></Border>
+            <TextBlock Text="Scan page" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Button>
-        <Button Classes="tile" Command="{Binding OpenMachineCommand}">
-          <StackPanel Spacing="6">
-            <Border Classes="ico"><TextBlock Text="🗂" /></Border>
-            <TextBlock Text="Card sorter" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="The machine from here: its run, pause / stop, tools, identify on, updates, its sessions." />
+        <Button Classes="tile" Command="{Binding OpenMachineCommand}" ToolTip.Tip="The machine from here: its run, pause / stop, tools, identify on, updates, its sessions." ToolTip.ShowOnDisabled="True">
+          <StackPanel Spacing="9" HorizontalAlignment="Center">
+            <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.box}" /></Border>
+            <TextBlock Text="Card sorter" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Button>
-        <Button Classes="tile" Command="{Binding OpenCollectionCommand}">
-          <StackPanel Spacing="6">
-            <Border Classes="ico"><TextBlock Text="📚" /></Border>
-            <TextBlock Text="Collection" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Every card you own, as a list: search, filter, change many at once, export." />
+        <Button Classes="tile" Command="{Binding OpenHistoryCommand}" ToolTip.Tip="Find a past session, run it again with the same settings, add it to the collection." ToolTip.ShowOnDisabled="True">
+          <StackPanel Spacing="9" HorizontalAlignment="Center">
+            <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.history}" /></Border>
+            <TextBlock Text="Session history" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Button>
-        <Button Classes="tile" Command="{Binding OpenLibraryCommand}">
-          <StackPanel Spacing="6">
-            <TextBlock Text="🗃" FontSize="26" />
-            <TextBlock Text="Library" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Binders, boxes, wishlist, tokens and what it's all worth over time: the phone and web app's library." />
-          </StackPanel>
-        </Button>
-        <Button Classes="tile" Command="{Binding OpenDecksCommand}">
-          <StackPanel Spacing="6">
-            <TextBlock Text="🃟" FontSize="26" />
-            <TextBlock Text="Decks" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Build and import decks, bracket and power check, combos, and Suggest." />
-          </StackPanel>
-        </Button>
-        <Button Classes="tile" Command="{Binding OpenSearchCommand}">
-          <StackPanel Spacing="6">
-            <TextBlock Text="🔍" FontSize="26" />
-            <TextBlock Text="Card search" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Look up any card or set: prices, printings, rulings, and where yours is." />
-          </StackPanel>
-        </Button>
-        <Button Classes="tile" Command="{Binding OpenTradesCommand}">
-          <StackPanel Spacing="6">
-            <TextBlock Text="🔁" FontSize="26" />
-            <TextBlock Text="Trade" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Weigh both sides of a trade with live prices, and keep a log of your trades." />
-          </StackPanel>
-        </Button>
-        <Button Classes="tile" Command="{Binding OpenRulesCommand}">
-          <StackPanel Spacing="6">
-            <TextBlock Text="⚖" FontSize="26" />
-            <TextBlock Text="Rules" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Search the Comprehensive Rules." />
-          </StackPanel>
-        </Button>
-        <Button Classes="tile" Command="{Binding OpenHistoryCommand}">
-          <StackPanel Spacing="6">
-            <Border Classes="ico"><TextBlock Text="🕘" /></Border>
-            <TextBlock Text="Session history" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Find a past session, run it again with the same settings, add it to the collection." />
-          </StackPanel>
-        </Button>
-        <Button Classes="tile" Command="{Binding OpenChecksCommand}">
-          <StackPanel Spacing="6">
-            <Border Classes="ico"><TextBlock Text="🩺" /></Border>
-            <TextBlock Text="Systems check" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="What works, what doesn't and what to do about it: this PC and the card sorter." />
-          </StackPanel>
-        </Button>
-        <Button Classes="tile" Command="{Binding OpenSettingsCommand}">
-          <StackPanel Spacing="6">
-            <Border Classes="ico"><TextBlock Text="⚙" /></Border>
-            <TextBlock Text="Settings" FontSize="17" FontWeight="SemiBold" />
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Theme, compare view, finish, phone link, alerts, card lists and the default bin setup." />
+        <Button Classes="tile" Command="{Binding OpenChecksCommand}" ToolTip.Tip="What works, what doesn't and what to do about it: this PC and the card sorter." ToolTip.ShowOnDisabled="True">
+          <StackPanel Spacing="9" HorizontalAlignment="Center">
+            <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.checkc}" /></Border>
+            <TextBlock Text="Systems check" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Button>
       </UniformGrid>
+
+      <StackPanel Spacing="10" IsVisible="{Binding HasNewCards}">
+        <TextBlock Text="Recently added" FontSize="17" FontWeight="SemiBold" />
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding NewCards}" Margin="0,0,0,16">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="10" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <views:CardTile Width="124" ToolTip.Tip="{Binding Item.Name}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
 
       <Grid ColumnDefinitions="2*,18,*">
         <Border Classes="card">
