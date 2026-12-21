@@ -1197,7 +1197,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and rest == ["review"]:
                 b = self.body()
                 c = s.review(int(b["n"]), b.get("verdict"), b.get("card"), b.get("finish"), b.get("note"),
-                             b.get("condition"), b.get("altered"), b.get("misprint"))
+                             b.get("condition"), b.get("altered"), b.get("misprint"), b.get("signed"), b.get("signedBy"))
                 src = c.get("ident", {}).get("source") or ""
                 ident = m.local if src.startswith(m.local.label) else m.pc
                 if ident and c.get("ident", {}).get("id") and b.get("verdict"):

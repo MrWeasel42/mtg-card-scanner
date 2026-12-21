@@ -270,7 +270,7 @@ function collectionView() {
   const sel = (key, label, list) => list?.length ? `<div class="field" style="margin:0"><h3>${label}</h3><select class="input" data-cf="${key}"><option value="">Any</option>${list.map(x => `<option ${f[key] === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div>` : "";
   const hasFilter = Object.keys(f).some(k => !["sort", "dir"].includes(k) && f[k]);
   const rows = COL.items.map(i => `<div class="crow ${COL.sel.has(i.id) ? "sel" : ""}" data-csel="${i.id}">
-      <div class="q">${i.qty}×</div><div class="grow"><div style="font-weight:700">${esc(i.name)} ${i.finish !== "nonfoil" ? `<span class="tag warn">${esc(FINISH_LABEL[i.finish] || i.finish)}</span>` : ""}${i.altered ? `<span class="tag">altered</span>` : ""}${i.misprint ? `<span class="tag">misprint</span>` : ""}</div>
+      <div class="q">${i.qty}×</div><div class="grow"><div style="font-weight:700">${esc(i.name)} ${i.finish !== "nonfoil" ? `<span class="tag warn">${esc(FINISH_LABEL[i.finish] || i.finish)}</span>` : ""}${i.altered ? `<span class="tag">altered</span>` : ""}${i.misprint ? `<span class="tag">misprint</span>` : ""}${i.signed ? `<span class="tag ok">✍ signed${i.signed_by ? " by " + esc(i.signed_by) : ""}</span>` : ""}</div>
       <div class="muted small">${esc((i.set_code || "").toUpperCase())} #${esc(i.number)} · ${esc(i.condition)} · ${esc(i.store || "no store")} / ${esc(i.location || "no location")}${i.tags.length ? " · " + i.tags.map(esc).join(", ") : ""}</div></div>
       <div style="text-align:right"><div style="font-weight:700">${money(i.price)}</div><div class="muted small">${i.qty > 1 ? money((i.price || 0) * i.qty) + " total" : ""}</div></div></div>`).join("");
   const nsel = COL.sel.size;
@@ -278,11 +278,11 @@ function collectionView() {
   const fmts = [["ManaBox", "ManaBox"], ["Moxfield", "Moxfield"], ["Deckbox", "Deckbox"], ["TCGplayer", "TCGplayer list"],
     ["TCGplayerSeller", "Sell: TCGplayer"], ["CardKingdomSell", "Sell: Card Kingdom"], ["SaleList", "Sell: sale list"]];
   return `<div class="row" style="margin-bottom:10px">
-      <input id="cq" class="input grow" style="min-width:200px" placeholder="🔍 Name, set, tag or note" value="${esc(f.q || "")}" data-kbd>
+      <input id="cq" class="input grow" style="min-width:200px" placeholder="🔍 Name, set, tag, note or who signed it" value="${esc(f.q || "")}" data-kbd>
       <select class="input" style="width:auto" data-cf="sort">${[["name", "Name"], ["price", "Price"], ["value", "Total value"], ["added", "Date added"], ["set", "Set"], ["qty", "Quantity"], ["rarity", "Rarity"]].map(([k, n]) => `<option value="${k}" ${f.sort === k ? "selected" : ""}>Sort: ${n}</option>`).join("")}</select>
       <button class="btn" data-act="col-dir">${f.dir === "desc" ? "↓ High to low" : "↑ Low to high"}</button>
       <button class="btn ${COL.showFilters || hasFilter ? "primary" : ""}" data-act="col-filters">⚙ Filters${hasFilter ? " •" : ""}</button></div>
-    ${COL.showFilters ? `<div class="panel" style="margin-bottom:10px"><div class="filters">${sel("store", "Store", fx.stores)}${sel("location", "Location", fx.locations)}${sel("finish", "Finish", fx.finishes)}${sel("condition", "Condition", fx.conditions)}${sel("tag", "Tag", fx.tags)}${(fx.langs || []).length > 1 ? sel("lang", "Language", fx.langs) : ""}${fx.sets?.length ? `<div class="field" style="margin:0"><h3>Set</h3><select class="input" data-cf="set"><option value="">Any</option>${fx.sets.map(x => `<option value="${esc(x)}" ${f.set === x ? "selected" : ""}>${esc(x.toUpperCase())}${setName(x.toUpperCase()) ? " · " + esc(setName(x.toUpperCase())) : ""}</option>`).join("")}</select></div>` : ""}
+    ${COL.showFilters ? `<div class="panel" style="margin-bottom:10px"><div class="filters">${sel("store", "Store", fx.stores)}${sel("location", "Location", fx.locations)}${sel("finish", "Finish", fx.finishes)}${sel("condition", "Condition", fx.conditions)}${sel("special", "Special", ["signed", "altered", "misprint"])}${sel("tag", "Tag", fx.tags)}${(fx.langs || []).length > 1 ? sel("lang", "Language", fx.langs) : ""}${fx.sets?.length ? `<div class="field" style="margin:0"><h3>Set</h3><select class="input" data-cf="set"><option value="">Any</option>${fx.sets.map(x => `<option value="${esc(x)}" ${f.set === x ? "selected" : ""}>${esc(x.toUpperCase())}${setName(x.toUpperCase()) ? " · " + esc(setName(x.toUpperCase())) : ""}</option>`).join("")}</select></div>` : ""}
         ${["rarity:Rarity:common,uncommon,rare,mythic", "color:Color:W,U,B,R,G,C,L"].map(s => { const [k, l, v] = s.split(":"); return sel(k, l, v.split(",")); }).join("")}
         <div class="field" style="margin:0"><h3>Type contains</h3>${suggest("cf_type", f.type || "", "types", "one", "e.g. Creature, Dwarf", "", 'data-cf="type"')}</div>
         <div class="field" style="margin:0"><h3>Price from $</h3><input class="input" data-cf="minPrice" inputmode="decimal" value="${esc(f.minPrice || "")}" data-kbd="num"></div>
@@ -321,6 +321,7 @@ function bulkEditSheet(filter, label) {
         <div class="field grow"><h3>Set price to $</h3><input id="be_price" class="input" inputmode="decimal" data-kbd="num" placeholder="leave"></div>
         <div class="field grow"><h3>…or multiply prices by</h3><input id="be_factor" class="input" inputmode="decimal" data-kbd="num" placeholder="e.g. 0.9"></div></div>
       <div class="row"><div class="field grow"><h3>Add tags</h3>${suggest("be_add", "", "tags", "chips", "pick or type a tag")}</div><div class="field grow"><h3>Remove tags</h3>${suggest("be_rem", "", "tags", "chips", "pick a tag")}</div></div>
+      <div class="row">${opt("be_signed", "Signed", ["Signed", "Not signed"]).replace("<div", "<div style='flex:1'")}<div class="field grow"><h3>Signed by</h3><input id="be_by" class="input" data-kbd placeholder="the artist, an actor…"></div></div>
       <div class="row"><button class="btn big primary grow" data-b="1">Apply</button><button class="btn big danger" data-b="del">Delete these cards</button></div>`;
     $("#sheet").onclick = e => {
       const b = e.target.closest("[data-b]"); if (!b) return;
@@ -332,6 +333,7 @@ function bulkEditSheet(filter, label) {
       if (v("be_store")) ch.store = v("be_store"); if (v("be_loc")) ch.location = v("be_loc");
       if (v("be_qty")) ch.qty = v("be_qty"); if (v("be_price")) ch.priceSet = v("be_price"); if (v("be_factor")) ch.priceFactor = v("be_factor");
       if (v("be_add")) ch.addTags = v("be_add"); if (v("be_rem")) ch.removeTags = v("be_rem");
+      if (v("be_signed") || v("be_by")) { ch.signed = v("be_signed") !== "Not signed"; ch.signedBy = v("be_by"); }
       closeModal(); res(Object.keys(ch).length ? ch : null);
     };
   });

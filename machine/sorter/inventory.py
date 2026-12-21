@@ -17,7 +17,7 @@ import exports
 import rules
 
 COLUMNS = ("id, card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, "
-           "qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, "
+           "qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, signed, signed_by, "
            "card_json")
 SORTS = {"name": "name COLLATE NOCASE", "price": "price", "added": "added_at", "set": "set_code COLLATE NOCASE, number",
          "qty": "qty", "value": "price * qty", "rarity": "rarity", "updated": "updated_at"}
@@ -58,6 +58,11 @@ class Inventory:
             CREATE INDEX IF NOT EXISTS idx_items_card ON items(card_id);
             CREATE TABLE IF NOT EXISTS lists (kind TEXT, name TEXT, PRIMARY KEY (kind, name));
         """)
+        have = {r[1] for r in self.con.execute("PRAGMA table_info(items)")}      # collections from before signed cards
+        for col, kind in (("signed", "INTEGER DEFAULT 0"), ("signed_by", "TEXT DEFAULT ''")):
+            if col not in have:
+                self.con.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
+        self.con.commit()
 
     # ------------------------------------------------------------------ adding
     def commit_session(self, session, store: str = "", location: str = "", tags=None) -> dict:
@@ -89,9 +94,11 @@ class Inventory:
         cond = c.get("condition") or "Near Mint"
         lang = card.get("lang") or "en"
         alt, mis = int(bool(c.get("altered"))), int(bool(c.get("misprint")))
+        sig, by = int(bool(c.get("signed"))), (c.get("signedBy") or "") if c.get("signed") else ""
         row = self.con.execute("SELECT id, qty, tags FROM items WHERE card_id = ? AND finish = ? AND condition = ? AND lang = ? "
-                               "AND store = ? AND location = ? AND altered = ? AND misprint = ?",
-                               (card["id"], finish, cond, lang, store, location, alt, mis)).fetchone()
+                               "AND store = ? AND location = ? AND altered = ? AND misprint = ? "
+                               "AND COALESCE(signed, 0) = ? AND COALESCE(signed_by, '') = ? COLLATE NOCASE",
+                               (card["id"], finish, cond, lang, store, location, alt, mis, sig, by)).fetchone()
         price = c.get("price")
         if row:
             merged = _tags(_tags(row["tags"]) + tags)
@@ -101,25 +108,27 @@ class Inventory:
         self.con.execute(
             "INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, "
             "condition, lang, qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, "
-            "altered, misprint, card_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "altered, misprint, signed, signed_by, card_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (card["id"], card.get("name", ""), (card.get("setCode") or "").lower(), card.get("setName", ""),
              card.get("number", ""), card.get("rarity", ""), card.get("colors", ""), card.get("typeLine", ""),
              card.get("manaValue"), finish, cond, lang, price, store, location, ",".join(tags), _now(), _now(),
-             session.id, session.name, c.get("note") or "", alt, mis, json.dumps(card)))
+             session.id, session.name, c.get("note") or "", alt, mis, sig, by, json.dumps(card)))
 
     # ------------------------------------------------------------------ reading
     def _where(self, f: dict) -> tuple[str, list]:
         sql, args = ["1=1"], []
         q = (f.get("q") or "").strip()
         if q:
-            sql.append("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ?)")
-            args += [f"%{q}%"] * 5
+            sql.append("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ?)")
+            args += [f"%{q}%"] * 6
         for key, col in TEXT_FILTERS.items():
             v = f.get(key)
             if v not in (None, "", []):
                 vs = v if isinstance(v, list) else [v]
                 sql.append(f"{col} COLLATE NOCASE IN ({','.join('?' * len(vs))})")
                 args += [str(x) for x in vs]
+        if f.get("special") in ("signed", "altered", "misprint"):
+            sql.append(f"{f['special']} = 1")
         if f.get("tag"):
             sql.append("(',' || LOWER(tags) || ',') LIKE ?")
             args.append(f"%,{str(f['tag']).lower()},%")
@@ -165,6 +174,7 @@ class Inventory:
         d = {k: r[k] for k in r.keys() if k != "card_json"}
         d["tags"] = _tags(d["tags"])
         d["altered"], d["misprint"] = bool(d["altered"]), bool(d["misprint"])
+        d["signed"], d["signed_by"] = bool(d["signed"]), d["signed_by"] or ""
         try:
             d["imageUrl"] = json.loads(r["card_json"]).get("imageUrl", "")
         except (TypeError, ValueError):
@@ -198,7 +208,7 @@ class Inventory:
     # ------------------------------------------------------------------ changing
     def bulk_edit(self, f: dict, changes: dict) -> int:
         """Changes every line the filter picks (or the chosen ids). changes: condition / finish / store / location /
-        note / lang (set), qty (set), priceSet, priceFactor (x), addTags, removeTags, delete (true)."""
+        note / lang (set), signed (+ signedBy) / altered / misprint (true or false), qty (set), priceSet, priceFactor (x), addTags, removeTags, delete (true)."""
         where, args = self._where(f)
         with self.lock:
             # picked once, up front: changing what the filter looks at (say, the location) mustn't lose the lines halfway
@@ -213,6 +223,13 @@ class Inventory:
                 if changes.get(k) not in (None,):
                     sets.append(f"{k} = ?")
                     sargs.append(str(changes[k]))
+            for k in ("signed", "altered", "misprint"):
+                if changes.get(k) is not None:
+                    sets.append(f"{k} = ?")
+                    sargs.append(int(bool(changes[k])))
+            if changes.get("signed") is not None:              # who signed it goes with the flag
+                sets.append("signed_by = ?")
+                sargs.append(str(changes.get("signedBy") or "").strip() if changes["signed"] else "")
             if changes.get("qty") not in (None, ""):
                 sets.append("qty = ?")
                 sargs.append(max(0, int(changes["qty"])))
@@ -249,7 +266,7 @@ class Inventory:
             except (TypeError, ValueError):
                 continue
             rows.append({"card": card, "finish": r["finish"], "condition": r["condition"], "altered": bool(r["altered"]),
-                         "misprint": bool(r["misprint"]), "unchecked": False, "qty": r["qty"]})
+                         "misprint": bool(r["misprint"]), "signed": bool(r["signed"]), "signedBy": r["signed_by"] or "", "unchecked": False, "qty": r["qty"]})
         return exports.write_rows(rows, formats)
 
     def stats(self) -> dict:

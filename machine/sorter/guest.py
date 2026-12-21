@@ -119,6 +119,7 @@ def send(session) -> dict:
                         "mana_value": c.get("manaValue"), "colors": c.get("colors", ""), "finish": r["finish"], "condition": r["condition"],
                         "lang": c.get("lang") or "en", "qty": r["qty"], "price": price, "tags": [], "note": "", "location": n,
                         "folder_id": folders.get(n.lower()) if n else None, "altered": r["altered"], "misprint": r["misprint"],
+                        "signed": r["signed"], "signed_by": r["signedBy"],
                         "source": "sorter", "source_ref": f"friend:{session.id}", "deleted": False})
         for i in range(0, len(out), 500):
             cloud._call("POST", "/rest/v1/items?on_conflict=id", out[i:i + 500], tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})

@@ -104,9 +104,10 @@ def _rows(cards: list[dict], setup: dict | None = None) -> list[dict]:
         card = c["card"]
         t = rules.bin_target(setup, c) or {}
         k = (card["id"], c.get("finish") or "nonfoil", c.get("condition") or "Near Mint", bool(c.get("altered")),
-             bool(c.get("misprint")), _unchecked(c), t.get("name", ""), t.get("kind", ""))
+             bool(c.get("misprint")), _unchecked(c), t.get("name", ""), t.get("kind", ""),
+             bool(c.get("signed")), (c.get("signedBy") or "") if c.get("signed") else "")
         g = groups.setdefault(k, {"card": card, "finish": k[1], "condition": k[2], "altered": k[3], "misprint": k[4],
-                                  "unchecked": k[5], "binder": k[6], "binderType": k[7], "qty": 0})
+                                  "unchecked": k[5], "binder": k[6], "binderType": k[7], "signed": k[8], "signedBy": k[9], "qty": 0})
         g["qty"] += 1
     return sorted(groups.values(), key=lambda r: r["card"]["name"])
 
@@ -132,13 +133,14 @@ def manabox(rows) -> str:
     b = io.StringIO(); w = _writer(b)
     w.writerow(["Name", "Set code", "Set name", "Collector number", "Foil", "Rarity", "Quantity", "ManaBox ID",
                 "Scryfall ID", "Purchase price", "Misprint", "Altered", "Signed", "Condition", "Language", "Proxy",
-                "Purchase price currency", "Binder Name", "Binder Type"])
+                "Purchase price currency", "Binder Name", "Binder Type", "Signed By"])
     for r in rows:
         c = r["card"]
         w.writerow([c["name"], c["setCode"].upper(), c.get("setName", ""), c["number"],
                     "normal" if r["finish"] == "nonfoil" else r["finish"], c.get("rarity", ""), r["qty"], "", c["id"],
-                    "", _tf(r["misprint"]), _tf(r["altered"]), "false", _mana_cond(r["condition"]),
-                    c.get("lang") or "en", "false", "", r.get("binder", ""), r.get("binderType", "") if r.get("binder") else ""])
+                    "", _tf(r["misprint"]), _tf(r["altered"]), _tf(r.get("signed")), _mana_cond(r["condition"]),
+                    c.get("lang") or "en", "false", "", r.get("binder", ""), r.get("binderType", "") if r.get("binder") else "",
+                    r.get("signedBy", "")])
     return b.getvalue()
 
 
@@ -161,7 +163,7 @@ def deckbox(rows) -> str:
     for r in rows:
         c = r["card"]
         w.writerow([r["qty"], 0, c["name"], c.get("setName", ""), c["number"], r["condition"], _lang(c),
-                    "" if r["finish"] == "nonfoil" else "foil", "", "", "altered" if r["altered"] else "",
+                    "" if r["finish"] == "nonfoil" else "foil", "signed" if r.get("signed") else "", "", "altered" if r["altered"] else "",
                     "misprint" if r["misprint"] else "", "", "", ""])
     return b.getvalue()
 
@@ -207,7 +209,7 @@ def roca(cards: list[dict]) -> str:
 def general(cards: list[dict], setup: dict | None = None) -> str:
     b = io.StringIO(); w = _writer(b)
     w.writerow(["Scan", "Name", "Set code", "Set name", "Collector number", "Finish", "Rarity", "Language", "Condition",
-                "Altered", "Misprint", "Price USD", "Price source", "Average USD", "TCGplayer USD", "Card Kingdom USD",
+                "Altered", "Misprint", "Signed", "Signed by", "Price USD", "Price source", "Average USD", "TCGplayer USD", "Card Kingdom USD",
                 "Cardmarket USD", "Mana Pool USD", "Price time", "Colors", "Type", "Bin", "Bin label", "Bin reason", "Binder", "Pinned by",
                 "Flagged", "Reviewed", "Scryfall ID", "Photo"])
     for c in sorted(cards, key=lambda c: c["n"]):
@@ -217,7 +219,7 @@ def general(cards: list[dict], setup: dict | None = None) -> str:
         pc = pricing.columns(c.get("priceSnapshot"), c.get("finish") or "nonfoil")
         w.writerow([c["n"], card["name"], card["setCode"].upper(), card.get("setName", ""), card["number"],
                     c.get("finish") or "nonfoil", card.get("rarity", ""), _lang(card), c.get("condition") or "Near Mint",
-                    _tf(c.get("altered")), _tf(c.get("misprint")),
+                    _tf(c.get("altered")), _tf(c.get("misprint")), _tf(c.get("signed")), c.get("signedBy") or "",
                     "" if c.get("price") is None else f"{c['price']:.2f}", pc["marked source"], pc["average"],
                     pc["TCGplayer"], pc["Card Kingdom"], pc["Cardmarket"], pc["Mana Pool"], pc["time"], card.get("colors", ""),
                     card.get("typeLine", ""), c.get("dropped") or c.get("bin") or "", c.get("binLabel") or "",
@@ -229,7 +231,7 @@ def general(cards: list[dict], setup: dict | None = None) -> str:
 
 def write_rows(rows: list[dict], formats: list[str]) -> list[tuple[str, str]]:
     """The collection formats (ManaBox, Moxfield, Deckbox, TCGplayer list) for ready-made rows: {card, finish,
-    condition, altered, misprint, unchecked, qty}. The collection page uses this."""
+    condition, altered, misprint, signed, signedBy, unchecked, qty}. The collection page uses this."""
     if not rows:
         return []
     make = {"ManaBox": manabox, "Moxfield": moxfield, "Deckbox": deckbox, "TCGplayer": tcgplayer,

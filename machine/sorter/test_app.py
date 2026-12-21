@@ -113,15 +113,46 @@ def test_same_review_and_exports_as_windows():
         sess.review(1, None, misprint=True)                    # a tag alone isn't a review answer
         assert sess.cards[0]["verdict"] == "ok" and sess.cards[0]["misprint"]
         assert len(sess.cards_for("reviewed")) == 3
+        sess.review(3, None, signed=True, signed_by=" Christopher Rush (artist) ")
+        assert sess.cards[2]["signedBy"] == "Christopher Rush (artist)"
         files = sess.export(exports.KEYS)
         assert [f.split(" - ")[1] for f in files] == [f[3] for f in exports.FORMATS], files
         mb = list(csv.DictReader(open(os.path.join(sess.folder, files[0]), encoding="utf-8")))
         assert sorted(r["Name"] for r in mb) == ["Lightning Bolt", "Shock"]      # notlisted left out
         assert [r["Misprint"] for r in mb if r["Name"] == "Lightning Bolt"] == ["true"]
+        assert [(r["Signed"], r["Signed By"]) for r in mb] == [("false", ""), ("true", "Christopher Rush (artist)")]
+        sess.review(3, None, signed=False)
+        assert not sess.cards[2]["signed"] and sess.cards[2]["signedBy"] == ""
         tcg = open(os.path.join(sess.folder, files[3]), encoding="utf-8").read()
         assert "1 Lightning Bolt [M10]" in tcg
         roca = list(csv.DictReader(open(os.path.join(sess.folder, files[4]), encoding="utf-8")))
         assert roca[0]["Output Bin ID"] == "REJECT" and roca[0]["Card Name"] == ""
+
+
+
+def test_signed_collection():
+    """A signed copy keeps its own collection line, an older collection file gets the new columns, bulk edit and filter."""
+    import sqlite3
+    from inventory import Inventory
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "inv.sqlite")
+        inv = Inventory(p)
+        inv.con.execute("ALTER TABLE items DROP COLUMN signed"); inv.con.execute("ALTER TABLE items DROP COLUMN signed_by")
+        inv.con.commit(); inv.con.close()
+        inv = Inventory(p)
+        sess = Store(d).new("S", "Catalog", rules.apply_preset(rules.normalize({"by": "Price", "priceBreaks": [1]}, 3), "Price"))
+        for _ in range(4):
+            sess.add_card(b"\xff\xd8jpeg", ident(card()))
+        sess.review(2, "ok", signed=True, signed_by="Elijah Wood")
+        sess.review(3, "ok", signed=True, signed_by="elijah wood")
+        inv.commit_session(sess)
+        got = sorted((i["qty"], i["signed"], i["signed_by"]) for i in inv.query({})["items"])
+        assert got == [(2, False, ""), (2, True, "Elijah Wood")], got
+        assert inv.query({"special": "signed"})["cards"] == 2 and inv.query({"q": "elijah"})["cards"] == 2
+        assert ",true,near_mint," in inv.export({"special": "signed"}, ["ManaBox"])[0][1]
+        inv.bulk_edit({"special": "signed"}, {"signed": False})
+        assert all(not i["signed"] and i["signed_by"] == "" for i in inv.query({})["items"])
+        inv.con.close()
 
 
 if __name__ == "__main__":

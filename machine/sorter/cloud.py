@@ -172,7 +172,7 @@ class Cloud:
                         "lang": r.get("lang") or "en", "qty": r.get("qty") or 1, "price": r.get("price"),
                         "tags": [t for t in (r.get("tags") or "").split(",") if t], "note": r.get("note") or "", "location": loc,
                         "folder_id": folders.get(loc.lower()) if loc else None, "altered": bool(r.get("altered")),
-                        "misprint": bool(r.get("misprint")), "source": "sorter" if not r.get("cloud_id") or r.get("session_id") else "phone",
+                        "misprint": bool(r.get("misprint")), "signed": bool(r.get("signed")), "signed_by": r.get("signed_by") or "", "source": "sorter" if not r.get("cloud_id") or r.get("session_id") else "phone",
                         "source_ref": str(r["id"]), "deleted": False})
         for i in range(0, len(out), 500):
             batch = out[i:i + 500]
@@ -298,11 +298,11 @@ class Cloud:
                             it.get("rarity") or "", it.get("colors") or "", it.get("type_line") or "", it.get("mana_value"),
                             it.get("finish") or "nonfoil", it.get("condition") or "Near Mint", it.get("lang") or "en", it.get("qty") or 1,
                             it.get("price"), loc, ",".join(it.get("tags") or []), it.get("note") or "", int(bool(it.get("altered"))),
-                            int(bool(it.get("misprint"))))
+                            int(bool(it.get("misprint"))), int(bool(it.get("signed"))), it.get("signed_by") or "")
                     if local:
                         con.execute("UPDATE items SET card_id=?, name=?, set_code=?, set_name=?, number=?, rarity=?, colors=?, type_line=?, "
                                     "mana_value=?, finish=?, condition=?, lang=?, qty=?, price=?, location=?, tags=?, note=?, altered=?, "
-                                    "misprint=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
+                                    "misprint=?, signed=?, signed_by=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
                     else:
                         card = None
                         try:
@@ -315,8 +315,8 @@ class Cloud:
                                         "prices": {"nonfoil": it.get("price")}}
                         now = dt.datetime.now().isoformat(timespec="seconds")
                         con.execute("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, "
-                                    "condition, lang, qty, price, location, tags, note, altered, misprint, added_at, updated_at, session_id, "
-                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
+                                    "condition, lang, qty, price, location, tags, note, altered, misprint, signed, signed_by, added_at, updated_at, session_id, "
+                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
                                     vals + (now, now, json.dumps(card), it["id"]))
                     changed += 1
                 con.execute("UPDATE items SET dirty = 0 WHERE dirty = -1")
