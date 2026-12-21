@@ -92,6 +92,15 @@ async function manabox(u) {
   const blobs = [];
   for (const m of html.matchAll(/\sprops="([^"]*)"/g)) { try { blobs.push(unAstro(JSON.parse(decodeHtml(m[1])))); } catch { /* not JSON */ } }
   for (const m of html.matchAll(/<script[^>]*type="application\/(?:ld\+)?json"[^>]*>([\s\S]*?)<\/script>/g)) { try { blobs.push(JSON.parse(m[1])); } catch { /* skip */ } }
+  // ManaBox's own shape: { deck: { name, format, cards: [{ name, quantity, setId, collectorNumber, boardCategory }] } }
+  // boardCategory seen on a real deck (Dec 2026): 0 = commander, 3 = main. 1/2/4 are a best guess.
+  const MB_BOARDS = { 0: "commander", 1: "side", 2: "side", 3: "main", 4: "maybe" };
+  const mb = blobs.map(b => b && b.deck).find(d => d && Array.isArray(d.cards) && d.cards.some(c => c && c.name && c.quantity));
+  if (mb) {
+    const boards = { commander: [], main: [], side: [], maybe: [] };
+    for (const c of mb.cards) if (c && c.name && c.quantity > 0) boards[MB_BOARDS[c.boardCategory] || "main"].push(line(c.quantity, c.name, c.setId, c.collectorNumber));
+    return { site: "ManaBox", name: mb.name || name, format: fmtWord(mb.format), description: mb.description || "", text: listText(boards) };
+  }
   let meta = {};
   const walk = (o, board, depth = 0) => {
     if (!o || typeof o !== "object" || depth > 12) return;
@@ -103,7 +112,7 @@ async function manabox(u) {
     if (typeof nm === "string" && Number.isFinite(+q) && +q > 0 && !o.cards) {
       const b = /commander/i.test(String(o.board ?? o.boardType ?? o.section ?? o.category ?? board ?? "")) || o.isCommander || o.commander === true ? "commander"
         : /side/i.test(String(o.board ?? o.boardType ?? o.section ?? board ?? "")) ? "side" : /maybe|consider/i.test(String(o.board ?? o.boardType ?? o.section ?? board ?? "")) ? "maybe" : "main";
-      found.push({ b, l: line(+q, nm, o.setCode || o.set || o.card?.setCode || o.card?.set, o.collectorNumber || o.card?.collectorNumber) });
+      found.push({ b, l: line(+q, nm, o.setCode || o.setId || o.set || o.card?.setCode || o.card?.set, o.collectorNumber || o.card?.collectorNumber) });
       return;
     }
     for (const [k, v] of Object.entries(o)) walk(v, /commander|side|maybe|consider/i.test(k) ? k : board, depth + 1);
