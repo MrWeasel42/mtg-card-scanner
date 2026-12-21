@@ -5,7 +5,7 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {
   const r = e.request, u = new URL(r.url);
-  if (r.method !== "GET" || u.origin !== self.location.origin || u.pathname === "/sw.js") return;
+  if (r.method !== "GET" || u.origin !== self.location.origin || u.pathname === "/sw.js" || u.pathname.startsWith("/api/")) return;
   e.respondWith((async () => {
     const c = await caches.open(CACHE), nav = r.mode === "navigate";
     const cached = () => c.match(r, { ignoreSearch: true }).then(m => m || (nav ? c.match("/") : undefined));
