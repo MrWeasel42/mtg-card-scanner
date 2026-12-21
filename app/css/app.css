@@ -566,3 +566,5 @@ main [data-item] { -webkit-user-select: none; user-select: none; -webkit-touch-c
 nav.tabs { border-top: 1px solid var(--line); } nav.tabs button .pill { border-radius: 12px; }
 @media (min-width: 900px) { nav.tabs { background: linear-gradient(180deg, #1b2547, #121a33 60%, #0f2a33); border-top: 0; border-right: 1px solid var(--line); } }
 nav.tabs button { min-width: 0; padding: 0; font-size: clamp(11px, 3vw, 13px); } nav.tabs button .pill { width: min(64px, 90%); }
+/* inside the Windows app its own side menu does this job */
+html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padding-bottom: 0; } html.winapp { --nav: 0px; }

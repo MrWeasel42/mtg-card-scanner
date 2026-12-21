@@ -15,6 +15,7 @@ const KEEP_DAYS = 30;                        // the cloud purges deleted rows th
 const STALE_MS = (KEEP_DAYS - 1) * 864e5;    // away longer than this (1 day spare for clock drift): full re-sync
 const PHONE = !!window.NativeBridge;          // the Android app injects NativeBridge; the web app has none
 const WINAPP = !!window.WINAPP;               // these pages inside the Windows app (src/CardScanner.App/Views/WebPages.cs)
+if (WINAPP) document.documentElement.classList.add("winapp");
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
