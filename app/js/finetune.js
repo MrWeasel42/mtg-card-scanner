@@ -102,6 +102,10 @@ const WANTS = [
     pay: t => /whenever (one or more )?\+1\/\+1 counters? (are|is) put|with (a|one or more) \+1\/\+1 counters? on (it|them)|for each \+1\/\+1 counter|if [^.]*\+1\/\+1 counters? would be put/.test(t),
     feed: t => DO.p1(t) || /proliferate/.test(t),
     q: () => `(o:"+1/+1 counter" (o:whenever or o:"at the beginning") or o:proliferate)` },
+  { id: "m1", th: ["p1", "dt"], label: "-1/-1 counters",
+    pay: t => /whenever (you put )?one or more -1\/-1 counters? (are|is)? ?put|for each -1\/-1 counter|with (a|one or more) -1\/-1 counters? on (it|them)|if [^.]*-1\/-1 counters? would be put|creatures? with -1\/-1 counters/.test(t),
+    feed: t => /put[^.]*-1\/-1 counters?|-1\/-1 counters? on (target|each|it|that|up to)|\bwither\b|\binfect\b|\bpersist\b/.test(t),
+    q: () => `(o:"-1/-1 counter" or keyword:wither) -o:"with a -1/-1 counter on it"` },
   { id: "res", th: ["p1"], label: k => `more ${k} counters`,
     pay: t => (t.match(/(you get|you have|number of|for each) (an? |\w+ )?(experience|energy|rad|oil) counters?/) || [])[3] || null,
     feed: (t, cd, k) => /proliferate|double the number of (each kind of )?counters (you have|on each)|each kind of counter|twice that many [^.]*counters/.test(t) || (/that many plus one/.test(t) && /yourself|or you\b/.test(t)) || new RegExp(`you get (an?|\\w+) ${k} counters?`).test(t),
@@ -242,7 +246,8 @@ function ftRead(R) {
   const keep = r => FINISH.test(r.t) || (copies && COPY.test(r.t)) || /\b(hexproof|shroud|indestructible|protection from|phase out)\b/.test(r.t) || (r.cd.edhrecRank ?? 99999) < 400;
   const role = r => keep(r) || ROLES.some(ro => ro.test(r.t, r.cd)) || STAPLE.test(r.t) || (typeof cardRoles === "function" && Object.values(cardRoles(r.cd)).some(Boolean));
   const cuts = R.main.filter(r => !fedBy.has(r) && !isPay.has(r) && !role(r)).sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
-  return { list, active, fedBy, isPay, cuts, types, keep };
+  const keepHard = r => FINISH.test(r.t) || (copies && COPY.test(r.t)) || /\b(hexproof|shroud|indestructible|protection from|phase out)\b/.test(r.t) || DO.win(r.t);
+  return { list, active, fedBy, isPay, cuts, types, keep, keepHard };
 }
 
 /** How competitive the deck reads (from the Info tab's power score) and what that means for suggestions. */
@@ -265,6 +270,19 @@ const FT_BAL = {
   5: { lands: [28, 26, 30], ramp: [21, 17, 25], draw: [9, 6, 11], removal: [4, 2, 6], wipe: [1, 0, 2], counter: [8, 2, 11], tutor: [9, 6, 12] },
 };
 const BAL_LABEL = { lands: "Lands", ramp: "Ramp", draw: "Card draw", removal: "Spot removal", wipe: "Board wipes", counter: "Counterspells", tutor: "Tutors" };
+/** Same-job searches for swaps (wider than the gap-fillers) and a check that a found card really does the job. */
+const SWAP = {
+  removal: { q: `(o:"destroy target creature" or o:"exile target creature" or o:"target creature gets -" or (o:"-1/-1 counter" o:"target creature") or o:"fights target creature" or o:"damage to target creature" or o:"gain control of target creature" or o:"destroy target nonland permanent" or o:"exile target nonland permanent" or o:"target opponent sacrifices" or o:"each opponent sacrifices") -t:land mv<=5`,
+    re: /(destroy|exile) target (non\w+ )?(creature|nonland permanent|permanent|artifact|enchantment)|target creature gets -|-1\/-1 counters? on target creature|fights? target creature|damage to (target creature|any target)|gain control of target creature|(target|each) (player|opponent) sacrifices/ },
+  counter: { q: `(o:"counter target" or o:"copy target instant or sorcery" or o:"copy target spell" or o:"change the target") (t:instant or keyword:flash) mv<=4`,
+    re: /counter target|copy target (instant or sorcery |instant |sorcery )?spell|change the target/ },
+  draw: { q: `(o:"draw two cards" or o:"draw three cards" or o:"draw cards equal" or (o:"draw a card" (o:whenever or o:"at the beginning")) or (o:"exile the top" o:"you may play")) -t:land mv<=4`,
+    re: /draws? (two|three|four|x|cards equal|that many|a card for each)|whenever[^.]*draw a card|at the beginning[^.]*draw|exile the top[^.]*you may (play|cast)/ },
+  ramp: { q: `((t:artifact o:"{T}: Add" mv<=3 -t:land) or (o:"search your library for a basic land" (t:sorcery or t:instant)) or (t:creature o:"{T}: Add" mv<=2) or (o:create o:"treasure token" mv<=3))`,
+    re: /\{t\}(, [^:]*)?: add \{|add (one|two) mana|search your library for [^.]*land|create[^.]*treasure/ },
+  wipe: { q: `(o:"destroy all creatures" or o:"destroy all nonland" or o:"exile all creatures" or o:"return all nonland permanents" or o:"each creature gets -" or o:"-1/-1 counter on each creature" or (o:"damage to each creature"))`,
+    re: /(destroy|exile) all (creatures|nonland)|return all nonland|each creature gets -|-1\/-1 counters? on each creature|damage to each creature|each player sacrifices all/ },
+};
 const BAL_Q = {
   ramp: `((t:artifact o:"{T}: Add" mv<=3 -t:land) or (o:"search your library for a basic land" (t:sorcery or t:instant)) or (t:creature o:"{T}: Add" mv<=2))`,
   draw: `(o:"draw two cards" or o:"draw three cards" or (o:"draw a card" (o:whenever or o:"at the beginning"))) -t:land`,
@@ -343,6 +361,25 @@ async function ftRun(d, cs) {
       const pool = R.main.filter(x => names.has(x.c.name) && !F.fedBy.has(x) && !F.isPay.has(x) && !DO.win(x.t) && !F.keep(x) && !(row.k === "ramp" && cardRoles(x.cd).fast));
       const by = pool.sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
       return { row, cut: by.slice(0, Math.min(3, row.v - row.hi)).map(x => x.c.name) }; }).filter(t => t.cut.length);
+    // synergy swaps: a card that does a job (removal, counter, draw, ramp, wipe) but feeds nothing, for one that does
+    // the same job AND feeds payoffs (Counterspell → Narset's Reversal in a steal deck)
+    FT.swaps = [];
+    const used = new Set(cands.slice(0, 16).map(x => x.c.name));
+    for (const k of Object.keys(SWAP)) {
+      const mine = R.main.filter(x => !F.fedBy.has(x) && !F.isPay.has(x) && !F.keepHard(x) && !cardRoles(x.cd).fast && (k === "counter" ? SWAP.counter.re.test(x.t) : cardRoles(x.cd)[k]))
+        .sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
+      if (!mine.length) continue;
+      const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${SWAP[k].q}) ${base}`)}`).catch(() => null);
+      await new Promise(res => setTimeout(res, 110));
+      const opts = (r?.data || []).map(x => Cards.fromScryfall(x)).filter(c => !have.has(c.name) && !used.has(c.name) && (G.p >= 6.5 || !gcCategory(c.name)) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase())))
+        .map((c, i) => { const t = cardT(c); if (!SWAP[k].re.test(t)) return null; const fed = act.filter(I => I.w.feed(t, c, I.p));
+          const s = fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1), 0); return s >= 2.5 ? { c, fed, s: s - i * 0.02, who: [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => r.c.name.split(",")[0]).join(" & ") : I.label))] } : null; })
+        .filter(Boolean).sort((a, b) => b.s - a.s);
+      // pair each weak deck card with the best unused option, closest in mana value
+      for (const x of mine.slice(0, 3)) { const pick = opts.filter(o => !used.has(o.c.name)).sort((a, b) => (b.s - a.s) - 0.4 * (Math.abs((a.c.manaValue || 0) - (x.cd.manaValue || 0)) - Math.abs((b.c.manaValue || 0) - (x.cd.manaValue || 0))))[0];
+        if (pick) { used.add(pick.c.name); FT.swaps.push({ k, out: x.c.name, ...pick }); } }
+    }
+    FT.swaps.sort((a, b) => b.s - a.s); FT.swaps = FT.swaps.slice(0, 10);
     FT.cands = cands;
     // combos one card away, for this deck's power level
     FT.combos = null; ftCombos(d, cs);
@@ -425,6 +462,11 @@ function ftTab(d, cs) {
   const nb = FT.open.box ? 16 : 6;
   out.push(sec("teal", "Checks the most boxes", multi.length >= 4 ? "each one feeds several of your payoffs at once" : "few cards feed more than one payoff here, so these are the best single fits"));
   out.push(list.slice(0, nb).map(x => ftLine(x.c, d, `<div class="small" style="margin-top:5px"><b>${x.who.length + x.pays.length} box${x.who.length + x.pays.length === 1 ? "" : "es"}:</b> ${esc(x.who.slice(0, 5).join(" · "))}</div>${x.pays.length ? `<div class="muted small" style="margin-top:2px">also pays off your ${esc(x.pays[0].label)}</div>` : ""}`)).join("") + ftMore("box", 6, Math.min(16, list.length)));
+  if (FT.swaps?.length) {
+    const JOB = { removal: "removal", counter: "a counterspell", draw: "card draw", ramp: "ramp", wipe: "a board wipe" }, n = FT.open.swap ? 10 : 4;
+    out.push(sec("teal", "Synergy swaps", "same job, but these also feed your payoffs")
+      + FT.swaps.slice(0, n).map(x => ftLine(x.c, d, `<div class="small" style="margin-top:5px">Swap for <b>${esc(x.out)}</b>: both are ${JOB[x.k]}, this one also feeds ${esc(x.who.slice(0, 3).join(" · "))}</div>`)).join("") + ftMore("swap", 4, FT.swaps.length));
+  }
   // the weakest payoff gets its own short list if nothing above covers it
   const weak = shown.filter(I => I.weak && I.weight >= 2).slice(0, 2);
   for (const I of weak) {
