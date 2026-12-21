@@ -130,7 +130,7 @@ const WANTS = [
     pay: t => /\bwordy spell/.test(t),
     feed: (t, cd) => !isType(cd, /Land/) && (cd.oracleText || "").split("\n").filter(l => l.trim() && !/^\(.*\)$/.test(l.trim())).length >= 4,
     q: () => `-t:land (t:saga or t:class or t:case or o:"choose one —" or o:"choose two —" or o:"choose three —") mv<=4` },
-  { id: "flood", th: ["land", "etb"], label: "more lands with a flood counter (each counter goes on a new land; proliferate doesn't help)",
+  { id: "flood", th: ["land", "etb"], label: "more lands with a flood counter",
     pay: t => /flood counters?/.test(t),
     feed: t => /additional combat phase|counters? on (target|each|up to \w+ target) lands?/.test(t) || DO.blink(t) || DO.land(t),
     q: () => `(o:"additional combat phase" or ${BLINK_Q} or o:"play an additional land" or o:"put a land card from your hand onto the battlefield")` },
