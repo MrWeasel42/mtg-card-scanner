@@ -14,7 +14,7 @@ if (window.NativeBridge) { var s = 0.78; try {
     s = parseFloat(localStorage.getItem("uiScale") || "0.78") || 0.78; } catch (e) {}
   if (s < 0.99) { window.UI_SCALE = s; document.querySelector('meta[name=viewport]').setAttribute("content", "width=" + Math.round(screen.width / s) + ", viewport-fit=cover"); } }
 </script>
-<meta name="theme-color" content="#121212">
+<meta name="theme-color" content="#0f1528">
 <title>Schmidt TCG</title>
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
