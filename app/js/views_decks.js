@@ -49,7 +49,7 @@ function decksGrid(folderId) {
   return `<div class="tabbar" style="margin-top:0">${[["built", "Built", nB], ["ideas", "Ideas", nI], ["all", "All", nB + nI]].map(([k, l, n]) => `<button class="${DL.tab === k ? "on" : ""}" onclick="DL.tab='${k}';try{localStorage.setItem('deckTab','${k}')}catch{};redraw()">${l} <span class="muted" style="font-weight:400">${n}</span></button>`).join("")}</div>
     <div class="sbar" style="margin-top:12px"><div class="searchbar">${icon("search")}<input id="dlq" placeholder="Search decks" value="${esc(DL.q)}" autocomplete="off">${DL.q ? `<button class="ib" onclick="DL.q='';redraw()">${icon("close")}</button>` : ""}</div></div>
     <div class="decks" style="margin-top:12px">${fs.map(ftile).join("")}${ds.map(deckTile).join("")}</div>
-    ${!fs.length && !ds.length ? `<div class="empty">${icon("decks")}${q ? "No decks match." : "No decks yet. Tap the button below to make one or import a list from Moxfield, ManaBox or Arena."}</div>` : ""}
+    ${!fs.length && !ds.length ? `<div class="empty">${icon("decks")}${q ? "No decks match." : "No decks yet. Tap the button below to make one or import one from a Moxfield, Archidekt or ManaBox link or a pasted list."}</div>` : ""}
     <div style="height:100px"></div>
     <div class="fabs"><button class="fab mini" onclick="deckSort()">${icon("sort")}</button><button class="fab" onclick="fabMenu([['New folder','newfolder','newDeckFolder'],['Import deck','upload','importDeck'],['New deck','add','newDeck']])">${icon("menu")}</button></div>`;
 }
@@ -78,7 +78,7 @@ function deckForm(title, d, list = true) {
     const s = sheet(`<div class="shead" style="margin:-14px -18px 14px">${esc(title)}</div><label class="f"><span>Name</span><input id="nd_n" value="${esc(d?.name || "")}" placeholder="e.g. Eluge, the Shoreless Sea"></label>
       <label class="f"><span>Format</span><select id="nd_f">${FORMATS.map(f => `<option value="${f}" ${(d?.format || "commander") === f ? "selected" : ""}>${fmtLabel(f)}</option>`).join("")}</select></label>
       <label class="f"><span>Folder</span><select id="nd_fo"><option value="">None</option>${folders("deckfolder").map(f => `<option value="${f.id}" ${(d?.folder_id || (route.v === "deckfolder" ? route.arg : "")) === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>
-      ${list ? `<label class="f"><span>Paste a list (optional): Moxfield, ManaBox, Arena, "4 Card Name"</span><textarea id="nd_l" rows="7" placeholder="1 Eluge, the Shoreless Sea *CMDR*&#10;1 Sol Ring (CMM) 400&#10;30 Island"></textarea></label>` : ""}
+      ${list ? `<label class="f"><span>Paste a list or a deck link (optional): Moxfield, Archidekt, ManaBox, Arena, "4 Card Name"</span><textarea id="nd_l" rows="7" placeholder="1 Eluge, the Shoreless Sea *CMDR*&#10;1 Sol Ring (CMM) 400&#10;30 Island"></textarea></label>` : ""}
       <div class="row" style="justify-content:flex-end"><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="ok">${icon("check")} ${d ? "Save" : "Create"}</button></div>`, e => {
       const b = e.target.closest("[data-a]"); if (!b) return;
       if (b.dataset.a === "x") { closeSheet(); return ok(null); }
@@ -87,8 +87,80 @@ function deckForm(title, d, list = true) {
     setTimeout(() => $("#nd_n")?.focus(), 50);
   });
 }
-async function newDeck() { const r = await deckForm("New deck", null); if (!r) return; const deck = Store.save("decks", { name: r.name, format: r.format, folder_id: r.folder_id }); if (r.list.trim()) { toast("Reading the list…"); await importDeckList(deck.id, r.list); } go("deck", deck.id); }
-async function importDeck() { const l = await askLong("Paste a deck list (Moxfield, ManaBox, Arena)"); if (!l) return; const deck = Store.save("decks", { name: "Imported deck", format: "commander", folder_id: route.v === "deckfolder" ? route.arg : null }); toast("Reading the list…"); await importDeckList(deck.id, l); go("deck", deck.id); }
+async function newDeck() { const r = await deckForm("New deck", null); if (!r) return; const deck = Store.save("decks", { name: r.name, format: r.format, folder_id: r.folder_id }); if (r.list.trim()) { const { text } = await listFromBox(r.list); if (text.trim()) { toast("Reading the list…"); await importDeckList(deck.id, text); } } go("deck", deck.id); }
+/** Deck links: the app's /api/deck-link reads the deck from the site (the sites block browsers) and hands back a list. */
+const DECK_LINK_RE = /^\s*(https?:\/\/)?([\w-]+\.)*(moxfield\.com|archidekt\.com|manabox\.app|tappedout\.net|mtggoldfish\.com|deckstats\.net|scryfall\.com|edhrec\.com|aetherhub\.com)\/\S*\s*$/i;
+const isDeckLink = s => DECK_LINK_RE.test(s || "") || /^\s*https?:\/\/\S+\s*$/i.test(s || "");
+async function readDeckLink(url) {
+  const base = /^https?:$/.test(location.protocol) ? "" : "https://schmidt-tcg.vercel.app";
+  let r, j;
+  try { r = await fetch(`${base}/api/deck-link?url=${encodeURIComponent(url.trim())}`); j = await r.json(); }
+  catch { throw new Error(navigator.onLine === false ? "Reading a deck link needs signal." : "Couldn't read that link. Try again, or paste the list instead."); }
+  if (!r.ok || j.error) throw new Error(j?.error || "Couldn't read that link.");
+  return j;
+}
+const IMP = { side: true, maybe: true, tags: true, prints: true, built: false };
+/** Import screen: a link (Moxfield, Archidekt, ManaBox, …) or a pasted list, plus the deck's name, format, folder,
+    notes and what to bring over. Reading a link fills in the name, format and notes; anything typed wins. */
+function importDeck() {
+  const st = { link: null, linkUrl: "", busy: false, touched: {} };
+  const opt = (k, l, sub) => `<div class="togrow" style="font-weight:500;margin:10px 0"><span>${l}${sub ? `<br><small>${sub}</small>` : ""}</span>${cb(IMP[k], `IMP.${k}=!IMP.${k};this.classList.toggle('on')`)}</div>`;
+  const s = sheet(`<div class="shead" style="margin:-14px -18px 14px">Import deck</div>
+    <label class="f"><span>Deck link: Moxfield, Archidekt, ManaBox, TappedOut, MTGGoldfish, Deckstats, Scryfall, EDHREC, AetherHub</span><input id="im_u" inputmode="url" autocomplete="off" placeholder="https://moxfield.com/decks/…"></label>
+    <div id="im_s" class="muted small" style="margin:-6px 0 10px;min-height:1em"></div>
+    <label class="f"><span>…or paste a list (Moxfield, ManaBox, Arena, MTGO, "4 Card Name") <a href="#" id="im_p" style="float:right">Paste</a></span><textarea id="im_l" rows="5" placeholder="1 Eluge, the Shoreless Sea *CMDR*&#10;1 Sol Ring (CMM) 400&#10;30 Island"></textarea></label>
+    <label class="f"><span>Name</span><input id="im_n" placeholder="Blank = the deck's name, or its commander"></label>
+    <label class="f"><span>Format</span><select id="im_f">${FORMATS.map(f => `<option value="${f}" ${f === "commander" ? "selected" : ""}>${fmtLabel(f)}</option>`).join("")}</select></label>
+    <label class="f"><span>Folder</span><select id="im_fo"><option value="">None</option>${folders("deckfolder").map(f => `<option value="${f.id}" ${route.v === "deckfolder" && route.arg === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>
+    <label class="f"><span>Notes (optional)</span><textarea id="im_d" rows="2" placeholder="Strategy, win conditions, combos to remember…"></textarea></label>
+    <div class="t" style="margin:14px 0 0">Bring over</div>
+    ${opt("side", "Sideboard / companion")}${opt("maybe", "Maybeboard", "Kept in the deck's Maybe board, not counted")}${opt("tags", "Tags and categories", "#Ramp, #Removal… from the list")}${opt("prints", "The list's printings", "Off: use your usual printing of each card")}${opt("built", "Mark as built", "Sets cards aside in a deck box")}
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="ok" id="im_go">${icon("upload")} Import</button></div>`, async e => {
+    const b = e.target.closest("[data-a]"); if (!b || st.busy) return;
+    if (b.dataset.a === "x") return closeSheet();
+    const url = $("#im_u").value.trim(), pasted = $("#im_l").value;
+    if (url && st.linkUrl !== url) { await readLink(url); if (!st.link) return; }
+    const text = url ? st.link.text : isDeckLink(pasted) ? (await readLink(pasted.trim()), st.link?.text) : pasted;
+    if (!text || !text.trim()) { $("#im_s").textContent = "Add a deck link or paste a list first."; return; }
+    const r = { name: $("#im_n").value.trim(), format: $("#im_f").value, folder_id: $("#im_fo").value || null, description: $("#im_d").value.trim() };
+    closeSheet();
+    const deck = Store.save("decks", { name: r.name || "Imported deck", format: r.format, folder_id: r.folder_id, description: r.description || null });
+    toast(url ? `Reading the ${st.link.site} list…` : "Reading the list…");
+    await importDeckList(deck.id, text, { ...IMP });
+    go("deck", deck.id);
+    if (IMP.built && !Store.get("decks", deck.id)?.built) await deckBuild(deck.id);
+  });
+  async function readLink(url) {
+    st.busy = true; st.link = null; st.linkUrl = url; const say = $("#im_s"), go_ = $("#im_go");
+    say.textContent = "Reading the deck…"; go_.disabled = true;
+    try {
+      const j = await readDeckLink(url); st.link = j;
+      const n = (j.text.match(/^\d+/gm) || []).reduce((t, x) => t + +x, 0);
+      say.textContent = `✓ ${j.site}: ${j.name || "deck"} (${n} cards${j.format ? `, ${fmtLabel(j.format)}` : ""})`;
+      if (!st.touched.n && j.name) $("#im_n").value = j.name;
+      if (!st.touched.f && j.format && FORMATS.includes(j.format)) $("#im_f").value = j.format;
+      if (!st.touched.d && j.description && !$("#im_d").value) $("#im_d").value = j.description.slice(0, 2000);
+    } catch (err) {
+      say.innerHTML = `${esc(err.message)}${/^https?:\/\//i.test(url) ? ` <a href="${esc(url)}" target="_blank" rel="noopener">Open the deck</a>` : ""}`;
+      st.linkUrl = ""; $("#im_u").value = "";   // a refused link falls back to the paste box
+    }
+    st.busy = false; go_.disabled = false;
+  }
+  const u = $("#im_u");
+  u.addEventListener("change", () => { const v = u.value.trim(); if (v && v !== st.linkUrl) readLink(v); });
+  u.addEventListener("paste", () => setTimeout(() => { const v = u.value.trim(); if (v && v !== st.linkUrl) readLink(v); }, 0));
+  $("#im_l").addEventListener("input", e => { if (isDeckLink(e.target.value)) { u.value = e.target.value.trim(); e.target.value = ""; readLink(u.value); } });
+  $("#im_p").addEventListener("click", async e => { e.preventDefault(); try { const t = await navigator.clipboard.readText(); if (t) { $("#im_l").value = t; $("#im_l").dispatchEvent(new Event("input")); } } catch { $("#im_l").focus(); } });
+  for (const [id, k] of [["#im_n", "n"], ["#im_f", "f"], ["#im_d", "d"]]) $(id).addEventListener("input", () => st.touched[k] = true);
+  setTimeout(() => u.focus(), 50);
+  return s;
+}
+/** A pasted list, or a deck link turned into its list (for the New deck and "Import (adds to the deck)" boxes). */
+async function listFromBox(text) {
+  if (!isDeckLink(text)) return { text };
+  toast("Reading the deck link…");
+  try { const j = await readDeckLink(text); return { text: j.text, link: j }; } catch (e) { toast(e.message, 7000); return { text: "" }; }
+}
 
 // ------------------------------------------------------------------------------------------------ deck page
 let DV = { id: null, tab: "list", board: "main", cards: null, q: "", res: null, fromColl: false, locked: false, group: "type", sort: "name", subT: "Creature", subMore: false, generic: false, mvBy: "color" };
@@ -203,7 +275,7 @@ async function deckMenu(id) {
   if (k === "edit") { const r = await deckForm("Edit deck", d, false); if (r) { Store.save("decks", { ...d, name: r.name, format: r.format, folder_id: r.folder_id }); redraw(); } }
   else if (k === "share") { const t = deckText(d, false); if (navigator.share) navigator.share({ title: d.name, text: t }).catch(() => {}); else { navigator.clipboard?.writeText(t); toast("Deck list copied."); } }
   else if (k === "export") { const v = await pick("Export", [["mox", "Copy list (Moxfield / ManaBox)"], ["arena", "Copy list (Arena)"], ["file", "Download .txt"]], ""); if (v === "file") download(`${d.name}.txt`, deckText(d, false), "text/plain"); else if (v) { navigator.clipboard?.writeText(deckText(d, v === "arena")); toast("Copied."); } }
-  else if (k === "import") { const l = await askLong("Paste a list"); if (l) { await importDeckList(id, l); redraw(); } }
+  else if (k === "import") { const l = await askLong("Paste a list or a deck link (Moxfield, Archidekt, ManaBox…)"); if (l) { const { text } = await listFromBox(l); if (text.trim()) { await importDeckList(id, text); redraw(); } } }
   else if (k === "dup") { const n = Store.save("decks", { ...d, id: undefined, name: d.name + " (copy)" }); for (const c of cs) Store.save("deck_cards", { ...c, id: undefined, deck_id: n.id }); go("deck", n.id); }
   else if (k === "buy") buyMissing(id);
   else if (k === "del") { if (await confirmBox(`Delete ${d.name}?`, d.box_id ? "The deck list is deleted. Cards tagged in its deck box go back where they came from." : "The deck list is deleted. Your collection isn't touched.", "Delete")) {
@@ -325,7 +397,8 @@ const DECK_HEADS = { commander: "commander", commanders: "commander", "command z
   companion: "side", sideboard: "side", side: "side", maybeboard: "maybe", maybe: "maybe", considering: "maybe", tokens: "tokens", token: "tokens" };
 const TYPE_HEADS = /^(creatures?|planeswalkers?|artifacts?|enchantments?|instants?|sorcer(y|ies)|lands?|battles?|other|spells?|nonland|kindred|tribal)$/;
 const importCanLead = c => !!c && ((/Legendary/.test(c.typeLine || "") && /Creature/.test(c.typeLine || "")) || /can be your commander/i.test(c.oracleText || "") || /Background/.test(c.typeLine || ""));
-async function importDeckList(deckId, text) {
+async function importDeckList(deckId, text, opts = {}) {
+  const o = { side: true, maybe: true, tags: true, prints: true, ...opts };
   let board = "main", block = 0, marked = false; const lines = [];
   for (let raw of text.split(/\r?\n/)) {
     let s = raw.trim();
@@ -341,7 +414,7 @@ async function importDeckList(deckId, text) {
     const m = s.match(/^(\d+)x?\s+(.+?)(?:\s+[(\[]([A-Za-z0-9]{2,6})[)\]]\s*([\w★\-]+)?)?\s*$/) || ["", "1", s];
     lines.push({ qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], board: b, block, tags });
   }
-  for (const l of lines) if (l.board === "tokens") l.board = "maybe";
+  for (const l of lines) { if (l.board === "tokens") l.board = "maybe"; if (!o.prints) l.set = l.num = undefined; if (!o.tags) l.tags = []; }
   const missed = await importResolve(lines);
   const d = Store.get("decks", deckId), cmdFmt = !d || CMD_FMTS.includes(d.format);
   const found = lines.filter(l => l.c);
@@ -353,6 +426,8 @@ async function importDeckList(deckId, text) {
     const lead = tries.find(g => g.length >= 1 && g.length <= 2 && g.length < found.length && g.every(l => l.qty === 1 && importCanLead(l.c)));
     if (lead) lead.forEach(l => l.board = "commander");
   }
+  // left-out boards go after the commander check (MTGO lists keep the commander in the sideboard)
+  for (let i = found.length - 1; i >= 0; i--) if ((found[i].board === "side" && !o.side) || (found[i].board === "maybe" && !o.maybe)) found.splice(i, 1);
   let n = 0;
   for (const l of found) {
     const row = deckAdd(deckId, l.c, l.qty, l.board); n += l.qty;
