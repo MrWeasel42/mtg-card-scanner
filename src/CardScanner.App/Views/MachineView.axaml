@@ -33,6 +33,7 @@
           <TextBlock Classes="h1" Text="Card sorter" VerticalAlignment="Center" />
         </StackPanel>
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Content="🩺 Systems check" Command="{Binding OpenChecksCommand}" />
           <Button Content="🌐 Open its page" Command="{Binding OpenWebCommand}"
                   ToolTip.Tip="The machine's own screen in your browser: review cards, download CSVs, start sessions" />
           <Button Classes="danger" Content="⛔ STOP" Command="{Binding EStopCommand}" IsVisible="{Binding Online}"

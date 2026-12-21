@@ -23,25 +23,38 @@ fingers on the 7″ touchscreen.
 | Mark all pinned correct | ✓ | ✓ |
 | Export: ManaBox, Moxfield, Deckbox, TCGplayer, ROCA, General | ✓ | ✓ (exports.py, same columns) |
 | Export formats picked in Settings | ✓ | ✓ |
-| Rename / delete a session | Home → Recent sessions (✎, 🗑 to the Recycle Bin) | Sessions → a session |
+| Rename / delete a session | Home → Recent sessions, Session history (🗑 goes to the Recycle Bin) | Sessions → a session |
+| Run options (scan only, missing price, price by condition, default condition, beep above $, watch list) | Start a session / Settings → Run options | Start sorting → Run options |
+| Alerts: beeps, phone push (ntfy), email | Settings → Alerts | Settings → Alerts |
+| Saved card lists | Settings → Saved card lists | Settings → Saved card lists |
+| Collection (search, filter, bulk edit, export) | Collection (this PC's own) | Collection |
+| History: filters, run again, mark pinned up to a price, add to collection | Session history | Sessions |
+| Systems check | Systems check (this PC, plus the machine's own check) | Systems check |
 | Assume non-foil when the photo can't tell | ✓ | ✓ |
 | Look: Dark / Light / System | ✓ | ✓ |
 | The machine's run, pause / stop / emergency stop | Card sorter page | ✓ |
 | Machine tools (home, doors, levels, tower, feed, motors off, lights) | Card sorter page | Tools |
 | Identify on (PC / machine), price while sorting, updates, shut down | Card sorter page | Settings |
 
-Only on one side, because of the hardware:
+Only on one side:
 
 * **Windows only:** phone link and firewall, the data folders, the card database download (the machine keeps its
   own copy up to date), the compare-view layout.
-* **Machine only:** the live camera view and lens calibration (they need the checkerboard under the camera), screen
+* **Machine only, not in the Windows app yet:** cloud sync of the collection (so the PC's collection is separate from the
+  machine / phone / web one), a binder or box per bin, token mode, scan for a friend, other price sources, the full A–Z
+  sort planner, box labels, the Decks & trades page, and the selling exports (TCGplayer seller, Card Kingdom, sale list).
+* **Machine only, because of the hardware:** the live camera view and lens calibration (they need the checkerboard under the camera), screen
   sleep and brightness, the on-screen keyboard.
 
 When you add a feature to one side, add it to the other (or to the list just above, with the reason).
 
-## New in the machine app: rules, run options, collection, alerts
+## Rules, run options, collection, alerts
 
-These started in the machine's touchscreen/web app (Python). **Bin rules and presets are now in the Windows app too** (same JSON, same sorting: `src/CardScanner.Core/Sorting/BinSorter.cs`, tests in `tests/CardScanner.Core.Tests/BinRuleFeatureTests.cs` mirror `machine/sorter/test_features.py`); the rest below (run options, collection, history, systems check, alerts) is still machine-only.
+These started in the machine's touchscreen/web app (Python) and are in both apps now, with the same setup JSON and the
+same results. In the Windows app: `src/CardScanner.Core/Sorting` (`BinSorter.cs`, `RunOptions.cs`), `Collection`
+(`Inventory.cs`, `SessionCards.cs`) and `Alerts/Messenger.cs`. `BinRuleFeatureTests.cs` and `CollectionTests.cs` mirror
+`machine/sorter/test_features.py`: change both sides together. The Windows app keeps each session's cards in `cards.json`
+in the session's folder; sessions from before that can't be added to the collection.
 
 **Bin rules.** Besides Price, Color, Letters, Rarity, Set, Type and Deck, a bin can now match Mana value, Finish (foil/etched), Release year, Set type, Format legality, Reserved List, Language, Game Changers, Banned, Treatment / frame, Rotating soon, Duplicates (copy N of the same printing or name), a saved Card list, Overflow, or Everything. Under "More" on a bin you can add AND conditions, OR groups, invert a rule (NOT), make it a priority bin (tried first), and set a lot size (the bin takes N cards, then spills to the next fitting bin, then an Overflow bin, then the end bin). "Emptied" on the sorting screen restarts a bin's count.
 

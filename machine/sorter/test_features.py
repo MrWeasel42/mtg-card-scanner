@@ -278,6 +278,15 @@ def test_collection_commit_filter_edit_export():
         assert "Online" in inv.facets()["stores"]
 
 
+def test_collection_edit_keeps_its_lines_when_the_filtered_field_changes(tmp_path):
+    inv = inventory.Inventory(str(tmp_path / "inv.sqlite"))
+    for n in ("A", "B"):
+        inv.con.execute("INSERT INTO items (card_id, name, qty, location, tags) VALUES (?, ?, 1, 'Shelf A', '')", (n, n))
+    assert inv.bulk_edit({"location": "Shelf A"}, {"location": "Shelf B", "addTags": "moved"}) == 2
+    assert [i["tags"] for i in inv.query({"location": "Shelf B"})["items"]] == [["moved"], ["moved"]]
+    assert inv.bulk_edit({"location": "Shelf B"}, {"addTags": "x"}) == 2
+
+
 def test_collection_filters_are_safe():
     with tempfile.TemporaryDirectory() as d:
         inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))

@@ -1,0 +1,127 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CardScanner.App.ViewModels"
+             xmlns:views="using:CardScanner.App.Views"
+             x:Class="CardScanner.App.Views.HistoryView">
+  <UserControl.Styles>
+    <Style Selector="Button.line">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="14,10" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,Auto,*" Margin="28,22,28,0">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Button Content="← Back" Command="{Binding BackCommand}" />
+      <TextBlock Grid.Column="1" Classes="h1" Text="Session history" VerticalAlignment="Center" Margin="14,0" />
+      <Button Grid.Column="2" Content="📚 Collection" Command="{Binding OpenCollectionCommand}" />
+    </Grid>
+
+    <Border Grid.Row="1" Classes="card" Margin="0,16">
+      <StackPanel Spacing="10">
+        <WrapPanel>
+          <TextBox Text="{Binding Search}" Width="240" Watermark="🔍 Session name" Margin="0,0,10,6" />
+          <ComboBox ItemsSource="{x:Static vm:HistoryViewModel.ModeList}" SelectedItem="{Binding Mode}" Width="130" Margin="0,0,10,6" />
+          <ComboBox ItemsSource="{x:Static vm:HistoryViewModel.StateList}" SelectedItem="{Binding State}" Width="150" Margin="0,0,10,6" />
+          <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,10,6">
+            <TextBlock Text="From" VerticalAlignment="Center" />
+            <CalendarDatePicker SelectedDate="{Binding From}" Width="150" />
+            <TextBlock Text="to" VerticalAlignment="Center" />
+            <CalendarDatePicker SelectedDate="{Binding To}" Width="150" />
+          </StackPanel>
+        </WrapPanel>
+        <WrapPanel>
+          <Button Content="Today" FontSize="12" Margin="0,0,6,0" Command="{Binding QuickDatesCommand}" CommandParameter="0" />
+          <Button Content="Last 7 days" FontSize="12" Margin="0,0,6,0" Command="{Binding QuickDatesCommand}" CommandParameter="6" />
+          <Button Content="Last 30 days" FontSize="12" Margin="0,0,6,0" Command="{Binding QuickDatesCommand}" CommandParameter="29" />
+          <Button Content="This year" FontSize="12" Margin="0,0,18,0" Command="{Binding QuickDatesCommand}" CommandParameter="year" />
+          <Button Content="✕ Clear" FontSize="12" Command="{Binding ClearFiltersCommand}" />
+        </WrapPanel>
+        <Expander Header="Only sessions with cards from a set" HorizontalAlignment="Stretch">
+          <views:SetPicker Codes="{Binding Sets, Mode=TwoWay}" />
+        </Expander>
+      </StackPanel>
+    </Border>
+
+    <Grid Grid.Row="2" ColumnDefinitions="*,18,400">
+      <Grid RowDefinitions="Auto,*">
+        <TextBlock Classes="muted" Text="{Binding CountText}" Margin="0,0,0,8" />
+        <ScrollViewer Grid.Row="1" Padding="0,0,10,16">
+          <ItemsControl ItemsSource="{Binding Shown}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Classes="line" Command="{Binding $parent[ItemsControl].DataContext.SelectCommand}" CommandParameter="{Binding}">
+                  <StackPanel Spacing="1">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                      <TextBlock Text="{Binding StateText}" FontSize="12" Foreground="{DynamicResource WarnTextBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Classes="muted" FontSize="12">
+                      <Run Text="{Binding When}" /><Run Text="  ·  " /><Run Text="{Binding Summary}" />
+                    </TextBlock>
+                  </StackPanel>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </Grid>
+
+      <ScrollViewer Grid.Column="2" Padding="0,0,10,16">
+        <StackPanel Spacing="12">
+          <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Foreground="{DynamicResource GoodTextBrush}"
+                     IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Classes="muted" Text="Pick a session on the left." IsVisible="{Binding !HasSelected}" />
+          <Border Classes="card" IsVisible="{Binding HasSelected}">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,8,Auto">
+                <TextBox Text="{Binding RenameText}" FontWeight="SemiBold" />
+                <Button Grid.Column="2" Content="Rename" Command="{Binding RenameCommand}" />
+              </Grid>
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding Details}" />
+              <Button Classes="accent" Content="↻ Run again with these settings" Command="{Binding RunAgainCommand}"
+                      ToolTip.Tip="Opens the start panel filled in with this session's name, mode, bins, run options and set lock." />
+              <WrapPanel>
+                <Button Content="📁 Open folder" Command="{Binding OpenFolderCommand}" Margin="0,0,8,0" ToolTip.Tip="Its CSVs, summary and card crops" />
+                <Button Content="🗑 Delete" Command="{Binding DeleteCommand}" ToolTip.Tip="Moves its folder to the Recycle Bin. Cards already in the collection stay there." />
+              </WrapPanel>
+            </StackPanel>
+          </Border>
+          <Border Classes="card" IsVisible="{Binding HasSelected}">
+            <StackPanel Spacing="10">
+              <TextBlock Text="{Binding CannotAddText}" Classes="muted" FontSize="12" TextWrapping="Wrap"
+                         IsVisible="{Binding CannotAddText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              <StackPanel Spacing="8" IsVisible="{Binding CanMark}">
+                <TextBlock Text="Mark pinned cards correct" FontWeight="SemiBold" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="worth up to $" VerticalAlignment="Center" />
+                  <TextBox Text="{Binding MaxPriceText}" Width="90" Watermark="any price" />
+                  <Button Content="✓ Mark" Command="{Binding MarkPinnedCommand}" />
+                </StackPanel>
+              </StackPanel>
+              <StackPanel Spacing="8" IsVisible="{Binding CanAdd}">
+                <TextBlock Text="Add to collection" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Adds every card that isn't marked wrong and isn't still waiting for review. Safe to do twice: a card is only added once." />
+                <Grid ColumnDefinitions="80,*" RowDefinitions="Auto,6,Auto,6,Auto">
+                  <TextBlock Text="Store" VerticalAlignment="Center" />
+                  <AutoCompleteBox Grid.Column="1" Text="{Binding Store}" ItemsSource="{Binding Stores}" FilterMode="Contains" MinimumPrefixLength="0" />
+                  <TextBlock Grid.Row="2" Text="Location" VerticalAlignment="Center" />
+                  <AutoCompleteBox Grid.Row="2" Grid.Column="1" Text="{Binding Location}" ItemsSource="{Binding Locations}" FilterMode="Contains"
+                                   MinimumPrefixLength="0" Watermark="box / shelf / binder" />
+                  <TextBlock Grid.Row="4" Text="Tags" VerticalAlignment="Center" />
+                  <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Tags}" Watermark="bulk, trade" />
+                </Grid>
+                <Button Classes="accent" Content="＋ Add to collection" Command="{Binding AddToCollectionCommand}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</UserControl>

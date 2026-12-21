@@ -426,6 +426,15 @@ public partial class BinSlot : ObservableObject
     }
 }
 
+/// <summary>One condition's price factor ("Lightly Played × 0.85").</summary>
+public partial class ConditionFactor(string condition, Action changed) : ObservableObject
+{
+    public string Condition { get; } = condition;
+    public string Label { get; } = ResultItemViewModel.ConditionCode(condition) + " ×";
+    [ObservableProperty] private string _text = "";
+    partial void OnTextChanged(string value) => changed();
+}
+
 /// <summary>
 /// The bin setup as a picture of the machine: 9 bins from the feeder to the end. Click a bin to set what it
 /// takes. Used by the Start session panel and the Settings page.
@@ -450,6 +459,61 @@ public partial class BinEditorViewModel : ObservableObject
     private bool _loading;
     private UiSettings? _store;
 
+    // ---- run options: the same as on the machine's start screen
+    [ObservableProperty] private bool _scanOnly;
+    [ObservableProperty] private string _missingPriceText = "";
+    [ObservableProperty] private string _alertAboveText = "";
+    [ObservableProperty] private bool _conditionPricing;
+    [ObservableProperty] private string _defaultCondition = RunOptions.Conditions[0];
+    [ObservableProperty] private string _watchText = "";
+    [ObservableProperty] private bool _optionsOpen;
+    public static readonly string[] ConditionList = RunOptions.Conditions;
+    public ObservableCollection<ConditionFactor> Factors { get; } = [];
+    partial void OnScanOnlyChanged(bool value) => OptionChanged();
+    partial void OnMissingPriceTextChanged(string value) => OptionChanged();
+    partial void OnAlertAboveTextChanged(string value) => OptionChanged();
+    partial void OnConditionPricingChanged(bool value) => OptionChanged();
+    partial void OnDefaultConditionChanged(string value) => OptionChanged();
+    partial void OnWatchTextChanged(string value) => OptionChanged();
+    private void OptionChanged()
+    {
+        OnPropertyChanged(nameof(OptionsHeader));
+        if (!_loading) Changed?.Invoke();
+    }
+
+    /// <summary>What's switched on, so it shows with the panel closed.</summary>
+    public string OptionsHeader
+    {
+        get
+        {
+            var on = new List<string>();
+            if (ScanOnly) on.Add("scan only");
+            if (Numbers.Money(MissingPriceText) is { } m) on.Add($"no price = ${Numbers.Text(m)}");
+            if (Numbers.Money(AlertAboveText) is { } a) on.Add($"beep from ${Numbers.Text(a)}");
+            if (DefaultCondition != RunOptions.Conditions[0]) on.Add($"cards are {ResultItemViewModel.ConditionCode(DefaultCondition)}");
+            if (ConditionPricing) on.Add("price by condition");
+            if (DeckList.Parse(WatchText).Count is > 0 and var w) on.Add($"watching for {w} card{(w == 1 ? "" : "s")}");
+            return on.Count == 0 ? "Run options: scan only, prices, condition, beeps, watch list" : "Run options: " + string.Join(" · ", on);
+        }
+    }
+
+    // ---- saved card lists (Settings), to fill the watch list or a Card list bin
+    public IReadOnlyList<string> CardListNames => [.. (_store?.CardLists.Keys ?? Enumerable.Empty<string>()).Order(StringComparer.OrdinalIgnoreCase)];
+    public bool HasCardLists => CardListNames.Count > 0;
+    [ObservableProperty] private string? _watchPick;
+    [ObservableProperty] private string? _rulePick;
+    partial void OnWatchPickChanged(string? value) { if (SavedList(value) is { } text) WatchText = text; }
+    partial void OnRulePickChanged(string? value) { if (SavedList(value) is { } text && Selected is { } s) s.Main.DeckText = text; }
+    private string? SavedList(string? name) => name is not null && _store?.CardLists.TryGetValue(name, out var t) == true ? t : null;
+
+    /// <summary>The saved lists may have changed (Settings).</summary>
+    internal void RefreshCardLists()
+    {
+        WatchPick = RulePick = null;
+        OnPropertyChanged(nameof(CardListNames));
+        OnPropertyChanged(nameof(HasCardLists));
+    }
+
     // ---- saved setups ("★ Save these bins as…"), the same as on the machine's touchscreen
     public ObservableCollection<string> SavedNames { get; } = [];
     [ObservableProperty] private string? _savedPick;
@@ -462,6 +526,7 @@ public partial class BinEditorViewModel : ObservableObject
     {
         _store = store;
         RefreshSaved();
+        RefreshCardLists();
     }
 
     private void RefreshSaved()
@@ -514,6 +579,7 @@ public partial class BinEditorViewModel : ObservableObject
 
     public BinEditorViewModel()
     {
+        foreach (var c in RunOptions.Conditions) Factors.Add(new ConditionFactor(c, OptionChanged));
         for (int b = 1; b <= BinSetup.MaxBins; b++) Slots.Add(new BinSlot(this, b));
         Load(new BinSetup());
     }
@@ -571,6 +637,7 @@ public partial class BinEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(TurnOnText));
         OnPropertyChanged(nameof(CanMoveLeft));
         OnPropertyChanged(nameof(CanMoveRight));
+        RulePick = null;
         CopyChanged();
     }
 
@@ -664,6 +731,14 @@ public partial class BinEditorViewModel : ObservableObject
         _base = setup.Clone();
         SiftMinText = setup.SiftMin.ToString("0.##", CultureInfo.InvariantCulture);
         ThenBy = ThenByList[Math.Max(0, Array.IndexOf(ThenByOf, setup.ThenBy))];
+        ScanOnly = setup.ScanOnly;
+        MissingPriceText = Numbers.Text(setup.MissingPrice);
+        AlertAboveText = Numbers.Text(setup.AlertAbove);
+        ConditionPricing = setup.ConditionPricing;
+        DefaultCondition = RunOptions.DefaultCondition(setup);
+        WatchText = setup.Watch;
+        foreach (var f in Factors) f.Text = Numbers.Text(RunOptions.Multiplier(setup, f.Condition));
+        WatchPick = null;
         var rules = setup.EffectiveRules();
         BinsInUse = Math.Clamp(setup.BinsInUse, 2, BinSetup.MaxBins);
         foreach (var s in Slots) s.Load(s.CanHaveRule ? rules[s.Bin - 1] : null);
@@ -676,6 +751,14 @@ public partial class BinEditorViewModel : ObservableObject
     {
         var s = _base.Clone();
         s.BinsInUse = Math.Clamp(BinsInUse, 2, BinSetup.MaxBins);
+        s.ScanOnly = ScanOnly;
+        s.MissingPrice = Numbers.Money(MissingPriceText);
+        s.AlertAbove = Numbers.Money(AlertAboveText);
+        s.ConditionPricing = ConditionPricing;
+        s.DefaultCondition = DefaultCondition ?? RunOptions.Conditions[0];
+        s.Watch = WatchText.Trim();
+        foreach (var f in Factors)
+            if (Numbers.Money(f.Text) is > 0 and var m) s.ConditionMultipliers[f.Condition] = m;
         s.Rules = [.. Slots.Where(x => x.CanHaveRule).Select(x => x.ToRule())];
         // set lists typed in Set bins are remembered for the Set preset
         var sets = s.Rules.Where(r => r?.Kind == RuleKind.Set).Select(r => string.Join(", ", r!.Sets)).Where(g => g.Length > 0).ToList();

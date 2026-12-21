@@ -1,0 +1,66 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using CardScanner.Core.Catalog;
+
+namespace CardScanner.Core.Collection;
+
+/// <summary>One scanned card of a session, as kept in its folder (cards.json) so a past session can still be reviewed,
+/// searched and added to the collection.</summary>
+public sealed class SessionCard
+{
+    public int Scan { get; set; }
+    /// <summary>The printing it stands for: the one you picked, else the top match. Null = not identified.</summary>
+    public CardInfo? Card { get; set; }
+    public string Finish { get; set; } = "nonfoil";
+    public string Condition { get; set; } = "Near Mint";
+    public bool Altered { get; set; }
+    public bool Misprint { get; set; }
+    public decimal? Price { get; set; }
+    /// <summary>Your answer: "" (none yet), ok, picked, notlisted (right card, printing not listed) or wrong. The
+    /// machine app's words.</summary>
+    public string Verdict { get; set; } = "";
+    /// <summary>Needs a look: not sure of the printing or the finish.</summary>
+    public bool Flagged { get; set; }
+    public int Bin { get; set; }
+    /// <summary>Already added to the collection (so adding the session again skips it).</summary>
+    public bool Committed { get; set; }
+
+    [JsonIgnore] public bool LeftOut => Verdict is "wrong" or "notlisted";
+    [JsonIgnore] public bool WaitsForReview => Flagged && Verdict.Length == 0;
+    /// <summary>Sure, and nobody has checked it.</summary>
+    [JsonIgnore] public bool IsUncheckedPin => Card is not null && !Flagged && Verdict.Length == 0;
+}
+
+public static class SessionCards
+{
+    public const string FileName = "cards.json";
+    private static readonly JsonSerializerOptions Json = new() { IgnoreReadOnlyProperties = true };
+
+    public static bool Exists(string folder) => File.Exists(Path.Combine(folder, FileName));
+
+    /// <summary>The session's cards; null when the folder has none (sessions from before cards were kept).</summary>
+    public static List<SessionCard>? Load(string folder)
+    {
+        var path = Path.Combine(folder, FileName);
+        return File.Exists(path) ? JsonSerializer.Deserialize<List<SessionCard>>(File.ReadAllText(path), Json) ?? [] : null;
+    }
+
+    public static void Save(string folder, IReadOnlyList<SessionCard> cards)
+    {
+        var path = Path.Combine(folder, FileName);
+        File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(cards, Json));
+        File.Move(path + ".tmp", path, overwrite: true);
+    }
+
+    /// <summary>May "Mark pinned correct" take this card? With a price ceiling, cards worth more (or with no price)
+    /// are left to check by eye.</summary>
+    public static bool Within(decimal? price, decimal? maxPrice) => maxPrice is not { } max || (price is { } p && p <= max);
+
+    /// <summary>Marks every sure, unchecked card as the right printing. Returns how many.</summary>
+    public static int ConfirmPinned(IEnumerable<SessionCard> cards, decimal? maxPrice = null)
+    {
+        int n = 0;
+        foreach (var c in cards.Where(c => c.IsUncheckedPin && Within(c.Price, maxPrice))) { c.Verdict = "ok"; n++; }
+        return n;
+    }
+}

@@ -100,6 +100,8 @@ public partial class ResultItemViewModel : ObservableObject
     // ---- Scan session: where the machine sends this card (decided when it was scanned) ----
     public CardScanner.Core.Sorting.BinChoice? Bin { get; set; }
     public string? SessionId { get; set; }
+    /// <summary>Already added to the collection.</summary>
+    internal bool Committed { get; set; }
     [ObservableProperty] private string _binText = "";
     public string? DetailNote => _detailNote;
 
@@ -320,12 +322,21 @@ public partial class ResultItemViewModel : ObservableObject
     partial void OnConditionChanged(string value) => RecordIfVerified();
     partial void OnAlteredChanged(bool value) => RecordIfVerified();
     partial void OnMisprintChanged(bool value) => RecordIfVerified();
-    private void RecordIfVerified() { if (Verdict != Verdict.None) _owner.Record(this, _lastRank); }
+    private void RecordIfVerified()
+    {
+        _owner.SessionCardsChanged();
+        if (Verdict != Verdict.None) _owner.Record(this, _lastRank);
+    }
 
     /// <summary>The printing on screen for this card: what you picked, or the top match.</summary>
     public CardInfo? ShownCard => (Chosen ?? Top)?.Card;
-    /// <summary>Price of that printing in the finish set for this card (for the price filter and sort).</summary>
-    public decimal? Price => ShownCard is not { } c ? null : SelectedFinish?.Key switch
+    /// <summary>The bin setup of the session it was scanned in: its run options can change the price.</summary>
+    internal CardScanner.Core.Sorting.BinSetup? Setup { get; set; }
+    /// <summary>What the card counts as: the market price, or the session's stand-in when there is none, less for a
+    /// worn card if the session prices by condition. Bins, filters, exports and the collection all use this.</summary>
+    public decimal? Price => ShownCard is null ? null : CardScanner.Core.Sorting.RunOptions.Price(Setup, MarketPrice, Condition).Price;
+    /// <summary>Market price of that printing in the finish set for this card.</summary>
+    public decimal? MarketPrice => ShownCard is not { } c ? null : SelectedFinish?.Key switch
     {
         "foil" => c.PriceUsdFoil ?? c.PriceUsd,
         "etched" => c.PriceUsdEtched ?? c.PriceUsdFoil ?? c.PriceUsd,

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia.Media.Imaging;
 using CardScanner.Core;
+using CardScanner.Core.Collection;
 using CardScanner.Core.Recognition;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -45,6 +46,7 @@ public partial class IdentifyViewModel : ObservableObject
         PhoneLink.Instance.Handler = HandlePhoneRequestAsync;
         if (_settings.PhoneLink) PhoneLink.Instance.Start();
         _ = MachineBackupLoopAsync();
+        _cardsTimer.Tick += (_, _) => FlushSessionCards();
         Results.CollectionChanged += (_, _) => { OnPropertyChanged(nameof(HasResults)); ApplyFilter(); };
     }
 
@@ -166,6 +168,7 @@ public partial class IdentifyViewModel : ObservableObject
     internal void ApplyFilter()
     {
         if (_bulk) return;
+        SessionCardsChanged();
         if (SessionActive) UpdateSessionText();
         foreach (var r in Results) r.IsShown = Matches(r, Filter) && r.MatchesSearch(SearchText) && MatchesRarity(r) && MatchesPrice(r);
         var list = Sorted(Results.Where(r => r.IsShown)).ToList();
@@ -205,19 +208,30 @@ public partial class IdentifyViewModel : ObservableObject
         }
     }
 
+    /// <summary>"Only up to $": the pricier cards (and ones with no price) are left to check by eye. Blank = all.</summary>
+    [ObservableProperty] private string _acceptMaxText = "";
+    [ObservableProperty] private string _acceptNote = "";
+    partial void OnAcceptMaxTextChanged(string value) => AcceptNote = "";
+
     /// <summary>Marks every pinned card that isn't marked yet as correct, in one go.</summary>
     [RelayCommand]
     private void AcceptGood()
     {
+        if (!Numbers.TryMoney(AcceptMaxText, out var max)) { AcceptNote = "Type a price like 5, or leave it blank."; return; }
+        var all = Results.Where(r => Matches(r, ReviewFilter.Good) && r.Top is not null).ToList();
+        int n = MarkCorrect(all.Where(r => SessionCards.Within(r.Price, max)));
+        AcceptNote = max is null ? "" : $"{n} marked correct; {all.Count - n} left to check.";
+    }
+
+    private int MarkCorrect(IEnumerable<ResultItemViewModel> items)
+    {
+        var list = items.ToList();
         _bulk = true;
-        try
-        {
-            foreach (var r in Results.Where(r => Matches(r, ReviewFilter.Good) && r.Top is not null).ToList())
-                r.Choose(r.Top);
-        }
+        try { foreach (var r in list) r.Choose(r.Top); }
         finally { _bulk = false; }
         UpdateScore();
         ApplyFilter();
+        return list.Count;
     }
 
     public async Task AddFilesAsync(IEnumerable<string> paths)
@@ -265,7 +279,7 @@ public partial class IdentifyViewModel : ObservableObject
         }
     }
 
-    private void Insert(ResultItemViewModel item)
+    internal void Insert(ResultItemViewModel item)
     {
         item.ScanNumber = ++_scanCount;
         if (SessionActive && !SessionReviewing) AddToSession(item);
@@ -398,8 +412,7 @@ public partial class IdentifyViewModel : ObservableObject
     internal async Task<ResultItemViewModel?> FlipAsync(ResultItemViewModel item)
     {
         if (item.Result?.FilePath is not { } file) return null;
-        int index = Results.IndexOf(item);
-        if (index < 0) return null;
+        if (!Results.Contains(item)) return null;
         bool nowUpsideDown = !item.Result.UpsideDown;
         // The recognizer handles one photo at a time: wait for any batch that's still running.
         await _gate.WaitAsync();
@@ -407,6 +420,9 @@ public partial class IdentifyViewModel : ObservableObject
         {
             var result = await Task.Run(() => _recognizer.IdentifyFile(file, forceUpsideDown: nowUpsideDown));
             var replacement = new ResultItemViewModel(result, this) { WasFlipped = true, ScanNumber = item.ScanNumber };
+            int index = Results.IndexOf(item);        // looked up now: cards may have come in (or gone) meanwhile
+            if (index < 0) return null;
+            ReplaceInSession(item, replacement);
             Results[index] = replacement;
             await replacement.LoadThumbnailsAsync(_thumbs);
             UpdateScore();

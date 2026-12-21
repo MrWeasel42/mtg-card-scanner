@@ -28,7 +28,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public HomeViewModel? Home { get; private set; }
     public SettingsViewModel? SettingsPage { get; private set; }
     public MachineViewModel? MachinePage { get; private set; }
-    private object? _beforeSettings;
+    public HistoryViewModel? HistoryPage { get; private set; }
+    public CollectionViewModel? CollectionPage { get; private set; }
+    public SystemsCheckViewModel? ChecksPage { get; private set; }
+    /// <summary>Alerts shown over whatever page is open.</summary>
+    public System.Collections.ObjectModel.ObservableCollection<Notice> Notices => global::CardScanner.App.Notices.Shown;
+    /// <summary>The pages "← Back" goes back through.</summary>
+    private readonly Stack<object> _back = new();
 
     /// <summary>The pages can be switched once the card database is loaded.</summary>
     [ObservableProperty] private bool _ready;
@@ -47,38 +53,57 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private void GoHome()
     {
         if (Home is null) return;
+        _back.Clear();
         Home.Refresh();
         CurrentPage = Home;
     }
 
-    public void ShowScan() { if (Scan is not null) CurrentPage = Scan; }
+    public void ShowScan()
+    {
+        if (Scan is null) return;
+        _back.Clear();
+        CurrentPage = Scan;
+    }
+
+    private void Open(object? page)
+    {
+        if (page is null || ReferenceEquals(page, CurrentPage)) return;
+        if (CurrentPage is not null) _back.Push(CurrentPage);
+        Enter(page);
+    }
+
+    private void Enter(object page)
+    {
+        switch (page)
+        {
+            case HomeViewModel h: h.Refresh(); break;
+            case SettingsViewModel s: s.Refresh(); break;
+            case MachineViewModel m: m.Show(); break;
+            case HistoryViewModel h: h.Refresh(); break;
+            case CollectionViewModel c: c.Refresh(); break;
+            case SystemsCheckViewModel k: if (!k.CheckCommand.IsRunning) k.CheckCommand.Execute(null); break;
+        }
+        CurrentPage = page;
+    }
+
+    public void ShowHistory() => Open(HistoryPage);
+    public void ShowCollection() => Open(CollectionPage);
+    public void ShowChecks() => Open(ChecksPage);
 
     /// <summary>The card sorter: the same controls as its touchscreen.</summary>
-    public void ShowMachine()
-    {
-        if (MachinePage is null) return;
-        if (CurrentPage is not MachineViewModel) _beforeSettings = CurrentPage;
-        MachinePage.Show();
-        CurrentPage = MachinePage;
-    }
+    public void ShowMachine() => Open(MachinePage);
 
     partial void OnCurrentPageChanged(object? oldValue, object? newValue)
     {
         if (oldValue is MachineViewModel m && newValue is not MachineViewModel) m.Hide();
     }
 
-    public void ShowSettings()
-    {
-        if (SettingsPage is null) return;
-        if (CurrentPage is not SettingsViewModel) _beforeSettings = CurrentPage;
-        SettingsPage.Refresh();
-        CurrentPage = SettingsPage;
-    }
+    public void ShowSettings() => Open(SettingsPage);
 
     public void GoBack()
     {
-        if (_beforeSettings is HomeViewModel || _beforeSettings is null) GoHome();
-        else CurrentPage = _beforeSettings;
+        if (_back.TryPop(out var page)) Enter(page);
+        else GoHome();
     }
 
     public async Task StartAsync()
@@ -133,10 +158,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             old?.Dispose();
             CatalogText = $"App v{AppVersion} · Database {_recognizer.Manifest.CatalogVersion} · {_recognizer.Manifest.Cards:N0} printings";
             bool wasHome = Scan is null || CurrentPage is HomeViewModel || CurrentPage is SetupViewModel;
+            Scan?.FlushSessionCards();
             Scan = new IdentifyViewModel(_recognizer, Paths) { RequestSettings = ShowSettings };
             Home = new HomeViewModel(this, Scan);
             SettingsPage = new SettingsViewModel(this, Scan);
             MachinePage = new MachineViewModel(this, Scan);
+            HistoryPage = new HistoryViewModel(this, Scan);
+            CollectionPage = new CollectionViewModel(this, Scan);
+            ChecksPage = new SystemsCheckViewModel(this, Scan);
             Ready = true;
             if (wasHome) GoHome(); else ShowScan();
         }
@@ -194,5 +223,5 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void Dispose() { PhoneLink.Instance.Stop(); _recognizer?.Dispose(); }
+    public void Dispose() { Scan?.FlushSessionCards(); PhoneLink.Instance.Stop(); _recognizer?.Dispose(); }
 }

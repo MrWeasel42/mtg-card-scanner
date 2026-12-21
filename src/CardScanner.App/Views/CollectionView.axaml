@@ -1,0 +1,186 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CardScanner.App.ViewModels"
+             xmlns:views="using:CardScanner.App.Views"
+             x:Class="CardScanner.App.Views.CollectionView">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Margin="28,22,28,0">
+    <Grid ColumnDefinitions="Auto,*,Auto">
+      <Button Content="← Back" Command="{Binding BackCommand}" />
+      <TextBlock Grid.Column="1" Classes="h1" Text="Collection" VerticalAlignment="Center" Margin="14,0" />
+      <Button Grid.Column="2" Content="🕘 Session history" Command="{Binding OpenHistoryCommand}" ToolTip.Tip="Add a session's cards from here" />
+    </Grid>
+
+    <!-- search, sort, filters -->
+    <Border Grid.Row="1" Classes="card" Margin="0,16,0,12">
+      <StackPanel Spacing="10">
+        <WrapPanel>
+          <TextBox Text="{Binding Search}" Width="320" Watermark="🔍 Name, set, tag or note" Margin="0,0,10,0" />
+          <TextBlock Text="Sort by" VerticalAlignment="Center" Margin="0,0,8,0" />
+          <ComboBox ItemsSource="{x:Static vm:CollectionViewModel.SortList}" SelectedItem="{Binding Sort}" Width="140" Margin="0,0,8,0" />
+          <Button Content="{Binding DirectionText}" Command="{Binding ToggleDirectionCommand}" Margin="0,0,18,0" />
+          <ToggleButton Content="⚙ Filters" IsChecked="{Binding FiltersOpen}" Margin="0,0,8,0" />
+          <Button Content="✕ Clear" Command="{Binding ClearFiltersCommand}" />
+        </WrapPanel>
+        <WrapPanel IsVisible="{Binding FiltersOpen}">
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Store" />
+              <ComboBox ItemsSource="{Binding Stores}" SelectedItem="{Binding Store}" Width="170" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Location" />
+              <ComboBox ItemsSource="{Binding Locations}" SelectedItem="{Binding Location}" Width="170" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Set" />
+              <ComboBox ItemsSource="{Binding Sets}" SelectedItem="{Binding Set}" Width="240" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Finish" />
+              <ComboBox ItemsSource="{Binding Finishes}" SelectedItem="{Binding Finish}" Width="130" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Condition" />
+              <ComboBox ItemsSource="{Binding Conditions}" SelectedItem="{Binding Condition}" Width="170" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Tag" />
+              <ComboBox ItemsSource="{Binding Tags}" SelectedItem="{Binding Tag}" Width="170" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Language" />
+              <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding Language}" Width="110" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Rarity" />
+              <ComboBox ItemsSource="{x:Static vm:CollectionViewModel.RarityList}" SelectedItem="{Binding Rarity}" Width="130" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Color" />
+              <ComboBox ItemsSource="{x:Static vm:CollectionViewModel.ColorList}" SelectedItem="{Binding Color}" Width="130" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Type contains" />
+              <TextBox Text="{Binding Type}" Width="170" Watermark="Creature, Dwarf…" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Price from $" />
+              <TextBox Text="{Binding MinPrice}" Width="100" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Price up to $" />
+              <TextBox Text="{Binding MaxPrice}" Width="100" />
+            </StackPanel>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- totals, edit, export -->
+    <StackPanel Grid.Row="2" Spacing="8" Margin="0,0,0,10">
+      <TextBlock Text="{Binding Summary}" FontWeight="SemiBold" />
+      <WrapPanel>
+        <Button Content="{Binding SelectText}" Command="{Binding SelectAllCommand}" Margin="0,0,8,6" />
+        <Button Content="{Binding EditText}" Command="{Binding OpenEditCommand}" IsEnabled="{Binding CanEdit}" Margin="0,0,18,6" />
+        <ItemsControl ItemsSource="{Binding Exports}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Content="{Binding Text}" Command="{Binding $parent[ItemsControl].DataContext.ExportCommand}" CommandParameter="{Binding Key}"
+                      ToolTip.Tip="Exports the ticked cards, or everything the filters show." />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </WrapPanel>
+      <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Foreground="{DynamicResource GoodTextBrush}"
+                 IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+
+    <!-- change many at once -->
+    <Border Grid.Row="3" Classes="card" Margin="0,0,0,12" IsVisible="{Binding EditOpen}" BorderBrush="{DynamicResource TealBrush}">
+      <StackPanel Spacing="10">
+        <TextBlock Text="{Binding EditTitle}" FontSize="16" FontWeight="SemiBold" />
+        <WrapPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Condition" />
+              <ComboBox ItemsSource="{x:Static vm:CollectionViewModel.EditConditions}" SelectedItem="{Binding EditCondition}" Width="170" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Finish" />
+              <ComboBox ItemsSource="{x:Static vm:CollectionViewModel.EditFinishes}" SelectedItem="{Binding EditFinish}" Width="140" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Store" />
+              <AutoCompleteBox Text="{Binding EditStore}" ItemsSource="{Binding EditStores}" FilterMode="Contains" MinimumPrefixLength="0" Width="180" Watermark="leave" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Location" />
+              <AutoCompleteBox Text="{Binding EditLocation}" ItemsSource="{Binding EditLocations}" FilterMode="Contains" MinimumPrefixLength="0" Width="180" Watermark="leave" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Set quantity to" />
+              <TextBox Text="{Binding EditQty}" Width="110" Watermark="leave" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Set price to $" />
+              <TextBox Text="{Binding EditPrice}" Width="110" Watermark="leave" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="…or multiply prices by" />
+              <TextBox Text="{Binding EditFactor}" Width="150" Watermark="e.g. 0.9" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Add tags" />
+              <TextBox Text="{Binding EditAddTags}" Width="180" Watermark="bulk, trade" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Remove tags" />
+              <TextBox Text="{Binding EditRemoveTags}" Width="180" Watermark="bulk" />
+            </StackPanel>
+        </WrapPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="accent" Content="Apply" Command="{Binding ApplyEditCommand}" />
+          <Button Content="Cancel" Command="{Binding CancelEditCommand}" />
+          <Button Content="🗑 Delete these cards" Command="{Binding AskDeleteCommand}" IsVisible="{Binding !ConfirmDelete}" Margin="20,0,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ConfirmDelete}" Margin="20,0,0,0">
+            <TextBlock Text="Remove them from the collection? This can't be undone." VerticalAlignment="Center" Foreground="{DynamicResource WarnTextBrush}" />
+            <Button Content="Yes, delete" Background="#DC2626" Foreground="White" Command="{Binding DeleteThemCommand}" />
+            <Button Content="Keep them" Command="{Binding KeepThemCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- the cards -->
+    <ScrollViewer Grid.Row="4" Padding="0,0,10,16">
+      <StackPanel>
+        <TextBlock Classes="muted" TextWrapping="Wrap" IsVisible="{Binding IsEmpty}"
+                   Text="Nothing here. Scan cards in a Catalog session, review them, then open it in Session history and choose “Add to collection”." />
+        <ItemsControl ItemsSource="{Binding Rows}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource PanelEdgeBrush}" BorderThickness="1" CornerRadius="8"
+                      Padding="12,6" Margin="0,0,0,6">
+                <Grid ColumnDefinitions="Auto,48,*,Auto">
+                  <CheckBox IsChecked="{Binding IsSelected}" MinWidth="32" />
+                  <TextBlock Grid.Column="1" Text="{Binding Qty}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <TextBlock Text="{Binding Item.Name}" FontWeight="SemiBold" />
+                      <TextBlock Classes="gold" FontSize="12" Text="{Binding Extras}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Line}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Price}" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                    <TextBlock Classes="muted" FontSize="12" Text="{Binding Total}" HorizontalAlignment="Right" />
+                  </StackPanel>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Content="{Binding MoreText}" Command="{Binding ShowMoreCommand}" HorizontalAlignment="Center" Margin="0,8"
+                IsVisible="{Binding MoreText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

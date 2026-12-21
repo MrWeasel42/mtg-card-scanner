@@ -1,0 +1,303 @@
+using System.Globalization;
+using System.Text.Json;
+using CardScanner.Core.Catalog;
+using Microsoft.Data.Sqlite;
+
+namespace CardScanner.Core.Collection;
+
+/// <summary>One line of the collection: a printing in one finish, condition, store and location, with a quantity.</summary>
+public sealed record InventoryItem(long Id, string CardId, string Name, string SetCode, string SetName, string Number, string Rarity,
+    string Finish, string Condition, string Lang, int Qty, decimal? Price, string Store, string Location, IReadOnlyList<string> Tags,
+    string AddedAt, string SessionName, string Note, bool Altered, bool Misprint, string ImageUrl);
+
+/// <summary>Which lines: blank / null = any. The same filters as the machine app's collection page.</summary>
+public sealed record InventoryFilter
+{
+    public string Text { get; init; } = "";
+    public string? Set { get; init; }
+    public string? Rarity { get; init; }
+    public string? Finish { get; init; }
+    public string? Condition { get; init; }
+    public string? Store { get; init; }
+    public string? Location { get; init; }
+    public string? Lang { get; init; }
+    public string? Tag { get; init; }
+    public string? Type { get; init; }
+    /// <summary>W, U, B, R, G (several = all of them), C (colorless, not a land) or L (lands).</summary>
+    public string? Color { get; init; }
+    public decimal? MinPrice { get; init; }
+    public decimal? MaxPrice { get; init; }
+    public IReadOnlyCollection<long>? Ids { get; init; }
+
+    /// <summary>Nothing narrowed down: it would pick the whole collection.</summary>
+    public bool IsEverything => string.IsNullOrWhiteSpace(Text) && MinPrice is null && MaxPrice is null && Ids is null
+        && new[] { Set, Rarity, Finish, Condition, Store, Location, Lang, Tag, Type, Color }.All(string.IsNullOrEmpty);
+}
+
+/// <summary>What a bulk edit does. Null = leave as is.</summary>
+public sealed record InventoryChanges
+{
+    public string? Condition { get; init; }
+    public string? Finish { get; init; }
+    public string? Store { get; init; }
+    public string? Location { get; init; }
+    public int? Qty { get; init; }
+    public decimal? PriceSet { get; init; }
+    public decimal? PriceFactor { get; init; }
+    public string AddTags { get; init; } = "";
+    public string RemoveTags { get; init; } = "";
+    public bool IsNothing => this == new InventoryChanges();
+}
+
+public sealed record InventoryPage(List<InventoryItem> Items, int Lines, int Cards, decimal Value);
+public sealed record InventoryFacets(List<string> Stores, List<string> Locations, List<string> Sets, List<string> Tags,
+    List<string> Conditions, List<string> Finishes, List<string> Langs);
+public sealed record CommitResult(int Added, int NeedsReview);
+/// <summary>A collection line ready for the export formats.</summary>
+public sealed record InventoryExportRow(CardInfo Card, string Finish, string Condition, bool Altered, bool Misprint, int Qty);
+
+/// <summary>
+/// The collection: every card you've added from a session, kept between sessions (data folder\inventory.sqlite). The
+/// same table and behavior as the machine app's inventory.py: the same card (printing, finish, condition, language,
+/// store and location) is one line with a quantity.
+/// </summary>
+public sealed class Inventory : IDisposable
+{
+    private readonly SqliteConnection _con;
+
+    private static readonly Dictionary<string, string> Sorts = new()
+    {
+        ["name"] = "name COLLATE NOCASE", ["price"] = "price", ["added"] = "added_at", ["set"] = "set_code COLLATE NOCASE, number",
+        ["qty"] = "qty", ["value"] = "price * qty", ["rarity"] = "rarity",
+    };
+
+    public Inventory(string path)
+    {
+        _con = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        _con.Open();
+        Run("""
+            CREATE TABLE IF NOT EXISTS items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
+                rarity TEXT, colors TEXT, type_line TEXT, mana_value REAL, finish TEXT, condition TEXT, lang TEXT,
+                qty INTEGER, price REAL, store TEXT DEFAULT '', location TEXT DEFAULT '', tags TEXT DEFAULT '',
+                added_at TEXT, updated_at TEXT, session_id TEXT, session_name TEXT, note TEXT DEFAULT '',
+                altered INTEGER DEFAULT 0, misprint INTEGER DEFAULT 0, card_json TEXT);
+            CREATE INDEX IF NOT EXISTS idx_items_name ON items(name);
+            CREATE INDEX IF NOT EXISTS idx_items_card ON items(card_id);
+            """, []);
+    }
+
+    public void Dispose() => _con.Dispose();
+
+    // ---------------------------------------------------------------- helpers
+    private static string Now() => DateTime.Now.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+
+    /// <summary>"bulk, box1; Bulk" → ["bulk", "box1"].</summary>
+    public static List<string> SplitTags(string? text)
+    {
+        var list = new List<string>();
+        foreach (var t in (text ?? "").Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (!list.Contains(t, StringComparer.OrdinalIgnoreCase)) list.Add(t);
+        return list;
+    }
+
+    private SqliteCommand Command(string sql, IReadOnlyList<object?> args, SqliteTransaction? tx = null)
+    {
+        var c = _con.CreateCommand();
+        c.Transaction = tx;
+        c.CommandText = sql;
+        for (int i = 0; i < args.Count; i++)
+            c.Parameters.AddWithValue("$" + (i + 1), args[i] switch { null => DBNull.Value, decimal d => (double)d, var v => v });
+        return c;
+    }
+
+    private int Run(string sql, IReadOnlyList<object?> args, SqliteTransaction? tx = null)
+    {
+        using var c = Command(sql, args, tx);
+        return c.ExecuteNonQuery();
+    }
+
+    private static string Str(SqliteDataReader r, int i) => r.IsDBNull(i) ? "" : r.GetString(i);
+    private static decimal? Dec(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : Math.Round((decimal)r.GetDouble(i), 2);
+
+    // ---------------------------------------------------------------- adding
+    /// <summary>Adds the session's usable cards: not marked wrong or "printing not listed", not still waiting for
+    /// review. Cards added before are skipped, so it is safe to run twice. Marks the added cards as committed; the
+    /// caller saves the session.</summary>
+    public CommitResult Commit(IReadOnlyList<SessionCard> cards, string sessionId, string sessionName, string store = "",
+                               string location = "", string tags = "")
+    {
+        store = store.Trim();
+        location = location.Trim();
+        var tagList = SplitTags(tags);
+        int waiting = 0;
+        var added = new List<SessionCard>();
+        using (var tx = _con.BeginTransaction())
+        {
+            foreach (var c in cards)
+            {
+                if (c.Committed || c.Card is null || c.LeftOut) continue;
+                if (c.WaitsForReview) { waiting++; continue; }
+                AddOne(c, store, location, tagList, sessionId, sessionName, tx);
+                added.Add(c);
+            }
+            tx.Commit();
+        }
+        foreach (var c in added) c.Committed = true;             // only once they're really stored
+        return new CommitResult(added.Count, waiting);
+    }
+
+    private void AddOne(SessionCard c, string store, string location, List<string> tags, string sid, string sname, SqliteTransaction tx)
+    {
+        var card = c.Card!;
+        using (var find = Command("SELECT id, tags FROM items WHERE card_id = $1 AND finish = $2 AND condition = $3 AND lang = $4 " +
+                                  "AND store = $5 AND location = $6 AND altered = $7 AND misprint = $8",
+                   [card.Id, c.Finish, c.Condition, card.Lang, store, location, c.Altered ? 1 : 0, c.Misprint ? 1 : 0], tx))
+        using (var r = find.ExecuteReader())
+            if (r.Read())
+            {
+                long id = r.GetInt64(0);
+                var merged = SplitTags(string.Join(",", SplitTags(Str(r, 1)).Concat(tags)));
+                r.Close();
+                Run("UPDATE items SET qty = qty + 1, price = COALESCE($1, price), tags = $2, updated_at = $3 WHERE id = $4",
+                    [c.Price, string.Join(",", merged), Now(), id], tx);
+                return;
+            }
+        Run("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, " +
+            "lang, qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, card_json) " +
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13,$14,$15,$16,$17,$17,$18,$19,'',$20,$21,$22)",
+            [card.Id, card.Name, card.SetCode.ToLowerInvariant(), card.SetName, card.CollectorNumber, card.Rarity, card.Colors, card.TypeLine,
+             card.ManaValue, c.Finish, c.Condition, card.Lang, c.Price, store, location, string.Join(",", tags), Now(), sid, sname,
+             c.Altered ? 1 : 0, c.Misprint ? 1 : 0, CardJson.Write(card)], tx);
+    }
+
+    // ---------------------------------------------------------------- reading
+    private static (string Sql, List<object?> Args) Where(InventoryFilter f)
+    {
+        var sql = new List<string> { "1=1" };
+        var args = new List<object?>();
+        string P(object? v) { args.Add(v); return "$" + args.Count; }
+        if (f.Text.Trim() is { Length: > 0 } q)
+        {
+            var p = P($"%{q}%");
+            sql.Add($"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p})");
+        }
+        foreach (var (v, col) in new[] { (f.Set, "set_code"), (f.Rarity, "rarity"), (f.Finish, "finish"), (f.Condition, "condition"),
+                                         (f.Store, "store"), (f.Location, "location"), (f.Lang, "lang") })
+            if (!string.IsNullOrEmpty(v)) sql.Add($"{col} = {P(v)} COLLATE NOCASE");
+        if (!string.IsNullOrEmpty(f.Tag)) sql.Add($"(',' || LOWER(tags) || ',') LIKE {P($"%,{f.Tag.ToLowerInvariant()},%")}");
+        if (!string.IsNullOrWhiteSpace(f.Type)) sql.Add($"type_line LIKE {P($"%{f.Type.Trim()}%")}");
+        if (f.Color?.ToUpperInvariant() is { Length: > 0 } color)
+        {
+            if (color == "C") sql.Add("(colors = '' OR colors IS NULL) AND type_line NOT LIKE '%Land%'");
+            else if (color == "L") sql.Add("type_line LIKE '%Land%'");
+            else foreach (char ch in color.Where("WUBRG".Contains)) sql.Add($"colors LIKE {P($"%{ch}%")}");
+        }
+        if (f.MinPrice is { } lo) sql.Add($"price >= {P(lo)}");
+        if (f.MaxPrice is { } hi) sql.Add($"price <= {P(hi)}");
+        // ids are numbers, so they go in as they are (a big selection would run out of parameters)
+        if (f.Ids is not null) sql.Add($"id IN ({string.Join(",", f.Ids)})");
+        return (string.Join(" AND ", sql), args);
+    }
+
+    public InventoryPage Query(InventoryFilter f, string sort = "name", bool descending = false, int limit = 100, int offset = 0)
+    {
+        var (where, args) = Where(f);
+        int lines, cards;
+        decimal value;
+        using (var c = Command($"SELECT COUNT(*), COALESCE(SUM(qty), 0), COALESCE(SUM(price * qty), 0.0) FROM items WHERE {where}", args))
+        using (var r = c.ExecuteReader())
+        {
+            r.Read();
+            (lines, cards, value) = (r.GetInt32(0), r.GetInt32(1), Math.Round((decimal)r.GetDouble(2), 2));
+        }
+        var order = Sorts.GetValueOrDefault(sort, Sorts["name"]) + (descending ? " DESC" : " ASC");
+        var items = new List<InventoryItem>();
+        using (var c = Command("SELECT id, card_id, name, set_code, set_name, number, rarity, finish, condition, lang, qty, price, store, " +
+                               "location, tags, added_at, session_name, note, altered, misprint, card_json " +
+                               $"FROM items WHERE {where} ORDER BY {order}, id LIMIT {Math.Clamp(limit, 1, 1000)} OFFSET {Math.Max(0, offset)}", args))
+        using (var r = c.ExecuteReader())
+            while (r.Read())
+                items.Add(new InventoryItem(r.GetInt64(0), Str(r, 1), Str(r, 2), Str(r, 3), Str(r, 4), Str(r, 5), Str(r, 6), Str(r, 7),
+                    Str(r, 8), Str(r, 9), r.GetInt32(10), Dec(r, 11), Str(r, 12), Str(r, 13), SplitTags(Str(r, 14)), Str(r, 15), Str(r, 16),
+                    Str(r, 17), r.GetInt64(18) != 0, r.GetInt64(19) != 0, CardJson.Read(Str(r, 20))?.ImageUrl ?? ""));
+        return new InventoryPage(items, lines, cards, value);
+    }
+
+    /// <summary>The values to pick from in the filters.</summary>
+    public InventoryFacets Facets()
+    {
+        List<string> Column(string col)
+        {
+            using var c = Command($"SELECT DISTINCT {col} FROM items WHERE {col} != '' ORDER BY {col} COLLATE NOCASE", []);
+            using var r = c.ExecuteReader();
+            var list = new List<string>();
+            while (r.Read()) list.Add(r.GetString(0));
+            return list;
+        }
+        var tags = Column("tags").SelectMany(SplitTags).Distinct().OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
+        return new InventoryFacets(Column("store"), Column("location"), Column("set_code"), tags, Column("condition"), Column("finish"), Column("lang"));
+    }
+
+    // ---------------------------------------------------------------- changing
+    private List<long> IdsOf(InventoryFilter f, SqliteTransaction tx)
+    {
+        var (where, args) = Where(f);
+        using var c = Command($"SELECT id FROM items WHERE {where}", args, tx);
+        using var r = c.ExecuteReader();
+        var ids = new List<long>();
+        while (r.Read()) ids.Add(r.GetInt64(0));
+        return ids;
+    }
+
+    /// <summary>Changes every line the filter picks. Returns how many. A quantity of 0 removes the line.</summary>
+    public int Edit(InventoryFilter f, InventoryChanges ch)
+    {
+        if (ch.IsNothing) return 0;
+        using var tx = _con.BeginTransaction();
+        // picked once, up front: a change to what the filter looks at (say, the location) mustn't lose the lines halfway
+        var ids = IdsOf(f, tx);
+        var list = string.Join(",", ids);
+        void Set(string expr, object? v) => Run($"UPDATE items SET {expr} WHERE id IN ({list})", [v], tx);
+        if (ch.Condition is { } cond) Set("condition = $1", cond);
+        if (ch.Finish is { } fin) Set("finish = $1", fin);
+        if (ch.Store is { } store) Set("store = $1", store);
+        if (ch.Location is { } loc) Set("location = $1", loc);
+        if (ch.Qty is { } qty) Set("qty = $1", Math.Max(0, qty));
+        if (ch.PriceSet is { } price) Set("price = $1", price);
+        if (ch.PriceFactor is { } factor) Set("price = ROUND(price * $1, 2)", factor);
+        var add = SplitTags(ch.AddTags);
+        var remove = SplitTags(ch.RemoveTags);
+        if (add.Count + remove.Count > 0)
+            foreach (var id in ids)
+            {
+                string old;
+                using (var c = Command("SELECT tags FROM items WHERE id = $1", [id], tx)) old = c.ExecuteScalar() as string ?? "";
+                var tags = SplitTags(old).Where(t => !remove.Contains(t, StringComparer.OrdinalIgnoreCase)).Concat(add);
+                Run("UPDATE items SET tags = $1 WHERE id = $2", [string.Join(",", SplitTags(string.Join(",", tags))), id], tx);
+            }
+        Set("updated_at = $1", Now());
+        Run("DELETE FROM items WHERE qty <= 0", [], tx);
+        tx.Commit();
+        return ids.Count;
+    }
+
+    public int Delete(InventoryFilter f)
+    {
+        var (where, args) = Where(f);
+        return Run($"DELETE FROM items WHERE {where}", args);
+    }
+
+    // ---------------------------------------------------------------- export
+    public List<InventoryExportRow> ExportRows(InventoryFilter f)
+    {
+        var (where, args) = Where(f);
+        using var c = Command($"SELECT card_json, finish, condition, altered, misprint, qty FROM items WHERE {where} ORDER BY name COLLATE NOCASE, id", args);
+        using var r = c.ExecuteReader();
+        var rows = new List<InventoryExportRow>();
+        while (r.Read())
+            if (CardJson.Read(Str(r, 0)) is { } card)
+                rows.Add(new InventoryExportRow(card, Str(r, 1), Str(r, 2), r.GetInt64(3) != 0, r.GetInt64(4) != 0, r.GetInt32(5)));
+        return rows;
+    }
+}

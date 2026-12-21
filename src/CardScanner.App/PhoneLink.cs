@@ -43,6 +43,8 @@ public sealed class PhoneLink
     public event Action<string>? StatusChanged;
     public string Status { get; private set; } = "Phone link is off.";
 
+    public bool IsRunning => _cts is not null;
+
     private CancellationTokenSource? _cts;
     private TcpListener? _tcp;
     private UdpClient? _udp;

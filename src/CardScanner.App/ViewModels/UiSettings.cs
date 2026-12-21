@@ -38,6 +38,32 @@ public sealed class UiSettings
     /// <summary>Export formats ticked last time (Finish writes these too).</summary>
     public List<string> ExportFormats { get; set; } = ["ManaBox", "Moxfield"];
 
+    // ---- alerts: a beep on this PC, and messages to the phone (ntfy) or by email ----
+    public bool AlertSound { get; set; } = true;
+    /// <summary>Which events also send a message: valuable, watch, lot, done.</summary>
+    public List<string> NotifyKinds { get; set; } = [];
+    public string NotifyNtfy { get; set; } = "";
+    public string NotifyEmail { get; set; } = "";
+    public string SmtpHost { get; set; } = "";
+    public int SmtpPort { get; set; } = 587;
+    public bool SmtpStartTls { get; set; } = true;
+    public string SmtpUser { get; set; } = "";
+    /// <summary>Locked to this Windows user (see <see cref="Secret"/>), never the password itself.</summary>
+    public string SmtpPasswordLocked { get; set; } = "";
+
+    internal CardScanner.Core.Alerts.MessageSettings Messages() => new()
+    {
+        Kinds = [.. NotifyKinds], Ntfy = NotifyNtfy, Email = NotifyEmail, SmtpHost = SmtpHost, SmtpPort = SmtpPort,
+        SmtpStartTls = SmtpStartTls, SmtpUser = SmtpUser, SmtpPassword = Secret.Reveal(SmtpPasswordLocked),
+    };
+
+    /// <summary>Card lists kept by name, for Card list bins and the watch list.</summary>
+    public Dictionary<string, string> CardLists { get; set; } = [];
+
+    /// <summary>Filled in when a session is added to the collection.</summary>
+    public string DefaultStore { get; set; } = "";
+    public string DefaultLocation { get; set; } = "";
+
     /// <summary>"Dark", "Light" or "System".</summary>
     public string Theme { get; set; } = "Dark";
 

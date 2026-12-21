@@ -89,6 +89,96 @@
         </StackPanel>
       </Border>
 
+      <!-- Alerts -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="section" Text="Alerts" />
+          <TextBlock Classes="note" Text="For a valuable card, a watch-list card, a full lot or a finished session on this PC, and stoppages while the Card sorter page is open. The price and the watch list are in each session's Run options." />
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <CheckBox IsChecked="{Binding AlertSound, Mode=TwoWay}" Content="Beep on this PC" />
+            <Button Content="🔔 Try it" FontSize="12" Command="{Binding TestSoundCommand}" />
+          </StackPanel>
+          <TextBlock Text="Also send a message for" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding MessageKinds}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate><CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Content="{Binding Text}" Margin="0,0,18,0" /></DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Grid ColumnDefinitions="220,*" RowDefinitions="Auto,8,Auto,8,Auto,8,Auto,8,Auto">
+            <TextBlock Text="Phone message (ntfy topic)" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <TextBox Text="{Binding Ntfy}" Width="300" Watermark="e.g. card-sorter-7f3k" />
+              <Button Content="Send a test push" Command="{Binding TestMessageCommand}" CommandParameter="ntfy" />
+            </StackPanel>
+            <TextBlock Grid.Row="2" Text="Email: send to" VerticalAlignment="Center" />
+            <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <TextBox Text="{Binding Email}" Width="300" Watermark="your email" />
+              <Button Content="Send a test email" Command="{Binding TestMessageCommand}" CommandParameter="email" />
+            </StackPanel>
+            <TextBlock Grid.Row="4" Text="Mail server" VerticalAlignment="Center" />
+            <WrapPanel Grid.Row="4" Grid.Column="1">
+              <TextBox Text="{Binding SmtpHost}" Width="220" Watermark="smtp.gmail.com" Margin="0,0,8,0" />
+              <TextBox Text="{Binding SmtpPort}" Width="70" Watermark="587" Margin="0,0,8,0" />
+              <Button Content="Gmail" FontSize="12" Margin="0,0,6,0" Command="{Binding MailPresetCommand}" CommandParameter="smtp.gmail.com" />
+              <Button Content="Outlook / Hotmail" FontSize="12" Margin="0,0,6,0" Command="{Binding MailPresetCommand}" CommandParameter="smtp-mail.outlook.com" />
+              <Button Content="iCloud" FontSize="12" Margin="0,0,6,0" Command="{Binding MailPresetCommand}" CommandParameter="smtp.mail.me.com" />
+              <Button Content="Yahoo" FontSize="12" Command="{Binding MailPresetCommand}" CommandParameter="smtp.mail.yahoo.com" />
+            </WrapPanel>
+            <TextBlock Grid.Row="6" Text="User name" VerticalAlignment="Center" />
+            <TextBox Grid.Row="6" Grid.Column="1" Text="{Binding SmtpUser}" Width="300" HorizontalAlignment="Left" Watermark="usually your email" />
+            <TextBlock Grid.Row="8" Text="Password" VerticalAlignment="Center" />
+            <StackPanel Grid.Row="8" Grid.Column="1" Orientation="Horizontal" Spacing="8">
+              <TextBox Text="{Binding NewPassword}" PasswordChar="●" Width="300" Watermark="{Binding PasswordHint}" />
+              <Button Content="Save password" Command="{Binding SavePasswordCommand}" />
+            </StackPanel>
+          </Grid>
+          <TextBlock Text="{Binding MessageNote}" TextWrapping="Wrap" IsVisible="{Binding MessageNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Classes="note" Text="Phone: install the free ntfy app and subscribe to the same topic name. Anyone who knows the name can read the messages, so pick something hard to guess. Email: Gmail and most others need an “app password”, not your normal one. The machine has its own copy of these settings." />
+        </StackPanel>
+      </Border>
+
+      <!-- Collection defaults -->
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="section" Text="Collection defaults" />
+          <TextBlock Classes="note" Text="Filled in when you add a session to the collection." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Store" VerticalAlignment="Center" />
+            <TextBox Text="{Binding DefaultStore}" Width="220" />
+            <TextBlock Text="Location" VerticalAlignment="Center" Margin="10,0,0,0" />
+            <TextBox Text="{Binding DefaultLocation}" Width="220" Watermark="box / shelf / binder" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Saved card lists -->
+      <Border Classes="card">
+        <StackPanel Spacing="8">
+          <TextBlock Classes="section" Text="Saved card lists" />
+          <TextBlock Classes="note" Text="Use them in a bin (Card list or Deck list) or as the watch list in Run options." />
+          <ItemsControl ItemsSource="{Binding CardLists}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" MinWidth="180" />
+                  <TextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" VerticalAlignment="Center" MinWidth="70" />
+                  <Button Content="✎ Edit" FontSize="12" Command="{Binding $parent[ItemsControl].DataContext.EditListCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Delete" FontSize="12" Command="{Binding $parent[ItemsControl].DataContext.DeleteListCommand}" CommandParameter="{Binding}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBox Text="{Binding ListName}" Width="300" HorizontalAlignment="Left" Watermark="List name" />
+          <TextBox Text="{Binding ListText}" AcceptsReturn="True" Height="110" Width="460" HorizontalAlignment="Left"
+                   Watermark="One card per line:&#10;Black Lotus&#10;Mana Crypt" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Content="Save list" Command="{Binding SaveListCommand}" />
+            <TextBlock Text="{Binding ListNote}" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
       <!-- Default bin setup -->
       <Border Classes="card">
         <StackPanel Spacing="12">

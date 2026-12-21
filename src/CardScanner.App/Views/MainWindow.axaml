@@ -24,8 +24,18 @@
     <DataTemplate DataType="{x:Type vm:MachineViewModel}">
       <views:MachineView />
     </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:HistoryViewModel}">
+      <views:HistoryView />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:CollectionViewModel}">
+      <views:CollectionView />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:SystemsCheckViewModel}">
+      <views:SystemsCheckView />
+    </DataTemplate>
   </Window.DataTemplates>
 
+  <Panel>
   <DockPanel>
     <!-- Header -->
     <Border DockPanel.Dock="Top" Padding="18,10" Background="{DynamicResource HeaderBackground}"
@@ -63,4 +73,17 @@
 
     <ContentControl Content="{Binding CurrentPage}" />
   </DockPanel>
+
+  <!-- alerts: a few seconds over whatever page is open -->
+  <ItemsControl ItemsSource="{Binding Notices}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,24" IsHitTestVisible="False">
+    <ItemsControl.ItemTemplate>
+      <DataTemplate>
+        <Border Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource TealBrush}" BorderThickness="2" CornerRadius="12"
+                Padding="18,12" Margin="0,8,0,0" BoxShadow="0 6 18 0 #80000000" HorizontalAlignment="Center">
+          <TextBlock Text="{Binding Line}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="700" />
+        </Border>
+      </DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+  </Panel>
 </Window>
