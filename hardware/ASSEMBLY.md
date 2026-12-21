@@ -122,7 +122,7 @@ Each module: back side, tie bar, front side, door, servo, link, sensors, looms, 
    module's open end through the first frame knuckle, both barrels and the other knuckles until it's flush.
    The door should swing freely. (Nothing holds it shut until the servo is on: the old front ledge was in the
    way of the door opening, so it's gone; the servo holds the door closed.)
-4. **Servo.** Centre it (Tools → Test doors, or a servo tester at 1500 µs). With the door hinged and closed, slide
+4. **Servo.** First snap the thin print-only rib out of the middle of the servo bracket's pocket (pliers). Centre it (Tools → Test doors, or a servo tester at 1500 µs). With the door hinged and closed, slide
    the servo into its bracket from the hopper side (top / horn side toward the hopper), lead first, and screw its tabs
    to the bracket (2 x M2 x 8; the screws in the servo's bag are the same size).
 5. Horn: single-arm horn on the spline pointing down and toward the FRONT (the same angle as the door's lever when
