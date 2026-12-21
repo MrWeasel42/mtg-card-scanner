@@ -226,6 +226,7 @@ public partial class IdentifyViewModel : ObservableObject
     private int MarkCorrect(IEnumerable<ResultItemViewModel> items)
     {
         var list = items.ToList();
+        RememberAnswers(list);
         _bulk = true;
         try { foreach (var r in list) r.Choose(r.Top); }
         finally { _bulk = false; }
@@ -456,7 +457,11 @@ public partial class IdentifyViewModel : ObservableObject
 
     internal void OpenCompare(ResultItemViewModel item, CandidateViewModel candidate, bool bottomOnly = false) =>
         Compare = new CompareViewModel(item, candidate, () => Compare = null, AdvanceCompare, bottomOnly, QueueText(item), FlipInCompare,
-            HasHistory ? GoBack : null, Layout, l => Layout = l);
+            HasHistory ? GoBack : null, Layout, l => Layout = l, id => _recognizer?.Catalog.TextOf(id)) { ShowText = Compare?.ShowText ?? _showText };
+
+    /// <summary>The rules text stays open from card to card.</summary>
+    private bool _showText;
+    partial void OnCompareChanging(CompareViewModel? oldValue, CompareViewModel? newValue) { if (oldValue is not null) _showText = oldValue.ShowText; }
 
     private static bool Waiting(ResultItemViewModel r) => r.IsShown && r.Verdict == Verdict.None && r.Top is not null;
 
@@ -500,6 +505,49 @@ public partial class IdentifyViewModel : ObservableObject
             OpenCompare(prev, prev.Chosen ?? prev.Top, from.BottomOnly);
             return;
         }
+    }
+
+    // ---- Undo: takes back the last answer (or the last "mark all correct"), step by step ----
+    private readonly Stack<List<(ResultItemViewModel Item, ResultItemViewModel.Answer Before)>> _answers = new();
+    public bool CanUndo => _answers.Count > 0;
+    public string UndoText => !CanUndo ? "↶ Undo" : _answers.Peek() is [var one] ? $"↶ Undo ({one.Item.ShownCard?.Name ?? one.Item.ScanLabel})" : $"↶ Undo ({_answers.Peek().Count} cards)";
+
+    /// <summary>Called just before a card gets its answer.</summary>
+    internal void RememberAnswer(ResultItemViewModel item) { if (!_bulk) RememberAnswers([item]); }
+
+    private void RememberAnswers(IReadOnlyList<ResultItemViewModel> items)
+    {
+        if (items.Count == 0) return;
+        _answers.Push([.. items.Select(i => (i, i.CurrentAnswer))]);
+        UndoChanged();
+    }
+
+    private void UndoChanged()
+    {
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(UndoText));
+    }
+
+    [RelayCommand]
+    private void Undo()
+    {
+        while (_answers.TryPop(out var step))
+        {
+            step.RemoveAll(s => !Results.Contains(s.Item));            // cleared, or identified again since
+            if (step.Count == 0) continue;
+            foreach (var (item, before) in step) item.Restore(before);
+            SessionCardsChanged();
+            UpdateScore();
+            ApplyFilter();
+            // in the big view, go back to the card whose answer was taken back
+            if (Compare is { } open && step[0].Item is { Top: { } top } back)
+            {
+                if (_history.Count > 0 && _history[^1] == back) _history.RemoveAt(_history.Count - 1);
+                OpenCompare(back, back.Chosen ?? top, open.BottomOnly);
+            }
+            break;
+        }
+        UndoChanged();
     }
 
     /// <summary>Called when the user marks a result. rank = 1-based position of the exact printing,
@@ -572,6 +620,8 @@ public partial class IdentifyViewModel : ObservableObject
         Results.Clear();
         _scanCount = 0;
         _history.Clear();
+        _answers.Clear();
+        UndoChanged();
         ScoreText = "Drop some card photos in to get started.";
     }
 

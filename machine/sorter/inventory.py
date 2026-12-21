@@ -259,83 +259,6 @@ class Inventory:
         return {"lines": t["lines"], "cards": t["cards"], "value": round(t["value"], 2)}
 
 
-# ---------------------------------------------------------------------------------------------- deck / trade helpers
-def _owned_by_name(inv: "Inventory") -> dict:
-    """lower name (and each face) -> [item rows] for everything in the collection."""
-    out: dict = {}
-    with inv.lock:
-        rows = inv.con.execute(f"SELECT {COLUMNS} FROM items").fetchall()
-    for r in rows:
-        d = dict(r)
-        for key in {d["name"].lower(), *[f.strip().lower() for f in d["name"].split("//")]}:
-            out.setdefault(key, []).append(d)
-    return out
-
-
-def deck_check(inv: "Inventory", text: str, lookup=None) -> dict:
-    """A pasted deck list against the collection: what you own (and where it is), what's missing, and the tokens the
-    deck makes vs the tokens you own. lookup(name) -> card JSON (with "tokens") for cards you don't own."""
-    import rules
-    owned = _owned_by_name(inv)
-    lines, tokens, value_missing = [], {}, 0.0
-    for e in rules.parse_deck(text):
-        have = owned.get(e["name"].lower(), [])
-        n = sum(h["qty"] for h in have)
-        where = sorted({(h["location"] or "no location") + (f" ({h['set_code'].upper()})" if h["set_code"] else "") for h in have})
-        card = None
-        for h in have:
-            try:
-                card = json.loads(h["card_json"]); break
-            except (TypeError, ValueError):
-                pass
-        if card is None and lookup:
-            card = lookup(e["name"])
-        price = ((card or {}).get("prices") or {}).get("nonfoil") or 0
-        short = max(0, e["qty"] - n)
-        value_missing += short * price
-        for t in (card or {}).get("tokens") or []:
-            tokens.setdefault(t["name"], set()).add(e["name"])
-        lines.append({"name": e["name"], "need": e["qty"], "have": n, "missing": short, "where": where, "price": price,
-                      "manaValue": (card or {}).get("manaValue"), "typeLine": (card or {}).get("typeLine", "")})
-    tok_owned = {}
-    with inv.lock:
-        for r in inv.con.execute("SELECT name, qty FROM items WHERE type_line LIKE '%Token%'"):
-            for f in r[0].split(" // "):
-                tok_owned[f.strip().lower()] = tok_owned.get(f.strip().lower(), 0) + r[1]
-    tok = [{"name": k, "madeBy": sorted(v), "have": tok_owned.get(k.lower(), 0)} for k, v in sorted(tokens.items())]
-    return {"lines": lines, "cards": sum(l["need"] for l in lines), "owned": sum(min(l["have"], l["need"]) for l in lines),
-            "missing": sum(l["missing"] for l in lines), "missingValue": round(value_missing, 2), "tokens": tok,
-            "putBack": sorted(({"name": l["name"], "where": l["where"]} for l in lines if l["have"]), key=lambda x: (x["where"], x["name"]))}
-
-
-def trade_extras(inv: "Inventory", keep: int = 4, min_price: float = 1.0, deck_texts=()) -> dict:
-    """Trade-binder planner: copies beyond `keep` of a card (basic lands left out), worth at least min_price, minus the
-    copies your decks use."""
-    import rules
-    in_decks: dict = {}
-    for t in deck_texts:
-        for e in rules.parse_deck(t):
-            in_decks[e["name"].lower()] = in_decks.get(e["name"].lower(), 0) + e["qty"]
-    with inv.lock:
-        rows = inv.con.execute("SELECT name, SUM(qty), MAX(price), GROUP_CONCAT(DISTINCT location), type_line FROM items "
-                               "GROUP BY name COLLATE NOCASE").fetchall()
-    out = []
-    for name, qty, price, locs, tl in rows:
-        if "Basic" in (tl or "") or "Token" in (tl or ""):
-            continue
-        spare = qty - max(keep, in_decks.get(name.lower(), 0))
-        if spare > 0 and (price or 0) >= min_price:
-            out.append({"name": name, "have": qty, "inDecks": in_decks.get(name.lower(), 0), "spare": spare, "price": price,
-                        "value": round(spare * (price or 0), 2), "where": [x for x in (locs or "").split(",") if x]})
-    out.sort(key=lambda x: -x["value"])
-    unused = []
-    if deck_texts:
-        unused = [{"name": n, "qty": q, "price": p} for n, q, p, _, tl in rows
-                  if (p or 0) >= min_price and n.lower() not in in_decks and "Basic" not in (tl or "")]
-        unused.sort(key=lambda x: -(x["price"] or 0))
-    return {"spares": out, "spareValue": round(sum(x["value"] for x in out), 2), "notInDecks": unused[:200]}
-
-
 # ---------------------------------------------------------------------------------------------- value history (B11)
 def daily_value(inv: "Inventory", price_of=None) -> dict:
     """Once a day: refresh line prices from the catalog (price_of(card_id, finish) -> float | None), remember the
@@ -360,19 +283,6 @@ def daily_value(inv: "Inventory", price_of=None) -> dict:
         con.execute("INSERT OR REPLACE INTO value_history VALUES (?, ?, ?)", (day, cards, round(value, 2)))
         con.commit()
     return {"day": day, "cards": cards, "value": round(value, 2), "moved": moved}
-
-
-def value_report(inv: "Inventory", days: int = 365) -> dict:
-    with inv.lock:
-        con = inv.con
-        con.execute("CREATE TABLE IF NOT EXISTS value_history (day TEXT PRIMARY KEY, cards INTEGER, value REAL)")
-        con.execute("CREATE TABLE IF NOT EXISTS price_moves (day TEXT, card_id TEXT, name TEXT, finish TEXT, old REAL, new REAL, qty INTEGER)")
-        hist = [{"day": d, "cards": c, "value": v} for d, c, v in con.execute(
-            "SELECT day, cards, value FROM value_history ORDER BY day DESC LIMIT ?", (days,))][::-1]
-        since = (dt.date.today() - dt.timedelta(days=7)).isoformat()
-        moves = [{"day": d, "name": n, "finish": f, "old": o, "new": w, "qty": q, "change": round((w - o) * q, 2)} for d, n, f, o, w, q in con.execute(
-            "SELECT day, name, finish, old, new, qty FROM price_moves WHERE day >= ? ORDER BY ABS((new - old) * qty) DESC LIMIT 40", (since,))]
-    return {"history": hist, "moves": moves}
 
 
 # ---------------------------------------------------------------------------------------------- pack / lot builder (B14)

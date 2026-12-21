@@ -7,7 +7,10 @@
     <Grid ColumnDefinitions="Auto,*,Auto">
       <Button Content="← Back" Command="{Binding BackCommand}" />
       <TextBlock Grid.Column="1" Classes="h1" Text="Collection" VerticalAlignment="Center" Margin="14,0" />
-      <Button Grid.Column="2" Content="🕘 Session history" Command="{Binding OpenHistoryCommand}" ToolTip.Tip="Add a session's cards from here" />
+      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+        <Button Content="🎁 Packs &amp; lots" Command="{Binding OpenPacksCommand}" ToolTip.Tip="Build random packs or bulk lots from the collection" />
+        <Button Content="🕘 Session history" Command="{Binding OpenHistoryCommand}" ToolTip.Tip="Add a session's cards from here" />
+      </StackPanel>
     </Grid>
 
     <!-- search, sort, filters -->
@@ -60,7 +63,7 @@
             </StackPanel>
             <StackPanel Spacing="3" Margin="0,0,12,8">
               <TextBlock Classes="muted" FontSize="12" Text="Type contains" />
-              <TextBox Text="{Binding Type}" Width="170" Watermark="Creature, Dwarf…" />
+              <views:SuggestBox Text="{Binding Type}" Source="Types" Mode="Single" Width="170" Watermark="Creature, Dwarf…" />
             </StackPanel>
             <StackPanel Spacing="3" Margin="0,0,12,8">
               <TextBlock Classes="muted" FontSize="12" Text="Price from $" />

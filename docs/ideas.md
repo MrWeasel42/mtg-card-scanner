@@ -18,6 +18,10 @@ through the Format rule; a cube list through the Card list rule), B14, B15 in th
 | 6 | B2 | Windows: rules text and rulings on the review screen | **Yes** (Dec 21) |
 | 7 | B12 | Windows: the edge-wear condition hint on the review screen | **Yes** (Dec 21) |
 
+**All the yeses are built (Dec 21).** Also changed the same day: a set lock with The List (PLST) in it counts List reprints of
+other sets; the sorter's "Decks, tokens & trades" page is gone except for Packs & lots, which is now in all three apps.
+That retires B8, the token inventory of B10, B11's chart and B9 on the sorter; the phone/web app keeps its own.
+
 **Scope rule (Eric, Dec 21):** the sorter gets only what helps scanning and sorting (bin setups, CSVs, sorting settings).
 Deck lists, bracket checks, life counter and the like belong in the phone/web app, not on the machine.
 

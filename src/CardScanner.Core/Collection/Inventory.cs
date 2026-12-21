@@ -288,6 +288,17 @@ public sealed class Inventory : IDisposable
         return Run($"DELETE FROM items WHERE {where}", args);
     }
 
+    /// <summary>The cards to build packs from (<see cref="PackBuilder"/>).</summary>
+    public List<(PackCard Card, int Qty)> PackLines(InventoryFilter f)
+    {
+        var (where, args) = Where(f);
+        using var c = Command($"SELECT name, set_code, number, rarity, price, location, qty FROM items WHERE {where}", args);
+        using var r = c.ExecuteReader();
+        var list = new List<(PackCard, int)>();
+        while (r.Read()) list.Add((new PackCard(Str(r, 0), Str(r, 1), Str(r, 2), Str(r, 3), Dec(r, 4) ?? 0, Str(r, 5)), r.GetInt32(6)));
+        return list;
+    }
+
     // ---------------------------------------------------------------- export
     public List<InventoryExportRow> ExportRows(InventoryFilter f)
     {

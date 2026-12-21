@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using CardScanner.Core.Catalog;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -22,7 +23,7 @@ public partial class CompareViewModel : ObservableObject
     public ResultItemViewModel Item { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(Extra), nameof(Rarity), nameof(HasRarity), nameof(RarityBackground), nameof(RarityForeground), nameof(RarityBorder), nameof(Counter), nameof(RightShown), nameof(IsChosen))]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(Extra), nameof(Rarity), nameof(HasRarity), nameof(RarityBackground), nameof(RarityForeground), nameof(RarityBorder), nameof(Counter), nameof(RightShown), nameof(IsChosen), nameof(Text))]
     private CandidateViewModel _candidate;
 
     [ObservableProperty]
@@ -34,9 +35,11 @@ public partial class CompareViewModel : ObservableObject
     public CompareViewModel(ResultItemViewModel item, CandidateViewModel candidate, Action close,
         Action<CompareViewModel> advance, bool bottomOnly = false, string queueText = "",
         Func<CompareViewModel, Task>? flip = null, Action<CompareViewModel>? back = null,
-        CompareLayout layout = CompareLayout.Left, Action<CompareLayout>? saveLayout = null)
+        CompareLayout layout = CompareLayout.Left, Action<CompareLayout>? saveLayout = null,
+        Func<string, CardText?>? textOf = null)
     {
         _flip = flip;
+        _textOf = textOf;
         _back = back;
         _layout = layout;
         _saveLayout = saveLayout;
@@ -78,6 +81,22 @@ public partial class CompareViewModel : ObservableObject
 
     [RelayCommand]
     private void LastCard() => _back?.Invoke(this);
+
+    // ---- Rules text and rulings of the printing shown (R), and the list of keys (?) ----
+    private readonly Func<string, CardText?>? _textOf;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Text))] private bool _showText;
+    [ObservableProperty] private bool _showKeys;
+    public CardTextView? Text => ShowText ? new CardTextView(_textOf?.Invoke(Candidate.Card.Id), Candidate.Name) : null;
+    [RelayCommand] private void ToggleText() { ShowKeys = false; ShowText = !ShowText; }
+    [RelayCommand] private void ToggleKeys() => ShowKeys = !ShowKeys;
+
+    public sealed record Shortcut(string Key, string Does);
+    public static IReadOnlyList<Shortcut> Shortcuts { get; } =
+    [
+        new("Enter", "✓ This is the one"), new("← →", "Previous / next option"), new("Backspace", "Last card"), new("S", "Skip card"),
+        new("U", "Undo the last answer"), new("F", "Card was upside down: identify it again turned"), new("Z", "Zoom on the bottom of both cards"),
+        new("M", "Magnifier on / off"), new("R", "Rules text and rulings"), new("?", "This list"), new("Esc", "Close"),
+    ];
 
     public string Title => Candidate.Name;
     public string Subtitle => Candidate.SetLabel;
@@ -162,4 +181,14 @@ public partial class CompareViewModel : ObservableObject
 
     [RelayCommand]
     private void Close() => _close();
+}
+
+/// <summary>A card's text as the review screen shows it.</summary>
+public sealed class CardTextView(CardText? text, string name)
+{
+    public string Name => text?.Name ?? name;
+    public string Line => text is null ? "" : string.Join("   ", new[] { text.TypeLine, text.ManaCost, text.Stats }.Where(x => x.Length > 0));
+    public string Rules => text is null ? "The card database on this PC has no rules text for this card." : text.OracleText.Length > 0 ? text.OracleText : "No rules text.";
+    public string RulingsTitle => text is null ? "" : text.Rulings.Count == 0 ? "No rulings." : $"Rulings ({text.Rulings.Count})";
+    public IReadOnlyList<Ruling> Rulings => text?.Rulings ?? [];
 }

@@ -8,7 +8,7 @@ fingers on the 7″ touchscreen.
 | Feature | Windows app | Machine screen / its web page |
 |---|---|---|
 | Start a session: name, Catalog or Sort, bins | Start a session | Start sorting |
-| Set lock (only these sets) | ✓ | ✓ |
+| Set lock (only these sets; with The List locked, List reprints of other sets count) | ✓ | ✓ (one per mode: Catalog, Sort only, Tokens) |
 | Continue an unfinished session | Continue session | Start sorting → Or continue a session; Sessions → ⏯ Keep scanning |
 | Bin editor: 7 rule kinds, presets | ✓ | ✓ |
 | Saved bin setups (★ Save these bins as…) | ✓ (also offered on the machine as "★ name (PC)") | ✓ |
@@ -21,6 +21,10 @@ fingers on the 7″ touchscreen.
 | Big side-by-side compare, bottoms only (Z) | ✓ | ✓ (tap the photo) |
 | Last card (Backspace), Skip (S), Enter = correct | ✓ | ✓ (keyboard on the web page) |
 | Mark all pinned correct | ✓ | ✓ |
+| Undo the last answer (U), shortcut list (?) | ✓ | ✓ |
+| Rules text and rulings (R on the PC) | ✓ | ✓ |
+| Condition hint (worn edges, a hint and not a grade) | ✓ | ✓ |
+| Card names and card types suggested while typing | ✓ | ✓ |
 | Export: ManaBox, Moxfield, Deckbox, TCGplayer, ROCA, General | ✓ | ✓ (exports.py, same columns) |
 | Export formats picked in Settings | ✓ | ✓ |
 | Rename / delete a session | Home → Recent sessions, Session history (🗑 goes to the Recycle Bin) | Sessions → a session |
@@ -28,6 +32,7 @@ fingers on the 7″ touchscreen.
 | Alerts: beeps, phone push (ntfy), email | Settings → Alerts | Settings → Alerts |
 | Saved card lists | Settings → Saved card lists | Settings → Saved card lists |
 | Collection (search, filter, bulk edit, export) | Collection (this PC's own) | Collection |
+| Packs & lots (random packs as a pick list CSV) | Collection → 🎁 Packs & lots | 🎁 Packs & lots |
 | History: filters, run again, mark pinned up to a price, add to collection | Session history | Sessions |
 | Systems check | Systems check (this PC, plus the machine's own check) | Systems check |
 | Assume non-foil when the photo can't tell | ✓ | ✓ |
@@ -42,9 +47,12 @@ Only on one side:
   own copy up to date), the compare-view layout.
 * **Machine only, not in the Windows app yet:** cloud sync of the collection (so the PC's collection is separate from the
   machine / phone / web one), a binder or box per bin, token mode, scan for a friend, other price sources, the full A–Z
-  sort planner, box labels, the Decks & trades page, and the selling exports (TCGplayer seller, Card Kingdom, sale list).
+  sort planner, box labels, and the selling exports (TCGplayer seller, Card Kingdom, sale list).
 * **Machine only, because of the hardware:** the live camera view and lens calibration (they need the checkerboard under the camera), screen
   sleep and brightness, the on-screen keyboard.
+
+The sorter only gets what helps scanning and sorting: deck lists, trade tools and the like live in the phone/web app (`app/`),
+which has Packs & lots too (`buildPacks` in `views_extra.js`). Its three versions work the same way: change them together.
 
 When you add a feature to one side, add it to the other (or to the list just above, with the reason).
 

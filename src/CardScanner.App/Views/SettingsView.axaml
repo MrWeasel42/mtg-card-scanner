@@ -170,6 +170,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <TextBox Text="{Binding ListName}" Width="300" HorizontalAlignment="Left" Watermark="List name" />
+          <views:SuggestBox Text="{Binding ListText}" Source="Names" Mode="AddLine" Width="460" HorizontalAlignment="Left" Watermark="＋ Add a card: type its name" />
           <TextBox Text="{Binding ListText}" AcceptsReturn="True" Height="110" Width="460" HorizontalAlignment="Left"
                    Watermark="One card per line:&#10;Black Lotus&#10;Mana Crypt" />
           <StackPanel Orientation="Horizontal" Spacing="10">
@@ -185,8 +186,8 @@
           <TextBlock Classes="section" Text="Default session setup" />
           <TextBlock Classes="note" Text="What the Start session panel opens with, and what the phone or the machine uses when it starts a session by itself. You can still change it each time you start a session." />
           <StackPanel Orientation="Horizontal" Spacing="18">
-            <RadioButton GroupName="defmode" IsChecked="{Binding Scan.SetupCatalog}" Content="Catalog: identify, sort and write a CSV" />
-            <RadioButton GroupName="defmode" IsChecked="{Binding !Scan.SetupCatalog}" Content="Sort: bins only, no CSV" />
+            <RadioButton IsChecked="{Binding Scan.SetupCatalog}" Content="Catalog: identify, sort and write a CSV" />
+            <RadioButton IsChecked="{Binding !Scan.SetupCatalog}" Content="Sort: bins only, no CSV" />
           </StackPanel>
           <views:BinEditorView DataContext="{Binding Scan.BinEditor}" />
           <StackPanel Orientation="Horizontal" Spacing="12">

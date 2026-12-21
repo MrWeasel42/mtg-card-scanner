@@ -59,6 +59,7 @@ DEFAULT_SETTINGS = {
     "savedSetups": [],               # [{"name": "...", "setup": {...}}]
     "lastName": "",
     "lastSetLock": [],               # sets the last session was locked to (blank = every set)
+    "setLocks": {},                  # each mode's own set lock: {"Catalog": ["mh3"], "Tokens": []}
     "exportFormats": ["ManaBox", "Moxfield"],   # written at Finish (same six formats as the Windows app)
     "assumeNonFoil": False,          # photo can't tell foil from non-foil: call it non-foil instead of flagging
     "theme": "dark",                 # dark | light | system (same choice as the Windows app)
@@ -74,7 +75,7 @@ DEFAULT_SETTINGS = {
     "sellFloor": 0.25, "sellFactor": 1.0,    # selling exports: asking price = market × factor, never under the floor
 }
 PUBLIC_KEYS = ("identifyOn", "priceShow", "sleepMinutes", "brightness", "lastMode", "lastName", "exportFormats",
-               "assumeNonFoil", "theme", "lastSetLock", "priceSource", "priceAverage", "alertSound", "notifyKinds",
+               "assumeNonFoil", "theme", "setLocks", "priceSource", "priceAverage", "alertSound", "notifyKinds",
                "notifyEmail", "smtpHost", "smtpPort", "smtpUser", "smtpStartTls", "notifyNtfy", "cardLists",
                "defaultStore", "defaultLocation", "tokenPass2Order", "sellFloor", "sellFactor")
 
@@ -521,7 +522,8 @@ class Machine:
                 setup = rules.normalize(setup, self.bins_in_use)
                 name = (name or "").strip() or f"Scan {dt.datetime.now():%b %-d, %-I:%M %p}"
                 sets = rules.parse_sets(sets)
-                self.settings.update({"lastMode": mode, "lastSetup": setup, "lastName": name, "lastSetLock": sets})
+                self.settings.update({"lastMode": mode, "lastSetup": setup, "lastName": name, "lastSetLock": sets,
+                                      "setLocks": {**self.set_locks(), mode: sets}})
                 self.save_settings()
                 self.session = self.store.new(name, mode, setup, sets, self.settings.get("assumeNonFoil", False))
                 if mode == "Tokens":
@@ -756,13 +758,18 @@ class Machine:
         self.say(f"Bin {int(bin_no)} emptied: counting from 0.")
         return {"ok": True, "session": s.summary()}
 
+    def set_locks(self) -> dict:
+        """Each mode's own set lock. Settings from before modes had their own: the last lock was the last mode's."""
+        return dict(self.settings.get("setLocks") or {self.settings["lastMode"]: list(self.settings.get("lastSetLock") or [])})
+
     def rerun_settings(self, sid: str) -> dict:
         """Run again with an old session's settings (name, mode, bins, set lock): fills in the start screen."""
         old = self.store.get(sid)
         if not old:
             return {"ok": False, "error": "No such session."}
+        sets = list(old.d.get("setLock") or [])
         self.settings.update({"lastMode": old.d["mode"], "lastSetup": copy.deepcopy(old.setup), "lastName": old.name,
-                              "lastSetLock": list(old.d.get("setLock") or [])})
+                              "lastSetLock": sets, "setLocks": {**self.set_locks(), old.d["mode"]: sets}})
         self.save_settings()
         return {"ok": True}
 
@@ -998,19 +1005,6 @@ class Handler(BaseHTTPRequestHandler):
                               "oracleText": j.get("oracleText", ""), "power": j.get("power"), "toughness": j.get("toughness"),
                               "loyalty": j.get("loyalty"), "gameChanger": j.get("gameChanger", False), "legal": j.get("legal"),
                               "banned": j.get("banned", []), "rulings": rec.catalog.rulings(j["oracleId"]) if j.get("oracleId") else []})
-        if method == "POST" and a == ["deck-check"]:
-            rec = getattr(m.local, "rec", None)
-            def lookup(name):
-                try:
-                    ps = rec.catalog.printings_of(name) if rec else []
-                    return ps[-1].json() if ps else None
-                except Exception:                                              # noqa: BLE001
-                    return None
-            return self.json({"ok": True, **inventory.deck_check(m.collection, self.body().get("text", ""), lookup)})
-        if method == "POST" and a == ["trade-plan"]:
-            b = self.body()
-            texts = [m.settings.get("cardLists", {}).get(n, "") for n in b.get("lists") or []]
-            return self.json({"ok": True, **inventory.trade_extras(m.collection, int(b.get("keep") or 4), float(b.get("minPrice") or 0), texts)})
         if method == "POST" and a == ["packs"]:
             b = self.body()
             return self.json({"ok": True, **inventory.build_packs(m.collection, b.get("filter") or {}, max(1, min(200, int(b.get("packs") or 1))),
@@ -1031,15 +1025,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"ok": True})
         if method == "POST" and a == ["cloud", "push"]:
             return self.json(m.cloud.push(m.collection))
-        if method == "GET" and a == ["value-history"]:
-            return self.json({"ok": True, **inventory.value_report(m.collection)})
-        if method == "POST" and a == ["value-history", "now"]:
-            return self.json({"ok": True, **m.value_snapshot()})
-        if method == "GET" and a == ["token-inventory"]:
-            with m.collection.lock:
-                rows = m.collection.con.execute("SELECT name, set_code, number, SUM(qty), location FROM items WHERE type_line LIKE '%Token%' "
-                                                "GROUP BY card_id ORDER BY name COLLATE NOCASE").fetchall()
-            return self.json({"ok": True, "tokens": [{"name": r[0], "set": (r[1] or "").upper(), "number": r[2], "qty": r[3], "location": r[4]} for r in rows]})
         if method == "POST" and a == ["plan-sort"]:
             import planner
             b = self.body()
@@ -1085,7 +1070,7 @@ class Handler(BaseHTTPRequestHandler):
                     "finishes": rules.FINISH_NAMES, "languages": rules.LANGUAGES, "treatments": rules.TREATMENTS, "formats": rules.FORMAT_NAMES, "setTypes": rules.SET_TYPE_NAMES,
                     "conditions": rules.CONDITIONS, "lists": m.settings.get("cardLists", {}),
                     "rarities": rules.RARITY_CODES, "types": rules.TYPE_NAMES,
-                    "lastSetLock": m.settings.get("lastSetLock", []),
+                    "setLocks": m.set_locks(),
                     "unfinished": [x.summary() for x in m.store.all() if x.d["state"] == "stopped"][:6],
                     "defaultName": f"Scan {dt.datetime.now():%b %-d, %-I:%M %p}"}
             return self.json(opts)

@@ -30,6 +30,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public MachineViewModel? MachinePage { get; private set; }
     public HistoryViewModel? HistoryPage { get; private set; }
     public CollectionViewModel? CollectionPage { get; private set; }
+    public PacksViewModel? PacksPage { get; private set; }
     public SystemsCheckViewModel? ChecksPage { get; private set; }
     /// <summary>Alerts shown over whatever page is open.</summary>
     public System.Collections.ObjectModel.ObservableCollection<Notice> Notices => global::CardScanner.App.Notices.Shown;
@@ -81,6 +82,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case MachineViewModel m: m.Show(); break;
             case HistoryViewModel h: h.Refresh(); break;
             case CollectionViewModel c: c.Refresh(); break;
+            case PacksViewModel p: p.Refresh(); break;
             case SystemsCheckViewModel k: if (!k.CheckCommand.IsRunning) k.CheckCommand.Execute(null); break;
         }
         CurrentPage = page;
@@ -88,6 +90,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void ShowHistory() => Open(HistoryPage);
     public void ShowCollection() => Open(CollectionPage);
+    public void ShowPacks() => Open(PacksPage);
     public void ShowChecks() => Open(ChecksPage);
 
     /// <summary>The card sorter: the same controls as its touchscreen.</summary>
@@ -154,7 +157,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var old = _recognizer;
-            _recognizer = await Task.Run(() => { var r = Recognizer.Load(Paths); SetList.Load(r.Catalog); return r; });
+            _recognizer = await Task.Run(() => { var r = Recognizer.Load(Paths); SetList.Load(r.Catalog); CardWords.Load(r.Catalog); return r; });
             old?.Dispose();
             CatalogText = $"App v{AppVersion} · Database {_recognizer.Manifest.CatalogVersion} · {_recognizer.Manifest.Cards:N0} printings";
             bool wasHome = Scan is null || CurrentPage is HomeViewModel || CurrentPage is SetupViewModel;
@@ -165,6 +168,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             MachinePage = new MachineViewModel(this, Scan);
             HistoryPage = new HistoryViewModel(this, Scan);
             CollectionPage = new CollectionViewModel(this, Scan);
+            PacksPage = new PacksViewModel(this, Scan);
             ChecksPage = new SystemsCheckViewModel(this, Scan);
             Ready = true;
             if (wasHome) GoHome(); else ShowScan();

@@ -98,6 +98,39 @@ def test_machine_not_ready_flags_honestly():
     assert r.get("offline") and "isn't ready" in r["error"]
 
 
+def test_each_mode_keeps_its_own_set_lock():
+    m = machine()
+    setup = rules.default_setup(m.bins_in_use)
+
+    def run(mode, sets, name=""):
+        assert m.start(name or mode, mode, setup, sets)["ok"]
+        m.stop()
+        t_end = time.monotonic() + 20
+        while m.state not in ("stopped", "idle", "error") and time.monotonic() < t_end:
+            time.sleep(0.02)
+        return m.session.d["id"]
+    m.settings.update({"lastMode": "Catalog", "lastSetLock": ["mh3"], "setLocks": {}})   # settings from before
+    assert m.set_locks() == {"Catalog": ["mh3"]}
+    first = run("Catalog", "LTR, LTC, PLST")
+    run("Tokens", "")
+    assert m.set_locks() == {"Catalog": ["ltr", "ltc", "plst"], "Tokens": []}
+    run("Catalog", "", "Another one")
+    assert m.rerun_settings(first)["ok"] and m.set_locks()["Catalog"] == ["ltr", "ltc", "plst"]
+
+
+def test_list_reprints_belong_to_a_locked_list():
+    from engine.recognizer import set_outside_lock
+
+    class Cards:
+        def printings_at(self, s, n):
+            return [1] if (s, n) in {("mh2", "12"), ("mh2", "267"), ("plst", "mh2-12"), ("ltr", "5")} else []
+    out = lambda lock, codes, nums: set_outside_lock(Cards(), set(lock), codes, nums)              # noqa: E731
+    assert out(["ltr", "plst"], ["mh2"], ["12"]) is None          # its List reprint is locked
+    assert out(["ltr", "plst"], ["mh2"], ["267"]) == "mh2"        # not on The List
+    assert out(["ltr"], ["mh2"], ["12"]) == "mh2"                 # The List isn't locked
+    assert out(["ltr"], ["ltr"], ["5"]) is None
+
+
 def test_whole_run_pc_unplugged_partway():
     """A full session in the simulator: the PC is switched off after a few cards, then hangs, then comes back.
     Every card still gets identified (none left unidentified), and the sorting never stops."""

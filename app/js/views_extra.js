@@ -169,6 +169,56 @@ async function extrasMenu() {
   }
 }
 
+// ------------------------------------------------------------------------------------------------ packs & lots
+const PK_DEFAULT = { packs: 10, common: 10, uncommon: 3, rare: 1, any: 0, from: "" };
+let PK = (() => { try { return { ...PK_DEFAULT, ...JSON.parse(localStorage.getItem("packs") || "{}") }; } catch { return { ...PK_DEFAULT }; } })(), PKR = null;
+/** Random packs or lots, as a pick list: nothing leaves the collection. Same as build_packs in the sorter (inventory.py) and
+    PackBuilder in the Windows app: rares (with mythics) go out most valuable first, back and forth, so every pack gets a fair share. */
+function buildPacks(items, count, recipe, random = Math.random) {
+  const pool = items.flatMap(i => Array.from({ length: i.qty }, () => ({ i, used: false })));
+  const packs = Array.from({ length: count }, (_, k) => ({ pack: k + 1, cards: [], value: 0 })), short = {};
+  for (const kind of ["rare", "uncommon", "common", "any"]) {
+    const each = recipe[kind] || 0; if (each <= 0) continue;
+    const left = pool.filter(c => !c.used && (kind === "any" || (c.i.rarity === "mythic" ? "rare" : c.i.rarity) === kind));
+    for (let k = left.length - 1; k > 0; k--) { const j = Math.floor(random() * (k + 1)); [left[k], left[j]] = [left[j], left[k]]; }
+    if (kind === "rare") left.sort((a, b) => (b.i.price || 0) - (a.i.price || 0));
+    const need = each * count; if (left.length < need) short[kind] = need - left.length;
+    left.slice(0, need).forEach((c, k) => {
+      const at = k % count, p = packs[Math.floor(k / count) % 2 ? count - 1 - at : at];
+      p.cards.push(c.i); p.value += c.i.price || 0; c.used = true;
+    });
+  }
+  return { packs, short };
+}
+/** Cards that can go in a pack: one binder or box, or everything outside deck boxes, lists and wishlists. Never tokens. */
+function packItems() {
+  const out = new Set(folders().filter(f => ["deckbox", "list", "wishlist"].includes(f.kind)).map(f => f.id));
+  return Store.rows("items").filter(i => !isToken(i) && (PK.from ? i.folder_id === PK.from : !out.has(i.folder_id)));
+}
+V.packs = () => {
+  const num = (k, l) => `<label class="f" style="width:104px"><span>${l}</span><input data-pk="${k}" type="number" min="0" inputmode="numeric" value="${+PK[k] || 0}"></label>`;
+  const from = folders().filter(f => !["deckfolder", "deckbox", "list", "wishlist"].includes(f.kind)), shown = PKR ? PKR.packs.filter(p => p.cards.length) : [];
+  return `<div class="card-s"><p class="muted small" style="margin-top:0">Builds random packs or lots from your collection: a pick list with where each card is. Rares are spread so every pack gets a fair share of the value. Nothing is removed from the collection.</p>
+      <div class="row wrap">${num("packs", "Packs")}${num("common", "Commons")}${num("uncommon", "Uncommons")}${num("rare", "Rares / mythics")}${num("any", "Any rarity")}</div>
+      <label class="f"><span>Take cards from</span><select id="pk_from"><option value="">Everything (not deck boxes, lists or wishlists)</option>${from.map(f => `<option value="${f.id}" ${PK.from === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>
+      <div class="row wrap" style="margin-top:12px"><button class="btn primary" onclick="packsGo()">${icon("box")} Build packs</button>${shown.length ? `<button class="btn" onclick="packsCsv()">${icon("download")} Pick list CSV</button>` : ""}</div></div>
+    ${PKR && !shown.length ? `<div class="empty">${icon("box")}No cards match. Pick another binder or other rarities.</div>` : ""}
+    ${shown.length && Object.keys(PKR.short).length ? `<div class="card-s warn">Not enough cards for every pack: short ${Object.entries(PKR.short).map(([k, n]) => `${n} ${k === "any" ? "of any rarity" : k}`).join(", ")}.</div>` : ""}
+    ${shown.map(p => `<div class="card-s"><b>Pack ${p.pack}</b> <span class="muted">· ${p.cards.length} cards · ${money(p.value)}</span>
+      ${p.cards.map(i => `<div class="row small" style="padding:3px 0"><div class="grow">${esc(i.name)} <span class="muted">${esc((i.set_code || "").toUpperCase())} #${esc(i.number)}${i.finish !== "nonfoil" ? ` · ${esc(i.finish)}` : ""}</span></div><div class="muted">${esc(folderName(i.folder_id) || "Not in a binder")}</div></div>`).join("")}</div>`).join("")}`;
+};
+V.packs.title = () => "Packs & lots";
+function packsGo() {
+  document.querySelectorAll("[data-pk]").forEach(el => PK[el.dataset.pk] = Math.min(200, Math.max(0, parseInt(el.value) || 0)));
+  PK.packs = Math.max(1, PK.packs); PK.from = $("#pk_from").value; lsSet("packs", JSON.stringify(PK));
+  if (!(PK.common + PK.uncommon + PK.rare + PK.any)) return toast("Say how many cards go in a pack.");
+  PKR = buildPacks(packItems(), PK.packs, PK); redraw();
+}
+function packsCsv() {
+  download("Packs pick list.csv", toCsv([["Pack", "Card", "Set", "Number", "Rarity", "Price", "Location"], ...PKR.packs.flatMap(p => p.cards.map(i =>
+    [p.pack, i.name, (i.set_code || "").toUpperCase(), i.number, i.rarity, i.price ?? "", folderName(i.folder_id)]))]));
+}
+
 // ------------------------------------------------------------------------------------------------ trade history
 function tradeRecord() {
   const side = s => TR.sides[s].map(x => ({ card_id: x.c.id, name: x.c.name, set: x.c.setCode, number: x.c.number, finish: x.finish, qty: x.qty, price: trPrice(x) }));

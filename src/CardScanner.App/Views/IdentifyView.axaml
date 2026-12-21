@@ -169,6 +169,8 @@
                 ToolTip.Tip="Cards you've already marked. Change your answer here if you need to." />
         <Button Classes="tab" Classes.on="{Binding IsAll}" Content="{Binding AllLabel}" Margin="0,0,8,6"
                 Command="{Binding SetFilterCommand}" CommandParameter="All" />
+        <Button Content="{Binding UndoText}" Margin="12,0,0,6" Padding="12,6" FontSize="13" Command="{Binding UndoCommand}" IsVisible="{Binding CanUndo}"
+                ToolTip.Tip="Takes back your last answer, so the card waits for review again." />
         <Button Content="✓ Mark all pinned correct" Margin="12,0,0,6" Padding="12,6" FontSize="13"
                 Command="{Binding AcceptGoodCommand}" IsEnabled="{Binding CanAcceptGood}"
                 ToolTip.Tip="Marks every card in the Pinned tab as the correct printing, so they're logged too." />
@@ -404,6 +406,12 @@
                   <ComboBox ItemsSource="{Binding Conditions}" SelectedItem="{Binding Condition}" MinWidth="170"
                             ToolTip.Tip="Near Mint unless you change it. Setting it doesn't count as verifying the card." />
                 </StackPanel>
+                <StackPanel Spacing="4" HorizontalAlignment="Left">
+                  <Button Content="🔍 Condition hint" Command="{Binding CheckWearCommand}" FontSize="12" ToolTip.Tip="Looks for white wear on the card's edges in your photo. A hint, not a grade." />
+                  <TextBlock Text="{Binding Wear.Text}" FontSize="12" Classes="muted" TextWrapping="Wrap" MaxWidth="290"
+                             IsVisible="{Binding Wear, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  <Button Content="{Binding WearSuggestionText}" Command="{Binding UseWearCommand}" IsVisible="{Binding HasWearSuggestion}" FontSize="12" />
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="14">
                   <CheckBox Content="Altered" IsChecked="{Binding Altered}" />
                   <CheckBox Content="Misprint" IsChecked="{Binding Misprint}" />
@@ -413,6 +421,8 @@
       <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Top">
         <ComboBox ItemsSource="{Binding LayoutOptions}" SelectedItem="{Binding LayoutChoice}" FontSize="12" MinWidth="160"
                   ToolTip.Tip="Where the card info and buttons go. Remembered next time." />
+        <Button Content="📖 Rules text" Command="{Binding ToggleTextCommand}" ToolTip.Tip="Rules text and rulings of this card (R)" />
+        <Button Content="⌨ Keys" Command="{Binding ToggleKeysCommand}" ToolTip.Tip="Every keyboard shortcut here (?)" />
         <Button Content="✕ Close" Command="{Binding CloseCommand}" />
       </StackPanel>
 
@@ -442,6 +452,9 @@
                       HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="4,0,0,0"
                       ToolTip.Tip="Card upside down? Identify it again turned around (F)" />
             </UniformGrid>
+            <Button Content="{Binding $parent[UserControl].DataContext.UndoText}" Command="{Binding $parent[UserControl].DataContext.UndoCommand}"
+                      IsEnabled="{Binding $parent[UserControl].DataContext.CanUndo}" FontSize="12"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Takes back your last answer and shows that card again (U)" />
             <Button Content="≈ Right card, printing not listed" Command="{Binding NameOnlyCommand}" FontSize="12"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             <Button Content="✗ Wrong card" Command="{Binding WrongCardCommand}" FontSize="12"
@@ -460,6 +473,12 @@
                   <TextBlock Text="Condition:" VerticalAlignment="Center" FontWeight="SemiBold" />
                   <ComboBox ItemsSource="{Binding Conditions}" SelectedItem="{Binding Condition}" MinWidth="170"
                             ToolTip.Tip="Near Mint unless you change it. Setting it doesn't count as verifying the card." />
+                </StackPanel>
+                <StackPanel Spacing="4" HorizontalAlignment="Left">
+                  <Button Content="🔍 Condition hint" Command="{Binding CheckWearCommand}" FontSize="12" ToolTip.Tip="Looks for white wear on the card's edges in your photo. A hint, not a grade." />
+                  <TextBlock Text="{Binding Wear.Text}" FontSize="12" Classes="muted" TextWrapping="Wrap" MaxWidth="290"
+                             IsVisible="{Binding Wear, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  <Button Content="{Binding WearSuggestionText}" Command="{Binding UseWearCommand}" IsVisible="{Binding HasWearSuggestion}" FontSize="12" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="14">
                   <CheckBox Content="Altered" IsChecked="{Binding Altered}" />
@@ -540,6 +559,48 @@
         </Grid>
       </Panel>
 
+      <!-- Rules text and rulings, over your photo so the reference image stays in view -->
+      <Border Grid.Row="1" Grid.Column="1" IsVisible="{Binding ShowText}" Classes="card" Width="460" MaxHeight="620" Padding="18" Margin="24,40"
+              HorizontalAlignment="Left" VerticalAlignment="Top" BoxShadow="0 6 18 0 #90000000">
+        <ScrollViewer DataContext="{Binding Text}">
+          <StackPanel Spacing="8">
+            <TextBlock Text="{Binding Name}" FontSize="18" FontWeight="Bold" TextWrapping="Wrap" />
+            <TextBlock Classes="muted" Text="{Binding Line}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding Rules}" TextWrapping="Wrap" />
+            <TextBlock Text="{Binding RulingsTitle}" FontWeight="SemiBold" Margin="0,6,0,0" />
+            <ItemsControl ItemsSource="{Binding Rulings}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <StackPanel Margin="0,0,0,8">
+                    <TextBlock Classes="muted" FontSize="11" Text="{Binding Date}" />
+                    <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+
+      <!-- Keyboard shortcuts -->
+      <Border Grid.Row="1" Grid.Column="1" IsVisible="{Binding ShowKeys}" Classes="card" Width="440" Padding="22"
+              HorizontalAlignment="Center" VerticalAlignment="Center" BoxShadow="0 6 18 0 #90000000">
+        <StackPanel Spacing="10">
+          <TextBlock Text="Review shortcuts" FontSize="18" FontWeight="Bold" />
+          <ItemsControl ItemsSource="{Binding Source={x:Static vm:CompareViewModel.Shortcuts}}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="110,*" Margin="0,3">
+                  <TextBlock Text="{Binding Key}" FontWeight="SemiBold" />
+                  <TextBlock Grid.Column="1" Text="{Binding Does}" TextWrapping="Wrap" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <Button Content="Close" Command="{Binding ToggleKeysCommand}" HorizontalAlignment="Right" />
+        </StackPanel>
+      </Border>
+
       <!-- Buttons along the bottom ("Tags on top" layout) -->
       <StackPanel Grid.Row="2" Grid.Column="1" Spacing="10" HorizontalAlignment="Center" IsVisible="{Binding IsTopLayout}">
         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
@@ -553,6 +614,9 @@
           <Button Content="Next option ▶" Command="{Binding NextCommand}" />
         </StackPanel>
         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+          <Button Content="{Binding $parent[UserControl].DataContext.UndoText}" Command="{Binding $parent[UserControl].DataContext.UndoCommand}"
+                      IsEnabled="{Binding $parent[UserControl].DataContext.CanUndo}" FontSize="12"
+                  ToolTip.Tip="Takes back your last answer and shows that card again (U)" />
           <Button Content="≈ Right card, printing not listed" Command="{Binding NameOnlyCommand}" FontSize="12" />
           <Button Content="✗ Wrong card" Command="{Binding WrongCardCommand}" FontSize="12" />
           <Button Content="{Binding FlipLabel}" Command="{Binding FlipCommand}" FontSize="12" IsVisible="{Binding CanFlip}"
@@ -576,8 +640,8 @@
           <StackPanel Spacing="4">
             <TextBlock Classes="muted" Text="Mode" />
             <StackPanel Orientation="Horizontal" Spacing="18">
-              <RadioButton GroupName="mode" IsChecked="{Binding SetupCatalog}" Content="Catalog: identify, sort and write a CSV" />
-              <RadioButton GroupName="mode" IsChecked="{Binding !SetupCatalog}" Content="Sort: bins only, no CSV" />
+              <RadioButton IsChecked="{Binding SetupCatalog}" Content="Catalog: identify, sort and write a CSV" />
+              <RadioButton IsChecked="{Binding !SetupCatalog}" Content="Sort: bins only, no CSV" />
             </StackPanel>
           </StackPanel>
           <StackPanel Spacing="4">

@@ -42,7 +42,12 @@ public partial class IdentifyView : UserControl
         if (Vm?.Compare is not { } c) return;
         switch (e.Key)
         {
+            case Key.Escape when c.ShowKeys: c.ShowKeys = false; e.Handled = true; break;
+            case Key.Escape when c.ShowText: c.ShowText = false; e.Handled = true; break;
             case Key.Escape: c.CloseCommand.Execute(null); e.Handled = true; break;
+            case Key.U: Vm!.UndoCommand.Execute(null); e.Handled = true; break;
+            case Key.R: c.ToggleTextCommand.Execute(null); e.Handled = true; break;
+            case Key.OemQuestion or Key.F1: c.ToggleKeysCommand.Execute(null); e.Handled = true; break;
             case Key.Left: c.PreviousCommand.Execute(null); e.Handled = true; break;
             case Key.Right: c.NextCommand.Execute(null); e.Handled = true; break;
             case Key.Enter: c.PickThisCommand.Execute(null); e.Handled = true; break;
