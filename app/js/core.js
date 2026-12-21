@@ -131,11 +131,14 @@ const Sync = {
   async push() {
     for (const t of CONFIG.tables) {
       const dirty = [...Store.data[t].values()].filter(r => r._dirty);
-      for (let i = 0; i < dirty.length; i += 500) {
-        const batch = dirty.slice(i, i + 500).map(r => { const { _dirty, ...x } = r; x.user_id = this.user.id; return x; });
+      // Rows saved before a new field existed don't have it. Sent together with rows that do, they'd go up as null
+      // and wipe what another device set, so rows with different fields go in separate requests.
+      const groups = new Map(); for (const r of dirty) { const k = Object.keys(r).sort().join(); (groups.get(k) || groups.set(k, []).get(k)).push(r); }
+      for (const rows of groups.values()) for (let i = 0; i < rows.length; i += 500) {
+        const batch = rows.slice(i, i + 500).map(r => { const { _dirty, ...x } = r; x.user_id = this.user.id; return x; });
         const { error } = await this.sb.from(t).upsert(batch);
         if (error) throw new Error(`${t}: ${error.message}`);
-        for (const r of dirty.slice(i, i + 500)) { const cur = Store.data[t].get(r.id); if (cur && cur.updated_at === r.updated_at) { cur._dirty = false; Store._put(t, cur.id, cur); } }
+        for (const r of rows.slice(i, i + 500)) { const cur = Store.data[t].get(r.id); if (cur && cur.updated_at === r.updated_at) { cur._dirty = false; Store._put(t, cur.id, cur); } }
       }
     }
   },

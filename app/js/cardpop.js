@@ -84,7 +84,7 @@ function itemPanel(id) {
   return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0">
       <div class="pk-n">${i.qty}× ${esc(i.name)} ${fin}</div>
       <div class="pk-set">${setIcon(i.set_code)} ${esc(i.set_name || (i.set_code || "").toUpperCase())} <span class="muted">#${esc(i.number || "")}</span></div></div>${popQty(i.qty)}</div>
-    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond")}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move")}${popChip(`${icon("inbox", "s")} ${own}`)}${(i.tags || []).map(t => popChip("#" + esc(t), "edit")).join("")}</div>
+    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond")}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move")}${popChip(`${icon("inbox", "s")} ${own}`)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit")).join("")}</div>
     ${when ? `<div class="muted" style="margin-top:6px">Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>` : ""}
     <div class="pk-s" style="margin-top:6px">${popMoney(i.price, i.price_prev, i.qty)}</div>
     ${popActs([["edit", "edit", "Edit"], ["move", "folder", "Move to a binder"], ["deck", "decks", "Add to a deck"], ["card", "info", "Card page"], ["sel", "checkc", "Select"], ["del", "trash", "Delete", "danger"]])}`;
@@ -144,18 +144,27 @@ async function clearCollection() {
 }
 
 // ------------------------------------------------------------------------------------------------ scan list
+/** "Is this one signed?" for a scanned card. Resolves null when cancelled. */
+async function signedAsk(cardId, x) {
+  const v = await pick("Signed?", [["artist", "Signed by the artist"], ["other", "Signed by someone else…"], ["no", "Not signed"]], x.signed ? "" : "no");
+  if (!v) return null;
+  if (v === "no") return { signed: false, signed_by: "" };
+  if (v === "artist") { const n = await artistOf(cardId); return { signed: true, signed_by: n ? `${n} (artist)` : "The artist" }; }
+  const by = await ask("Who signed it?", x.signed_by || "", "e.g. Elijah Wood"); return by === null ? null : { signed: true, signed_by: by };
+}
 function scanPop(k) {
   cardPop({ list: SC.list.map((x, j) => ({ key: String(j), img: x.c.image || cardImg(x.c.id), back: x.c.imageBack || null })), index: k,
     panel: key => { const x = SC.list[+key]; if (!x) return "";
       return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${x.qty}× ${esc(x.c.name)} ${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}</div>
           <div class="pk-set">${setIcon(x.c.setCode)} ${esc(x.c.setName || x.c.setCode)} <span class="muted">#${esc(x.c.number || "")}</span></div></div>${popQty(x.qty)}</div>
-        <div class="pk-chips">${popChip(esc((x.lang || "en").toUpperCase()), "fix")}${popChip(esc(COND_SHORT[x.condition] || "NM"), "cond")}${popChip(FINISHES.find(f => f[0] === x.finish)?.[1] || "Normal", "fix")}${popChip(`${icon("inbox", "s")} ${ownedCount(x.c.name)}`)}${x.sure ? "" : `<span class="tag gold">check printing</span>`}</div>
+        <div class="pk-chips">${popChip(esc((x.lang || "en").toUpperCase()), "fix")}${popChip(esc(COND_SHORT[x.condition] || "NM"), "cond")}${popChip(FINISHES.find(f => f[0] === x.finish)?.[1] || "Normal", "fix")}${popChip(`${icon("inbox", "s")} ${ownedCount(x.c.name)}`)}${popChip(`${icon("edit", "s")} ${x.signed ? esc(signedText(x)) : "Signed?"}`, "signed")}${x.sure ? "" : `<span class="tag gold">check printing</span>`}</div>
         <div class="pk-s" style="margin-top:6px">${popMoney(Cards.price(x.c, x.finish), null)}</div>
         ${popActs([["fix", "edit", "Edit / change printing"], ["card", "info", "Card page"], ["del", "trash", "Remove from the scan list", "danger"]])}`; },
     act: async (a, v, key) => { const j = +key, x = SC.list[j]; if (!x) return;
       if (a === "qty") { x.qty += +v; if (x.qty <= 0) { SC.list.splice(j, 1); cardPopClose(); return; } }
       else if (a === "del") { SC.list.splice(j, 1); cardPopClose(); return; }
       else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(y => [y, y]), x.condition); if (c) x.condition = c; }
+      else if (a === "signed") { const s = await signedAsk(x.c.id, x); if (s) Object.assign(x, s); }
       else if (a === "fix") { cardPopClose(true); return scanFix(j); }
       else if (a === "card") { cardPopClose(true); return go("card", x.c.id); }
       cardPopPanel(); },

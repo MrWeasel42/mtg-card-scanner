@@ -164,7 +164,7 @@ const IB_SORTS = [["created", "Date added"], ["edited", "Edit date"], ["printed"
 const COLOR_ORDER = { W: 0, U: 1, B: 2, R: 3, G: 4, M: 5, C: 6, L: 7 };
 const IB_GROUPS = [["none", "No group"], ["binder", "Binder"], ["set", "Set"], ["color", "Color"], ["rarity", "Rarity"], ["type", "Type"], ["finish", "Finish"]];
 const RANKR = { common: 0, uncommon: 1, rare: 2, mythic: 3, special: 4, bonus: 5 };
-const IF_DEFAULT = () => ({ cond: [], finish: [], lang: [], folder: [], tags: "", cmode: ">=", colors: [], type: "", rarity: [], pmin: "", pmax: "", mvmin: "", mvmax: "", set: "" });
+const IF_DEFAULT = () => ({ cond: [], finish: [], marks: [], lang: [], folder: [], tags: "", cmode: ">=", colors: [], type: "", rarity: [], pmin: "", pmax: "", mvmin: "", mvmax: "", set: "" });
 let IB = { key: null, q: "", sort: "price", dir: "desc", group: "none", mode: "grid", f: IF_DEFAULT(), fs: null, limit: 150, all: false, loading: 0 };
 /** The card data behind collection lines (for the search-style filters and "date printed"), loaded in the background. */
 const IBC = new Map();
@@ -182,9 +182,10 @@ function ibRows(key) {
   const pmin = num(f.pmin), pmax = num(f.pmax), mmin = num(f.mvmin), mmax = num(f.mvmax), tl = f.type.toLowerCase().split(/[,\s]+/).filter(Boolean);
   let rows = Store.rows("items").filter(i => {
     if (key === "all") { if (!inColl(i)) return false; } else if (key === "tokens") { if (isWish(i) || !isToken(i)) return false; } else if (key === "none") { if (i.folder_id && Store.get("folders", i.folder_id)) return false; } else if (i.folder_id !== key) return false;
-    if (q && !(i.name.toLowerCase().includes(q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)))) return false;
+    if (q && !(i.name.toLowerCase().includes(q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q)))) return false;
     if (f.cond.length && !f.cond.includes(i.condition)) return false;
     if (f.finish.length && !f.finish.includes(i.finish)) return false;
+    if (f.marks.length && !f.marks.some(k => i[k])) return false;
     if (f.lang.length && !f.lang.includes(i.lang || "en")) return false;
     if (f.folder.length && !f.folder.includes(i.folder_id || "")) return false;
     if (f.tags && !(i.tags || []).some(t => t.toLowerCase().includes(f.tags.toLowerCase()))) return false;
@@ -214,7 +215,7 @@ function ibRows(key) {
 function itemTile(i, showBinder) {
   const f = Store.get("folders", i.folder_id);
   return `<div class="gc icard ${IB.sel?.has(i.id) ? "picked" : ""}" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><div class="img" style="background-image:url('${cardImg(i.card_id)}')"><span class="badge q">${i.qty}</span>
-      ${i.price != null ? `<span class="badge p">${i.finish !== "nonfoil" ? `<span class="fbadge">${i.finish === "etched" ? "E" : "F"}</span>` : ""}${moneyK(i.price)}</span>` : ""}${i.lang && i.lang !== "en" ? `<span class="badge tl">${esc(i.lang.toUpperCase())}</span>` : ""}</div>
+      ${i.price != null ? `<span class="badge p">${i.finish !== "nonfoil" ? `<span class="fbadge">${i.finish === "etched" ? "E" : "F"}</span>` : ""}${moneyK(i.price)}</span>` : ""}${i.lang && i.lang !== "en" ? `<span class="badge tl">${esc(i.lang.toUpperCase())}</span>` : ""}${i.signed ? `<span class="badge sg" title="${esc(signedText(i))}">${icon("edit", "s")}</span>` : ""}</div>
     <div class="nm">${esc(i.name)}</div>
     <div class="sl">${setIcon(i.set_code)} <span>${esc((i.set_code || "").toUpperCase())}</span><span class="n">#${esc(i.number)}</span></div>
     ${showBinder && f ? `<div class="bnd"><span>${icon(KIND_ICON[f.kind] || "inbox", "s")}${esc(f.name)}</span></div>` : ""}</div>`;
@@ -235,7 +236,7 @@ V.folder = key => {
   else if (IB.mode === "collector") body = collectorView(rows);
   else {
     const showB = key === "all", lim = rows.slice(0, IB.limit);
-    const render = xs => IB.mode === "list" ? `<div class="list">${xs.map(i => `<div class="li ${IB.sel?.has(i.id) ? "picked" : ""}" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><div class="thumb" style="background-image:url('${cardImg(i.card_id)}')"></div><div class="grow"><div class="t1">${esc(i.name)}</div><div class="t2">${setIcon(i.set_code)} ${esc((i.set_code || "").toUpperCase())} #${esc(i.number)} · ${COND_SHORT[i.condition] || ""}${i.finish !== "nonfoil" ? ` · <span class="warn">${esc(i.finish)}</span>` : ""}${showB && i.folder_id ? " · " + esc(folderName(i.folder_id)) : ""}</div></div><div class="end"><span class="qty" style="background:var(--s3)">${i.qty}</span><div class="price">${money(i.price)}</div></div></div>`).join("")}</div>`
+    const render = xs => IB.mode === "list" ? `<div class="list">${xs.map(i => `<div class="li ${IB.sel?.has(i.id) ? "picked" : ""}" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><div class="thumb" style="background-image:url('${cardImg(i.card_id)}')"></div><div class="grow"><div class="t1">${esc(i.name)}</div><div class="t2">${setIcon(i.set_code)} ${esc((i.set_code || "").toUpperCase())} #${esc(i.number)} · ${COND_SHORT[i.condition] || ""}${i.finish !== "nonfoil" ? ` · <span class="warn">${esc(i.finish)}</span>` : ""}${MARKS.filter(([k]) => i[k]).map(([k, l]) => ` · <span class="warn">${k === "signed" ? esc(signedText(i)) : l}</span>`).join("")}${showB && i.folder_id ? " · " + esc(folderName(i.folder_id)) : ""}</div></div><div class="end"><span class="qty" style="background:var(--s3)">${i.qty}</span><div class="price">${money(i.price)}</div></div></div>`).join("")}</div>`
       : `<div class="grid">${xs.map(i => itemTile(i, showB)).join("")}</div>`;
     if (IB.group === "none") body = render(lim);
     else { const g = new Map(); for (const i of lim) { const k = groupKey(i); (g.get(k) || g.set(k, []).get(k)).push(i); }
@@ -244,7 +245,7 @@ V.folder = key => {
     if (!rows.length) body = `<div class="empty">${icon("inbox")}${IB.q || fon ? "No cards match." : "Nothing here yet. Scan cards, search and add them, import a CSV, or sync from the sorter."}</div>`;
   }
   const fchips = [...(IB.fs ? [...IB.fs.legal.map(cap), ...(IB.fs.colors.length ? [COLOR_MODES.find(m => m[0] === IB.fs.cmode)[1] + " " + IB.fs.colors.join("")] : []), ...(IB.fs.type ? ["Type: " + IB.fs.type] : []), ...IB.fs.added.map(f => f.label)] : []),
-    ...IB.f.cond.map(c => COND_SHORT[c]), ...IB.f.finish.map(f => (FINISHES.find(x => x[0] === f) || ["", f])[1]), ...IB.f.lang.map(l => l.toUpperCase()), ...IB.f.folder.map(id => folderName(id) || "Not in a binder")];
+    ...IB.f.cond.map(c => COND_SHORT[c]), ...IB.f.finish.map(f => (FINISHES.find(x => x[0] === f) || ["", f])[1]), ...MARKS.filter(([k]) => IB.f.marks.includes(k)).map(([, l]) => l), ...IB.f.lang.map(l => l.toUpperCase()), ...IB.f.folder.map(id => folderName(id) || "Not in a binder")];
   return `${ibSelHtml()}${head}${fchips.length ? `<div class="chips" style="margin:6px 0">${fchips.map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="IB.fs=null;IB.f=IF_DEFAULT();redraw()">Clear filters</button></div>` : ""}
     <div class="count">${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> loading card details (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} cards · ${moneyK(value)}</div>${body}<div style="height:90px"></div>
     <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="IB.mode=IB.mode==='collector'?'grid':'collector';redraw()">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="ibSort()">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()">${icon("add")}</button>` : ""}</div>`;
@@ -279,6 +280,7 @@ function itemFilters() {
     <div class="row" style="gap:10px;margin-bottom:6px"><button class="fchip ${tab === "collection" ? "on" : ""}" data-tab="collection">Collection</button><button class="fchip ${tab === "general" ? "on" : ""}" data-tab="general">General</button></div>
     ${tab === "collection" ? `<div class="flt"><div class="lbl">Condition</div>${chipset(f.cond, CONDITIONS.map(c => [c, COND_SHORT[c]]), "cond")}</div>
       <div class="flt"><div class="lbl">Finish</div>${chipset(f.finish, FINISHES, "finish")}</div>
+      <div class="flt"><div class="lbl">Special</div>${chipset(f.marks, MARKS, "marks")}</div>
       <div class="flt"><div class="lbl">Language</div>${chipset(f.lang, langs.map(l => [l, l.toUpperCase()]), "lang")}</div>
       ${IB.key === "all" ? `<div class="flt"><div class="lbl">Binder</div>${chipset(f.folder, [["", "Not in a binder"], ...folders().filter(x => !["wishlist", "deckfolder"].includes(x.kind)).map(x => [x.id, esc(x.name)])], "folder")}</div>` : ""}
       <div class="flt"><div class="lbl">Tag</div><input id="if_tags" value="${esc(f.tags)}" placeholder="e.g. traded"></div>`
@@ -309,6 +311,7 @@ V.cfilter = key => {
   return `<div class="hd teal" style="margin-top:14px">Your copies</div>
     <div class="flt"><div class="lbl">Condition</div>${chipset(f.cond, CONDITIONS.map(c => [c, COND_SHORT[c]]), "cond")}</div>
     <div class="flt"><div class="lbl">Finish</div>${chipset(f.finish, FINISHES, "finish")}</div>
+    <div class="flt"><div class="lbl">Special</div>${chipset(f.marks, MARKS, "marks")}</div>
     ${langs.length > 1 ? `<div class="flt"><div class="lbl">Language</div>${chipset(f.lang, langs.map(l => [l, l.toUpperCase()]), "lang")}</div>` : ""}
     ${key === "all" ? `<div class="flt"><div class="lbl">Binder or box</div>${chipset(f.folder, [["", "Not in a binder"], ...folders().filter(x => !["wishlist", "deckfolder", "list"].includes(x.kind)).map(x => [x.id, esc(x.name)])], "folder")}</div>` : ""}
     <div class="flt"><div class="lbl">Tag</div><input value="${esc(f.tags)}" placeholder="e.g. traded" oninput="IB.f.tags=this.value"></div>
@@ -371,22 +374,31 @@ function editItem(id) {
     <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1">${icon("add")}</button></div>
     <div class="row center wrap" style="gap:10px"><div class="seg">${FINISHES.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
       <div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>
+    ${isWish(st) ? "" : marksHtml(st)}
     <label class="f" style="margin-top:14px"><span>Binder / list</span><select id="ei_f"><option value="">None</option>${folders().filter(f => f.kind !== "deckfolder").map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)} · ${KIND_LABEL[f.kind]}</option>`).join("")}</select></label>
     <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc(st.tags.join(", "))}"></label>
     <div class="row" style="gap:10px"><label class="f grow"><span>Language</span><input id="ei_l" value="${esc(st.lang || "en")}"></label><label class="f grow"><span>Paid (each)</span><input id="ei_pp" inputmode="decimal" value="${st.purchase_price ?? ""}"></label></div>
     ${isWish(st) ? `<label class="f"><span>🔔 Alert me when it drops to (each)</span><input id="ei_al" inputmode="decimal" placeholder="e.g. ${i.price ? (Math.floor(i.price * 0.8 * 100) / 100).toFixed(2) : "5.00"}" value="${st.alert_price ?? ""}"></label>` : ""}
     <label class="f"><span>Note</span><input id="ei_n" value="${esc(st.note || "")}"></label>
     <div class="row"><button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button></div>`;
-  const read = () => { st.folder_id = $("#ei_f").value || null; st.tags = $("#ei_t").value.split(",").map(x => x.trim()).filter(Boolean); st.note = $("#ei_n").value; st.lang = ($("#ei_l").value.trim() || "en").toLowerCase(); const pp = parseFloat($("#ei_pp").value); st.purchase_price = isNaN(pp) ? null : pp; const al = $("#ei_al"); if (al) { const v = parseFloat(al.value); st.alert_price = isNaN(v) ? null : v; } };
-  const d = sheet(body(), e => {
+  const read = () => { marksRead(st); st.folder_id = $("#ei_f").value || null; st.tags = $("#ei_t").value.split(",").map(x => x.trim()).filter(Boolean); st.note = $("#ei_n").value; st.lang = ($("#ei_l").value.trim() || "en").toLowerCase(); const pp = parseFloat($("#ei_pp").value); st.purchase_price = isNaN(pp) ? null : pp; const al = $("#ei_al"); if (al) { const v = parseFloat(al.value); st.alert_price = isNaN(v) ? null : v; } };
+  const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return;
     if (t.dataset.q) { read(); st.qty = Math.max(0, st.qty + +t.dataset.q); }
     else if (t.dataset.fin) { read(); st.finish = t.dataset.fin; }
     else if (t.dataset.cond) { read(); st.condition = t.dataset.cond; }
+    else if (t.dataset.mark) { read(); await marksTap(t.dataset.mark, st, i.card_id); if (!document.body.contains(d)) return; read(); }
     else if (t.dataset.a === "x") return closeSheet();
     else if (t.dataset.a === "card") { closeSheet(); return go("card", i.card_id); }
     else if (t.dataset.a === "del") { Store.remove("items", id); closeSheet(); toast("Deleted."); return redraw(); }
-    else if (t.dataset.a === "save") { read(); closeSheet(); if (st.qty <= 0) Store.remove("items", id); else Store.save("items", st); return redraw(); }
+    else if (t.dataset.a === "save") { read(); closeSheet();
+      if (st.qty > 1 && !sameMarks(i, st) && isSpecial(st)) {                       // 3 copies, one of them signed: give that one its own line
+        const what = MARKS.filter(([k]) => st[k]).map(([, l]) => l.toLowerCase()).join(" and ");
+        const v = await pick(`How many of these ${st.qty} are ${what}?`, [["one", "Just 1 (it gets its own line)"], ["all", `All ${st.qty}`]], "");
+        if (!v) return redraw();
+        if (v === "one") { const { id: _id, ...rest } = st; Store.save("items", { ...st, ...marksOf(i), qty: st.qty - 1 }); Store.save("items", { ...rest, ...marksOf(st), qty: 1 }); return redraw(); }
+      }
+      if (st.qty <= 0) Store.remove("items", id); else Store.save("items", { ...st, ...marksOf(st) }); return redraw(); }
     else return;
     d.querySelector(".box").innerHTML = body();
   });
@@ -394,9 +406,9 @@ function editItem(id) {
 
 // ------------------------------------------------------------------------------------------------ import / export
 function exportRows(rows, name = "Collection") {
-  const out = [["Name", "Set code", "Set name", "Collector number", "Foil", "Rarity", "Quantity", "Scryfall ID", "Purchase price", "Misprint", "Altered", "Condition", "Language", "Binder Name", "Binder Type"]];
-  for (const i of rows) out.push([i.name, i.set_code, i.set_name, i.number, i.finish === "nonfoil" ? "normal" : i.finish, i.rarity, i.qty, i.card_id, i.purchase_price ?? "", false, !!i.altered,
-    (i.condition || "Near Mint").toLowerCase().replace(/ /g, "_"), i.lang, folderName(i.folder_id), Store.get("folders", i.folder_id)?.kind === "wishlist" ? "wishlist" : "binder"]);
+  const out = [["Name", "Set code", "Set name", "Collector number", "Foil", "Rarity", "Quantity", "Scryfall ID", "Purchase price", "Misprint", "Altered", "Signed", "Condition", "Language", "Binder Name", "Binder Type", "Signed By"]];
+  for (const i of rows) out.push([i.name, i.set_code, i.set_name, i.number, i.finish === "nonfoil" ? "normal" : i.finish, i.rarity, i.qty, i.card_id, i.purchase_price ?? "", !!i.misprint, !!i.altered, !!i.signed,
+    (i.condition || "Near Mint").toLowerCase().replace(/ /g, "_"), i.lang, folderName(i.folder_id), Store.get("folders", i.folder_id)?.kind === "wishlist" ? "wishlist" : "binder", i.signed ? i.signed_by || "" : ""]);
   download(`${name} - ManaBox.csv`, toCsv(out));
 }
 V.import = () => `<div class="panel"><h2 style="margin-top:0">Import</h2><p class="muted small">ManaBox, Moxfield, Deckbox or the sorter's CSV exports. Each card is matched by its Scryfall ID (or set + number, or name). ManaBox's binder names become binders here.</p>
@@ -413,6 +425,8 @@ async function importCsv(text, defaultFolder) {
   const iName = col("name", "card name", "card"), iSet = col("set code", "edition code", "set", "edition"), iNum = col("collector number", "card number", "number", "collector_number");
   const iQty = col("quantity", "count", "qty"), iId = col("scryfall id", "scryfall_id", "scryfallid"), iFoil = col("foil", "finish", "printing"), iCond = col("condition"), iLang = col("language", "lang");
   const iBinder = col("binder name", "binder"), iBType = col("binder type"), iPP = col("purchase price");
+  const iMis = col("misprint"), iAlt = col("altered", "altered art", "alter"), iSig = col("signed"), iBy = col("signed by");
+  const yes = (r, k) => k >= 0 && !/^(|false|no|0)$/i.test((r[k] || "").trim());
   if (iName < 0 && iId < 0) { msg.textContent = ""; return importReport({ added: 0, cards: 0, skipped: [], fatal: `Couldn't find a "Name" or "Scryfall ID" column in the first row, so nothing was imported. The first row has: ${rows[0].slice(0, 8).join(", ")}` }); }
   msg.innerHTML = `<span class="spinner"></span> Reading ${rows.length - 1} lines…`;
   const ids = rows.slice(1).map(r => iId >= 0 ? r[iId] : null).filter(Boolean);
@@ -442,7 +456,8 @@ async function importCsv(text, defaultFolder) {
     const bn = iBinder >= 0 ? r[iBinder].trim() : "";
     if (bn) { if (!binders.has(bn.toLowerCase())) binders.set(bn.toLowerCase(), Store.save("folders", { name: bn, kind: (iBType >= 0 && r[iBType].toLowerCase().includes("wish")) ? "wishlist" : (iBType >= 0 && r[iBType].toLowerCase() === "list") ? "list" : (iBType >= 0 && r[iBType].toLowerCase() === "box") ? "box" : "binder" }).id); folder_id = binders.get(bn.toLowerCase()); }
     const q = Math.max(1, parseInt(qv || "1") || 1); cards += q;
-    const it = addCopies(c, { qty: q, finish, condition, folder_id, source: "import" });
+    const it = addCopies(c, { qty: q, finish, condition, folder_id, source: "import",
+      marks: { misprint: yes(r, iMis), altered: yes(r, iAlt), signed: yes(r, iSig) || yes(r, iBy), signed_by: iBy >= 0 ? (r[iBy] || "").trim() : "" } });
     const pp = iPP >= 0 ? parseFloat(r[iPP]) : NaN; if (!isNaN(pp)) Store.save("items", { ...it, purchase_price: pp });
     if (iLang >= 0 && r[iLang] && !/^en/i.test(r[iLang])) Store.save("items", { ...Store.get("items", it.id), lang: r[iLang].slice(0, 3).toLowerCase() });
     added++;

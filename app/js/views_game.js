@@ -109,7 +109,7 @@ function scanCommit() {
   if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish); SC.list = []; return go("trade"); }
   if (SC.dest === "deck") { const id = SC.deck || Store.rows("decks")[0]?.id; if (!id) return toast("Make a deck first."); for (const x of SC.list) deckAdd(id, x.c, x.qty); toast(`Added ${n} cards to ${Store.get("decks", id).name}`); }
   else { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
-    for (const x of SC.list) { const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
+    for (const x of SC.list) { const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
     toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
   SC.list = []; redraw();
 }
@@ -272,7 +272,7 @@ async function tradeDone() {
   if (!v) return;
   if (v !== "clear") tradeRecord();
   if (v === "update") {
-    for (const x of TR.sides[0]) { let left = x.qty; for (const i of Store.rows("items").filter(i => i.card_id === x.c.id && !isWish(i)).concat(Store.rows("items").filter(i => i.card_id !== x.c.id && i.name === x.c.name && !isWish(i)))) { if (!left) break; const take = Math.min(left, i.qty); left -= take; i.qty - take ? Store.save("items", { ...i, qty: i.qty - take }) : Store.remove("items", i.id); } }
+    for (const x of TR.sides[0]) { let left = x.qty; for (const i of Store.rows("items").filter(i => i.card_id === x.c.id && !isWish(i)).concat(Store.rows("items").filter(i => i.card_id !== x.c.id && i.name === x.c.name && !isWish(i))).sort((a, b) => (a.card_id !== x.c.id) - (b.card_id !== x.c.id) || isSpecial(a) - isSpecial(b))) { if (!left) break; const take = Math.min(left, i.qty); left -= take; i.qty - take ? Store.save("items", { ...i, qty: i.qty - take }) : Store.remove("items", i.id); } }
     for (const x of TR.sides[1]) addCopies(x.c, { qty: x.qty, finish: x.finish, tags: ["traded"] });
     toast("Trade recorded in your collection.");
   }

@@ -518,7 +518,7 @@ function moveQty(item, qty, to) {
 }
 function takeCopies(name, qty, to, fromFilter) {
   let left = qty;
-  const its = Store.byName(name).filter(i => !isWish(i) && fromFilter(i)).sort((a, b) => (a.price || 0) - (b.price || 0));
+  const its = Store.byName(name).filter(i => !isWish(i) && fromFilter(i)).sort((a, b) => isSpecial(a) - isSpecial(b) || (a.price || 0) - (b.price || 0));
   for (const i of its) { if (left <= 0) break; const n = Math.min(left, i.qty); moveQty(i, n, to); left -= n; }
   return qty - left;
 }

@@ -239,10 +239,34 @@ function itemFromCard(c, extra = {}) {
     type_line: c.typeLine || "", mana_value: c.manaValue ?? null, colors: c.colors || "", lang: c.lang || "en",
     price: Cards.price(c, extra.finish || "nonfoil") ?? null, ...extra };
 }
-function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [] } = {}) {
-  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null));
+// ---- altered / misprint / signed: these make a copy special, so it stays on its own collection line
+const MARKS = [["signed", "Signed"], ["altered", "Altered"], ["misprint", "Misprint"]];
+const marksOf = x => ({ altered: !!x.altered, misprint: !!x.misprint, signed: !!x.signed, signed_by: x.signed ? (x.signed_by || "").trim() : "" });
+const sameMarks = (a, b) => { const x = marksOf(a), y = marksOf(b); return x.altered === y.altered && x.misprint === y.misprint && x.signed === y.signed && x.signed_by.toLowerCase() === y.signed_by.toLowerCase(); };
+const isSpecial = i => !!(i.signed || i.altered || i.misprint);
+const signedText = i => i.signed_by ? "Signed by " + i.signed_by : "Signed";
+/** The Signed / Altered / Misprint chips, plus who signed it. */
+const marksHtml = st => `<div class="chips center" style="margin-top:10px">${MARKS.map(([k, l]) => `<button class="chip ${st[k] ? "on" : ""}" data-mark="${k}">${k === "signed" ? icon("edit", "s") + " " : ""}${l}</button>`).join("")}</div>
+  ${st.signed ? `<label class="f" style="margin-top:10px"><span>Signed by</span><div class="row" style="gap:8px"><input id="mk_by" class="grow" value="${esc(st.signed_by || "")}" placeholder="The artist, an actor…"><button class="btn tonal" data-mark="artist">The artist</button></div></label>` : ""}`;
+/** Reads the "signed by" box back before the sheet is redrawn or saved. */
+function marksRead(st) { const e = $("#mk_by"); if (e) st.signed_by = e.value.trim(); }
+/** A tap on one of those chips. "The artist" looks up who drew this printing (only their name goes in the box). */
+async function marksTap(k, st, cardId) {
+  marksRead(st);
+  if (k !== "artist") { st[k] = !st[k]; return; }
+  const name = await artistOf(cardId);
+  st.signed_by = name ? `${name} (artist)` : "The artist";
+  const e = $("#mk_by"); if (e) e.value = st.signed_by;
+}
+const ARTISTS = new Map();
+async function artistOf(cardId) {
+  if (ARTISTS.has(cardId)) return ARTISTS.get(cardId);
+  try { const r = await fetch(`${SCRY}/cards/${encodeURIComponent(cardId)}`); if (!r.ok) return ""; const a = (await r.json()).artist || ""; ARTISTS.set(cardId, a); return a; } catch { return ""; }
+}
+function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {} } = {}) {
+  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && sameMarks(i, marks));
   if (same) return Store.save("items", { ...same, qty: same.qty + qty });
-  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags }));
+  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...marksOf(marks) }));
 }
 function wishFolder() { return folders("wishlist")[0]?.id || Store.save("folders", { name: "Wishlist", kind: "wishlist" }).id; }
 /** "Add to…" like ManaBox's add screen: the card big, its printing (set picker), finish, quantity, prices, and where it
@@ -262,14 +286,15 @@ function addSheet(c, preset = {}) {
       <div><div class="k warn">FOIL</div><div class="v">${money(c.prices?.usd_foil)}</div></div><div><div class="k" style="color:var(--green)">EUR</div><div class="v">${c.prices?.eur != null ? "€" + Number(c.prices.eur).toFixed(2) : "–"}</div></div></div>
     ${preset.noDest ? "" : st.dest === "deck" ? `<label class="f" style="margin-top:12px"><span>Deck</span><select id="as_deck">${decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new">＋ New deck…</option></select></label>`
       : `<label class="f" style="margin-top:12px"><span>${st.dest === "wishlist" ? "Wishlist" : "Binder or box"}</span><select id="as_folder"><option value="">${st.dest === "wishlist" ? "Wishlist" : "None (just the collection)"}</option>${fs.filter(f => st.dest === "wishlist" ? f.kind === "wishlist" : f.kind !== "wishlist").map(f => `<option value="${f.id}" ${st.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}<option value="new">＋ New…</option></select></label>`}
-    ${st.dest === "collection" && !preset.noDest ? `<div class="chips center" style="margin-top:4px">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}
+    ${st.dest === "collection" && !preset.noDest ? `<div class="chips center" style="margin-top:4px">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div>${marksHtml(st)}` : ""}
     <div class="row center" style="margin:18px 0 4px"><button class="btn primary big" data-a="add" style="min-width:170px">${icon("add")} ${preset.addLabel || "Add"}</button></div>`; };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return;
-    const sel = () => { st.folder = $("#as_folder")?.value ?? st.folder; st.deck = $("#as_deck")?.value ?? st.deck; };
+    const sel = () => { marksRead(st); st.folder = $("#as_folder")?.value ?? st.folder; st.deck = $("#as_deck")?.value ?? st.deck; };
     if (t.dataset.dest) { sel(); st.dest = t.dataset.dest; }
     else if (t.dataset.q) { sel(); st.qty = Math.max(1, st.qty + +t.dataset.q); }
     else if (t.dataset.cond) { sel(); st.condition = t.dataset.cond; }
+    else if (t.dataset.mark) { sel(); await marksTap(t.dataset.mark, st, st.c.id); if (!document.body.contains(d)) return; }
     else if (t.dataset.a === "fin") { sel(); const fins = FINISHES.filter(([k]) => !st.c.finishes?.length || st.c.finishes.includes(k)); const i = fins.findIndex(f => f[0] === st.finish); st.finish = fins[(i + 1) % fins.length][0]; }
     else if (t.dataset.a === "print") {
       sel(); const ps = st.prints || await Cards.printings(st.c.name).catch(() => []);
@@ -288,7 +313,7 @@ function addSheet(c, preset = {}) {
         let fid = st.folder;
         if (fid === "new") { const n = await ask(st.dest === "wishlist" ? "New wishlist name" : "New binder name"); if (!n) return; fid = Store.save("folders", { name: n, kind: st.dest === "wishlist" ? "wishlist" : "binder" }).id; }
         else if (st.dest === "wishlist" && !fid) fid = wishFolder();
-        addCopies(c, { qty: st.qty, finish: st.finish, condition: st.condition, folder_id: fid || null });
+        addCopies(c, { qty: st.qty, finish: st.finish, condition: st.condition, folder_id: fid || null, marks: st.dest === "collection" ? st : {} });
         toast(`Added ${st.qty}× ${c.name}${fid ? " to " + folderName(fid) : ""}`);
       }
       if (["card", "collection", "folder", "deck"].includes(route.v)) redraw();
