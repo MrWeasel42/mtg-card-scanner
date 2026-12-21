@@ -136,7 +136,7 @@ const WANTS = [
     q: () => `t:legendary -t:land (o:draw or o:create) mv<=3` },
   { id: "typal", th: ["typal"], label: ty => /^(Eldrazi|Nazgûl|Sliver|Phyrexian)$/.test(ty) ? ty : ty.endsWith("f") ? ty.slice(0, -1) + "ves" : `${ty}s`,
     pay: (t, cd, types) => {
-      const re = /(?:other|another|each|all) ([a-zà-ÿ'-]+?)s? you control|all ([a-zà-ÿ'-]+?)s? (?:have|get|gain)|number of ([a-zà-ÿ'-]+?)s? you control|sacrifice (?:a|an|another) ([a-zà-ÿ'-]+?)\b|that's (?:a token or )?an? ([a-zà-ÿ'-]+?)\b|([a-zà-ÿ'-]+?)s? you control (?:get|have|gain)|whenever (?:a|an|another|one or more)(?: other)? ([a-zà-ÿ'-]+?)s? (?:you control )?(?:attacks?|dies|die|enters?|deals)|([a-zà-ÿ'-]+?) spells? you cast|for each ([a-zà-ÿ'-]+?) you control|([a-zà-ÿ'-]+?) creatures? you control/g;
+      const re = /(?:other|another|each|all) ([a-zà-ÿ'-]+?)s? you control|all ([a-zà-ÿ'-]+?)s? (?:have|get|gain)|number of ([a-zà-ÿ'-]+?)s? you control|sacrifice (?:a|an|another) ([a-zà-ÿ'-]+?)\b|that's (?:a token or )?an? ([a-zà-ÿ'-]+?)\b|([a-zà-ÿ'-]+?)s? you control (?:get|have|gain)|whenever (?:a|an|another|one or more)(?: other)? ([a-zà-ÿ'-]+?)s? (?:you control )?(?:attacks?|dies|die|enters?|deals)|([a-zà-ÿ'-]+?) spells? you cast|for each ([a-zà-ÿ'-]+?) you control|([a-zà-ÿ'-]+?) creatures? you control|untapped ([a-zà-ÿ'-]+?)s? you control|([a-zà-ÿ'-]+?)s you control/g;
       for (const m of t.matchAll(re)) for (const w of m.slice(1).filter(Boolean)) { const k = types.get(w) || types.get(PLURAL(w)) || types.get(PLURAL(w + "s")); if (k) return k; }
       return null; },
     feed: (t, cd, ty) => new RegExp(`\\b${ty}\\b`, "i").test((cd.typeLine || "").split(" // ")[0]) || /\bchangeling\b/.test(t) || new RegExp(`create[^.]*\\b${ty.toLowerCase()}\\b[^.]*tokens?`).test(t),
@@ -177,6 +177,28 @@ function ftTypes(rows) {
   return types;
 }
 
+/** Wording the deck repeats (e.g. 9 Nazgûl, or several cards that say "the Ring tempts you"): any 4–6 word phrase
+    on 3+ cards (copies count) that isn't everyday rules text and isn't already a want becomes one. */
+const FT_COMMON = /(of your library|^whenever (a|an|another|one or more) (other )?creatures?|where x is|as an additional cost|activate only|this ability|you may pay|^(return|exile|destroy) target|^(it|that creature) (gains|gets)|^target (creature|player|opponent)|other creatures you control|top card of your library|counter on each|additional cost to cast|any number of cards named|creatures you control have)|^(until end of turn|at the beginning of|target creature you control|creatures you control get|you may|this turn|put a \+1\/\+1 counter|draw a card|each opponent|enters tapped|add one mana|of any color|you control|deals? \d+ damage|create a|it gains|the battlefield)/;
+function ftShared(rows, have) {
+  const count = new Map(), by = new Map();
+  for (const r of rows) {
+    const words = r.t.replace(/\([^)]*\)/g, " ").replace(/[^a-zà-ÿ0-9+/' -]+/g, " | ").split(/\s+/).filter(Boolean), seen = new Set();
+    for (let n = 6; n >= 4; n--) for (let i = 0; i + n <= words.length; i++) { const g = words.slice(i, i + n); if ((i > 0 && words[i - 1] !== "|") || g.includes("|") || g.includes("this")) continue; /* phrases that start a sentence */ const k = g.join(" "); if (!seen.has(k)) { seen.add(k); count.set(k, (count.get(k) || 0) + Math.min(r.c.qty || 1, 4)); by.set(k, (by.get(k) || []).concat(r)); } }
+  }
+  const out = [], taken = [];
+  for (const [k, c] of [...count.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)) {
+    if (c < 3 || FT_COMMON.test(k) || /^(and|or|the|a|an|of|to|you|that|it|with|for|on|if|then)\b|\b(and|or|the|a|an|of|to|that|with|for|on|if|then|your|their|its)$/.test(k) || taken.some(t => t.includes(k) || k.includes(t))) continue;
+    const rs = by.get(k); if (rs.length < 2 && taken.some(t => by.get(t).includes(rs[0]))) continue;     // one phrase per lone card
+    if (have.some(I => I.payoffs.length && rs.every(r => I.payoffs.includes(r) || I.feeds?.includes(r)))) continue;
+    taken.push(k);
+    out.push({ w: { id: "shared", th: [], gen: 0.6, pay: () => null, feed: t => t.includes(k), q: () => `o:"${k.replace(/"/g, "")}"` }, p: k, key: "shared|" + k, label: `"${k}" (your cards keep saying it)`,
+      payoffs: rs, feeds: rs, n: c, weight: Math.min(3, c), cmd: rs.some(r => r.cmd), weak: false });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
 /** Read the deck's payoffs and what feeds them. */
 function ftRead(R) {
   const types = ftTypes(R.rows);
@@ -193,12 +215,16 @@ function ftRead(R) {
   for (const I of list) {
     I.feeds = feeders.filter(r => !(I.payoffs.length === 1 && I.payoffs[0] === r && (r.c.qty || 1) === 1) && I.w.feed(r.t, r.cd, I.p));
     I.n = I.feeds.reduce((s, r) => s + (r.c.qty || 1), 0);            // 24 Rat Colony count as 24
-    I.weight = I.payoffs.reduce((s, r) => s + (r.cmd ? 2 : 1), 0);
+    I.weight = I.payoffs.reduce((s, r) => s + (r.cmd ? 4 : Math.min(r.c.qty || 1, 4)), 0);   // 9 Nazgûl count as a big payoff
     I.cmd = I.payoffs.some(r => r.cmd);
     I.weak = !I.w.noWeak && I.n < Math.max(4, Math.min(10, I.weight * 3));
   }
+  // thin deck (no strong payoff besides the commander): the commander's wants lead
+  const strongest = Math.max(0, ...list.map(I => I.weight - (I.cmd ? 4 : 0)));
+  if (strongest < 4) for (const I of list) if (I.cmd) I.weight += 3;
   list.sort((a, b) => b.weight - a.weight || b.n - a.n);
   const active = list;
+  for (const I of ftShared(all, list)) list.push(I);
   // what each deck card feeds (for the cut list) and whether it's a payoff itself
   const fedBy = new Map(); for (const I of active) for (const r of I.feeds) fedBy.set(r, (fedBy.get(r) || []).concat(I));
   const isPay = new Set(active.flatMap(I => I.payoffs));
@@ -236,6 +262,7 @@ async function ftRun(d, cs) {
     for (const I of order) {
       const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${I.w.q(I.p)}) ${base}`)}`).catch(() => null);
       await new Promise(res => setTimeout(res, 110));
+      const got = (r?.data || []).map(x => x.name); I.maxed = got.length > 0 && r.total_cards <= 175 && got.every(n => have.has(n) || have.has(n.split(" // ")[0]));
       for (const x of (r?.data || []).slice(0, 60)) { const c = Cards.fromScryfall(x); if (!have.has(c.name) && !pool.has(c.name) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase()))) pool.set(c.name, c); }
     }
     const cands = [];
@@ -301,7 +328,7 @@ function ftTab(d, cs) {
   const shown = F.active.filter(I => !FT.theme || I.w.th.includes(FT.theme));
   const mapOpen = FT.open.map, mapRows = mapOpen ? shown : shown.slice(0, 8);
   const map = shown.length ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">What your payoffs want</div>
-    ${mapRows.map(I => `<div style="margin-top:9px"><b>${esc(I.label[0].toUpperCase() + I.label.slice(1))}</b> <span class="muted small">· ${I.w.noWeak ? `${I.payoffs.length} trigger on it` : `${I.n} card${I.n === 1 ? "" : "s"} feed it`}${I.weak ? ` · <b style="color:var(--warn,#d98b00)">needs more</b>` : ""}</span>
+    ${mapRows.map(I => `<div style="margin-top:9px"><b>${esc(I.label[0].toUpperCase() + I.label.slice(1))}</b> <span class="muted small">· ${I.w.noWeak ? `${I.payoffs.length} trigger on it` : `${I.n} card${I.n === 1 ? "" : "s"} feed it`}${I.maxed ? ` · <b>you already run every card in your colors that does this</b>` : I.weak ? ` · <b style="color:var(--warn,#d98b00)">needs more</b>` : ""}</span>
       <div class="small">Wanted by ${esc(I.payoffs.slice(0, 4).map(short).join(", "))}${I.payoffs.length > 4 ? ` +${I.payoffs.length - 4}` : ""}${I.feeds.length ? `. Fed by ${esc(I.feeds.slice(0, 4).map(short).join(", "))}${I.feeds.length > 4 ? "…" : ""}` : ". Nothing in the deck feeds it yet"}.</div></div>`).join("")}
     ${shown.length > 8 ? `<button class="btn text small" onclick="FT.open.map=${!mapOpen};redraw()">${mapOpen ? "Show fewer" : `Show all ${shown.length}`}</button>` : ""}</div>`
     : `<div class="card-s" style="margin-top:10px"><div class="muted small">No payoffs with clear conditions${FT.theme ? " in this theme" : ""} yet. Rough draft has the broad suggestions.</div></div>`;
