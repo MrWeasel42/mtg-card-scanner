@@ -283,6 +283,10 @@ const SWAP = {
   wipe: { q: `(o:"destroy all creatures" or o:"destroy all nonland" or o:"exile all creatures" or o:"return all nonland permanents" or o:"each creature gets -" or o:"-1/-1 counter on each creature" or (o:"damage to each creature"))`,
     re: /(destroy|exile) all (creatures|nonland)|return all nonland|each creature gets -|-1\/-1 counters? on each creature|damage to each creature|each player sacrifices all/ },
 };
+/** What a removal card can hit, so a swap answers the same things (Vandalblast isn't swapped for creature removal). */
+const ftHits = t => { const m = t.match(/(destroy|exile|return|gain control of|sacrifices?|damage to|gets -|counters? on) (up to \w+ )?(target|all|each|another target)? ?(non\w+ )?([a-z ,/]+?)(\.|,| you| an opponent| with| that| until|$)/g) || [];
+  const k = new Set(); for (const x of m) for (const w of ["creature", "artifact", "enchantment", "planeswalker", "land", "spell", "permanent"]) if (x.includes(w)) k.add(w === "permanent" ? "any" : w); return k; };
+const ftSameHits = (a, b) => { if (a.has("any") || b.has("any")) return true; for (const x of a) if (b.has(x)) return true; return !a.size && !b.size; };
 const BAL_Q = {
   ramp: `((t:artifact o:"{T}: Add" mv<=3 -t:land) or (o:"search your library for a basic land" (t:sorcery or t:instant)) or (t:creature o:"{T}: Add" mv<=2))`,
   draw: `(o:"draw two cards" or o:"draw three cards" or (o:"draw a card" (o:whenever or o:"at the beginning"))) -t:land`,
@@ -364,19 +368,24 @@ async function ftRun(d, cs) {
     // synergy swaps: a card that does a job (removal, counter, draw, ramp, wipe) but feeds nothing, for one that does
     // the same job AND feeds payoffs (Counterspell → Narset's Reversal in a steal deck)
     FT.swaps = [];
+    let sb = BK.cache[d.id]; if (!sb || sb.sig !== deckSig(cs)) sb = await bracketCheck(d, cs).catch(() => null);
+    const comboCards = new Set((sb && !sb.error ? sb.combos || [] : []).flatMap(c => c.cards)); FT.comboCards = comboCards;
+    const MAIN_JOB = cd => { const r = cardRoles(cd); return r.fast || r.ramp ? "ramp" : r.wipe ? "wipe" : r.removal ? "removal" : r.counter ? "counter" : r.draw ? "draw" : null; };
     const used = new Set(cands.slice(0, 16).map(x => x.c.name));
     for (const k of Object.keys(SWAP)) {
-      const mine = R.main.filter(x => !F.fedBy.has(x) && !F.isPay.has(x) && !F.keepHard(x) && !cardRoles(x.cd).fast && (k === "counter" ? SWAP.counter.re.test(x.t) : cardRoles(x.cd)[k]))
+      const mine = R.main.filter(x => !F.fedBy.has(x) && !F.isPay.has(x) && !F.keepHard(x) && !cardRoles(x.cd).fast && !isType(x.cd, /Planeswalker|Battle/) && !comboCards.has(x.c.name) && (k === "counter" ? SWAP.counter.re.test(x.t) && MAIN_JOB(x.cd) !== "ramp" : MAIN_JOB(x.cd) === k))
         .sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
       if (!mine.length) continue;
       const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${SWAP[k].q}) ${base}`)}`).catch(() => null);
       await new Promise(res => setTimeout(res, 110));
       const opts = (r?.data || []).map(x => Cards.fromScryfall(x)).filter(c => !have.has(c.name) && !used.has(c.name) && (G.p >= 6.5 || !gcCategory(c.name)) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase())))
-        .map((c, i) => { const t = cardT(c); if (!SWAP[k].re.test(t)) return null; const fed = act.filter(I => I.w.feed(t, c, I.p));
-          const s = fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1), 0); return s >= 2.5 ? { c, fed, s: s - i * 0.02, who: [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => r.c.name.split(",")[0]).join(" & ") : I.label))] } : null; })
+        .map((c, i) => { const t = cardT(c); if (!SWAP[k].re.test(t.replace(/exile (up to \w+ )?target [^.]*cards? from (a|your|an opponent's|target player's) graveyard/g, "")) || isType(c, /Planeswalker|Battle/) || (k !== "counter" && MAIN_JOB(c) !== k) || (k === "ramp" && (isType(c, /Equipment|Aura/) || (c.manaValue || 0) > 4))) return null; const fed = act.filter(I => I.w.feed(t, c, I.p));
+          const s = fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1), 0); return s >= 2.5 ? { c, t, fed, s: s - i * 0.02, who: [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => r.c.name.split(",")[0]).join(" & ") : I.label))] } : null; })
         .filter(Boolean).sort((a, b) => b.s - a.s);
       // pair each weak deck card with the best unused option, closest in mana value
-      for (const x of mine.slice(0, 3)) { const pick = opts.filter(o => !used.has(o.c.name)).sort((a, b) => (b.s - a.s) - 0.4 * (Math.abs((a.c.manaValue || 0) - (x.cd.manaValue || 0)) - Math.abs((b.c.manaValue || 0) - (x.cd.manaValue || 0))))[0];
+      for (const x of mine.slice(0, 3)) { const hx = ftHits(x.t), mv = x.cd.manaValue || 0, spell = isType(x.cd, /Instant|Sorcery/);
+        const pick = opts.filter(o => !used.has(o.c.name) && Math.abs((o.c.manaValue || 0) - mv) <= 2 && (k !== "removal" && k !== "wipe" || ftSameHits(hx, ftHits(o.t)))
+          && (k !== "ramp" || isType(o.c, /Artifact|Creature|Land/) === isType(x.cd, /Artifact|Creature|Land/) || spell === isType(o.c, /Instant|Sorcery/))).sort((a, b) => (b.s - a.s) - 0.4 * (Math.abs((a.c.manaValue || 0) - (x.cd.manaValue || 0)) - Math.abs((b.c.manaValue || 0) - (x.cd.manaValue || 0))))[0];
         if (pick) { used.add(pick.c.name); FT.swaps.push({ k, out: x.c.name, ...pick }); } }
     }
     FT.swaps.sort((a, b) => b.s - a.s); FT.swaps = FT.swaps.slice(0, 10);
@@ -481,10 +490,11 @@ function ftTab(d, cs) {
       + f.list.slice(0, n).map(x => ftLine(x.c, d, x.who.length ? `<div class="small" style="margin-top:5px"><b>also feeds:</b> ${esc(x.who.slice(0, 4).join(" · "))}</div>` : "")).join("") + ftMore("fill" + f.row.k, 3, f.list.length));
   }
   const lands = FT.bal?.rows.find(r => r.k === "lands");
-  if (F.cuts.length || FT.trim?.length || lands?.st === "high") {
+  const cutList = F.cuts.filter(r => !FT.comboCards?.has(r.c.name));
+  if (cutList.length || FT.trim?.length || lands?.st === "high") {
     const n = FT.open.cut ? 12 : 5;
     out.push(sec("gray", "Weakest links", "swap these out first: they don't feed your payoffs, aren't finishers or protection, and aren't a job you're short on")
-      + `<div class="card-s">${F.cuts.slice(0, n).map(r => `<div style="padding:4px 0">${esc(r.c.name)}</div>`).join("")}${ftMore("cut", 5, Math.min(12, F.cuts.length))}
+      + `<div class="card-s">${cutList.slice(0, n).map(r => `<div style="padding:4px 0">${esc(r.c.name)}</div>`).join("")}${ftMore("cut", 5, Math.min(12, cutList.length))}
       ${(FT.trim || []).map(t => `<div class="small" style="margin-top:8px"><b>Too much ${esc(t.row.label.toLowerCase())}</b> (${t.row.v}; most run ${t.row.lo}–${t.row.hi}): ${esc(t.cut.join(", "))}</div>`).join("")}
       ${lands?.st === "high" ? `<div class="small" style="margin-top:8px"><b>${lands.v} lands</b> (most run ${lands.lo}–${lands.hi}): you could cut ${lands.v - lands.hi} for spells</div>` : ""}</div>`);
   }
