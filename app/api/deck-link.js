@@ -138,16 +138,21 @@ async function tappedout(u) {
   return { site: "TappedOut", name, format: fmtWord(fmt), description: "", text };
 }
 
+/** MTGGoldfish keeps the whole deck in hidden form inputs on the deck page (name, list, maybeboard, format, commander). */
 async function goldfish(u) {
-  const id = u.pathname.match(/\/deck\/(?:download\/|arena_download\/|visual\/)?(\d+)/)?.[1]; if (!id) throw new Oops("That MTGGoldfish link isn't a single deck (archetype pages aren't one list). Open a specific deck and copy that link.");
-  const [text, html] = await Promise.all([get(`https://www.mtggoldfish.com/deck/download/${id}`), get(`https://www.mtggoldfish.com/deck/${id}`).catch(() => "")]);
-  const name = (htmlTitle(html).match(/^(.*?)\s+(?:Deck|by)\b/) || [])[1] || htmlTitle(html, /\s*[-|].*$/);
-  const fmt = (html.match(/Format:\s*([A-Za-z ]+)/) || [])[1];
-  // Goldfish's download is "4 Name" lines with a blank line before the sideboard
-  const parts = text.trim().split(/\r?\n\s*\r?\n/);
-  const isCmd = fmtWord(fmt) === "commander" || fmtWord(fmt) === "brawl";
-  const out = parts.length > 1 ? (isCmd ? `Commander\n${parts[parts.length - 1]}\n\nDeck\n${parts.slice(0, -1).join("\n")}` : `Deck\n${parts.slice(0, -1).join("\n")}\n\nSideboard\n${parts[parts.length - 1]}`) : text;
-  return { site: "MTGGoldfish", name, format: fmtWord(fmt), description: "", text: out };
+  let id = u.pathname.match(/\/deck\/(?:download\/|arena_download\/|visual\/)?(\d+)/)?.[1];
+  if (!id && /\/archetype\//.test(u.pathname)) id = ((await get(u.href)).match(/\/deck\/(\d+)/) || [])[1];   // archetype → its newest list
+  if (!id) throw new Oops("That MTGGoldfish link doesn't point at a deck. Open a specific deck and copy that link.");
+  const html = await get(`https://www.mtggoldfish.com/deck/${id}`);
+  const input = k => decodeHtml((html.match(new RegExp(`name="deck_input\\[${k}\\]"[^>]*value="([^"]*)"`)) || [])[1] || "");
+  const deck = input("deck"), fmt = fmtWord(input("format")), cmds = [input("commander"), input("commander_alt")].filter(Boolean);
+  if (!deck.trim()) throw new Oops("Couldn't find the list on that MTGGoldfish page.", 422);
+  const parts = deck.trim().split(/\r?\n\s*\r?\n/), main = parts[0].split(/\r?\n/), side = parts.slice(1).join("\n").split(/\r?\n/).filter(Boolean);
+  const isCmd = n => cmds.some(c => n.replace(/^\d+x?\s+/, "").trim().toLowerCase() === c.toLowerCase());
+  const boards = { commander: [...main, ...side].filter(isCmd), main: main.filter(l => l.trim() && !isCmd(l)), side: side.filter(l => !isCmd(l)),
+    maybe: input("maybeboard").split(/\r?\n/).filter(l => l.trim()) };
+  const name = input("name") || htmlTitle(html, /\s*Deck\b.*$/);
+  return { site: "MTGGoldfish", name, format: fmt, description: "", text: listText(boards) };
 }
 
 async function deckstats(u) {
