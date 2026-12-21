@@ -259,10 +259,13 @@ def calibrate_lens(jpegs: list[bytes], path: str, board=(9, 6), square_mm: float
 class SimMachine:
     """Pretend hardware: a hopper of N cards, fins on a belt, sensors that answer like the real ones."""
 
-    def __init__(self, cards: int = 12, seed: int = 1, jam_at: int | None = None):
+    def __init__(self, cards: int = 12, seed: int = 1, jam_at: int | None = None, track: dict | None = None):
         self.hopper = cards
         self.rng = random.Random(seed)
-        self.track_pos = self.rng.uniform(0, 1220)   # where the belt happens to be at power-up
+        t = track or {}
+        self.fin_pitch = float(t.get("fin_pitch_mm", t.get("pitch_mm", 122.0)))
+        self.loop = float(t.get("belt_loop_mm") or 10 * self.fin_pitch)
+        self.track_pos = self.rng.uniform(0, self.loop)   # where the belt happens to be at power-up
         self.card_on_sensor = False
         self.jam_at = jam_at
         self.fed = 0
@@ -274,7 +277,7 @@ class SimMachine:
 
     # Klipper-like
     def card_at_sensor(self) -> bool: return self.card_on_sensor
-    def fin_at_home(self) -> bool: return (self.track_pos % 122.0) < 4.0
+    def fin_at_home(self) -> bool: return (self.track_pos % self.fin_pitch) < 4.0
     def enable(self, on: bool) -> None: pass
     def lights(self, v: float) -> None: self.light = v
 
@@ -283,10 +286,12 @@ class SimMachine:
         if stepper == "track":
             if stop_on == 2:
                 # run until a fin reaches the home sensor
-                d = (122.0 - (self.track_pos % 122.0)) % 122.0
-                d = d if d > 0 else 122.0
+                p = self.fin_pitch
+                d = (p - (self.track_pos % p)) % p
+                d = d if d > 0 else p
                 self._moved = min(d, mm)
-            self.track_pos = (self.track_pos + self._moved) % 1220.0
+            self.track_pos = (self.track_pos + self._moved) % self.loop
+            self.track_moves = getattr(self, "track_moves", []) + [self._moved]
         else:
             if stop_on == 2:          # until the card reaches the sensor
                 if self.hopper == 0:

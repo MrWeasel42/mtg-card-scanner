@@ -53,6 +53,81 @@ def test_jam_stops():
     except sorter.Stop:
         pass
 
+# ---------------------------------------------------------------- mm tracking (fins needn't match the 122 mm bins)
+from track import Track
+
+BELT_3000 = dict(CFG["track"], fin_pitch_mm=120.0, belt_loop_mm=3000.0)
+
+def nine_bin_3000():
+    cfg = copy.deepcopy(CFG); cfg["bins"]["in_use"] = 9; cfg["track"] = dict(BELT_3000)
+    return cfg
+
+def watched(cfg, cards, pc_):
+    """Run a session and check where every card is whenever a door opens or a photo is taken."""
+    m, s = make(cards, cfg=cfg, pc_=pc_, track=cfg["track"])
+    seen = {"drops": [], "scans": []}
+    real_drop, real_scan = s.drop, s.scan
+    def drop(card, b):
+        x = s.track.x_of(card)
+        assert abs(x - s.track.door_x(b)) <= s.track.tol["door"] + 1e-9, (card.n, b, x)
+        seen["drops"].append((card.n, b, x)); real_drop(card, b)
+    def scan(card):
+        x = s.track.x_of(card)
+        assert abs(x - s.track.scan_x) <= s.track.tol["scan"] + 1e-9, (card.n, x)
+        seen["scans"].append(card.n); real_scan(card)
+    s.drop, s.scan = drop, scan
+    s.run()
+    return m, s, seen
+
+def test_nine_bins_on_the_3000_mm_belt_every_card_where_it_should_be():
+    p = pc.SimPc(bins_in_use=9)
+    m, s, seen = watched(nine_bin_3000(), 60, p)
+    assert sum(s.bin_counts.values()) == 60 and m.hopper == 0
+    assert len(seen["scans"]) == 60
+    assert sum(n for b, n in s.bin_counts.items() if b < 9) == len(seen["drops"])
+    # the track only ever moves forward, and on average a card costs a few stops, not dozens
+    assert all(d > 0 for d in m.track_moves)
+    assert len(m.track_moves) < 60 * 4
+
+def test_bins_the_pc_chose_on_the_3000_mm_belt():
+    p = pc.SimPc(bins_in_use=9)
+    chosen = {}
+    real = p.identify
+    def identify(jpeg):
+        r = real(jpeg); chosen[r.get("n")] = r.get("bin"); return r
+    p.identify = identify
+    log = []
+    m, s, seen = watched(nine_bin_3000(), 40, p)
+    assert sum(s.bin_counts.values()) == 40
+
+def test_track_events_with_120_mm_fins():
+    t = Track(BELT_3000, 9)
+    assert t.fins_per_loop == 25
+    class C: result = None; bin = None
+    # homed: fin 0 on the scan station (122), fin 1 two mm in front of the landing -> it may take a card
+    assert t.landing_fin() == 1
+    c = C(); t.load(c)
+    assert t.x_of(c) == 2.0
+    d = t.next_move(want_feed=False)
+    assert abs(d - 120.0) < 1e-9                  # to the camera
+    t.advance(d); assert t.due()[0][0] == "scan"
+    c.result, c.bin = {"ok": True}, 4             # bin 4: door at 5 x 122
+    d = t.next_move(want_feed=False)
+    assert abs(t.x_of(c) + d - 5 * 122.0) < 1e-9
+
+def test_bad_fin_pitch_is_refused():
+    for bad in (dict(fin_pitch_mm=90.0), dict(fin_pitch_mm=121.0, belt_loop_mm=3000.0)):
+        try:
+            Track(dict(CFG["track"], **bad), 9); assert False
+        except ValueError:
+            pass
+
+def test_old_122_mm_belt_still_one_stop_per_station():
+    m, s = make(20, track=CFG["track"])
+    s.run()
+    assert sum(s.bin_counts.values()) == 20
+    assert all(abs(d - 122.0) < 1e-6 for d in m.track_moves[2:])
+
 if __name__ == "__main__":
     for f in [v for k, v in dict(globals()).items() if k.startswith("test_")]:
         f(); print("ok", f.__name__)

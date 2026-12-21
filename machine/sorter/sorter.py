@@ -2,14 +2,15 @@
 Card sorter main program (runs on the Pi 5).
 
 The PC app decides every card's bin (its session's bin rules: price, color, letters, rarity or set). The machine
-has up to 9 bins; `bins.in_use` says how many are built (the prototype: 3). Stations sit one fin pitch apart:
-    0 landing -> 1 scan -> 2 bin 1 door -> 3 bin 2 door -> ... -> in_use+1 end ramp (bin in_use, also Flagged)
-One cycle, every fin on a station:
-  1. Card on the scan station: lights on, photo, send to the PC, it answers with the bin.
-  2. Card over its bin's door: open, wait for the break-beam to see it fall, close.
-  3. Every few cards: check the bin levels; wait while a bin is full.
-  4. Feed the next card onto the landing station.
-  5. Index the track one station. A card that reaches the end ramp falls into the last bin.
+has up to 9 bins; `bins.in_use` says how many are built (the prototype: 3). Stations sit one module (122 mm) apart:
+    landing -> scan -> bin 1 door -> bin 2 door -> ... -> end ramp (bin in_use, also Flagged)
+The fins on the belt don't have to match that spacing (the 3000 mm cleated belt has one every 120 mm): track.py
+knows where every fin and card is in mm, and the belt moves from one event to the next:
+  - a card reaches the camera: lights on, photo, ask for its bin;
+  - a card reaches its own bin's door: open, wait for the break-beam to see it fall, close;
+  - an empty fin reaches the landing: feed the next card in front of it;
+  - every few cards: check the bin levels; wait while a bin is full.
+A card that rides past the last door falls off the end ramp into the last bin.
 An empty hopper never ends the run: the track is cleared, then the machine waits for more cards. It ends when the
 session is stopped on the PC (the PC then shows the flagged cards to review and writes the CSV).
 
@@ -30,6 +31,7 @@ import yaml
 
 import hw
 import pc as pclink
+from track import Track
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -63,9 +65,9 @@ class Sorter:
         if not 2 <= self.in_use <= int(cfg["bins"]["max"]):
             raise ValueError("bins.in_use must be 2..bins.max")
         self.end_bin = self.in_use                        # last bin: off the end of the track, takes Flagged too
-        self.end_station = self.in_use + 1
-        self.slots: list[Card | None] = [None] * (self.end_station + 1)
+        self.track = Track(cfg["track"], self.in_use)     # every fin and card, in mm
         self.count = 0
+        self._levels_at = 0                               # card count at the last bin-level check
         self.stopping = False                             # the PC said stop: no more feeding, clear the track
         self.bin_counts = {b: 0 for b in range(1, self.in_use + 1)}
         # read by the touchscreen service
@@ -145,7 +147,8 @@ class Sorter:
         if not self.m.fin_at_home():
             raise Stop("Home sensor never saw a fin. Check the sensor, the white paint on the fins and the belt.")
         self.m.move("track", t["home_to_station_mm"], t["index_speed"])
-        self.say("Belt homed: fins on their stations.")
+        self.track.reset()                            # a fin is on the scan station now
+        self.say("Belt homed: a fin is on the scan station.")
 
     # ---------------------------------------------------------------- feeding
     def feed(self) -> bool:
@@ -246,13 +249,13 @@ class Sorter:
             if self.alert and self.alert.get("kind") == "full":
                 self.alert = None
 
-    def index(self) -> None:
-        t = self.cfg["track"]
-        self.m.move("track", t["pitch_mm"], t["index_speed"])
-        last = self.slots[-1]
-        if last is not None:                          # off the end, onto the ramp
-            self.record(last, self.end_bin)
-        self.slots = [None] + self.slots[:-1]
+    def move_track(self, mm: float) -> None:
+        """Move the belt mm toward the bins; cards that ride off the end fall into the last bin."""
+        self.m.move("track", mm, self.cfg["track"]["index_speed"])
+        for card in self.track.advance(mm):
+            if card.bin is None:                      # never reached the camera (can't happen unless moved by hand)
+                card.bin, card.why = self.end_bin, "went past the camera unread"
+            self.record(card, self.end_bin)
 
     def wait_for_cards(self) -> None:
         """Track is empty and so is the hopper: wait for more cards (or for Stop on the PC)."""
@@ -274,7 +277,7 @@ class Sorter:
                     waited += 0.5
                 if self.feed():
                     self.count += 1
-                    self.slots[0] = Card(self.count)
+                    self.track.load(Card(self.count))
                     self.say("Cards again: carrying on.")
                     return
         finally:
@@ -287,38 +290,44 @@ class Sorter:
         self.m.enable(True)
         self.phase = "homing"
         if resume:
-            self.slots = [None] * (self.end_station + 1)
             self.stopping = False
-        self.home()
+        self.home()                                   # also empties the track model (cleared by hand after a jam)
         if not resume:
             self.join_session()
         self.phase = "sorting"
-        door_station = {b + 1: b for b in range(1, self.in_use)}      # station -> bin, doors for bins 1..in_use-1
         try:
             while True:
                 self.control()
-                card = self.slots[1]
-                if card is not None and card.result is None:
-                    self.scan(card)
-                for st, b in door_station.items():
-                    c = self.slots[st]
-                    if c is not None and c.bin == b:
-                        self.drop(c, b)
-                        self.record(c, b)
-                        self.slots[st] = None
-                if self.count and self.count % self.cfg["levels"]["check_every"] == 0:
+                for kind, card, err in self.track.due():
+                    if kind == "scan":
+                        if err > self.track.tol["scan"]:      # only after a manual move: don't trust the photo
+                            card.result, card.bin, card.why = {}, self.end_bin, "went past the camera unread"
+                        else:
+                            self.scan(card)
+                    elif err > self.track.tol["door"]:
+                        card.why = f"went past its door (bin {card.bin})"
+                        card.bin = self.end_bin
+                    else:
+                        self.drop(card, card.bin)
+                        self.record(card, card.bin)
+                        self.track.remove(card)
+                if self.count and self.count % self.cfg["levels"]["check_every"] == 0 and self._levels_at != self.count:
+                    self._levels_at = self.count
                     self.check_levels()
-                fed = False
-                if not self.stopping and (limit is None or self.count < limit):
+                want = not self.stopping and (limit is None or self.count < limit)
+                if want and self.track.landing_fin() is not None:
                     if self.feed():
                         self.count += 1
-                        self.slots[0] = Card(self.count)
-                        fed = True
-                if not fed and all(s is None for s in self.slots):
-                    if self.stopping or (limit is not None and self.count >= limit):
-                        break
-                    self.wait_for_cards()                 # returns with a card on the landing, or ends the session
-                self.index()
+                        self.track.load(Card(self.count))
+                    elif self.track.empty():
+                        self.wait_for_cards()             # returns with a card on the landing, or ends the session
+                        continue
+                if self.track.empty() and not want:
+                    break
+                d = self.track.next_move(want)
+                if d is None:
+                    break
+                self.move_track(d)
         except SessionOver:
             self.say("Session stopped.")
         finally:
@@ -393,7 +402,7 @@ def main(argv=None) -> int:
     log_dir = os.path.join(os.path.expanduser("~"), "sorter_logs")
 
     if args.sim is not None:
-        m = hw.SimMachine(cards=args.sim)
+        m = hw.SimMachine(cards=args.sim, track=cfg["track"])
         s = Sorter(cfg, m, m, m, m, m, pclink.SimPc(), log_dir, sleep=lambda _: None)
     else:
         m = hw.Klipper(cfg["moonraker"])

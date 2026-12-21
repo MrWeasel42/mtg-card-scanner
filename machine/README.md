@@ -81,11 +81,11 @@ and restart Klipper (`sudo systemctl restart klipper`).
 |---|---|---|
 | Sensors | Mainsail/Fluidd console: `QUERY_BUTTON BUTTON=card_clear` with and without a card on the floor slot | it changes; turn the blue pot on the TCRT module if not |
 | Feed motor | `MANUAL_STEPPER STEPPER=feed MOVE=50 SPEED=40` | the roller turns forward (swap one coil pair if backwards) |
-| Track motor | `MANUAL_STEPPER STEPPER=track MOVE=122 SPEED=60` | the fins move one station toward the bins |
+| Track motor | `MANUAL_STEPPER STEPPER=track MOVE=120 SPEED=60` | the fins move one fin pitch (120 mm on the 3000 mm belts, 122 on the 1220s) toward the bins |
 | Tower ID | Touchscreen Tools → **Which tower?** with each tower on the feeder | Raw / Single-sleeved / Double-sleeved; flip a magnet if a tower reads wrong (south pole must face down) |
 | Bin hub | `i2cdetect -y 1` | 0x27 (MCP23017), 0x40 (PCA9685; 0x70 too until the app starts: its all-call), 0x71 + 0x72 (the two switches) |
 | Lens calibration | Print `machine/calibration_board.pdf` at 100%, check a square is 10.0 mm, glue it to card. Lid on, lights on. Tools → **Lens photo** 8–12 times, moving and tilting the board each time, then **Finish lens calibration** | "error" under 0.5 px; card edges look straight in the Camera view |
-| Home | `python3 sorter.py --home-only` | a fin stops exactly on the scan station (use the fin gauge); otherwise change `home_to_station_mm` |
+| Home | `python3 sorter.py --home-only` | a fin stops exactly on the scan station (use the fin gauge); otherwise change `home_to_station_mm`. Set `track: fin_pitch_mm` and `belt_loop_mm` to the belts you have first: the sorter tracks each card in mm, so the fins don't need to match the 122 mm bins |
 | Doors | edit `closed_us` / `open_us` in `config.yaml` until each door shuts flush and opens fully | |
 | Feeding | `python3 sorter.py --limit 1` with 5 cards in the hopper | one card at a time, none doubled |
 | Full run | Start a session on the touchscreen (PC app open with **Phone link** on, or not) | cards land in the right bins; the screen shows who identified each one |

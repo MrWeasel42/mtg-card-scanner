@@ -474,7 +474,7 @@ class Machine:
         brain = Brain(self)
         logs = os.path.join(self.data_dir, "logs")
         if self.sim:
-            m = hw.SimMachine(cards=self.sim_cards)
+            m = hw.SimMachine(cards=self.sim_cards, track=cfg["track"])
             m.jpeg = self._sim_photo if self.sim_photos else _placeholder_jpeg
             self._sim_machine = m
             return sorter_mod.Sorter(cfg, m, m, m, m, m, brain, logs, sleep=lambda s: time.sleep(min(s, 0.05) + self.sim_speed))
@@ -1556,8 +1556,9 @@ def tool(m: Machine, name: str, b: dict) -> dict:
             return {"ok": True, "text": f"Fed {b.get('mm', 50)} mm."}
         if name == "index":
             k = hw.Klipper(m.cfg["moonraker"]); k.enable(True)
-            k.move("track", m.cfg["track"]["pitch_mm"], m.cfg["track"]["index_speed"])
-            return {"ok": True, "text": "Track moved one station."}
+            t = m.cfg["track"]
+            k.move("track", t["fin_pitch_mm"], t["index_speed"])
+            return {"ok": True, "text": f"Track moved one fin ({t['fin_pitch_mm']:g} mm)."}
         if name == "motors-off":
             hw.Klipper(m.cfg["moonraker"]).enable(False)
             return {"ok": True, "text": "Motors off: the belt turns by hand."}

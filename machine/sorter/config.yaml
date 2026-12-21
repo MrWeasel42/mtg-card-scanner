@@ -19,12 +19,19 @@ bins:
 
 moonraker: "http://127.0.0.1:7125"
 
-track:
-  pitch_mm: 122.0             # fin spacing = station spacing (61 belt teeth). Belt loop: 1220 mm (3 bins), 2684 mm (9 bins)
+track:                        # the sorter tracks every card in mm, so the fins don't have to line up with the bins
+  station_pitch_mm: 122.0     # landing -> scan -> door 1 -> ... -> end ramp: the module pitch (fixed by the CAD)
+  fin_pitch_mm: 122.0         # fin (cleat) spacing on the belt. 3-bin test build, factory 1220 mm loops: 122 (61 teeth).
+                              # 9 bins, 3000 mm (1500T) cleated belts: 120 (a cleat every 60 teeth, 25 per belt).
+                              # Must be at least 102 (a card + the landing gap) and divide belt_loop_mm evenly.
+  belt_loop_mm: 1220.0        # belt length: 1220 (3-bin test build) or 3000 (9 bins, with the take-up idler)
+  feed_tolerance_mm: 2.0      # a fin this close to the landing may take a card
+  scan_tolerance_mm: 2.0      # a card this close to the camera's centre is photographed without another stop
+  door_tolerance_mm: 3.0      # ...and this close to its door's centre is dropped (door 111 mm, card 88-91: ~10 mm spare a side)
   index_speed: 120            # mm/s
   home_speed: 40
-  home_search_mm: 300         # a fin passes the home sensor every 122 mm, so 300 always finds one
-  home_to_station_mm: 94.5    # from the home sensor trigger to the next station; set with the fin gauge
+  home_search_mm: 300         # longer than the fin pitch, so a fin always passes the home sensor
+  home_to_station_mm: 94.5    # from the home sensor trigger to a fin on the scan station; set with the fin gauge
 
 feed:
   speed: 60
