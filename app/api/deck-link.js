@@ -31,7 +31,7 @@ async function get(url, { json = false, browser = false, headers = {} } = {}) {
     const r = await fetch(url, { signal: ctl.signal, redirect: "follow", headers: { "User-Agent": browser ? BROWSER_UA : UA,
       Accept: json ? "application/json" : "text/html,text/plain,*/*", "Accept-Language": "en-US,en;q=0.9", ...headers } });
     if (r.status === 404) throw new Oops("That deck wasn't found. Is it public (or unlisted), and is the link right?", 404);
-    if (r.status === 401 || r.status === 403) { const e = new Oops("The site wouldn't share that deck (it may be private).", 403); e.blocked = true; throw e; }
+    if (r.status === 401 || r.status === 403) { const e = new Oops("The site wouldn't share that deck (it may be private).", 403); e.blocked = true; e.detail = `${r.headers.get("server") || ""} ${r.headers.get("cf-mitigated") || ""} ${(await r.text().catch(() => "")).slice(0, 60).replace(/\s+/g, " ")}`; throw e; }
     if (!r.ok) throw new Oops(`The deck site answered ${r.status}. Try again in a minute.`, 502);
     return json ? await r.json() : await r.text();
   } catch (e) {
@@ -55,14 +55,15 @@ const metaContent = (html, prop) => { const m = String(html).match(new RegExp(`<
 // ------------------------------------------------------------------------------------------------ the sites
 async function moxfield(u) {
   const id = u.pathname.match(/\/decks\/([\w-]+)/)?.[1]; if (!id) throw new Oops("That Moxfield link doesn't point at a deck.");
-  let j = null, lastErr;
-  for (const api of [`https://api2.moxfield.com/v3/decks/all/${id}`, `https://api2.moxfield.com/v2/decks/all/${id}`]) {
+  let j = null, lastErr; const tried = [];
+  for (const api of [`https://api2.moxfield.com/v3/decks/all/${id}`, `https://api2.moxfield.com/v2/decks/all/${id}`, `https://api.moxfield.com/v2/decks/all/${id}`]) {
     for (const browser of [false, true]) {
       try { j = await get(api, { json: true, browser, headers: { Origin: "https://moxfield.com", Referer: "https://moxfield.com/" } }); break; }
-      catch (e) { lastErr = e; if (e.status === 404) throw e; }
+      catch (e) { lastErr = e; tried.push(`${api.split("/")[2]}${browser ? " (browser)" : ""}: ${e.status} ${e.detail || ""}`); if (e.status === 404) throw e; }
     }
     if (j) break;
   }
+  if (!j && u.searchParams.get("debug") === "1") throw new Oops(tried.join(" | "), 502);
   if (!j) { const e = new Oops("Moxfield wouldn't share that deck with the app right now. On Moxfield tap More → Export → Copy plain text, then paste it here instead.", lastErr?.status || 502); throw e; }
   const tags = j.authorTags || {};
   const cardsOf = b => !b ? [] : Array.isArray(b) ? b : b.cards ? Object.values(b.cards) : Object.values(b);
