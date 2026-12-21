@@ -2,7 +2,8 @@
    - CONFIG: the Supabase project (the publishable key is meant to be public; every row is locked to its owner).
    - Store: the user's library kept on the device (IndexedDB) so the phone works with no signal at the LGS.
    - Sync: two-way sync with Supabase. Local changes are marked dirty and pushed; remote changes since the last sync
-     are pulled. Last write wins (by updated_at). Deletes are soft (deleted = true) so other devices see them. */
+     are pulled. Last write wins (by updated_at). Deletes are soft (deleted = true) so other devices see them; the cloud
+     purges them after KEEP_DAYS, and a device away longer than that re-syncs from scratch. */
 "use strict";
 
 const CONFIG = {
@@ -10,6 +11,8 @@ const CONFIG = {
   key: "sb_publishable_WT9YAReH6kzkFFRUsQz4Gw_LZmgqo2e",
   tables: ["folders", "items", "decks", "deck_cards", "logs"],
 };
+const KEEP_DAYS = 30;                        // the cloud purges deleted rows this many days after the delete
+const STALE_MS = (KEEP_DAYS - 1) * 864e5;    // away longer than this (1 day spare for clock drift): full re-sync
 const PHONE = !!window.NativeBridge;          // the Android app injects NativeBridge; the web app has none
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -69,6 +72,13 @@ const Store = {
     Sync.soon();
     return r;
   },
+  /** Forget a row on this device only (the cloud keeps it). */
+  drop(t, id) { if (this.data[t].delete(id)) { this._del(t, id); this.ver++; } },
+  /** Deletes the cloud has already purged (older than KEEP_DAYS) don't need to stay on the device either. */
+  prune() {
+    const cutoff = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
+    for (const t of CONFIG.tables) for (const [id, r] of [...this.data[t]]) if (r.deleted && !r._dirty && r.updated_at < cutoff) this.drop(t, id);
+  },
   remove(t, id) { const r = this.data[t].get(id); if (r) this.save(t, { ...r, deleted: true }); },
   /** A row that came from the server: replaces ours unless ours has newer unsynced changes. */
   merge(t, row) {
@@ -105,38 +115,64 @@ const Sync = {
     if (this.busy) { this.again = true; return; }                     // changed mid-sync: go again when this one ends
     this.busy = true; this.again = false; this.error = ""; this.emit();
     try {
-      // push: everything changed on this device (parents first so foreign keys exist)
-      for (const t of CONFIG.tables) {
-        const dirty = [...Store.data[t].values()].filter(r => r._dirty);
-        for (let i = 0; i < dirty.length; i += 500) {
-          const batch = dirty.slice(i, i + 500).map(r => { const { _dirty, ...x } = r; x.user_id = this.user.id; return x; });
-          const { error } = await this.sb.from(t).upsert(batch);
-          if (error) throw new Error(`${t}: ${error.message}`);
-          for (const r of dirty.slice(i, i + 500)) { const cur = Store.data[t].get(r.id); if (cur && cur.updated_at === r.updated_at) { cur._dirty = false; Store._put(t, cur.id, cur); } }
-        }
-      }
-      // pull: everything changed anywhere since this device last looked. Pull format 2 fixed rows skipped at page
-      // edges, so a device on an older format re-downloads everything once.
-      const full = Store.meta.pullV !== 2;
-      for (const t of CONFIG.tables) {
-        // Look back 2 minutes past the last pull (a row can commit a moment after its timestamp), and sort by id too:
-        // a 500-row upload shares one timestamp, and paging on timestamp alone can skip rows at a page edge.
-        const last = full ? null : Store.meta["since_" + t], since = last ? new Date(Date.parse(last) - 120e3).toISOString() : "1970-01-01T00:00:00Z";
-        let newest = last || since, from = 0;
-        for (;;) {
-          const { data, error } = await this.sb.from(t).select("*").gt("updated_at", since).order("updated_at").order("id").range(from, from + 999);
-          if (error) throw new Error(`${t}: ${error.message}`);
-          for (const r of data) { Store.merge(t, r); if (r.updated_at > newest) newest = r.updated_at; }
-          if (data.length < 1000) break;
-          from += 1000;
-        }
-        Store.setMeta("since_" + t, newest);
-      }
-      if (full) Store.setMeta("pullV", 2);
+      // The cloud permanently removes rows deleted more than KEEP_DAYS ago. A device that hasn't synced in that long
+      // may never hear about some deletes, so it starts over from the cloud instead of pushing those rows back.
+      const last = Store.meta.lastSync, stale = !!last && Date.now() - Date.parse(last) > STALE_MS;
+      if (stale) await this.resync();
+      else { await this.push(); await this.pull(Store.meta.pullV !== 2); Store.prune(); }
       this.last = new Date(); Store.setMeta("lastSync", this.last.toISOString());
     } catch (e) { this.error = String(e.message || e); console.warn("sync", e); }
     this.busy = false; this.emit();
     if (this.again || (!this.error && CONFIG.tables.some(t => [...Store.data[t].values()].some(r => r._dirty)))) { this.again = false; this.soon(); }
+  },
+  /** Push: everything changed on this device (parents first so foreign keys exist). */
+  async push() {
+    for (const t of CONFIG.tables) {
+      const dirty = [...Store.data[t].values()].filter(r => r._dirty);
+      for (let i = 0; i < dirty.length; i += 500) {
+        const batch = dirty.slice(i, i + 500).map(r => { const { _dirty, ...x } = r; x.user_id = this.user.id; return x; });
+        const { error } = await this.sb.from(t).upsert(batch);
+        if (error) throw new Error(`${t}: ${error.message}`);
+        for (const r of dirty.slice(i, i + 500)) { const cur = Store.data[t].get(r.id); if (cur && cur.updated_at === r.updated_at) { cur._dirty = false; Store._put(t, cur.id, cur); } }
+      }
+    }
+  },
+  /** Pull: everything changed anywhere since this device last looked (full = everything). Pull format 2 fixed rows
+      skipped at page edges, so a device on an older format re-downloads everything once. */
+  async pull(full) {
+    for (const t of CONFIG.tables) {
+      // Look back 2 minutes past the last pull (a row can commit a moment after its timestamp), and sort by id too:
+      // a 500-row upload shares one timestamp, and paging on timestamp alone can skip rows at a page edge.
+      const last = full ? null : Store.meta["since_" + t], since = last ? new Date(Date.parse(last) - 120e3).toISOString() : "1970-01-01T00:00:00Z";
+      let newest = last || since, from = 0;
+      for (;;) {
+        const { data, error } = await this.sb.from(t).select("*").gt("updated_at", since).order("updated_at").order("id").range(from, from + 999);
+        if (error) throw new Error(`${t}: ${error.message}`);
+        for (const r of data) { Store.merge(t, r); if (r.updated_at > newest) newest = r.updated_at; }
+        if (data.length < 1000) break;
+        from += 1000;
+      }
+      Store.setMeta("since_" + t, newest);
+    }
+    if (full) Store.setMeta("pullV", 2);
+  },
+  /** Full re-sync for a device that was away longer than the cloud keeps deletes. Keeps only this device's own unsent
+      changes from the last KEEP_DAYS days, re-downloads everything else, then sends those changes. Older unsent
+      changes are dropped: they could bring back rows the cloud has already purged. */
+  async resync() {
+    toast("Been a while! Re-downloading your library from the cloud…");
+    const cutoff = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
+    for (const t of CONFIG.tables) for (const [id, r] of [...Store.data[t]]) if (!r._dirty || !(r.updated_at >= cutoff)) Store.drop(t, id);
+    await this.pull(true);
+    // a kept change can point at a folder or deck that was deleted (and purged) while this device was away
+    const gone = (t, id) => id && !Store.data[t].has(id);
+    const fix = (t, r, k) => { r[k] = null; Store._put(t, r.id, r); };
+    for (const r of Store.data.folders.values()) if (r._dirty && gone("folders", r.parent_id)) fix("folders", r, "parent_id");
+    for (const r of Store.data.items.values()) if (r._dirty && gone("folders", r.folder_id)) fix("items", r, "folder_id");
+    for (const r of Store.data.decks.values()) if (r._dirty && gone("folders", r.folder_id)) fix("decks", r, "folder_id");
+    for (const [id, r] of [...Store.data.deck_cards]) if (r._dirty && gone("decks", r.deck_id)) Store.drop("deck_cards", id);
+    Store.ver++;
+    await this.push();
   },
   async signIn(email, password) { const { error } = await this.sb.auth.signInWithPassword({ email, password }); return error?.message; },
   async signUp(email, password) {
