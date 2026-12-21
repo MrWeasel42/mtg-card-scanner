@@ -71,8 +71,8 @@ public partial class ResultItemViewModel : ObservableObject
         {
             if (Result is null) return "";
             var name = Result.NameRead is { Length: > 0 } n ? $"“{n}”" : "couldn't read";
-            var coll = Result.Collector.Raw is { Length: > 0 } c ? $"“{c}”" : "couldn't read";
-            var foil = Result.FoilFromCollector switch { true => " · ★ foil", false => " · • non-foil", _ => "" };
+            var coll = (_secondLook?.Collector ?? Result.Collector).Raw is { Length: > 0 } c ? $"“{c}”" : "couldn't read";
+            var foil = (Result.FoilFromCollector ?? _secondLook?.Collector.Foil) switch { true => " · ★ foil", false => " · • non-foil", _ => "" };
             var border = Result.BorderColor is { } b ? $"   ·   Border: {b}" : "";
             return $"Read name: {name}   ·   Collector line: {coll}{foil}{border}";
         }
@@ -89,12 +89,15 @@ public partial class ResultItemViewModel : ObservableObject
     public string DetailPick { get; private set; } = "";
     public double DetailMargin { get; private set; }
 
-    public bool IsPinned => Result?.Pinned == true || _detailPinned;
-    public string? PinReason => Result?.Pinned == true ? Result.PinReason : _detailPinned ? "card details (set symbol, text box, artist line)" : null;
+    /// <summary>The small print read again after the card was lined up, when that settled the printing.</summary>
+    private SecondLook? _secondLook;
+
+    public bool IsPinned => Result?.Pinned == true || _secondLook is not null || _detailPinned;
+    public string? PinReason => _secondLook is { } look ? look.Reason : Result?.Pinned == true ? Result.PinReason : _detailPinned ? "card details (set symbol, text box, artist line)" : null;
     /// <summary>Pins that lean on more than a printed set code: worth a closer look when spot-checking.</summary>
     public bool IsSoftPin => IsPinned && PinReason is { } r && !r.StartsWith("name + set");
     public string PinText => IsSoftPin ? $"📌 Pinned by {PinReason}" : "📌 Pinned: name + set + number agree";
-    public string? FlagReason => _detailPinned ? null : Result?.FlagReason;
+    public string? FlagReason => _detailPinned || _secondLook is not null ? null : Result?.FlagReason;
     public bool IsFlagged => FlagReason is not null;
 
     // ---- Scan session: where the machine sends this card (decided when it was scanned) ----
@@ -112,7 +115,7 @@ public partial class ResultItemViewModel : ObservableObject
     /// </summary>
     private async Task RunDetailCheckAsync()
     {
-        if (Result is null || Top is null || Verdict != Verdict.None) return;
+        if (Result is null || Top is null || Verdict != Verdict.None || _secondLook is not null) return;
         var group = Candidates.Where(c => c.Card.Name == Top.Card.Name && c.ImagePath is not null).ToList();
         if (group.Count < 2) return;
         var jpeg = _cardJpeg ?? Result.CardImageJpeg;
@@ -387,7 +390,7 @@ public partial class ResultItemViewModel : ObservableObject
     private bool? _markFoil;
     private async Task CheckStarAsync()
     {
-        if (Result is null || Result.FoilFromCollector is not null || !_photoUnsure) return;
+        if (Result is null || Result.FoilFromCollector is not null || _markFoil is not null || !_photoUnsure) return;
         var jpeg = _cardJpeg ?? Result.CardImageJpeg;
         var score = await Task.Run(() => StarMark.Score(jpeg));
         if (StarMark.Read(score) is not { } foil) return;
@@ -401,14 +404,27 @@ public partial class ResultItemViewModel : ObservableObject
     {
         if (Result is null || Top?.ImagePath is not { } refPath) return;
         var r = Result;
-        var jpeg = await Task.Run(() => Recognizer.RefineCrop(r, refPath));
-        if (jpeg is null) return;
+        var done = await Task.Run(() => _owner.Straighten(r, refPath));
+        if (done is not var (jpeg, look)) return;
         _cardJpeg = jpeg;
         _fullImage = null;
         CardImage = Images.Small(jpeg, 420);
         Straightened = true;
         OnPropertyChanged(nameof(FullImage));
         _owner.SaveStraightenedCrop(this, jpeg);
+        if (look is not null) ApplySecondLook(look);
+    }
+
+    /// <summary>The set code and number read this time: that printing goes on top and is pinned.</summary>
+    internal void ApplySecondLook(SecondLook look)
+    {
+        if (Verdict != Verdict.None || Candidates.FirstOrDefault(c => c.Card.Id == look.Card.Id) is not { } pick) return;
+        _secondLook = look;
+        if (pick != Top) Rebuild([pick, .. Candidates.Where(c => c != pick)]);
+        _markFoil ??= look.Collector.Foil;
+        OnPropertyChanged(string.Empty);   // everything about this card may have changed
+        RefreshFinish();
+        _owner.ApplyFilter();
     }
 
     /// <summary>The card's answer as it was before the last one, for Undo.</summary>

@@ -123,6 +123,7 @@ class Item:
         self.jpeg = r.card_jpeg
         self.mark_foil = None
         self.detail_pinned = False
+        self.look = None                         # second look at the small print, when it settled the printing
         self.detail_note = None
         self.refresh_finish()
 
@@ -132,15 +133,17 @@ class Item:
 
     @property
     def pinned(self) -> bool:
-        return self.r.pinned or self.detail_pinned
+        return self.r.pinned or self.look is not None or self.detail_pinned
 
     @property
     def pin_reason(self):
+        if self.look is not None:
+            return self.look.reason
         return self.r.pin_reason if self.r.pinned else DETAIL_PIN_REASON if self.detail_pinned else None
 
     @property
     def flag_reason(self):
-        return None if self.detail_pinned else self.r.flag_reason
+        return None if self.detail_pinned or self.look is not None else self.r.flag_reason
 
     def refresh_finish(self):
         card = self.top.card if self.top else None
@@ -163,12 +166,21 @@ class Item:
         img = cv2.imread(ref, cv2.IMREAD_COLOR)
         if img is None:
             return
-        jpeg = rec.refine_crop(self.photo, self.r, img)
-        if jpeg:
-            self.jpeg = jpeg
+        done = rec.straighten(self.photo, self.r, img)
+        if not done:
+            return
+        self.jpeg, look = done
+        pick = next((c for c in self.order if look is not None and c.card.id == look.card.id), None)
+        if pick is None:
+            return
+        self.look = look
+        self.order = [pick] + [c for c in self.order if c is not pick]
+        if self.mark_foil is None:
+            self.mark_foil = look.collector.foil
+        self.refresh_finish()
 
     def check_star(self):
-        if self.r.collector.foil is not None or not self.photo_unsure:
+        if self.r.collector.foil is not None or self.mark_foil is not None or not self.photo_unsure:
             return
         foil = vision.star_mark_read(vision.star_mark_score(self.jpeg))
         if foil is None:
@@ -178,7 +190,7 @@ class Item:
 
     def detail_check(self):
         top = self.top
-        if top is None:
+        if top is None or self.look is not None:
             return
         group = [c for c in self.order if c.card.name == top.card.name and self.paths.get(c.card.id)]
         if len(group) < 2:

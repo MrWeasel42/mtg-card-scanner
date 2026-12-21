@@ -80,6 +80,7 @@ jobs:
         env: { MTG_CATALOG: "${{ github.workspace }}/catalog" }
         run: |
           python3 test_app.py
+          python3 test_second_look.py
           python3 test_sim.py > /dev/null
           python3 test_identify.py | grep -v '^\['
       - name: Pi engine on the photos

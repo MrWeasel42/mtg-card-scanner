@@ -33,6 +33,14 @@ to tip it to a different card. The crops themselves were fine.
      or look-alike printings of the same card differ a lot in price (e.g. Alpha/Beta/Unlimited/Revised
      duals, which have no collector line).
 
+7. **Second look** (`Recognition/SecondLook`, once the top match's catalog image is downloaded): the photo is lined up
+   with that image, so it's known exactly where the small print is. If set code and number hadn't settled the printing, the
+   bottom-left is read again there, at double size. It counts only if set code *and* number match exactly one candidate of that
+   card; a possible List reprint, or a card outside a set lock, is left alone. On 43 of the hardest graded phone photos it
+   settled 9 (5 of them not pinned before), all correct. The usual cause: a crop a little too low or high, so the first read got rules text.
+
+The review screen shows close-ups of the set symbol and the bottom edge; `Vision/CardRegions` says where they are on each frame.
+
 ## Measured on real photos (336 phone photos: raw, single and double sleeved)
 Name read: 98%. Exact printing pinned by set + number: 72% (raw 67%, single 71%, double 82%).
 Only 5 cards flagged. Older cards with no collector line rely on picture + border + year.

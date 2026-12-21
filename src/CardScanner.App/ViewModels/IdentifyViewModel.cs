@@ -396,6 +396,10 @@ public partial class IdentifyViewModel : ObservableObject
     }
 
     /// <summary>Overwrite the saved crop with the overlay-straightened one (diagnostics).</summary>
+    /// <summary>Lines the photo up with a catalog picture, and reads the small print again if it's still needed.</summary>
+    internal (byte[] Jpeg, SecondLook? Look)? Straighten(RecognitionResult r, string referencePath) =>
+        _recognizer is { } rec ? rec.Straighten(r, referencePath) : Recognizer.RefineCrop(r, referencePath) is { } jpeg ? (jpeg, null) : null;
+
     internal void SaveStraightenedCrop(ResultItemViewModel item, byte[] jpeg)
     {
         try

@@ -1,0 +1,30 @@
+"""The second look at the small print once the card is lined up. Same cases as SecondLookTests.cs on the PC."""
+from types import SimpleNamespace as NS
+
+from engine.collector import CollectorLine
+from engine.recognizer import second_look
+
+
+def card(set_code, number, name=True, picture=0.8):
+    return NS(card=NS(id=f"{set_code}-{number}", name="Garenbrig Paladin", set_code=set_code, collector_number=number),
+              name_matched=name, image_similarity=picture)
+
+
+def look(cands, read, pin=None, flag=None, list_score=0.4):
+    r = NS(best=cands[0], candidates=cands, pinned=pin is not None, pin_reason=pin, flag_reason=flag)
+    return second_look(r, CollectorLine.parse(read), list_score)
+
+
+LINE = "157/269 C ELD·EN"
+eld = card("eld", "157")
+got = look([card("m20", "174"), eld], LINE)
+assert got.card.id == "eld-157" and got.reason == "name + set + number agree (second look)" and got.collector.foil is False
+assert look([eld], "158/269 C ELD·EN") is None and look([eld], "157/269 C") is None
+assert look([eld], LINE, pin="name + set + number agree") is None
+assert look([eld], LINE, flag="Not from the locked sets: the set code reads ELD.") is None
+assert look([eld], LINE, pin="name + number (no set code printed)") is not None
+both = [eld, card("plst", "ELD-157")]
+assert look(both, LINE, list_score=0.68) is None and look(both, LINE, list_score=0.5).card.id == "eld-157"
+assert look([card("eld", "157", name=False, picture=0.5)], LINE) is None
+assert look([card("eld", "157", name=False)], LINE).reason == "set + number + picture (second look)"
+print("second look: all pass")

@@ -118,6 +118,41 @@ def set_outside_lock(cards, lock, set_codes, numbers) -> str | None:
     return None
 
 
+@dataclass
+class SecondLook:
+    """The small print read again from the lined-up card (SecondLook.cs)."""
+    card: CardInfo
+    collector: CollectorLine
+    reason: str
+
+
+def second_look_wanted(r: RecognitionResult) -> bool:
+    """Not when the printed set code and number already settled it, nor to overrule a set lock."""
+    return (r.best is not None and not (r.pinned and (r.pin_reason or "").startswith("name + set + number"))
+            and not (r.flag_reason or "").startswith("Not from the locked sets"))
+
+
+def second_look(r: RecognitionResult, read: CollectorLine, list_score: float) -> SecondLook | None:
+    """Settles the printing only when the set code and the number both match exactly one candidate."""
+    if not second_look_wanted(r):
+        return None
+    name = r.best.card.name
+    same = [c for c in r.candidates if c.card.name == name]
+    is_list = lambda c: c.card.set_code in ("plst", "ulst")
+    hits = [c for c in same if not is_list(c) and c.card.set_code.lower() in read.set_codes
+            and c.card.collector_number.lower().lstrip("0") in read.numbers]
+    if len(hits) != 1:
+        return None
+    # A List reprint prints the original's set code and number: only its symbol tells them apart.
+    if list_score >= vision.LIST_ABSENT_BELOW and any(is_list(c) for c in same):
+        return None
+    hit = hits[0]
+    if not hit.name_matched and hit.image_similarity < MIN_PIN_SIMILARITY:
+        return None
+    return SecondLook(hit.card, read, "name + set + number agree (second look)" if hit.name_matched
+                      else "set + number + picture (second look)")
+
+
 class Recognizer:
     def __init__(self, catalog_dir: str, ocr_dir: str, assets_dir: str, threads: int | None = None):
         threads = threads or max(1, (os.cpu_count() or 2) // 2)
@@ -143,6 +178,16 @@ class Recognizer:
     @staticmethod
     def refine_crop(photo, result: RecognitionResult, reference) -> bytes | None:
         """Re-straighten by lining the photo up with a candidate's catalog image (Recognizer.RefineCrop)."""
+        done = Recognizer._refine(photo, result, reference, None)
+        return done[0] if done else None
+
+    def straighten(self, photo, result: RecognitionResult, reference):
+        """refine_crop, then the second look (Recognizer.Straighten): when the first read didn't settle the printing
+        by its set code and number, read the small print again from the lined-up card. -> (jpeg, SecondLook | None)"""
+        return Recognizer._refine(photo, result, reference, self)
+
+    @staticmethod
+    def _refine(photo, result: RecognitionResult, reference, reader):
         if not result.corners_text:
             return None
         corners = np.array([[float(v) for v in xy.split(",")] for xy in result.corners_text.split()], F32)
@@ -152,7 +197,13 @@ class Recognizer:
         card = detector.warp(photo, better, HI_W, HI_H)
         if result.upside_down:
             card = cv2.rotate(card, cv2.ROTATE_180)
-        return cv2.imencode(".jpg", card, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes()
+        look = None
+        if reader is not None and second_look_wanted(result):
+            sharp = detector.warp(photo, better, HI_W * 2, HI_H * 2)
+            if result.upside_down:
+                sharp = cv2.rotate(sharp, cv2.ROTATE_180)
+            look = second_look(result, reader._read_collector(sharp, 1.0), reader.marks.list.score(card))
+        return cv2.imencode(".jpg", card, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes(), look
 
     # ------------------------------------------------------------------ the pipeline
     def identify(self, photo, source: str = "", top_k: int = 8, force_upside_down=None) -> RecognitionResult:

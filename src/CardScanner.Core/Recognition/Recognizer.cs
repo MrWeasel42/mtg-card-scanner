@@ -83,7 +83,7 @@ public sealed class Recognizer : IDisposable
     private const int PictureCandidates = 5;        // nearest pictures always considered
     private const double ListBonus = 0.60;          // List symbol seen: the List printing
     private const double ListPenalty = 0.30;        // List symbol clearly absent (or seen, for non-List printings)
-    private const float MinPinSimilarity = 0.65f;   // picture match needed to pin without a readable name
+    internal const float MinPinSimilarity = 0.65f;   // picture match needed to pin without a readable name
     private const double BorderPenalty = 0.40;      // clearly white border vs a black-bordered printing, or vice versa
     private const double YearBonus = 0.25;
     private const double SizeBonus = 0.25;          // set size printed on the card ("124/280") = this printing's set size          // copyright year printed on the card = the printing's release year
@@ -125,12 +125,20 @@ public sealed class Recognizer : IDisposable
         return new Recognizer(manifest, catalog, index, fp, cards, ocr);
     }
 
-    /// <param name="forceUpsideDown">null = decide automatically; true/false = the user says which way up it is.</param>
     /// <summary>
     /// Re-straighten a result's photo by lining it up with the catalog image of a candidate (see
     /// <see cref="CropRefine"/>). Returns the new straightened card as JPEG, or null if it couldn't lock on.
     /// </summary>
-    public static byte[]? RefineCrop(RecognitionResult result, string referenceImagePath)
+    public static byte[]? RefineCrop(RecognitionResult result, string referenceImagePath) => RefineCrop(result, referenceImagePath, null)?.Jpeg;
+
+    /// <summary>
+    /// <see cref="RefineCrop(RecognitionResult, string)"/>, then the second look: when the first read didn't settle the
+    /// printing by its set code and number, read the small print again now that it's known exactly where it is. (A crop
+    /// that's a little off had the reader looking at rules text instead.)
+    /// </summary>
+    public (byte[] Jpeg, SecondLook? Look)? Straighten(RecognitionResult result, string referenceImagePath) => RefineCrop(result, referenceImagePath, this);
+
+    private static (byte[] Jpeg, SecondLook? Look)? RefineCrop(RecognitionResult result, string referenceImagePath, Recognizer? reader)
     {
         if (result.FilePath is null || string.IsNullOrEmpty(result.OutlineCorners)) return null;
         var corners = result.OutlineCorners.Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -143,8 +151,15 @@ public sealed class Recognizer : IDisposable
         if (better is null) return null;
         using var card = CardDetector.Warp(photo, better, HiW, HiH);
         if (result.UpsideDown) Cv2.Rotate(card, card, RotateFlags.Rotate180);
+        SecondLook? look = null;
+        if (reader is not null && SecondLook.Wanted(result))
+        {
+            using var sharp = CardDetector.Warp(photo, better, HiW * 2, HiH * 2);
+            if (result.UpsideDown) Cv2.Rotate(sharp, sharp, RotateFlags.Rotate180);
+            look = SecondLook.Decide(result, reader.ReadCollector(sharp, upscale: 1), ListSymbol.Score(card));
+        }
         Cv2.ImEncode(".jpg", card, out var jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, 92));
-        return jpeg;
+        return (jpeg, look);
     }
 
     /// <summary>
@@ -165,6 +180,7 @@ public sealed class Recognizer : IDisposable
 
     public int PrintingsInSet(string setCode) => _cards.PrintingsInSet(setCode).Count;
 
+    /// <param name="forceUpsideDown">null = decide automatically; true/false = the user says which way up it is.</param>
     public RecognitionResult IdentifyFile(string path, int topK = 8, bool? forceUpsideDown = null)
     {
         using var photo = Cv2.ImRead(path, ImreadModes.Color); // applies phone rotation (EXIF)

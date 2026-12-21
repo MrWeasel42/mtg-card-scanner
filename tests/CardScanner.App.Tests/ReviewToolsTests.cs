@@ -92,6 +92,53 @@ public class ReviewToolsTests
     }
 
     [AvaloniaFact]
+    public void Second_look_moves_the_printing_to_the_top_and_pins_it()
+    {
+        var scan = NewScan();
+        var a = Scanned(scan, "A", pinned: false, finishes: "nonfoil,foil");
+        scan.Results.Add(a);
+        a.ApplySecondLook(new SecondLook(a.Candidates[1].Card, CollectorLine.Parse("001/249 C M11★EN")));
+        Assert.Equal(("m11", true, false, "foil"), (a.Top!.Card.SetCode, a.IsPinned, a.IsSoftPin, a.SelectedFinish!.Key));
+        Assert.Equal(["m10"], a.Others.Select(o => o.Card.SetCode));
+
+        var b = Scanned(scan, "B", pinned: false);
+        b.Choose(b.Top);                                                      // already answered: hands off
+        b.ApplySecondLook(new SecondLook(b.Candidates[1].Card, CollectorLine.Parse("001/249 C M11•EN")));
+        Assert.Equal(("m10", false), (b.Top!.Card.SetCode, b.IsPinned));
+    }
+
+    [AvaloniaFact]
+    public void Close_ups_follow_the_option_shown_and_the_panel_widens_with_the_window()
+    {
+        var scan = NewScan();
+        var a = Scanned(scan, "A", false);
+        scan.Results.Add(a);
+        var picture = Path.Combine(scan.AppPaths.Root, "card.png");
+        using (var bmp = new Avalonia.Media.Imaging.WriteableBitmap(new Avalonia.PixelSize(672, 936), new Avalonia.Vector(96, 96),
+                   Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Opaque)) bmp.Save(picture);
+        a.Candidates[0].ImagePath = picture;
+        var w = new Window { Width = 1280, Height = 900, Content = new IdentifyView { DataContext = scan } };
+        w.Show();
+        try
+        {
+            scan.OpenCompare(a, a.Top!);
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            var c = scan.Compare!;
+            Assert.True(c.HasSymbol && c.HasBottom);
+            c.NextCommand.Execute(null);
+            Assert.Null(c.SymbolReference);                                      // this printing has no picture
+            var panel = ((IdentifyView)w.Content!).FindControl<Border>("SidePanel")!;
+            Assert.Equal(340, panel.Width);
+            w.Width = 2400;
+            Dispatcher.UIThread.RunJobs();
+            w.UpdateLayout();
+            Assert.Equal(528, panel.Width, 0.5);
+        }
+        finally { w.Content = null; w.Close(); }
+    }
+
+    [AvaloniaFact]
     public async Task Condition_hint_offers_the_condition_but_never_sets_it()
     {
         var item = Scanned(NewScan(), "A");

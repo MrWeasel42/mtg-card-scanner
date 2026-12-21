@@ -21,6 +21,8 @@ public partial class IdentifyView : UserControl
         RightPane.PointerExited += (_, _) => HideLenses();
         AddButton.Click += OnAddClicked;
         CardsHost.SizeChanged += (_, _) => Resize();
+        // The side panel holds the close-ups: wider on a big window, where the cards don't need the room.
+        CompareOverlay.SizeChanged += (_, e) => SidePanel.Width = Math.Clamp(e.NewSize.Width * 0.22, 340, 540);
         LeftImg.PropertyChanged += (_, e) => { if (e.Property == Image.SourceProperty) Resize(); };
     }
 

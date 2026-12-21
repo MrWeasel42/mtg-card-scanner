@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CardScanner.Core.Catalog;
+using CardScanner.Core.Vision;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -23,7 +24,8 @@ public partial class CompareViewModel : ObservableObject
     public ResultItemViewModel Item { get; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(Extra), nameof(Rarity), nameof(HasRarity), nameof(RarityBackground), nameof(RarityForeground), nameof(RarityBorder), nameof(Counter), nameof(RightShown), nameof(IsChosen), nameof(Text))]
+    [NotifyPropertyChangedFor(nameof(Title), nameof(Subtitle), nameof(Extra), nameof(Rarity), nameof(HasRarity), nameof(RarityBackground), nameof(RarityForeground), nameof(RarityBorder), nameof(Counter), nameof(RightShown), nameof(IsChosen), nameof(Text),
+        nameof(SymbolPhoto), nameof(SymbolReference), nameof(HasSymbol), nameof(BottomPhoto), nameof(BottomReference), nameof(HasBottom))]
     private CandidateViewModel _candidate;
 
     [ObservableProperty]
@@ -119,6 +121,22 @@ public partial class CompareViewModel : ObservableObject
         var size = full.PixelSize;
         int top = (int)(size.Height * (1 - BottomFraction));
         return new CroppedBitmap(full, new PixelRect(0, top, size.Width, size.Height - top));
+    }
+
+    // ---- Close-ups in the side panel: the same spot on your photo and on the printing shown ----
+    public IImage? SymbolPhoto => CloseUp(Item.FullImage, CardRegions.Symbol(Candidate.Card));
+    public IImage? SymbolReference => CloseUp(Candidate.FullImage, CardRegions.Symbol(Candidate.Card));
+    public bool HasSymbol => SymbolPhoto is not null || SymbolReference is not null;
+    public IImage? BottomPhoto => CloseUp(Item.FullImage, CardRegions.BottomLine(Candidate.Card));
+    public IImage? BottomReference => CloseUp(Candidate.FullImage, CardRegions.BottomLine(Candidate.Card));
+    public bool HasBottom => BottomPhoto is not null || BottomReference is not null;
+
+    private static IImage? CloseUp(Bitmap? full, OpenCvSharp.Rect2d? where)
+    {
+        if (full is null || where is not { } r) return null;
+        var size = full.PixelSize;
+        return new CroppedBitmap(full, new PixelRect((int)(r.X * size.Width), (int)(r.Y * size.Height),
+            Math.Max(1, (int)(r.Width * size.Width)), Math.Max(1, (int)(r.Height * size.Height))));
     }
 
     [RelayCommand] private void ToggleZoom() => BottomOnly = !BottomOnly;
