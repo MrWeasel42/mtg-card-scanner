@@ -63,6 +63,7 @@ const V = {};
 let route = { v: "home", arg: null }, history_ = [];
 const TABS = ["home", "search", "collection", "decks", "scan"];
 function go(v, arg = null, push = true) {
+  if (WINAPP && v === "life") v = "home";
   if (TABS.includes(v) && !arg) history_ = [];
   else if (push && (route.v !== v || route.arg !== arg)) history_.push(route);
   route = { v, arg }; location.hash = arg ? `${v}/${encodeURIComponent(arg)}` : v;

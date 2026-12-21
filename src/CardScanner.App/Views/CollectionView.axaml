@@ -4,10 +4,11 @@
              xmlns:views="using:CardScanner.App.Views"
              x:Class="CardScanner.App.Views.CollectionView">
   <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Margin="28,22,28,0">
-    <Grid ColumnDefinitions="Auto,*,Auto">
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
       <Button Content="← Back" Command="{Binding BackCommand}" />
+      <TextBlock Grid.Column="2" Classes="muted" FontSize="12" Text="{Binding Cloud.Status}" VerticalAlignment="Center" Margin="0,0,14,0" />
       <TextBlock Grid.Column="1" Classes="h1" Text="Collection" VerticalAlignment="Center" Margin="14,0" />
-      <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+      <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8">
         <Button Content="🎁 Packs &amp; lots" Command="{Binding OpenPacksCommand}" ToolTip.Tip="Build random packs or bulk lots from the collection" />
         <Button Content="🕘 Session history" Command="{Binding OpenHistoryCommand}" ToolTip.Tip="Add a session's cards from here" />
       </StackPanel>

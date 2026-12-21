@@ -32,6 +32,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public CollectionViewModel? CollectionPage { get; private set; }
     public PacksViewModel? PacksPage { get; private set; }
     public SystemsCheckViewModel? ChecksPage { get; private set; }
+    /// <summary>The account: collection sync and the web app's pages.</summary>
+    public CloudLink Cloud { get; }
+    /// <summary>The web app's pages. Not a normal page: it stays in the window and is shown over the others.</summary>
+    public WebAppViewModel Web { get; }
+    public bool WebOpen => ReferenceEquals(CurrentPage, Web);
+    /// <summary>The page in the normal place; none while the web app's pages are open.</summary>
+    public object? NativePage => WebOpen ? null : CurrentPage;
     /// <summary>Alerts shown over whatever page is open.</summary>
     public System.Collections.ObjectModel.ObservableCollection<Notice> Notices => global::CardScanner.App.Notices.Shown;
     /// <summary>The pages "← Back" goes back through.</summary>
@@ -44,8 +51,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         _updater = new CatalogUpdater(Paths);
         Setup = new SetupViewModel(this);
-        CurrentPage = Setup;
         DataMigration.Run(Paths);
+        Cloud = new CloudLink(Paths);
+        Web = new WebAppViewModel(this, Cloud) { SkipSignIn = Environment.GetCommandLineArgs().Contains("--show-web-pages") };
+        Cloud.Received += () => { if (CurrentPage is CollectionViewModel c) c.CloudChanged(); };
+        CurrentPage = Setup;
         UiSettings.ApplyTheme(UiSettings.Load(Paths).Theme);
     }
 
@@ -81,11 +91,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case SettingsViewModel s: s.Refresh(); break;
             case MachineViewModel m: m.Show(); break;
             case HistoryViewModel h: h.Refresh(); break;
-            case CollectionViewModel c: c.Refresh(); break;
+            case CollectionViewModel c: c.Refresh(); _ = Cloud.SyncAsync(); break;
             case PacksViewModel p: p.Refresh(); break;
             case SystemsCheckViewModel k: if (!k.CheckCommand.IsRunning) k.CheckCommand.Execute(null); break;
         }
         CurrentPage = page;
+    }
+
+    /// <summary>A page of the web app: home, decks, search, trade, rules...</summary>
+    public void ShowWeb(string route, string title)
+    {
+        Open(Web);
+        Web.Go(route, title);
     }
 
     public void ShowHistory() => Open(HistoryPage);
@@ -99,6 +116,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     partial void OnCurrentPageChanged(object? oldValue, object? newValue)
     {
         if (oldValue is MachineViewModel m && newValue is not MachineViewModel) m.Hide();
+        // edits made in the web pages are in the cloud a moment later
+        if (ReferenceEquals(oldValue, Web)) _ = Cloud.SyncAsync();
+        OnPropertyChanged(nameof(WebOpen));
+        OnPropertyChanged(nameof(NativePage));
     }
 
     public void ShowSettings() => Open(SettingsPage);
@@ -112,6 +133,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public async Task StartAsync()
     {
         _ = CheckForAppUpdateAsync();
+        Cloud.Start();
+        if (Web.SkipSignIn) { ShowWeb("home", "Library"); return; }
         if (_updater.HasCatalog)
         {
             await LoadAndShowMainAsync();

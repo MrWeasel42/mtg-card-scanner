@@ -16,6 +16,7 @@ class FakeServer:
         q = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
         rows = self.tables[table]
         if method == "POST":
+            assert len({frozenset(r) for r in body}) == 1, "All object keys must match"      # as the real one insists
             for r in body:
                 rows[r["id"]] = {**rows.get(r["id"], {}), **r, "updated_at": self.stamp()}
             return None
@@ -95,3 +96,25 @@ def test_stale_machine_resyncs_instead_of_resending_purged_lines():
             inv.con.execute("UPDATE items SET updated_at = '2020-01-01T00:00:00'"); inv.con.commit()
         c.push(inv)
         assert inv.query({})["items"] == [] and srv.tables["items"] == {}
+
+
+def test_existing_binder_is_used_renames_come_in_and_mixed_edits_go_up():
+    srv = FakeServer(); cloud._call = srv
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        inv.commit_session(_session_with_cards(d), "Home", "Box 1", [])
+        srv.tables["folders"]["f1"] = {"id": "f1", "name": "Box 1", "kind": "binder", "deleted": False, "updated_at": srv.stamp()}
+        srv.tables["items"]["p1"] = {"id": "p1", "card_id": "x1", "name": "Sol Ring", "qty": 2, "folder_id": "f1", "deleted": False,
+                                     "source": "phone", "updated_at": srv.stamp()}
+        c = cloud.Cloud({}, lambda: None, log=lambda t: None)
+        c.sign_in("e@x", "pw"); c.relink(inv)
+        r = c.push(inv)
+        assert r["ok"] and r["boxes"] == 0 and list(srv.tables["folders"]) == ["f1"]       # no second "Box 1"
+        assert {i["folder_id"] for i in srv.tables["items"].values()} == {"f1"}
+        srv.tables["folders"]["f1"].update(name="Trades", updated_at=srv.stamp())
+        assert c.push(inv)["sent"] == 0
+        assert {x["location"] for x in inv.query({})["items"]} == {"Trades"}
+        inv.bulk_edit({"q": ""}, {"condition": "Damaged"})                                  # sorter lines and an app line in one go
+        r = c.push(inv)
+        assert r["ok"] and r["sent"] == 3, r
+        assert srv.tables["items"]["p1"]["source"] == "phone" and len(srv.tables["folders"]) == 1

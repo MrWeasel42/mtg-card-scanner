@@ -94,6 +94,23 @@ jobs:
           $manifest = Join-Path $env:LOCALAPPDATA "MTGCardScanner\catalog\manifest.json"
           if (Test-Path $manifest) { "App downloaded the catalog on first launch" } else { "Note: catalog download still in progress after 45s" }
 
+      - name: The web app's pages open inside the app
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $log = Join-Path $env:LOCALAPPDATA "MTGCardScanner\logs\errors.log"
+          if (Test-Path $log) { Remove-Item $log }
+          $p = Start-Process publish\MTGCardScanner.exe -ArgumentList "--show-web-pages" -PassThru
+          Start-Sleep 30
+          if ($p.HasExited) { Write-Error "App exited with code $($p.ExitCode)"; exit 1 }
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\screenshot-web.png")
+          Stop-Process -Id $p.Id -Force
+          if (Test-Path $log) { Get-Content $log; Write-Error "App logged errors"; exit 1 }
+
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ steps.ver.outputs.version }}
@@ -108,7 +125,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             gh release create ci-preview --prerelease --latest=false --title "CI preview" --notes "Screenshots from automated builds. Not a download for users."
           }
-          gh release upload ci-preview screenshot.png --clobber
+          gh release upload ci-preview (Get-ChildItem screenshot*.png).FullName --clobber
 
       - name: Publish release
         if: steps.ver.outputs.release == 'true'

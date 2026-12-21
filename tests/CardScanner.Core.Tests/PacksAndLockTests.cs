@@ -1,3 +1,4 @@
+using CardScanner.Core.Catalog;
 using CardScanner.Core.Collection;
 using CardScanner.Core.Recognition;
 using Xunit;
@@ -29,5 +30,18 @@ public class PacksAndLockTests
         var all = made.Packs.SelectMany(p => p.Cards).GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.Count());
         Assert.Equal((5, 1), (all["Common"], all["Unc"]));
         Assert.Equal(new Dictionary<string, int> { ["uncommon"] = 1, ["any"] = 1 }, made.Short);
+    }
+
+    [Fact]
+    public void Packs_leave_deck_boxes_alone_unless_asked()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "packs-" + Guid.NewGuid().ToString("N") + ".sqlite");
+        using var inv = new Inventory(path);
+        foreach (var box in new[] { "Shelf", "My deck" })
+            inv.Commit([new SessionCard { Scan = 1, Verdict = "ok", Price = 1, Card = new CardInfo($"id {box}", $"In {box}", "tst", "Test", "1", "2009-07-17", "2003",
+                "nonfoil", "", "", 1, 2, null, "", "common", "R", "Instant") }], "s " + box, "Box", "", box, "");
+        inv.SaveCloudFolders([new CloudFolder("1", "My deck", "deckbox", false), new CloudFolder("2", "Shelf", "box", false)]);
+        Assert.Equal(["In Shelf"], inv.PackLines(new InventoryFilter()).Select(l => l.Card.Name));
+        Assert.Equal(["In My deck"], inv.PackLines(new InventoryFilter { Location = "My deck" }).Select(l => l.Card.Name));
     }
 }
