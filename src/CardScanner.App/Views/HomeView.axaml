@@ -10,7 +10,7 @@
       <Setter Property="VerticalContentAlignment" Value="Top" />
       <Setter Property="Padding" Value="18,16" />
       <Setter Property="Margin" Value="0,0,14,14" />
-      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="CornerRadius" Value="16" />
       <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
       <Setter Property="BorderThickness" Value="1" />
@@ -33,7 +33,7 @@
       <UniformGrid Columns="4" Margin="0,0,-14,0">
         <Button Classes="tile" Command="{Binding StartSessionCommand}">
           <StackPanel Spacing="6">
-            <TextBlock Text="▶" FontSize="26" Classes="teal" />
+            <Border Classes="ico"><TextBlock Text="▶" /></Border>
             <TextBlock Text="Start a session" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                        Text="Name it, pick Catalog or Sort and the bin rules. The phone and the machine join it." />
@@ -41,14 +41,14 @@
         </Button>
         <Button Classes="tile" Command="{Binding ContinueSessionCommand}" IsEnabled="{Binding SessionRunning}">
           <StackPanel Spacing="6">
-            <TextBlock Text="⏯" FontSize="26" Classes="teal" />
+            <Border Classes="ico"><TextBlock Text="⏯" /></Border>
             <TextBlock Text="Continue session" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding ContinueText}" />
           </StackPanel>
         </Button>
         <Button Classes="tile" Command="{Binding OpenScanPageCommand}">
           <StackPanel Spacing="6">
-            <TextBlock Text="🃏" FontSize="26" />
+            <Border Classes="ico"><TextBlock Text="🃏" /></Border>
             <TextBlock Text="Scan page" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                        Text="Identify photos (drag them in), review and verify cards, compare printings." />
@@ -56,7 +56,7 @@
         </Button>
         <Button Classes="tile" Command="{Binding OpenMachineCommand}">
           <StackPanel Spacing="6">
-            <TextBlock Text="🗂" FontSize="26" />
+            <Border Classes="ico"><TextBlock Text="🗂" /></Border>
             <TextBlock Text="Card sorter" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                        Text="The machine from here: its run, pause / stop, tools, identify on, updates, its sessions." />
@@ -64,7 +64,7 @@
         </Button>
         <Button Classes="tile" Command="{Binding OpenCollectionCommand}">
           <StackPanel Spacing="6">
-            <TextBlock Text="📚" FontSize="26" />
+            <Border Classes="ico"><TextBlock Text="📚" /></Border>
             <TextBlock Text="Collection" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                        Text="Every card you have added from a session: search, filter, change many at once, export." />
@@ -72,7 +72,7 @@
         </Button>
         <Button Classes="tile" Command="{Binding OpenHistoryCommand}">
           <StackPanel Spacing="6">
-            <TextBlock Text="🕘" FontSize="26" />
+            <Border Classes="ico"><TextBlock Text="🕘" /></Border>
             <TextBlock Text="Session history" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                        Text="Find a past session, run it again with the same settings, add it to the collection." />
@@ -80,7 +80,7 @@
         </Button>
         <Button Classes="tile" Command="{Binding OpenChecksCommand}">
           <StackPanel Spacing="6">
-            <TextBlock Text="🩺" FontSize="26" />
+            <Border Classes="ico"><TextBlock Text="🩺" /></Border>
             <TextBlock Text="Systems check" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                        Text="What works, what doesn't and what to do about it: this PC and the card sorter." />
@@ -88,7 +88,7 @@
         </Button>
         <Button Classes="tile" Command="{Binding OpenSettingsCommand}">
           <StackPanel Spacing="6">
-            <TextBlock Text="⚙" FontSize="26" Classes="teal" />
+            <Border Classes="ico"><TextBlock Text="⚙" /></Border>
             <TextBlock Text="Settings" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                        Text="Theme, compare view, finish, phone link, alerts, card lists and the default bin setup." />

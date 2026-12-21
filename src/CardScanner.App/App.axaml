@@ -21,6 +21,26 @@
           <SolidColorBrush x:Key="WarnTextBrush" Color="#FBBF24" />
           <SolidColorBrush x:Key="GoodTextBrush" Color="#4ADE80" />
           <SolidColorBrush x:Key="PillBrush" Color="#2228344F" />
+          <SolidColorBrush x:Key="TonalBrush" Color="#17403F" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#243050" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#33415F" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#1C2744" />
+          <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#18213A" />
+          <SolidColorBrush x:Key="ButtonBorderBrush" Color="#42527A" />
+          <SolidColorBrush x:Key="ToggleButtonBackground" Color="#243050" />
+          <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#33415F" />
+          <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="#42527A" />
+          <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#17403F" />
+          <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#17403F" />
+          <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#5EEAD4" />
+          <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#5EEAD4" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#0F1528" />
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#0F1528" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0F1528" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#42527A" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#0F1528" />
+          <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#0F1528" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#42527A" />
           <LinearGradientBrush x:Key="WindowBackground" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="#141C34" Offset="0" />
             <GradientStop Color="#0B1020" Offset="1" />
@@ -44,6 +64,26 @@
           <SolidColorBrush x:Key="WarnTextBrush" Color="#B45309" />
           <SolidColorBrush x:Key="GoodTextBrush" Color="#15803D" />
           <SolidColorBrush x:Key="PillBrush" Color="#14334155" />
+          <SolidColorBrush x:Key="TonalBrush" Color="#D5F2EE" />
+          <SolidColorBrush x:Key="ButtonBackground" Color="#E4EAF3" />
+          <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#D5DEEB" />
+          <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#C9D4E4" />
+          <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="#EEF1F6" />
+          <SolidColorBrush x:Key="ButtonBorderBrush" Color="#C9D2E0" />
+          <SolidColorBrush x:Key="ToggleButtonBackground" Color="#E4EAF3" />
+          <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#D5DEEB" />
+          <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="#C9D2E0" />
+          <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#D5F2EE" />
+          <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#D5F2EE" />
+          <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#0F766E" />
+          <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#0F766E" />
+          <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="TextControlBorderBrush" Color="#C9D2E0" />
+          <SolidColorBrush x:Key="ComboBoxBackground" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#FFFFFF" />
+          <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#C9D2E0" />
           <LinearGradientBrush x:Key="WindowBackground" StartPoint="0%,0%" EndPoint="100%,100%">
             <GradientStop Color="#F6F8FB" Offset="0" />
             <GradientStop Color="#E9EEF5" Offset="1" />
@@ -85,7 +125,7 @@
       <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="CornerRadius" Value="16" />
       <Setter Property="Padding" Value="16" />
       <Setter Property="BoxShadow" Value="0 6 18 0 #50000000" />
     </Style>
@@ -99,8 +139,31 @@
 
     <!-- Buttons: rounded, with a teal primary style -->
     <Style Selector="Button">
-      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="CornerRadius" Value="10" />
       <Setter Property="Padding" Value="14,7" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ToggleButton">
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="TextBox, ComboBox">
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <!-- Icon on a soft teal square, the same as the web and phone app's tiles -->
+    <Style Selector="Border.ico">
+      <Setter Property="Width" Value="46" />
+      <Setter Property="Height" Value="46" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="HorizontalAlignment" Value="Left" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="Background" Value="{DynamicResource TonalBrush}" />
+    </Style>
+    <Style Selector="Border.ico TextBlock">
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="Foreground" Value="{DynamicResource TealBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.accent">
       <Setter Property="Foreground" Value="#06231F" />
