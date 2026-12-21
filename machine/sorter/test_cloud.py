@@ -60,3 +60,38 @@ def test_two_way_sync():
         c.push(inv); assert srv.tables["items"]["phone-1"]["deleted"] is True
         srv.tables["items"][bolt["id"]].update(deleted=True, updated_at=srv.stamp())
         c.push(inv); assert all(x["name"] != "Lightning Bolt" for x in inv.query({})["items"])
+
+
+def test_stale_machine_resyncs_instead_of_resending_purged_lines():
+    """A machine away longer than the cloud keeps deletes drops lines the cloud purged, keeps its own recent edits."""
+    import datetime as dt
+    srv = FakeServer(); cloud._call = srv
+    with tempfile.TemporaryDirectory() as d:
+        settings = {}
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        inv.commit_session(_session_with_cards(d), "Home", "Box 1", [])
+        c = cloud.Cloud(settings, lambda: None, log=lambda t: None)
+        c.sign_in("e@x", "pw"); c.relink(inv); c.push(inv)
+        assert not c.stale()
+        rows = {x["name"]: x for x in inv.query({})["items"]}
+        assert len(rows) == 2
+        # while the machine is off for 40 days: the app deletes every line and the Box, and the cloud purges them
+        srv.tables["items"].clear(); srv.tables["folders"].clear()
+        settings["cloudLastPull"] = (dt.datetime.now() - dt.timedelta(days=40)).isoformat(timespec="seconds")
+        assert c.stale()
+        # the machine changed one line just now (kept and sent); the other line is clean (dropped, not sent back)
+        inv.bulk_edit({"ids": [rows["Lightning Bolt"]["id"]]}, {"qty": 5})
+        r = c.push(inv)
+        assert r["ok"], r
+        left = inv.query({})["items"]
+        assert [x["name"] for x in left] == ["Lightning Bolt"]
+        assert [i["name"] for i in srv.tables["items"].values()] == ["Lightning Bolt"]
+        assert not c.stale()                                               # caught up: normal syncs again
+        # an old unsent edit (older than the cloud keeps deletes) is dropped too
+        settings["cloudLastPull"] = (dt.datetime.now() - dt.timedelta(days=40)).isoformat(timespec="seconds")
+        srv.tables["items"].clear()
+        inv.bulk_edit({"ids": [left[0]["id"]]}, {"qty": 6})
+        with inv.lock:
+            inv.con.execute("UPDATE items SET updated_at = '2020-01-01T00:00:00'"); inv.con.commit()
+        c.push(inv)
+        assert inv.query({})["items"] == [] and srv.tables["items"] == {}

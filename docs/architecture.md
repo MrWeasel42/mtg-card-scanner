@@ -18,6 +18,7 @@
 - **Account.** One email and password works on all three. The sorter signs in once under Settings → Account and keeps only a refresh token.
 - **Phone and web.** Both keep a full copy of the library on the device (IndexedDB). Changes save locally first and sync when there is signal: push dirty rows, then pull everything changed since the last sync. The newest change wins, and deletes are soft (`deleted = true`), so other devices learn about them.
 - **Sorter.** It pushes its collection lines with fixed ids, so sending again updates a line instead of adding a copy. Each location becomes a Box, and deletes are sent too. It doesn't pull edits back.
+- **Purging deletes.** A daily `pg_cron` job (`public.purge_deleted_rows`, migration `supabase/migrations/20261221160000_purge_deleted_rows.sql`) permanently removes items, folders, decks and deck lines that were deleted more than 30 days ago. Any device (phone, web, sorter) whose last sync is over 29 days old does a full re-sync first: it re-downloads everything and keeps only its own unsent changes from the last 30 days, so purged rows never get pushed back. Devices also drop their own local copies of deletes older than 30 days. The Windows app doesn't sync with the cloud, so it isn't affected.
 - **Card data.** Cards aren't stored in Supabase.
   - The phone downloads the sorter's `catalog.sqlite` from the `catalog-latest` release (rebuilt from Scryfall). That gives offline search, prices, rules text, rulings and token links.
   - The web app uses Scryfall's API.

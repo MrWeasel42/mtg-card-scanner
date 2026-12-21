@@ -9,6 +9,8 @@ Settings -> Account: sign in once with the same email and password as the apps; 
 It syncs both ways: cards added or changed in the phone or web app come into the machine's collection (their
 binder or box name becomes the machine's location; wishlist cards stay out), and deletes go both ways. Each run
 sends the machine's changes first, then takes the apps' changes; the newest change to a line wins.
+The cloud permanently removes deleted lines KEEP_DAYS after the delete. A machine that hasn't synced in that long may
+never hear about some deletes, so it first checks its whole collection against the cloud (see _resync).
 """
 from __future__ import annotations
 
@@ -21,6 +23,8 @@ import uuid
 
 URL = "https://unfevuftxztcaaiwlimq.supabase.co"
 KEY = "sb_publishable_WT9YAReH6kzkFFRUsQz4Gw_LZmgqo2e"      # the public key the apps use; rows are locked to their owner
+KEEP_DAYS = 30            # the cloud purges deleted rows this many days after the delete (supabase/migrations)
+STALE_DAYS = KEEP_DAYS - 1  # away longer than this (1 day spare for clock drift): full re-sync
 NS = uuid.UUID("5c1d7a3e-1f2b-4b8e-9c55-7a1b9e0d2f10")
 
 
@@ -64,6 +68,7 @@ class Cloud:
         self.s["cloudEmail"] = email
         self.s["cloudLastPush"] = ""          # a new link: send everything once, take everything once
         self.s["cloudPullSince"] = ""
+        self.s["cloudLastPull"] = ""
         self.save()
         return {"ok": True, "email": email}
 
@@ -75,7 +80,7 @@ class Cloud:
             inv.con.commit()
 
     def sign_out(self) -> None:
-        for k in ("cloudRefresh", "cloudEmail", "cloudUser", "cloudLastPush", "cloudPullSince"):
+        for k in ("cloudRefresh", "cloudEmail", "cloudUser", "cloudLastPush", "cloudPullSince", "cloudLastPull"):
             self.s.pop(k, None)
         self.access = None
         self.save()
@@ -137,6 +142,8 @@ class Cloud:
         tok = self.token()
         user = self.s["cloudUser"]
         self.ensure(inv)
+        if self.stale():
+            self._resync(inv, tok)
         with inv.lock:
             rows = [dict(r) for r in inv.con.execute("SELECT * FROM items WHERE dirty = 1")]
             gone = [dict(r) for r in inv.con.execute("SELECT * FROM tomb2")]
@@ -191,6 +198,52 @@ class Cloud:
         if out or gone or pulled["changed"]:
             self.log(f"Cloud: sent {len(out)} lines" + (f", deleted {len(gone)}" if gone else "") + f", got {pulled['changed']} changes from the apps.")
         return {"ok": True, "sent": len(out), "deleted": len(gone), "boxes": len(boxes), "received": pulled["changed"]}
+
+    def stale(self) -> bool:
+        """True when the last successful pull was more than STALE_DAYS ago (a fresh link pulls everything anyway)."""
+        last = self.s.get("cloudLastPull") or self.s.get("cloudLastPush") or ""
+        if not last or not self.s.get("cloudPullSince"):
+            return False
+        try:
+            return dt.datetime.now() - dt.datetime.fromisoformat(last) > dt.timedelta(days=STALE_DAYS)
+        except ValueError:
+            return True
+
+    def _all(self, tok, path: str) -> list:
+        out, off = [], 0
+        while True:
+            rows = _call("GET", f"/rest/v1/{path}&updated_at=gt.1970-01-01T00%3A00%3A00%2B00%3A00&order=id.asc&offset={off}&limit=1000",
+                         None, tok) or []
+            out += rows
+            if len(rows) < 1000:
+                return out
+            off += 1000
+
+    def _resync(self, inv, tok) -> None:
+        """Full re-sync for a machine that was away longer than the cloud keeps deletes. Lines the cloud no longer has
+        are removed here (not sent back up), except the machine's own changes from the last KEEP_DAYS days. Then every
+        line is pulled again on this run."""
+        self.log(f"Cloud: last sync was over {STALE_DAYS} days ago, checking the whole collection against the cloud.")
+        folders = self._all(tok, "folders?select=id,name,kind,deleted")
+        live = {r["id"] for r in self._all(tok, "items?select=id,deleted") if not r.get("deleted")}
+        cutoff = (dt.datetime.now() - dt.timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")
+        with inv.lock:
+            con = inv.con
+            con.execute("DELETE FROM cloud_folders")             # purged folders must not be used as folder_id again
+            con.executemany("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, ?, ?)",
+                            [(f["id"], f["name"], f["kind"], int(bool(f["deleted"]))) for f in folders])
+            gone = [r["id"] for r in con.execute("SELECT id, cloud_id, dirty, updated_at FROM items WHERE cloud_id IS NOT NULL")
+                    if r["cloud_id"] not in live and not (r["dirty"] == 1 and (r["updated_at"] or "") >= cutoff)]
+            for i in range(0, len(gone), 500):
+                part = gone[i:i + 500]
+                marks = ",".join("?" * len(part))
+                con.execute(f"DELETE FROM items WHERE id IN ({marks})", part)
+                con.execute(f"DELETE FROM tomb2 WHERE id IN ({marks})", part)   # deleted in the cloud already: don't send
+            con.commit()
+        self.s["cloudPullSince"] = ""                            # this run's pull takes everything again
+        self.save()
+        if gone:
+            self.log(f"Cloud: removed {len(gone)} lines that were deleted in the apps while the machine was away.")
 
     # ---------------------------------------------------------------- pull (changes made in the phone / web app)
     lookup = None                  # card_id -> card JSON from the machine's catalog (set by the machine)
@@ -256,4 +309,5 @@ class Cloud:
             off += 1000
         self.s["cloudPullSince"] = newest
         self.s["cloudPullV"] = 2
+        self.s["cloudLastPull"] = dt.datetime.now().isoformat(timespec="seconds")
         return {"changed": changed}
