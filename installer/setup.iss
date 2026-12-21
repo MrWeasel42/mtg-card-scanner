@@ -24,15 +24,20 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayIcon={app}\MTGCardScanner.exe
+UninstallDisplayIcon={app}\SchmidtTCG.ico
 SetupIconFile=..\src\CardScanner.App\Assets\app.ico
 UninstallDisplayName=Schmidt TCG Scanner & Sorter
+; Tells Explorer to refresh icons when setup finishes (the shell keeps the old logo cached otherwise).
+ChangesAssociations=yes
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"
 
 [Files]
 Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Shortcuts point at their own icon file. Windows caches icons by file path, so a shortcut that takes its icon
+; from MTGCardScanner.exe keeps showing the pre-rebrand logo; a new path has nothing cached.
+Source: "..\src\CardScanner.App\Assets\app.ico"; DestDir: "{app}"; DestName: "SchmidtTCG.ico"; Flags: ignoreversion
 
 [InstallDelete]
 ; Clear out files from older versions so nothing stale is left behind.
@@ -42,10 +47,12 @@ Type: files; Name: "{autoprograms}\MTG Card Scanner.lnk"
 Type: files; Name: "{autodesktop}\MTG Card Scanner.lnk"
 
 [Icons]
-Name: "{autoprograms}\Schmidt TCG Scanner & Sorter"; Filename: "{app}\MTGCardScanner.exe"
-Name: "{autodesktop}\Schmidt TCG Scanner & Sorter"; Filename: "{app}\MTGCardScanner.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Schmidt TCG Scanner & Sorter"; Filename: "{app}\MTGCardScanner.exe"; IconFilename: "{app}\SchmidtTCG.ico"
+Name: "{autodesktop}\Schmidt TCG Scanner & Sorter"; Filename: "{app}\MTGCardScanner.exe"; IconFilename: "{app}\SchmidtTCG.ico"; Tasks: desktopicon
 
 [Run]
+; Clear the icon cache so taskbar pins and the running window pick up the new logo.
+Filename: "{sys}\ie4uinit.exe"; Parameters: "-show"; Flags: runhidden waituntilterminated skipifdoesntexist
 Filename: "{app}\MTGCardScanner.exe"; Description: "Start Schmidt TCG Scanner & Sorter"; Flags: nowait postinstall skipifsilent
 ; In-app updates run the installer silently; reopen the app afterwards.
 Filename: "{app}\MTGCardScanner.exe"; Flags: nowait skipifnotsilent
