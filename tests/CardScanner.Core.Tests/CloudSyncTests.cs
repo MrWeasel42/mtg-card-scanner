@@ -1,0 +1,221 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using System.Web;
+using CardScanner.Core.Catalog;
+using CardScanner.Core.Cloud;
+using CardScanner.Core.Collection;
+using Xunit;
+
+namespace CardScanner.Core.Tests;
+
+/// <summary>Two-way sync against a pretend Supabase: the C# side of machine/sorter/test_cloud.py.</summary>
+public class CloudSyncTests : IDisposable
+{
+    private sealed class FakeCloud : HttpMessageHandler
+    {
+        private int _t;
+        public Dictionary<string, SortedDictionary<string, JsonObject>> Tables { get; } = new() { ["items"] = [], ["folders"] = [] };
+        public string User = "11111111-1111-1111-1111-111111111111";
+        public int Logins;
+        public bool RefuseRefresh, FailItems;
+        public string Stamp() => DateTimeOffset.UtcNow.AddHours(-10).AddMinutes(5 * ++_t).ToString("yyyy-MM-ddTHH:mm:ss.ffffff+00:00");
+
+        public void Put(string table, JsonObject row)
+        {
+            var id = (string)row["id"]!;
+            var old = Tables[table].GetValueOrDefault(id) ?? [];
+            foreach (var (k, v) in row) old[k] = v?.DeepClone();
+            old["updated_at"] = Stamp();
+            Tables[table][id] = old;
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
+        {
+            static HttpResponseMessage Json(JsonNode? n, HttpStatusCode s = HttpStatusCode.OK) => new(s) { Content = new StringContent(n?.ToJsonString() ?? "") };
+            var body = req.Content is null ? null : JsonNode.Parse(await req.Content.ReadAsStringAsync(ct));
+            var uri = req.RequestUri!;
+            if (uri.AbsolutePath == "/auth/v1/logout") return Json(null);
+            if (uri.AbsolutePath.StartsWith("/auth/"))
+            {
+                if (uri.Query.Contains("refresh_token") && RefuseRefresh) return Json(new JsonObject { ["msg"] = "Invalid Refresh Token" }, HttpStatusCode.BadRequest);
+                if ((string?)body!["password"] == "wrong") return Json(new JsonObject { ["msg"] = "Invalid login credentials" }, HttpStatusCode.BadRequest);
+                Logins++;
+                return Json(new JsonObject { ["access_token"] = "a" + Logins, ["refresh_token"] = "r" + Logins, ["expires_in"] = 3600, ["user"] = new JsonObject { ["id"] = User } });
+            }
+            Assert.StartsWith("Bearer a", req.Headers.GetValues("Authorization").Single());
+            var table = uri.AbsolutePath.Split('/')[^1];
+            if (FailItems && table == "items") return Json(new JsonObject { ["message"] = "down" }, HttpStatusCode.InternalServerError);
+            var q = HttpUtility.ParseQueryString(uri.Query);
+            var rows = Tables[table];
+            if (req.Method == HttpMethod.Post)
+            {
+                Assert.Single(body!.AsArray().Select(r => string.Join(",", r!.AsObject().Select(p => p.Key).Order())).Distinct());   // PGRST102
+                foreach (var r in body.AsArray()) Put(table, r!.AsObject());
+                return Json(new JsonArray([.. body.AsArray().Select(r => rows[(string)r!["id"]!]).Select(r => (JsonNode)new JsonObject
+                    { ["id"] = (string)r["id"]!, ["updated_at"] = (string)r["updated_at"]! })]));
+            }
+            if (req.Method == HttpMethod.Patch)
+            {
+                foreach (var id in q["id"]![4..^1].Split(','))
+                    if (rows.ContainsKey(id)) { var c = (JsonObject)body!.DeepClone(); c["id"] = id; Put(table, c); }
+                return Json(null);
+            }
+            var list = rows.Values.AsEnumerable();
+            if (q["updated_at"] is { } since) list = list.Where(r => DateTimeOffset.Parse((string)r["updated_at"]!) > DateTimeOffset.Parse(since[3..]));
+            if (q["deleted"] == "is.false") list = list.Where(r => !((bool?)r["deleted"] ?? false));
+            list = list.OrderBy(r => (string)r["updated_at"]!).Skip(int.Parse(q["offset"]!)).Take(int.Parse(q["limit"]!));
+            return Json(new JsonArray([.. list.Select(r => r.DeepClone())]));
+        }
+
+        public JsonObject Item(string name) => Tables["items"].Values.Single(i => (string)i["name"]! == name && !((bool?)i["deleted"] ?? false));
+    }
+
+    private readonly string _dir = Directory.CreateTempSubdirectory("mtg-cloud-test-").FullName;
+    private readonly FakeCloud _cloud = new();
+    private readonly CloudAccount _account;
+    private readonly CloudSync _sync;
+    private readonly Inventory _inv;
+    private CloudLogin? _saved;
+
+    public CloudSyncTests()
+    {
+        var path = Path.Combine(_dir, "inventory.sqlite");
+        _inv = new Inventory(path);
+        _account = new CloudAccount(new HttpClient(_cloud), null, l => _saved = l);
+        _sync = new CloudSync(_account, path);
+    }
+
+    public void Dispose() { _inv.Dispose(); Directory.Delete(_dir, true); }
+
+    private static CardInfo Card(string name, decimal price) => new(name.ToLowerInvariant().Replace(' ', '-'), name, "M10", "Magic 2010", "1", "", "", "nonfoil",
+        "", "", price, null, null, "https://img.example/x.jpg", "common", "R", "Instant");
+    private void Add(string name, string location = "Box 1") => _inv.Commit([new SessionCard { Card = Card(name, 2), Price = 2 }], "s", "S", "Home", location);
+    private InventoryItem? Line(string name) => _inv.Query(new()).Items.SingleOrDefault(i => i.Name == name);
+    private void Change(string name, InventoryChanges ch) => _inv.Edit(new InventoryFilter { Ids = [Line(name)!.Id] }, ch);
+    private Task<string> SignIn() => _account.SignInAsync(" me@example.com ", "pw");
+    private static JsonObject Phone(string id, string name, string? folder = null) => new()
+    {
+        ["id"] = id, ["card_id"] = "0000579f-7b35-4ed3-b44c-db2a538066fe", ["name"] = name, ["set_code"] = "CMM", ["qty"] = 2, ["finish"] = "foil", ["price"] = 3.5,
+        ["condition"] = "Near Mint", ["folder_id"] = folder, ["deleted"] = false, ["tags"] = new JsonArray("new"), ["source"] = "phone",
+    };
+
+    [Fact]
+    public async Task Changes_go_both_ways_without_ping_pong()
+    {
+        Add("Lightning Bolt"); Add("Opt");
+        await SignIn();
+        Assert.Equal(new SyncResult(2, 0, 0), await _sync.RunAsync());
+        var box = Assert.Single(_cloud.Tables["folders"].Values);
+        Assert.Equal(("Box 1", "box"), ((string)box["name"]!, (string)box["kind"]!));
+        Assert.Equal("windows", (string)_cloud.Item("Opt")["source"]!);
+        Assert.True((await _sync.RunAsync()).Nothing);
+
+        _cloud.Put("items", Phone("p1", "Sol Ring", (string)box["id"]!));
+        _cloud.Put("items", new JsonObject { ["id"] = (string)_cloud.Item("Lightning Bolt")["id"]!, ["qty"] = 7 });
+        Assert.Equal(new SyncResult(0, 0, 2), await _sync.RunAsync());
+        var sol = Line("Sol Ring")!;
+        Assert.Equal((2, "foil", "Box 1", 3.5m, 7), (sol.Qty, sol.Finish, sol.Location, sol.Price, Line("Lightning Bolt")!.Qty));
+        Assert.Equal("https://cards.scryfall.io/normal/front/0/0/0000579f-7b35-4ed3-b44c-db2a538066fe.jpg", sol.ImageUrl);
+        Assert.Equal(["new"], sol.Tags);
+        Assert.True((await _sync.RunAsync()).Nothing);
+
+        Change("Lightning Bolt", new() { Qty = 3 });             // a line of ours and one from the phone in the same go
+        Change("Sol Ring", new() { Condition = "Damaged" });
+        Add("Shock", "New box");
+        Assert.Equal(3, (await _sync.RunAsync()).Sent);
+        Assert.Equal((3, "Damaged", "phone"), ((int)_cloud.Item("Lightning Bolt")["qty"]!, (string)_cloud.Item("Sol Ring")["condition"]!, (string)_cloud.Item("Sol Ring")["source"]!));
+
+        _inv.Delete(new InventoryFilter { Ids = [Line("Sol Ring")!.Id] });
+        Assert.Equal(1, (await _sync.RunAsync()).Deleted);
+        Assert.True((bool)_cloud.Tables["items"]["p1"]["deleted"]!);
+        _cloud.Put("items", new JsonObject { ["id"] = (string)_cloud.Item("Opt")["id"]!, ["deleted"] = true });
+        await _sync.RunAsync();
+        Assert.Null(Line("Opt"));
+        Assert.True((await _sync.RunAsync()).Nothing);
+    }
+
+    [Fact]
+    public async Task Existing_binders_are_used_renames_come_in_and_wishlists_stay_out()
+    {
+        Add("Opt");
+        _cloud.Put("folders", new JsonObject { ["id"] = "f1", ["name"] = "box 1", ["kind"] = "binder", ["deleted"] = false });
+        _cloud.Put("folders", new JsonObject { ["id"] = "w", ["name"] = "Wants", ["kind"] = "wishlist", ["deleted"] = false });
+        _cloud.Put("items", Phone("p1", "Sol Ring", "w"));
+        _cloud.Put("items", Phone("p2", "Shock", "f1"));
+        await SignIn();
+        await _sync.RunAsync();
+        Assert.Equal(2, _cloud.Tables["folders"].Count);
+        Assert.Equal("f1", (string)_cloud.Item("Opt")["folder_id"]!);
+        Assert.Null(Line("Sol Ring"));
+        _cloud.Put("folders", new JsonObject { ["id"] = "f1", ["name"] = "Trades" });
+        Assert.Equal(0, (await _sync.RunAsync()).Sent);
+        Assert.Equal(("Trades", "Trades"), (Line("Opt")!.Location, Line("Shock")!.Location));
+        Assert.Equal(["Trades"], _inv.Binders().Select(b => b.Name));
+    }
+
+    [Fact]
+    public async Task A_send_that_breaks_off_is_finished_later_without_copies()
+    {
+        Add("Opt");
+        await SignIn();
+        _cloud.FailItems = true;
+        Assert.Equal("down", (await Assert.ThrowsAsync<CloudException>(() => _sync.RunAsync())).Message);
+        _cloud.FailItems = false;
+        Assert.Equal(1, (await _sync.RunAsync()).Sent);
+        Assert.Single(_cloud.Tables["items"]);
+        Assert.True((await _sync.RunAsync()).Nothing);
+    }
+
+    [Fact]
+    public async Task Away_too_long_drops_purged_lines_and_keeps_its_own_recent_changes()
+    {
+        Add("Opt"); Add("Shock");
+        await SignIn();
+        await _sync.RunAsync();
+        _cloud.Tables["items"].Clear(); _cloud.Tables["folders"].Clear();
+        _inv.SetCloudState("last_pull", DateTime.UtcNow.AddDays(-40).ToString("O"));
+        Change("Opt", new() { Qty = 5 });
+        await _sync.RunAsync();
+        Assert.Null(Line("Shock"));
+        Assert.Equal(5, Line("Opt")!.Qty);
+        Assert.Equal(["Opt"], _cloud.Tables["items"].Values.Select(i => (string)i["name"]!));
+        Assert.Single(_cloud.Tables["folders"]);
+        Assert.True((await _sync.RunAsync()).Nothing);
+    }
+
+    [Fact]
+    public async Task Another_account_gets_its_own_copy_and_the_same_one_picks_up_where_it_left_off()
+    {
+        Add("Opt");
+        await SignIn(); await _sync.RunAsync();
+        var first = (string)_cloud.Item("Opt")["id"]!;
+        await _account.SignOutAsync();
+        Assert.Null(_saved);
+        await SignIn();
+        Assert.True((await _sync.RunAsync()).Nothing);
+        _cloud.User = "22222222-2222-2222-2222-222222222222";
+        _cloud.Tables["items"].Clear();
+        await SignIn(); await _sync.RunAsync();
+        Assert.NotEqual(first, (string)_cloud.Item("Opt")["id"]!);
+    }
+
+    [Fact]
+    public async Task Sign_in_keeps_no_password_and_a_dead_token_signs_out()
+    {
+        Assert.Equal("Invalid login credentials", (await Assert.ThrowsAsync<CloudException>(() => _account.SignInAsync("a", "wrong"))).Message);
+        Assert.False(_account.SignedIn);
+        var pages = await SignIn();
+        Assert.Equal(new CloudLogin("me@example.com", _cloud.User, "r1"), _saved);
+        Assert.Equal("r2", (string)JsonNode.Parse(pages)!["refresh_token"]!);      // the pages get their own session
+
+        CloudLogin? kept = _saved;
+        var later = new CloudAccount(new HttpClient(_cloud), kept, l => kept = l);  // the app started again
+        _cloud.RefuseRefresh = true;
+        Assert.Contains("Sign in again", (await Assert.ThrowsAsync<CloudException>(() => new CloudSync(later, Path.Combine(_dir, "inventory.sqlite")).RunAsync())).Message);
+        Assert.Null(kept);
+    }
+
+    [Fact]
+    public void Box_ids_match_the_machine() =>
+        Assert.Equal("2d370cd9-ce27-577e-8d4a-c5f38953b64b", CloudSync.BoxId("user-1", "Box 1"));
+}

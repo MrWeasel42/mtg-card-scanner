@@ -67,7 +67,47 @@
             <TextBlock Text="📚" FontSize="26" />
             <TextBlock Text="Collection" FontSize="17" FontWeight="SemiBold" />
             <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Every card you have added from a session: search, filter, change many at once, export." />
+                       Text="Every card you own, as a list: search, filter, change many at once, export." />
+          </StackPanel>
+        </Button>
+        <Button Classes="tile" Command="{Binding OpenLibraryCommand}">
+          <StackPanel Spacing="6">
+            <TextBlock Text="🗃" FontSize="26" />
+            <TextBlock Text="Library" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Binders, boxes, wishlist, tokens and what it's all worth over time: the phone and web app's library." />
+          </StackPanel>
+        </Button>
+        <Button Classes="tile" Command="{Binding OpenDecksCommand}">
+          <StackPanel Spacing="6">
+            <TextBlock Text="🃟" FontSize="26" />
+            <TextBlock Text="Decks" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Build and import decks, bracket and power check, combos, and Suggest." />
+          </StackPanel>
+        </Button>
+        <Button Classes="tile" Command="{Binding OpenSearchCommand}">
+          <StackPanel Spacing="6">
+            <TextBlock Text="🔍" FontSize="26" />
+            <TextBlock Text="Card search" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Look up any card or set: prices, printings, rulings, and where yours is." />
+          </StackPanel>
+        </Button>
+        <Button Classes="tile" Command="{Binding OpenTradesCommand}">
+          <StackPanel Spacing="6">
+            <TextBlock Text="🔁" FontSize="26" />
+            <TextBlock Text="Trade" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Weigh both sides of a trade with live prices, and keep a log of your trades." />
+          </StackPanel>
+        </Button>
+        <Button Classes="tile" Command="{Binding OpenRulesCommand}">
+          <StackPanel Spacing="6">
+            <TextBlock Text="⚖" FontSize="26" />
+            <TextBlock Text="Rules" FontSize="17" FontWeight="SemiBold" />
+            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                       Text="Search the Comprehensive Rules." />
           </StackPanel>
         </Button>
         <Button Classes="tile" Command="{Binding OpenHistoryCommand}">

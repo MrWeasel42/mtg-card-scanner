@@ -16,6 +16,7 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.*" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.*" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.*" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" PrivateAssets="contentfiles;analyzers;build;buildTransitive" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.*" />
   </ItemGroup>
   <ItemGroup>
@@ -27,4 +28,10 @@
   <ItemGroup>
     <ProjectReference Include="..\CardScanner.Core\CardScanner.Core.csproj" />
   </ItemGroup>
+  <!-- Only WebView2's core is used; its WPF and WinForms parts would drag in a second WindowsBase. -->
+  <Target Name="OnlyWebView2Core" AfterTargets="ResolvePackageAssets" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="$([System.String]::new('%(Filename)').StartsWith('Microsoft.Web.WebView2.W'))" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -71,7 +71,10 @@
       </Grid>
     </Border>
 
-    <ContentControl Content="{Binding CurrentPage}" />
+    <Panel>
+      <ContentControl Content="{Binding NativePage}" />
+      <views:WebAppView DataContext="{Binding Web}" IsVisible="{Binding $parent[Window].DataContext.WebOpen, FallbackValue=False}" />
+    </Panel>
   </DockPanel>
 
   <!-- alerts: a few seconds over whatever page is open -->

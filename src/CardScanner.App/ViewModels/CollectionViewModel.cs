@@ -27,7 +27,7 @@ public sealed partial class CollectionRow(InventoryItem item, Action changed) : 
     public string Total => Item.Qty > 1 && Item.Price is { } p ? Numbers.Dollars(p * Item.Qty) + " total" : "";
 }
 
-/// <summary>The collection on this PC: every card added from a session. Search, filter, sort, change many at once,
+/// <summary>The collection: every card added from a session, and (signed in) from the phone, web app and machine. Search, filter, sort, change many at once,
 /// export. The same page as Collection on the machine's screen.</summary>
 public partial class CollectionViewModel : ObservableObject
 {
@@ -107,6 +107,8 @@ public partial class CollectionViewModel : ObservableObject
     public sealed record ExportButton(string Key, string Text);
     public IReadOnlyList<ExportButton> Exports { get; } = [.. CsvExport.CollectionFormats.Select(f => new ExportButton(f.Key, "⇩ " + f.Title))];
 
+    public CloudLink Cloud => _main.Cloud;
+
     public CollectionViewModel(MainViewModel main, IdentifyViewModel scan)
     {
         _main = main;
@@ -128,6 +130,14 @@ public partial class CollectionViewModel : ObservableObject
     {
         Note = "";
         EditOpen = false;
+        LoadChoices();
+        Load();
+    }
+
+    /// <summary>Lines came in from the other apps while this page is open. Not while lines are ticked or being edited.</summary>
+    internal void CloudChanged()
+    {
+        if (EditOpen || Picked.Count > 0 || Rows.Count > PageSize) return;
         LoadChoices();
         Load();
     }

@@ -25,7 +25,7 @@ V.home = () => {
   const recent = [...coll].sort((a, b) => (b.created_at || b.updated_at || "").localeCompare(a.created_at || a.updated_at || "")).slice(0, 12);
   const decks = Store.rows("decks").sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || "")).slice(0, 8);
   const tiles = (PHONE ? [["scan", "camera", "Scan"], ["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"]]
-    : [["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"], ["search", "search", "Search"]]);
+    : [["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"], ["search", "search", "Search"]]).filter(t => !(WINAPP && t[0] === "life"));   // no life counter in the Windows app
   return `<div class="row" style="padding:14px 4px 6px"><img src="icon-512.png" alt="" style="width:40px;height:40px;border-radius:10px"><div class="grow" style="font-size:22px;font-weight:700">Schmidt TCG</div>
       <span class="sync" onclick="Sync.run()" style="color:var(--muted)">${Sync.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span>` : Sync.error ? `<span class="bad">${icon("sync", "s")}</span>` : ""}</span>
       <button class="ib" onclick="go('settings')">${icon("settings")}</button></div>
@@ -476,8 +476,8 @@ V.settings = () => {
   const rules = PHONE ? JSON.parse(NativeBridge.rulesStatus?.() || "{}") : null;
   return `<div class="panel"><h2 style="margin-top:0">Account</h2><div>${esc(Sync.user?.email || "")}</div>
       <div class="muted small">Last synced: ${Store.meta.lastSync ? new Date(Store.meta.lastSync).toLocaleString() : "never"}${Sync.error ? ` · <span class="bad">${esc(Sync.error)}</span>` : ""}</div>
-      <div class="row" style="margin-top:10px"><button class="btn" onclick="Sync.run()">↻ Sync now</button><button class="btn danger" onclick="signOutNow()">Sign out</button></div>
-      <p class="muted small">Your library syncs between this ${PHONE ? "phone" : "browser"}, the web app and the card sorter (sorter: Settings → Account).</p></div>
+      <div class="row" style="margin-top:10px"><button class="btn" onclick="Sync.run()">↻ Sync now</button>${WINAPP ? "" : `<button class="btn danger" onclick="signOutNow()">Sign out</button>`}</div>
+      <p class="muted small">${WINAPP ? "Your library syncs between this PC, the phone app, the web app and the card sorter. To sign out, use the Windows app's own Settings." : `Your library syncs between this ${PHONE ? "phone" : "browser"}, the web app, the Windows app and the card sorter (Settings → Account there).`}</p></div>
     ${!PHONE && /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone ? `<div class="panel"><h2 style="margin-top:0">Install on this iPhone</h2><p class="small" style="margin:0">In Safari, tap Share ${icon("share", "s")} → <b>Add to Home Screen</b>. It opens like an app, full screen, and stays signed in. Camera scanning, offline card data and AI rule answers are only in the Android app.</p></div>` : ""}
     ${PHONE && NativeBridge.versionCode ? `<div class="panel"><h2 style="margin-top:0">App updates</h2><p class="muted small" style="margin-top:0">Screens and features update by themselves from schmidt-tcg.vercel.app. New phone features (camera, notifications…) come as an app update you install from the home screen. This is build ${esc(NativeBridge.versionCode())}.</p>
       <button class="btn" onclick="checkAppUpdate(true)">${icon("sync", "s")} Check for an app update</button>${updateCard()}</div>` : ""}

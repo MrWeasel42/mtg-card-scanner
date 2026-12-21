@@ -61,6 +61,11 @@ public partial class HomeViewModel : ObservableObject
     [RelayCommand] private void OpenHistory() => _main.ShowHistory();
     [RelayCommand] private void OpenCollection() => _main.ShowCollection();
     [RelayCommand] private void OpenChecks() => _main.ShowChecks();
+    [RelayCommand] private void OpenLibrary() => _main.ShowWeb("collection", "Library");
+    [RelayCommand] private void OpenDecks() => _main.ShowWeb("decks", "Decks");
+    [RelayCommand] private void OpenSearch() => _main.ShowWeb("search", "Card search");
+    [RelayCommand] private void OpenTrades() => _main.ShowWeb("trade", "Trade");
+    [RelayCommand] private void OpenRules() => _main.ShowWeb("rules", "Rules");
 
     [RelayCommand]
     private void StartSession()
@@ -127,6 +132,7 @@ public partial class SettingsViewModel : ObservableObject
 {
     private readonly MainViewModel _main;
     public IdentifyViewModel Scan { get; }
+    public CloudLink Cloud => _main.Cloud;
 
     public static readonly string[] ThemeList = ["Dark", "Light", "System"];
     public static readonly string[] LayoutList = ["Panel on the left", "Panel on the right", "Tags on top"];

@@ -61,9 +61,12 @@ public sealed record InventoryExportRow(CardInfo Card, string Finish, string Con
 /// same table and behavior as the machine app's inventory.py: the same card (printing, finish, condition, language,
 /// store and location) is one line with a quantity.
 /// </summary>
-public sealed class Inventory : IDisposable
+public sealed partial class Inventory : IDisposable
 {
     private readonly SqliteConnection _con;
+
+    /// <summary>Something was added, edited or deleted on this PC (not by the cloud sync). Any thread.</summary>
+    public static event Action? Changed;
 
     private static readonly Dictionary<string, string> Sorts = new()
     {
@@ -85,6 +88,7 @@ public sealed class Inventory : IDisposable
             CREATE INDEX IF NOT EXISTS idx_items_name ON items(name);
             CREATE INDEX IF NOT EXISTS idx_items_card ON items(card_id);
             """, []);
+        PrepareCloud();
     }
 
     public void Dispose() => _con.Dispose();
@@ -144,6 +148,7 @@ public sealed class Inventory : IDisposable
             tx.Commit();
         }
         foreach (var c in added) c.Committed = true;             // only once they're really stored
+        if (added.Count > 0) Changed?.Invoke();
         return new CommitResult(added.Count, waiting);
     }
 
@@ -236,7 +241,9 @@ public sealed class Inventory : IDisposable
             return list;
         }
         var tags = Column("tags").SelectMany(SplitTags).Distinct().OrderBy(t => t, StringComparer.OrdinalIgnoreCase).ToList();
-        return new InventoryFacets(Column("store"), Column("location"), Column("set_code"), tags, Column("condition"), Column("finish"), Column("lang"));
+        var locations = Column("location").Concat(Binders().Select(b => b.Name)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(l => l, StringComparer.OrdinalIgnoreCase).ToList();
+        return new InventoryFacets(Column("store"), locations, Column("set_code"), tags, Column("condition"), Column("finish"), Column("lang"));
     }
 
     // ---------------------------------------------------------------- changing
@@ -279,13 +286,16 @@ public sealed class Inventory : IDisposable
         Set("updated_at = $1", Now());
         Run("DELETE FROM items WHERE qty <= 0", [], tx);
         tx.Commit();
+        Changed?.Invoke();
         return ids.Count;
     }
 
     public int Delete(InventoryFilter f)
     {
         var (where, args) = Where(f);
-        return Run($"DELETE FROM items WHERE {where}", args);
+        int n = Run($"DELETE FROM items WHERE {where}", args);
+        if (n > 0) Changed?.Invoke();
+        return n;
     }
 
     // ---------------------------------------------------------------- export

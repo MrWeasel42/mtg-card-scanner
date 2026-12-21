@@ -18,6 +18,6 @@ public static class Secret
     {
         if (saved.Length == 0 || !OperatingSystem.IsWindows()) return "";
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(saved), null, DataProtectionScope.CurrentUser)); }
-        catch (Exception ex) when (ex is CryptographicException or FormatException) { Log.Error("Read the saved email password", ex); return ""; }
+        catch (Exception ex) when (ex is CryptographicException or FormatException) { Log.Error("Unlock a saved password or sign-in", ex); return ""; }
     }
 }
