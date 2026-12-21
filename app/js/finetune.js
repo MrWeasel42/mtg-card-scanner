@@ -171,7 +171,7 @@ const WANTS = [
     q: () => `o:"the ring tempts you" -o:"whenever the ring tempts you"` },
   { id: "steal", th: ["steal"], label: "stolen cards",
     pay: t => DO.notOwn(t),
-    feed: t => DO.steal(t) || DO.theirGy(t) || DO.theirCards(t) || /copy target (instant or sorcery |instant |sorcery )?spell|copy target spell/.test(t),
+    feed: t => DO.steal(t) || DO.theirGy(t) || DO.theirCards(t) || /exile (another )?target [^.]*\.[^.]*you may cast that card/.test(t) || /copy target (instant or sorcery |instant |sorcery )?spell|copy target spell/.test(t),
     q: () => `(o:"gain control of target creature" or o:"from an opponent's graveyard" or o:"you don't own")` },
   { id: "gy", gen: 0.55, th: ["rean"], label: "a full graveyard",
     pay: t => /\bdelirium\b|\bthreshold\b|for each (creature )?card in your graveyard|(creature )?cards? in your graveyard|whenever one or more (creature )?cards (are put into|leave) your graveyard|creature cards? from your graveyard (on)?to the battlefield/.test(t),
@@ -191,7 +191,7 @@ function ftTypes(rows) {
 
 /** Wording the deck repeats (e.g. 9 Nazgûl, or several cards that say "the Ring tempts you"): any 4–6 word phrase
     on 3+ cards (copies count) that isn't everyday rules text and isn't already a want becomes one. */
-const FT_COMMON = /(of your library|^whenever (a|an|another|one or more) (other )?creatures?|where x is|as an additional cost|activate only|this ability|you may pay|^(return|exile|destroy) target|^(it|that creature) (gains|gets)|^target (creature|player|opponent)|other creatures you control|top card of your library|counter on each|additional cost to cast|any number of cards named|creatures you control have)|^(until end of turn|at the beginning of|target creature you control|creatures you control get|you may|this turn|put a \+1\/\+1 counter|draw a card|each opponent|enters tapped|add one mana|of any color|you control|deals? \d+ damage|create a|it gains|the battlefield)/;
+const FT_COMMON = /(look at the top|search your library|into your hand|onto the battlefield|untap another target|whenever a player casts|of your library|^whenever (a|an|another|one or more) (other )?creatures?|where x is|as an additional cost|activate only|this ability|you may pay|^(return|exile|destroy) target|^(it|that creature) (gains|gets)|^target (creature|player|opponent)|other creatures you control|top card of your library|counter on each|additional cost to cast|any number of cards named|creatures you control have)|^(until end of turn|at the beginning of|target creature you control|creatures you control get|you may|this turn|put a \+1\/\+1 counter|draw a card|each opponent|enters tapped|add one mana|of any color|you control|deals? \d+ damage|create a|it gains|the battlefield)/;
 function ftShared(rows, have) {
   const count = new Map(), by = new Map();
   for (const r of rows) {
@@ -240,10 +240,11 @@ function ftRead(R) {
   // what each deck card feeds (for the cut list) and whether it's a payoff itself
   const fedBy = new Map(); for (const I of active) for (const r of I.feeds) fedBy.set(r, (fedBy.get(r) || []).concat(I));
   const isPay = new Set(active.flatMap(I => I.payoffs));
-  const STAPLE = /(destroy|exile) target (non\w+ )?(creature|artifact|enchantment|permanent|planeswalker|nonland)|gets? -\d+\/-\d+|-x\/-x|deals? (\d+|x) damage to (any target|target|each)|counter target|(target|each) (player|opponent) sacrifices|draw (a|two|three|x) cards?|add \{|search your library/;
-  const FINISH = /creatures you control get \+\d+\/\+\d+|creatures you control (gain|have) (trample|double strike|indestructible)|additional combat phase|each opponent loses \d+|double the power|you win the game|\bannihilator\b/;
+  const STAPLE = /(target|each) (player|opponent) (reveals|discards)|you control enchanted (creature|permanent|artifact)|exchange control|gain control of|put (two|three|\w+) of them into your hand|into your hand and the rest|(destroy|exile) target (non\w+ )?(creature|artifact|enchantment|permanent|planeswalker|nonland)|gets? -\d+\/-\d+|-x\/-x|deals? (\d+|x) damage to (any target|target|each)|counter target|(target|each) (player|opponent) sacrifices|draw (a|two|three|x) cards?|add \{|search your library/;
+  const FINISH = /creatures you control get \+\d+\/\+\d+|(white|blue|black|red|green|other|all|attacking|[a-z]+s you control) creatures? (you control )?get \+\d+\/\+\d+|[a-z]+s you control get \+\d+\/\+\d+|creatures you control (gain|have) (trample|double strike|indestructible)|additional combat phase|each opponent loses \d+|double the power|you win the game|\bannihilator\b/;
   const copies = R.main.some(r => (r.c.qty || 1) >= 5), COPY = /\bripple\b|same name|cards? named/;
-  const keep = r => FINISH.test(r.t) || (copies && COPY.test(r.t)) || /\b(hexproof|shroud|indestructible|protection from|phase out)\b/.test(r.t) || (r.cd.edhrecRank ?? 99999) < 400;
+  const CHEAT = /put (a|an|any number of) [^.]*(creature|permanent) cards? [^.]*from your hand onto the battlefield|(exile|destroy) all (attacking )?creatures|each creature/;
+  const keep = r => FINISH.test(r.t) || CHEAT.test(r.t) || (copies && COPY.test(r.t)) || /\b(hexproof|shroud|indestructible|protection from|phase out)\b/.test(r.t) || (r.cd.edhrecRank ?? 99999) < 400;
   const role = r => keep(r) || ROLES.some(ro => ro.test(r.t, r.cd)) || STAPLE.test(r.t) || (typeof cardRoles === "function" && Object.values(cardRoles(r.cd)).some(Boolean));
   const cuts = R.main.filter(r => !fedBy.has(r) && !isPay.has(r) && !role(r)).sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
   const keepHard = r => FINISH.test(r.t) || (copies && COPY.test(r.t)) || /\b(hexproof|shroud|indestructible|protection from|phase out)\b/.test(r.t) || DO.win(r.t);
@@ -304,11 +305,14 @@ function ftBalance(d, cs, G) {
   const B = ftBracket(d, cs, G), T = FT_BAL[B], n = { lands: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, tutor: 0 }, who = {};
   for (const c of cs) { if (c.board !== "main" && c.board !== "commander") continue; const cd = DV.cards?.get(c.card_id); if (!cd) continue; const q = c.qty || 1;
     if (/Land/.test((cd.typeLine || "").split(" // ")[0])) { n.lands += q; continue; }
-    const r = cardRoles(cd); for (const k of ["ramp", "draw", "removal", "wipe", "counter", "tutor"]) if (r[k] || (k === "ramp" && r.fast)) { n[k] += q; (who[k] = who[k] || []).push(c.name); } }
+    const r = cardRoles(cd), t = (cd.oracleText || "").toLowerCase();
+    r.draw = /draws? (two|three|four|five|six|seven|x|that many|\d+) cards|draw cards equal|draws? a card for each|(whenever|at the beginning of)[^.]*draws? a card|\{t\}[^.]*: draw a card|exile the top [^.]*you may (play|cast)/.test(t);
+    for (const k of ["ramp", "draw", "removal", "wipe", "counter", "tutor"]) if (r[k] || (k === "ramp" && r.fast)) { n[k] += q; (who[k] = who[k] || []).push(c.name); } }
   const blue = /U/.test(deckIdent(d.id) || "");
   const size = cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0), part = size < 95;
   const rows = Object.keys(T).filter(k => !(part && k === "lands")).map(k => { const [med, lo, hi] = T[k]; const v = n[k], sv = part ? Math.round(v * 100 / Math.max(size, 30)) : v;  // unfinished deck: judge it as if it were 100 cards
-    let st = sv < lo ? "low" : sv > hi && k !== "removal" && k !== "counter" && k !== "wipe" ? "high" : "ok";
+    let st = sv < lo - (k === "lands" || k === "ramp" || k === "draw" ? 1 : 0) ? "low" : k !== "tutor" && sv > hi + 1 && k !== "removal" && k !== "counter" && k !== "wipe" ? "high" : "ok";   // a card past the usual range is fine
+    if (k === "tutor" && B <= 3 && st === "low") st = "ok";                                                              // casual decks don't need tutors
     if (k === "removal" && st === "low" && n.removal + n.counter >= lo + 2) st = "ok";            // counterspells cover for removal
     if (k === "counter" && !blue) st = "ok";
     return { k, label: BAL_LABEL[k], v, sv, med, lo, hi, st }; });
@@ -367,13 +371,13 @@ async function ftRun(d, cs) {
       return { row, cut: by.slice(0, Math.min(3, row.v - row.hi)).map(x => x.c.name) }; }).filter(t => t.cut.length);
     // synergy swaps: a card that does a job (removal, counter, draw, ramp, wipe) but feeds nothing, for one that does
     // the same job AND feeds payoffs (Counterspell → Narset's Reversal in a steal deck)
-    FT.swaps = [];
+    FT.swaps = []; const strong = (G.p ?? 0) >= 6.5, rare = x => !gcCategory(x.c.name) && (!strong || (x.cd.edhrecRank ?? 99999) > 1500);
     let sb = BK.cache[d.id]; if (!sb || sb.sig !== deckSig(cs)) sb = await bracketCheck(d, cs).catch(() => null);
     const comboCards = new Set((sb && !sb.error ? sb.combos || [] : []).flatMap(c => c.cards)); FT.comboCards = comboCards;
     const MAIN_JOB = cd => { const r = cardRoles(cd); return r.fast || r.ramp ? "ramp" : r.wipe ? "wipe" : r.removal ? "removal" : r.counter ? "counter" : r.draw ? "draw" : null; };
     const used = new Set(cands.slice(0, 16).map(x => x.c.name));
     for (const k of Object.keys(SWAP)) {
-      const mine = R.main.filter(x => !F.fedBy.has(x) && !F.isPay.has(x) && !F.keepHard(x) && !cardRoles(x.cd).fast && !isType(x.cd, /Planeswalker|Battle/) && !comboCards.has(x.c.name) && (k === "counter" ? SWAP.counter.re.test(x.t) && MAIN_JOB(x.cd) !== "ramp" : MAIN_JOB(x.cd) === k))
+      const mine = R.main.filter(x => !F.fedBy.has(x) && !F.isPay.has(x) && !F.keepHard(x) && !cardRoles(x.cd).fast && !isType(x.cd, /Planeswalker|Battle/) && !comboCards.has(x.c.name) && rare(x) && (k === "counter" ? SWAP.counter.re.test(x.t) && MAIN_JOB(x.cd) !== "ramp" : MAIN_JOB(x.cd) === k))
         .sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
       if (!mine.length) continue;
       const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${SWAP[k].q}) ${base}`)}`).catch(() => null);
@@ -384,7 +388,7 @@ async function ftRun(d, cs) {
         .filter(Boolean).sort((a, b) => b.s - a.s);
       // pair each weak deck card with the best unused option, closest in mana value
       for (const x of mine.slice(0, 3)) { const hx = ftHits(x.t), mv = x.cd.manaValue || 0, spell = isType(x.cd, /Instant|Sorcery/);
-        const pick = opts.filter(o => !used.has(o.c.name) && Math.abs((o.c.manaValue || 0) - mv) <= 2 && (k !== "removal" && k !== "wipe" || ftSameHits(hx, ftHits(o.t)))
+        const pick = opts.filter(o => !used.has(o.c.name) && ((x.cd.edhrecRank ?? 99999) > 300 || o.s >= 5) && Math.abs((o.c.manaValue || 0) - mv) <= 2 && (k !== "removal" && k !== "wipe" || ftSameHits(hx, ftHits(o.t)))
           && (k !== "ramp" || isType(o.c, /Artifact|Creature|Land/) === isType(x.cd, /Artifact|Creature|Land/) || spell === isType(o.c, /Instant|Sorcery/))).sort((a, b) => (b.s - a.s) - 0.4 * (Math.abs((a.c.manaValue || 0) - (x.cd.manaValue || 0)) - Math.abs((b.c.manaValue || 0) - (x.cd.manaValue || 0))))[0];
         if (pick) { used.add(pick.c.name); FT.swaps.push({ k, out: x.c.name, ...pick }); } }
     }
@@ -399,7 +403,7 @@ async function ftRun(d, cs) {
 async function ftCombos(d, cs) {
   let sb = BK.cache[d.id]; if (!sb || sb.sig !== deckSig(cs)) sb = await bracketCheck(d, cs);
   if (!sb || sb.error || !sb.almost) { FT.combos = { list: [], hidden: 0, have: sb?.combos?.length || 0, err: sb?.error || (sb && !sb.almost ? "old" : "") }; return ftRedraw(); }
-  const G = ftGoal(d, cs), ok = x => G.tags.includes(x.tag || "E");
+  const G = ftGoal(d, cs), Bk = ftBracket(d, cs, G), ok = x => G.tags.includes(x.tag || "E") && !(Bk <= 3 && x.cards.length <= 2 && x.results.some(r => /infinite/i.test(r)));
   const fits = sb.almost.filter(ok), hidden = sb.almost.length - fits.length;
   fits.sort((a, b) => (G.tags.indexOf(a.tag || "E") - G.tags.indexOf(b.tag || "E")) * (G.combo ? 3 : 0.5) + Math.log10((b.popularity || 1) + 1) - Math.log10((a.popularity || 1) + 1));
   const top = fits.slice(0, 16), names = [...new Set(top.map(x => x.missing[0]))];
@@ -490,13 +494,14 @@ function ftTab(d, cs) {
       + f.list.slice(0, n).map(x => ftLine(x.c, d, x.who.length ? `<div class="small" style="margin-top:5px"><b>also feeds:</b> ${esc(x.who.slice(0, 4).join(" · "))}</div>` : "")).join("") + ftMore("fill" + f.row.k, 3, f.list.length));
   }
   const lands = FT.bal?.rows.find(r => r.k === "lands");
-  const cutList = F.cuts.filter(r => !FT.comboCards?.has(r.c.name));
+  const strongDeck = (G.p ?? 0) >= 6.5;
+  const cutList = F.cuts.filter(r => !FT.comboCards?.has(r.c.name) && !gcCategory(r.c.name) && (!strongDeck || (r.cd.edhrecRank ?? 99999) > 1500));
   if (cutList.length || FT.trim?.length || lands?.st === "high") {
     const n = FT.open.cut ? 12 : 5;
     out.push(sec("gray", "Weakest links", "swap these out first: they don't feed your payoffs, aren't finishers or protection, and aren't a job you're short on")
       + `<div class="card-s">${cutList.slice(0, n).map(r => `<div style="padding:4px 0">${esc(r.c.name)}</div>`).join("")}${ftMore("cut", 5, Math.min(12, cutList.length))}
       ${(FT.trim || []).map(t => `<div class="small" style="margin-top:8px"><b>Too much ${esc(t.row.label.toLowerCase())}</b> (${t.row.v}; most run ${t.row.lo}–${t.row.hi}): ${esc(t.cut.join(", "))}</div>`).join("")}
-      ${lands?.st === "high" ? `<div class="small" style="margin-top:8px"><b>${lands.v} lands</b> (most run ${lands.lo}–${lands.hi}): you could cut ${lands.v - lands.hi} for spells</div>` : ""}</div>`);
+      ${lands?.st === "high" ? `<div class="small" style="margin-top:8px"><b>${lands.v} lands</b> (most run ${lands.lo}–${lands.hi}): you could cut ${lands.v - lands.hi - 1} for spells</div>` : ""}</div>`);
   }
   DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card));
   return out.join("");
