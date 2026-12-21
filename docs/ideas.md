@@ -12,11 +12,11 @@ through the Format rule; a cube list through the Card list rule), B14, B15 in th
 |---|------|----------|--------|
 | 1 | A16 | Sorter: remember the set lock separately for Catalog, Sort only and Tokens (one shared set lock today) | waiting |
 | 2 | B3 | Flag Universes Beyond / reflavored cards, and cards whose printed text differs from Oracle where Scryfall has it | waiting |
-| 3 | B15 | Life counter on the sorter's touchscreen too (phone/web app already has it) | waiting |
-| 4 | A1, A3 | Windows: suggestions while typing card names in card lists and creature types in Type rules | waiting |
-| 5 | A14 | Windows: undo the last review answer, and a keyboard shortcut cheat sheet | waiting |
-| 6 | B2 | Windows: rules text and rulings on the review screen | waiting |
-| 7 | B12 | Windows: the edge-wear condition hint on the review screen | waiting |
+| 3 | B15 | Life counter on the sorter's touchscreen too (phone/web app already has it) | **No** (Dec 21) |
+| 4 | A1, A3 | Windows: suggestions while typing card names in card lists and creature types in Type rules | **Yes** (Dec 21) |
+| 5 | A14 | Windows: undo the last review answer, and a keyboard shortcut cheat sheet | **Yes** (Dec 21) |
+| 6 | B2 | Windows: rules text and rulings on the review screen | **Yes** (Dec 21) |
+| 7 | B12 | Windows: the edge-wear condition hint on the review screen | **Yes** (Dec 21) |
 
 The original list is kept below for reference.
 
