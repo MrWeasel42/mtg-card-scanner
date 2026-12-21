@@ -298,8 +298,10 @@ async function ftCombos(d, cs) {
     const t = cardT(x.card), fit = (F?.active || []).filter(I => I.w.feed(t, x.card, I.p)).reduce((s, I) => s + Math.min(I.weight, 4) * (I.w.gen || 1), 0);
     const engine = x.cards.filter(n => keyNames.has(n)).length;
     return { ...x, rank: fit + engine * 3 + Math.log10((x.popularity || 1) + 1) - (G.combo ? G.tags.indexOf(x.tag || "E") : 0) };
-  }).sort((a, b) => b.rank - a.rank);
-  FT.combos = { list, hidden, have: (sb.combos || []).length };
+  }).sort((a, b) => b.rank - a.rank).filter((x, i, arr) => {          // one line per card: its other combos join that line
+    const first = arr.findIndex(y => y.missing[0] === x.missing[0]); if (first === i) return true;
+    const f = arr[first]; f.also = (f.also || []).concat(x.cards.filter(n => n !== x.missing[0]).map(n => n.split(",")[0]).join(" + ")); return false; });
+  FT.combos = { list, hidden, have: (sb.combos || []).length, mine: (sb.combos || []).slice().sort((a, b) => a.cards.length - b.cards.length).slice(0, 6) };
   ftRedraw();
 }
 function ftRedraw() { if (route.v === "deck" && DV.tab === "suggest" && SYN.mode === "fine") redraw(); }
@@ -340,10 +342,11 @@ function ftTab(d, cs) {
     const C = FT.combos;
     if (!C) return sec("red", "Combos one card away", "") + `<div class="empty small"><span class="spinner"></span> Asking Commander Spellbook…</div>`;
     if (C.err) return sec("red", "Combos one card away", C.err === "old" ? "open the Info tab once to refresh the combo check" : `couldn't check: ${C.err}`);
-    if (!C.list.length) return sec("red", "Combos one card away", `none that fit this deck's power level${C.hidden ? ` (${C.hidden} competitive ones hidden)` : ""}`);
+    const mine = C.mine?.length ? `<div class="card-s" style="margin-top:8px"><div class="small"><b>Combos you already run:</b></div>${C.mine.map(x => `<div class="small" style="margin-top:6px">${esc(x.cards.map(n => n.split(",")[0]).join(" + "))}: ${esc(x.results.slice(0, 2).join(", "))}${x.tag ? ` · <i>${esc(TAG_NAME[x.tag] || x.tag)}</i>` : ""}</div>`).join("")}<div class="muted small" style="margin-top:6px">Protect and find these pieces: they win games on their own.</div></div>` : "";
+    if (!C.list.length) return sec("red", "Combos", `none one card away that fit this deck's power level${C.hidden ? ` (${C.hidden} competitive ones hidden)` : ""}`) + mine;
     const n = FT.open.combo ? C.list.length : 4;
-    return sec("red", "Combos one card away", `you already have ${C.have} combo${C.have === 1 ? "" : "s"}${C.hidden ? ` · ${C.hidden} too competitive for this deck hidden` : ""}`)
-      + C.list.slice(0, n).map(x => ftLine(x.card, d, `<div class="muted small" style="margin-top:4px">+ ${esc(x.cards.filter(n => n !== x.missing[0]).map(n => n.split(",")[0]).join(" + "))}: ${esc(x.results.slice(0, 2).join(", "))}${x.tag ? ` · <i>${esc(TAG_NAME[x.tag] || x.tag)}</i>` : ""}</div>`)).join("") + ftMore("combo", 4, C.list.length);
+    return sec("red", "Combos one card away", `${C.hidden ? `${C.hidden} too competitive for this deck hidden` : "each needs just the card shown"}`) + mine
+      + C.list.slice(0, n).map(x => ftLine(x.card, d, `<div class="muted small" style="margin-top:4px">+ ${esc(x.cards.filter(n => n !== x.missing[0]).map(n => n.split(",")[0]).join(" + "))}: ${esc(x.results.slice(0, 2).join(", "))}${x.tag ? ` · <i>${esc(TAG_NAME[x.tag] || x.tag)}</i>` : ""}${x.also ? `<br>also combos with ${esc(x.also.join("; "))}` : ""}</div>`)).join("") + ftMore("combo", 4, C.list.length);
   };
   if (G.combo) out.push(comboBlock());
   const multi = FT.cands.filter(x => x.fed.filter(I => !I.w.gen || I.w.gen >= 0.7).length + x.pays.length >= 2);
