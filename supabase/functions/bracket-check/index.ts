@@ -44,7 +44,12 @@ Deno.serve(async (req: Request) => {
     // the estimator's combos have no salt: take it from Find My Combos
     const saltById = new Map((fmc?.results?.included || []).map((v: any) => [v.id, typeof v.salt === "number" ? Math.round(v.salt * 100) / 100 : null]));
     for (const x of combos) if (x.salt == null && saltById.has(x.id)) x.salt = saltById.get(x.id);
-    return json({ spellbookTag: est.bracketTag ?? null, cards, combos, comboSearch: fmc?.error ? "failed" : "ok", checkedAt: new Date().toISOString() });
+    // combos one card away (inside the deck's colors), most played first, for the app's suggestions
+    const have = new Set(m.concat(c).map(n => n.toLowerCase()));
+    const almost = (fmc?.results?.almostIncluded || []).slice().sort((a: any, b: any) => (b.popularity || 0) - (a.popularity || 0)).slice(0, 60)
+      .map((v: any) => { const s = shape(v); return { ...s, missing: s.cards.filter((n: string) => !have.has(n.toLowerCase()) && !have.has(n.split(" // ")[0].toLowerCase())), popularity: v.popularity ?? 0 }; })
+      .filter((x: any) => x.missing.length === 1);
+    return json({ spellbookTag: est.bracketTag ?? null, cards, combos, almost, comboSearch: fmc?.error ? "failed" : "ok", checkedAt: new Date().toISOString() });
   } catch (e) {
     return json({ error: String((e as Error).message || e) }, 502);
   }

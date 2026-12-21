@@ -20,7 +20,7 @@ const gcCategory = name => GC_OF.get((name || "").toLowerCase()) || GC_OF.get((n
 
 /** Spellbook results per deck, kept until the deck's card list changes. */
 const BK = { cache: (() => { try { return JSON.parse(localStorage.getItem("bracketCache") || "{}"); } catch { return {}; } })(), busy: new Set() };
-const deckSig = cs => "v3|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v3: combos of every size + combo salt
+const deckSig = cs => "v4|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v3: combos of every size + combo salt
 async function bracketCheck(d, cs, force = false) {
   const sig = deckSig(cs), hit = BK.cache[d.id];
   if (!force && hit && hit.sig === sig) return hit;

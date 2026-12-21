@@ -240,7 +240,7 @@ function deckPlan(R, pick) {
   return { lines, gaps };
 }
 
-const SYN = { deck: null, sig: "", busy: false, groups: null, read: null, plan: null, pick: null, budget: 0, err: "", open: {} };
+const SYN = { mode: null, deck: null, sig: "", busy: false, groups: null, read: null, plan: null, pick: null, budget: 0, err: "", open: {} };
 /** Main theme + sub-theme: the two strongest from the 99, unless the user swapped the sub-theme. */
 function synPicked(R) { const ids = R.themes.map(t => t.th.id); if (!SYN.pick || !SYN.pick.every(id => ids.includes(id))) SYN.pick = ids.slice(0, 2); return SYN.pick; }
 const BUDGETS = [[0, "Any price"], [10, "Under $10"], [3, "Under $3"], [1, "Under $1"], [0.25, "Under 25¢"]];
@@ -268,7 +268,7 @@ async function synRun(d, cs) {
       if (fresh.length) groups.push({ sec, p, why, cards: fresh });
     };
     for (const [i, th] of on.entries()) {
-      const T = th.th, sec = { kind: i === 0 ? "Main theme" : "Sub-theme", label: T.label, n: th.n, sub: `${th.g.length} ${T.gl} · ${th.u.length} ${T.ul}${th.cg || th.cu ? " · your commander helps" : ""}` };
+      const T = th.th, sec = { id: T.id, kind: i === 0 ? "Main theme" : "Sub-theme", label: T.label, n: th.n, sub: `${th.g.length} ${T.gl} · ${th.u.length} ${T.ul}${th.cg || th.cu ? " · your commander helps" : ""}` };
       // the weak side first: lots of makers but few users → users; and the other way round
       const usersWeak = th.u.length < th.g.length * 0.5, makersWeak = th.g.length < th.u.length;
       const sides = makersWeak ? [["g", T.gq], ["u", T.uq]] : [["u", T.uq], ["g", T.gq]];
@@ -286,7 +286,14 @@ async function synRun(d, cs) {
 
 function deckSuggestTab(d, cs) {
   if (cs.some(c => !DV.cards?.get(c.card_id))) return `<div class="empty"><span class="spinner"></span></div>`;
-  if (SYN.deck !== d.id) { SYN.groups = null; SYN.pick = null; SYN.sig = ""; SYN.open = {}; SYN.plan = null; SYN.read = null; }
+  if (SYN.deck !== d.id) { SYN.groups = null; SYN.pick = null; SYN.sig = ""; SYN.open = {}; SYN.plan = null; SYN.read = null; SYN.mode = null; SYN.deck = d.id; }
+  // Rough draft for a deck still being built, Fine tune once it's close to full; either is one tap away
+  if (!SYN.mode) SYN.mode = cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0) < 80 ? "rough" : "fine";
+  const bar = `<div class="seg" style="display:flex;gap:6px;margin-bottom:10px">${[["rough", "Rough draft"], ["fine", "Fine tune"]].map(([m, l]) => `<button class="chip ${SYN.mode === m ? "on" : ""}" style="flex:1;justify-content:center" onclick="SYN.mode='${m}';${m === "fine" ? "FT.theme=null;FT.cands=null;" : ""}redraw()">${l}</button>`).join("")}</div>`;
+  if (SYN.mode === "fine") return bar + ftTab(d, cs);
+  return bar + synRough(d, cs);
+}
+function synRough(d, cs) {
   synRun(d, cs);
   const R = SYN.read || deckRead(cs), pick = synPicked(R);
   const role = id => pick[0] === id ? "Main" : pick[1] === id ? "Sub" : "";
@@ -303,7 +310,7 @@ function deckSuggestTab(d, cs) {
   let lastSec = null, ci = -1;
   return head + planHtml + SYN.groups.map(g => {
     const sk = g.sec.kind + g.sec.label, key = sk + ":" + g.p.id, open = SYN.open[key], shown = open ? g.cards : g.cards.slice(0, 4);
-    const secHead = sk !== lastSec ? (lastSec = sk, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${esc(g.sec.kind)}: ${esc(g.sec.label)}${g.sec.n ? ` <span class="bn">${g.sec.n}</span>` : ""}<div class="bsub">${esc(g.sec.sub)}</div></div>`) : "";
+    const secHead = sk !== lastSec ? (lastSec = sk, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${esc(g.sec.kind)}: ${esc(g.sec.label)}${g.sec.n ? ` <span class="bn">${g.sec.n}</span>` : ""}<div class="bsub">${esc(g.sec.sub)}</div>${g.sec.id ? `<button class="btn text small" style="padding:2px 0" onclick="ftOpen('${g.sec.id}')">Fine tune this theme →</button>` : ""}</div>`) : "";
     return secHead + `<div class="hd" style="margin:10px 0 2px">${esc(g.p.label)}${g.p.weak ? ` <small class="muted">· needs more</small>` : ""}</div><div class="muted small" style="margin-bottom:4px">${esc(g.why)}</div>`
       + shown.map(c => { const pr = Cards.price(c);
         return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}</div>
