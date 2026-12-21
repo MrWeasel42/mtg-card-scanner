@@ -39,7 +39,7 @@ public sealed class WebPages(WebAppViewModel vm) : NativeControlHost
             var c = await env.CreateCoreWebView2ControllerAsync(window);
             if (_gone) { c.Close(); return; }
             _controller = c;
-            c.DefaultBackgroundColor = Color.FromArgb(18, 18, 18);
+            c.DefaultBackgroundColor = Color.FromArgb(15, 21, 40);
             Fit();
             var web = c.CoreWebView2;
             web.Settings.AreHostObjectsAllowed = false;
