@@ -14,6 +14,7 @@ const CONFIG = {
 const KEEP_DAYS = 30;                        // the cloud purges deleted rows this many days after the delete
 const STALE_MS = (KEEP_DAYS - 1) * 864e5;    // away longer than this (1 day spare for clock drift): full re-sync
 const PHONE = !!window.NativeBridge;          // the Android app injects NativeBridge; the web app has none
+const WINAPP = !!window.WINAPP;               // these pages inside the Windows app (src/CardScanner.App/Views/WebPages.cs)
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -180,7 +181,8 @@ const Sync = {
     if (error) return error.message;
     return data.session ? null : "Check your email and tap the link to finish signing up, then sign in here.";
   },
-  async signOut() { await this.sb.auth.signOut(); await Store.clearAll(); },
+  /** This device only: the other apps, the PC and the sorter stay signed in. */
+  async signOut() { await this.sb.auth.signOut({ scope: "local" }); await Store.clearAll(); },
 };
 window.addEventListener("online", () => Sync.soon());
 setInterval(() => Sync.run(), 60000);

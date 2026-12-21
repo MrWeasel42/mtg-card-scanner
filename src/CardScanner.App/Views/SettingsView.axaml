@@ -22,6 +22,14 @@
         <TextBlock Classes="h1" Text="Settings" VerticalAlignment="Center" />
       </StackPanel>
 
+      <!-- Account -->
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="section" Text="Account and sync" />
+          <views:AccountView DataContext="{Binding Cloud}" />
+        </StackPanel>
+      </Border>
+
       <!-- Look -->
       <Border Classes="card">
         <StackPanel Spacing="12">

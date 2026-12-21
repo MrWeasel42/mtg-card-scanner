@@ -15,4 +15,7 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.*" />
     <PackageReference Include="OpenCvSharp4" Version="4.*" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CardScanner.Core.Tests" />
+  </ItemGroup>
 </Project>

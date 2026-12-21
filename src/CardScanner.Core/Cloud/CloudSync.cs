@@ -1,0 +1,174 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using CardScanner.Core.Catalog;
+using CardScanner.Core.Collection;
+
+namespace CardScanner.Core.Cloud;
+
+public sealed record SyncResult(int Sent, int Deleted, int Received)
+{
+    public bool Nothing => Sent + Deleted + Received == 0;
+}
+
+/// <summary>
+/// Two-way sync between the collection on this PC and the cloud library: the C# side of machine/sorter/cloud.py. Each run
+/// sends what changed here, then takes what changed anywhere else; the newest change to a line wins. A binder or box in the
+/// apps is a location here. The cloud purges deleted lines after KeepDays, so a PC that was away longer first checks its
+/// whole collection against the cloud instead of sending old lines back.
+/// </summary>
+public sealed class CloudSync(CloudAccount account, string inventoryPath)
+{
+    public const int KeepDays = 30;
+    private const int Page = 1000;
+    private const string Epoch = "1970-01-01T00:00:00+00:00";
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromDays(KeepDays - 1);   // a day spare for clock drift
+    /// <summary>A line can be saved a moment after its timestamp, so each pull looks back a little.</summary>
+    private static readonly TimeSpan LookBack = TimeSpan.FromMinutes(2);
+
+    private readonly SemaphoreSlim _one = new(1, 1);
+
+    /// <summary>Card details from the card database, for lines that come in.</summary>
+    public Func<IReadOnlyCollection<string>, IReadOnlyDictionary<string, CardInfo>>? Lookup { get; set; }
+
+    /// <summary>Call it from a background thread. Safe to call any time; a second call waits for the first.</summary>
+    public async Task<SyncResult> RunAsync(CancellationToken ct = default)
+    {
+        await _one.WaitAsync(ct);
+        try
+        {
+            using var inv = new Inventory(inventoryPath);        // its own connection: the pages keep using theirs
+            var user = account.Login?.UserId ?? throw new CloudException(401, "Not signed in.");
+            if (inv.CloudState("user") != user) inv.StartCloudOver(user);
+            bool full = inv.CloudState("items_since").Length == 0;
+            if (!full && Stale(inv)) { await ResyncAsync(inv, ct); full = true; }
+
+            await PullFoldersAsync(inv, ct);                     // first: a location that is already a binder must not become a second one
+            int sent = await PushAsync(inv, user, ct);
+            int deleted = await PushDeletesAsync(inv, ct);
+            int received = await PullItemsAsync(inv, full, ct);
+            inv.SetCloudState("last_pull", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+            return new SyncResult(sent, deleted, received);
+        }
+        finally { _one.Release(); }
+    }
+
+    private static bool Stale(Inventory inv) =>
+        !DateTime.TryParse(inv.CloudState("last_pull"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var last)
+        || DateTime.UtcNow - last > StaleAfter;
+
+    private async Task<List<JsonObject>> GetAsync(string path, CancellationToken ct) =>
+        [.. (await account.CallAsync(HttpMethod.Get, path, ct: ct) as JsonArray ?? []).OfType<JsonObject>()];
+
+    private async Task ResyncAsync(Inventory inv, CancellationToken ct)
+    {
+        var live = new HashSet<string>();
+        for (int off = 0; ; off += Page)
+        {
+            var rows = await GetAsync($"items?select=id&deleted=is.false&order=id.asc&offset={off}&limit={Page}", ct);
+            foreach (var r in rows) live.Add((string)r["id"]!);
+            if (rows.Count < Page) break;
+        }
+        inv.DropPurged(live, KeepDays);
+        inv.SaveCloudFolders([], replaceAll: true);              // purged binders must not be used again
+        inv.SetCloudState("folders_since", "");
+        inv.SetCloudState("items_since", "");
+    }
+
+    /// <summary>Where the next pull starts: a bit before the newest change seen.</summary>
+    private static string From(string since) => since.Length == 0 ? Epoch
+        : DateTimeOffset.Parse(since, CultureInfo.InvariantCulture).Subtract(LookBack).ToString("O", CultureInfo.InvariantCulture);
+
+    private static string Newest(string a, string b) =>
+        a.Length == 0 || DateTimeOffset.Parse(b, CultureInfo.InvariantCulture) > DateTimeOffset.Parse(a, CultureInfo.InvariantCulture) ? b : a;
+
+    private async Task PullFoldersAsync(Inventory inv, CancellationToken ct)
+    {
+        var since = inv.CloudState("folders_since");
+        var (from, newest) = (Uri.EscapeDataString(From(since)), since);
+        for (int off = 0; ; off += Page)
+        {
+            var rows = await GetAsync($"folders?select=id,name,kind,deleted,updated_at&updated_at=gt.{from}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
+            inv.SaveCloudFolders(rows.Select(r => new CloudFolder((string)r["id"]!, (string?)r["name"] ?? "", (string?)r["kind"] ?? "", (bool?)r["deleted"] ?? false)));
+            foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
+            if (rows.Count < Page) break;
+        }
+        inv.SetCloudState("folders_since", newest);
+    }
+
+    private async Task<int> PushAsync(Inventory inv, string user, CancellationToken ct)
+    {
+        var rows = inv.TakeChanged();
+        if (rows.Count == 0) return 0;
+        var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in inv.CloudFolders().Where(f => !f.Deleted && f.HoldsCards).OrderBy(f => f.Kind is "binder" or "box" or "trade" ? 0 : 1)) folders.TryAdd(f.Name.Trim(), f.Id);
+        // a location that isn't a binder or box in the apps yet becomes a box
+        var boxes = rows.Select(r => r.Location).Where(l => l.Length > 0 && !folders.ContainsKey(l)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(l => new CloudFolder(BoxId(user, l), l, "box", false)).ToList();
+        if (boxes.Count > 0)
+        {
+            await UpsertAsync("folders", boxes.Select(b => new JsonObject
+                { ["id"] = b.Id, ["user_id"] = user, ["name"] = b.Name, ["kind"] = b.Kind, ["deleted"] = false }), ct);
+            inv.SaveCloudFolders(boxes);
+            foreach (var b in boxes) folders[b.Name] = b.Id;
+        }
+        foreach (var r in rows)
+        {
+            r.Row["user_id"] = user;
+            r.Row["folder_id"] = r.Location.Length > 0 ? folders[r.Location] : null;
+            if (r.IsNew) r.Row["source"] = "windows";            // a line that came from another app keeps its source
+        }
+        // every row of one request needs the same fields, so new and known lines go separately
+        foreach (var kind in rows.GroupBy(r => r.IsNew))
+            foreach (var batch in kind.Chunk(500))
+            {
+                var saved = await UpsertAsync("items", batch.Select(r => r.Row), ct);
+                inv.MarkSent(saved.Select(s => ((string)s["id"]!, (string)s["updated_at"]!)));
+            }
+        return rows.Count;
+    }
+
+    private async Task<List<JsonObject>> UpsertAsync(string table, IEnumerable<JsonObject> rows, CancellationToken ct) =>
+        [.. (await account.CallAsync(HttpMethod.Post, $"{table}?on_conflict=id&select=id,updated_at", new JsonArray([.. rows]),
+            "resolution=merge-duplicates,return=representation", ct) as JsonArray ?? []).OfType<JsonObject>()];
+
+    /// <summary>The same id the machine makes for this location (Python's uuid5), so both make one box, not two.</summary>
+    internal static string BoxId(string user, string location)
+    {
+        var space = Guid.Parse("5c1d7a3e-1f2b-4b8e-9c55-7a1b9e0d2f10").ToByteArray(bigEndian: true);
+        var hash = SHA1.HashData([.. space, .. Encoding.UTF8.GetBytes($"{user}:box:{location.ToLowerInvariant()}")])[..16];
+        hash[6] = (byte)((hash[6] & 0x0F) | 0x50);
+        hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
+        return new Guid(hash, bigEndian: true).ToString();
+    }
+
+    private async Task<int> PushDeletesAsync(Inventory inv, CancellationToken ct)
+    {
+        var gone = inv.DeletedHere();
+        foreach (var part in gone.Chunk(200))
+        {
+            await account.CallAsync(HttpMethod.Patch, $"items?id=in.({string.Join(",", part)})", new JsonObject { ["deleted"] = true }, "return=minimal", ct);
+            inv.ForgetDeleted(part);
+        }
+        return gone.Count;
+    }
+
+    private async Task<int> PullItemsAsync(Inventory inv, bool full, CancellationToken ct)
+    {
+        var since = inv.CloudState("items_since");
+        var (from, newest, changed) = (Uri.EscapeDataString(From(since)), since, 0);
+        var live = full ? "&deleted=is.false" : "";              // everything from scratch: old deletes don't matter
+        const string columns = "id,card_id,name,set_code,set_name,number,rarity,type_line,mana_value,colors,finish,condition,lang,qty,price,tags,note," +
+                               "location,folder_id,altered,misprint,added_at,updated_at,deleted";
+        for (int off = 0; ; off += Page)
+        {
+            var rows = await GetAsync($"items?select={columns}&updated_at=gt.{from}{live}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
+            changed += inv.Receive(rows, Lookup);
+            foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
+            if (rows.Count < Page) break;
+        }
+        inv.SetCloudState("items_since", newest.Length > 0 ? newest : Epoch);
+        return changed;
+    }
+}

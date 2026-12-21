@@ -144,10 +144,11 @@ class Cloud:
         self.ensure(inv)
         if self.stale():
             self._resync(inv, tok)
+        self._pull_folders(inv, tok)      # first: a location that is already a binder in the apps must not become a second one
         with inv.lock:
             rows = [dict(r) for r in inv.con.execute("SELECT * FROM items WHERE dirty = 1")]
             gone = [dict(r) for r in inv.con.execute("SELECT * FROM tomb2")]
-            folders = {r["name"].lower(): r["id"] for r in inv.con.execute("SELECT * FROM cloud_folders WHERE deleted = 0 AND kind != 'wishlist'")}
+            folders = {r["name"].lower(): r["id"] for r in inv.con.execute("SELECT * FROM cloud_folders WHERE deleted = 0 AND kind NOT IN ('wishlist', 'deckfolder')")}
         boxes = {}
         kind = self.s.get("newLocationKind", "box") if self.s.get("newLocationKind") in ("box", "binder") else "box"
         for r in rows:
@@ -175,10 +176,13 @@ class Cloud:
                         "source_ref": str(r["id"]), "deleted": False})
         for i in range(0, len(out), 500):
             batch = out[i:i + 500]
-            for o in batch:                       # the source/source_ref of a line that came from the app stays as it was
-                if o["source"] != "sorter":
-                    o.pop("source"); o.pop("source_ref")
-            _call("POST", "/rest/v1/items?on_conflict=id", batch, tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
+            ours = [o for o in batch if o["source"] == "sorter"]
+            # the source/source_ref of a line that came from the app stays as it was. These go in their own request: the
+            # cloud refuses one whose rows don't all have the same fields
+            apps = [{k: v for k, v in o.items() if k not in ("source", "source_ref")} for o in batch if o["source"] != "sorter"]
+            for part in (ours, apps):
+                if part:
+                    _call("POST", "/rest/v1/items?on_conflict=id", part, tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
         with inv.lock:
             for r in rows:                      # sent: clean, unless it changed again meanwhile
                 inv.con.execute("UPDATE items SET cloud_id = ?, dirty = 0 WHERE id = ? AND updated_at IS ? AND dirty = 1",
@@ -248,18 +252,31 @@ class Cloud:
     # ---------------------------------------------------------------- pull (changes made in the phone / web app)
     lookup = None                  # card_id -> card JSON from the machine's catalog (set by the machine)
 
-    def _pull(self, inv, tok) -> dict:
+    def _since(self) -> str:
         # Pull format 2 sorts by id after updated_at: a 500-row upload shares one timestamp, and paging on the timestamp
         # alone could skip rows at a page edge. Machines on the older format re-download everything once.
-        since = (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 2 else None) or "1970-01-01T00:00:00+00:00"
+        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 2 else None) or "1970-01-01T00:00:00+00:00"
+
+    def _pull_folders(self, inv, tok) -> None:
+        """Binders and boxes: their names are the machine's "locations". One renamed in an app is renamed on its lines too."""
+        frows = _call("GET", f"/rest/v1/folders?select=id,name,kind,deleted,updated_at&updated_at=gt.{urllib.request.quote(self._since(), safe='')}"
+                             "&order=updated_at", None, tok) or []
+        with inv.lock:
+            con = inv.con
+            for f in frows:
+                was = con.execute("SELECT name FROM cloud_folders WHERE id = ?", (f["id"],)).fetchone()
+                if was and was["name"] and was["name"] != f["name"] and not f["deleted"]:
+                    con.execute("UPDATE items SET location = ?, dirty = CASE dirty WHEN 0 THEN -1 ELSE dirty END WHERE location = ? COLLATE NOCASE",
+                                (f["name"], was["name"]))
+                    con.execute("UPDATE items SET dirty = 0 WHERE dirty = -1")
+                con.execute("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, ?, ?)", (f["id"], f["name"], f["kind"], int(bool(f["deleted"]))))
+            con.commit()
+
+    def _pull(self, inv, tok) -> dict:
+        since = self._since()
         enc = lambda t: urllib.request.quote(t, safe="")
         newest, changed = since, 0
-        # folders first: their names are the machine's "locations"
-        frows = _call("GET", f"/rest/v1/folders?select=id,name,kind,deleted,updated_at&updated_at=gt.{enc(since)}&order=updated_at", None, tok) or []
         with inv.lock:
-            for f in frows:
-                inv.con.execute("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, ?, ?)", (f["id"], f["name"], f["kind"], int(bool(f["deleted"]))))
-            inv.con.commit()
             fmap = {r["id"]: dict(r) for r in inv.con.execute("SELECT * FROM cloud_folders")}
         off = 0
         while True:
