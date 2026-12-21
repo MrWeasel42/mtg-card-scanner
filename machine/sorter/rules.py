@@ -28,7 +28,7 @@ import re
 import unicodedata
 
 MAX_BINS = 9
-SORT_BY = ["Price", "Alphabet", "Color", "Rarity", "Set", "Type", "Mana value", "Finish", "Sift"]
+SORT_BY = ["Price", "Color", "Type", "Alphabet", "Rarity", "Set", "Mana value", "Finish", "Sift"]   # preset menu order
 KINDS = ["Price", "Color", "Letters", "Rarity", "Set", "Type", "ManaValue", "Foil", "Released", "SetType", "Legal",
          "Reserved", "Language", "GameChanger", "Banned", "Treatment", "Rotation", "Copies", "List", "Overflow", "Anything", "Deck"]
 TREATMENTS = [("borderless", "Borderless"), ("showcase", "Showcase"), ("extendedart", "Extended art"), ("fullart", "Full art"),
@@ -58,18 +58,15 @@ LETTER_SHARE = {"A": 5.56, "B": 5.49, "C": 6.92, "D": 5.61, "E": 3.49, "F": 5.07
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 
-def alpha_split(groups: int, counts: dict | None = None) -> list[str]:
-    """A-Z cut into `groups` runs of letters with as even a number of cards in each as possible.
-    counts = cards seen per first letter on this machine; they count for more as they pile up."""
-    seen = sum((counts or {}).values())
-    w = [LETTER_SHARE[c] / 100 * 1000 + (counts or {}).get(c, 0) for c in LETTERS] if seen else [LETTER_SHARE[c] for c in LETTERS]
-    groups = max(1, min(groups, 26))
+def balanced_cuts(w: list, groups: int) -> list[tuple[int, int]]:
+    """Cuts w into `groups` runs (start, end) in order, keeping the biggest run's total as small as possible."""
     n = len(w)
+    groups = max(1, min(groups, n))
     pre = [0.0]
     for x in w:
         pre.append(pre[-1] + x)
     INF = float("inf")
-    # best[k][i]: smallest possible biggest group, splitting the first i letters into k groups
+    # best[k][i]: smallest possible biggest group, splitting the first i items into k groups
     best = [[INF] * (n + 1) for _ in range(groups + 1)]
     cut = [[0] * (n + 1) for _ in range(groups + 1)]
     best[0][0] = 0.0
@@ -82,9 +79,62 @@ def alpha_split(groups: int, counts: dict | None = None) -> list[str]:
     out, i = [], n
     for k in range(groups, 0, -1):
         j = cut[k][i]
-        out.append(LETTERS[j] if i - j == 1 else f"{LETTERS[j]}-{LETTERS[i - 1]}")
+        out.append((j, i))
         i = j
     return out[::-1]
+
+
+def alpha_split(groups: int, counts: dict | None = None) -> list[str]:
+    """A-Z cut into `groups` runs of letters with as even a number of cards in each as possible.
+    counts = cards seen per first letter on this machine; they count for more as they pile up."""
+    seen = sum((counts or {}).values())
+    w = [LETTER_SHARE[c] / 100 * 1000 + (counts or {}).get(c, 0) for c in LETTERS] if seen else [LETTER_SHARE[c] for c in LETTERS]
+    return [LETTERS[j] if i - j == 1 else f"{LETTERS[j]}-{LETTERS[i - 1]}" for j, i in balanced_cuts(w, min(groups, 26))]
+
+
+# Filling from a preset uses every bin but the end one ("sorting bins" = bins in use - 1), and picking a different
+# number of bins fills them again. Price brackets for each number of sorting bins:
+PRICE_LADDER = {1: [], 2: [1], 3: [1, 10], 4: [1, 5, 25], 5: [1, 5, 10, 50], 6: [1, 5, 10, 25, 50],
+                7: [0.5, 1, 5, 10, 25, 50], 8: [0.5, 1, 5, 10, 25, 50, 100]}
+# Rough share of a typical bulk pile per category, per mille (estimates, same in BinSorter.cs). With fewer bins than
+# categories, neighbors are merged so no bin gets swamped; with more, the biggest (commons, uncommons, non-foils)
+# get extra bins, split A-Z.
+COLOR_SHARE = [140, 140, 140, 140, 140, 130, 70, 100]
+RARITY_SHARE = [550, 280, 130, 30, 10]
+# Card types for Fill: planeswalkers and battles are few, so they share a bin (Battle moved up next to them).
+TYPE_GROUPS = [["Creature"], ["Instant"], ["Sorcery"], ["Artifact"], ["Enchantment"], ["Planeswalker", "Battle"], ["Land"]]
+TYPE_SHARE = [460, 120, 100, 90, 100, 20, 110]
+MANA_SHARE = [90, 120, 210, 200, 150, 100, 60, 70]     # mana value 0, 1, ..., 6, 7+
+FINISH_SHARE = [800, 180, 20]
+
+
+def share_plan(share: list, bins: int) -> list[tuple[int, int, int]]:
+    """(first category, last category, bins it gets) for each run: categories merged when bins are short, the
+    biggest ones split over several bins when there are bins to spare."""
+    n, bins = len(share), max(1, bins)
+    if bins < n:
+        return [(j, i - 1, 1) for j, i in balanced_cuts(share, bins)]
+    got = [1] * n
+    for _ in range(bins - n):
+        k = max(range(n), key=lambda x: (share[x] / got[x], -x))
+        got[k] += 1
+    return [(i, i, got[i]) for i in range(n)]
+
+
+def _scaled(kind: str, field: str, codes: list, share: list, bins: int, counts: dict | None) -> list:
+    """codes: one entry per category (a list = several codes in one category)."""
+    rules = []
+    for a, b, parts in share_plan(share, bins):
+        if kind == "ManaValue":
+            base = {"kind": kind, "min": a, "max": b if b < len(codes) - 1 else None}
+        else:
+            base = {"kind": kind, field: [x for c in codes[a:b + 1] for x in (c if isinstance(c, list) else [c])]}
+        if parts == 1:
+            rules.append(_rule(base))
+        else:
+            for rng in alpha_split(parts, counts):
+                rules.append(_rule(dict(base, also=[{"kind": "Letters", "letters": rng}])))
+    return rules
 
 
 def _money(d: float) -> str:
@@ -99,7 +149,8 @@ def default_setup(bins_in_use: int = 3) -> dict:
     s = {"binsInUse": bins_in_use, "by": "Price", "priceBreaks": [1, 5, 10, 25, 50],
          "alphaRanges": ["A-F", "G-K", "L-R", "S-Z"], "setGroups": [], "rules": [],
          "conditionMultipliers": dict(CONDITION_MULTIPLIERS), **SETUP_DEFAULTS}
-    s["rules"] = preset_rules(s)
+    s["priceBreaks"] = list(PRICE_LADDER[max(1, min(MAX_BINS, bins_in_use) - 1)])
+    s["rules"] = preset_rules(s, scaled=True)
     return s
 
 
@@ -119,9 +170,9 @@ def normalize(s: dict | None, bins_in_use: int | None = None) -> dict:
     out["rules"] = [_rule(r) for r in (low.get("rules") or [])]
     if not out["rules"]:
         out["rules"] = preset_rules(out)
-    if bins_in_use is not None:
-        out["binsInUse"] = bins_in_use
     out["binsInUse"] = max(2, min(MAX_BINS, int(out["binsInUse"])))
+    if bins_in_use is not None:
+        out = rescale(out, bins_in_use)
     out["scanOnly"] = bool(out["scanOnly"])
     out["conditionPricing"] = bool(out["conditionPricing"])
     out["missingPrice"] = _num(out["missingPrice"])
@@ -196,10 +247,15 @@ def new_rule(kind: str = "Price") -> dict:
     return _rule({"kind": kind})
 
 
-def preset_rules(s: dict, letter_counts: dict | None = None) -> list:
+def preset_rules(s: dict, letter_counts: dict | None = None, scaled: bool = False) -> list:
+    """Rules for bins 1..8 from s["by"]. scaled (what Fill does): spread over every sorting bin (bins in use - 1).
+    Not scaled: the old fixed layout, for setups saved before bins had their own rules."""
     by = s.get("by", "Price")
+    k = max(1, min(MAX_BINS, int(s.get("binsInUse", 3))) - 1)
     rules: list = []
     if by == "Price":
+        if scaled:
+            s["priceBreaks"] = list(PRICE_LADDER[k])
         b = sorted({float(x) for x in s.get("priceBreaks", []) if float(x) > 0})
         if not b:
             rules.append(new_rule("Price"))
@@ -210,34 +266,49 @@ def preset_rules(s: dict, letter_counts: dict | None = None) -> list:
             rules.append(_rule({"kind": "Price", "min": b[-1]}))
     elif by == "Alphabet":
         # every bin but the end one gets a run of A-Z; names starting with a number go to the end bin
-        s["alphaRanges"] = alpha_split(max(1, int(s.get("binsInUse", 3)) - 1), letter_counts)
+        s["alphaRanges"] = alpha_split(k, letter_counts)
         for r in s["alphaRanges"]:
             rules.append(_rule({"kind": "Letters", "letters": r}))
     elif by == "Color":
-        for c in COLOR_CODES:
-            rules.append(_rule({"kind": "Color", "colors": [c]}))
+        if scaled:
+            rules = _scaled("Color", "colors", COLOR_CODES, COLOR_SHARE, k, letter_counts)
+        else:
+            for c in COLOR_CODES:
+                rules.append(_rule({"kind": "Color", "colors": [c]}))
     elif by == "Rarity":
-        for r in RARITY_CODES:
-            rules.append(_rule({"kind": "Rarity", "rarities": [r]}))
+        if scaled:
+            rules = _scaled("Rarity", "rarities", RARITY_CODES, RARITY_SHARE, k, letter_counts)
+        else:
+            for r in RARITY_CODES:
+                rules.append(_rule({"kind": "Rarity", "rarities": [r]}))
     elif by == "Type":
         # one bin per card type, first match wins (an Artifact Creature goes to Creature)
-        for t in TYPE_NAMES:
-            rules.append(_rule({"kind": "Type", "types": [t]}))
+        if scaled:
+            rules = _scaled("Type", "types", TYPE_GROUPS, TYPE_SHARE, k, letter_counts)
+        else:
+            for t in TYPE_NAMES:
+                rules.append(_rule({"kind": "Type", "types": [t]}))
     elif by == "Mana value":
-        rules.append(_rule({"kind": "ManaValue", "max": 1}))
-        for n in (2, 3, 4, 5):
-            rules.append(_rule({"kind": "ManaValue", "min": n, "max": n}))
-        rules.append(_rule({"kind": "ManaValue", "min": 6}))
+        if scaled:
+            rules = _scaled("ManaValue", "", list(range(8)), MANA_SHARE, k, letter_counts)
+        else:
+            rules.append(_rule({"kind": "ManaValue", "max": 1}))
+            for n in (2, 3, 4, 5):
+                rules.append(_rule({"kind": "ManaValue", "min": n, "max": n}))
+            rules.append(_rule({"kind": "ManaValue", "min": 6}))
     elif by == "Finish":
-        for f in FINISH_NAMES:
-            rules.append(_rule({"kind": "Foil", "finishes": [f]}))
+        if scaled:
+            rules = _scaled("Foil", "finishes", FINISH_NAMES, FINISH_SHARE, k, letter_counts)
+        else:
+            for f in FINISH_NAMES:
+                rules.append(_rule({"kind": "Foil", "finishes": [f]}))
     elif by == "Sift":
         # the valuable cards come out first (bin 1, whatever else would take them), the rest are sorted by thenBy
         lo = _num(s.get("siftMin")) or 10
         rules.append(_rule({"kind": "Price", "min": lo, "trump": True, "name": f"Sift: {_money(lo)} and up"}))
         then = s.get("thenBy") if s.get("thenBy") in ("Alphabet", "Color", "Rarity", "Set", "Type", "Mana value", "Finish") else "Color"
         sub = dict(s, by=then, binsInUse=max(2, int(s.get("binsInUse", 3)) - 1))
-        rules.extend(preset_rules(sub, letter_counts)[:MAX_BINS - 2])
+        rules.extend(preset_rules(sub, letter_counts, scaled)[:MAX_BINS - 2])
         s["alphaRanges"] = sub.get("alphaRanges", s.get("alphaRanges"))
     elif by == "Set":
         for g in s.get("setGroups", []):
@@ -254,7 +325,33 @@ def preset_rules(s: dict, letter_counts: dict | None = None) -> list:
 def apply_preset(s: dict, by: str, letter_counts: dict | None = None) -> dict:
     s = copy.deepcopy(s)
     s["by"] = by
-    s["rules"] = preset_rules(s, letter_counts)
+    s["rules"] = preset_rules(s, letter_counts, scaled=True)
+    return s
+
+
+def _trimmed(rules: list) -> list:
+    out = [_rule(r) for r in (rules or [])][:MAX_BINS - 1]
+    while out and out[-1] is None:
+        out.pop()
+    return out
+
+
+def is_preset(s: dict, letter_counts: dict | None = None) -> bool:
+    """Are the bins still exactly what Fill made for this many bins (nothing edited by hand)?"""
+    if s.get("by") == "Set" or not s.get("rules"):
+        return False
+    return _trimmed(s["rules"]) == _trimmed(apply_preset(s, s.get("by", "Price"), letter_counts)["rules"])
+
+
+def rescale(s: dict, bins_in_use: int, letter_counts: dict | None = None) -> dict:
+    """A different number of bins: bins filled from a preset are filled again to use them all; bins set up by
+    hand are left as they are (any past the end bin just aren't used)."""
+    s = copy.deepcopy(s)
+    n = max(2, min(MAX_BINS, int(bins_in_use)))
+    if n != int(s.get("binsInUse", n)) and is_preset(s, letter_counts):
+        s["binsInUse"] = n
+        return apply_preset(s, s.get("by", "Price"), letter_counts)
+    s["binsInUse"] = n
     return s
 
 
