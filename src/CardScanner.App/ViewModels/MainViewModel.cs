@@ -18,7 +18,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     private Recognizer? _recognizer;
 
     [ObservableProperty] private object? _currentPage;
-    [ObservableProperty] private string _catalogText = "";
+    [ObservableProperty] private string _catalogText = "Snap it. Scan it. Sort it.";
     [ObservableProperty] private bool _updateAvailable;
     [ObservableProperty] private string? _appUpdateText;
     private AppUpdater.Update? _appUpdate;
@@ -279,7 +279,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             Dispatcher.UIThread.Post(() =>
             {
                 _appUpdate = update;
-                AppUpdateText = $"App update v{update.Version} available — install";
+                AppUpdateText = $"Update to v{update.Version}";
             });
         }
         catch { /* offline is fine */ }
@@ -291,9 +291,9 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (_appUpdate is null) return;
         try
         {
-            AppUpdateText = "Downloading update...";
+            AppUpdateText = "Downloading...";
             await AppUpdater.DownloadAndRunAsync(_appUpdate,
-                new Progress<double>(p => AppUpdateText = $"Downloading update... {p * 100:0}%"));
+                new Progress<double>(p => AppUpdateText = $"Downloading {p * 100:0}%"));
             if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime d)
                 d.Shutdown();
         }
