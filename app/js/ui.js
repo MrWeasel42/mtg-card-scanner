@@ -179,7 +179,7 @@ function donut(parts, inner) {
   const tot = parts.reduce((t, p) => t + p.v, 0) || 1, C = 2 * Math.PI * 44; let off = 0;
   const segs = parts.filter(p => p.v > 0).map(p => { const len = p.v / tot * C, gap = parts.filter(x => x.v > 0).length > 1 ? 1.4 : 0;
     const s = `<circle cx="50" cy="50" r="44" fill="none" stroke="${p.c}" stroke-width="5" stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-off}"/>`; off += len; return s; }).join("");
-  return `<div class="donut"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="#2a2a2a" stroke-width="5"/><circle cx="50" cy="50" r="40.5" fill="#1d1d1d" stroke="#3a3a3a" stroke-width=".6"/>${segs}</svg><div class="mid">${inner}</div></div>`;
+  return `<div class="donut"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="var(--s3)" stroke-width="5"/><circle cx="50" cy="50" r="40.5" fill="var(--s2)" stroke="#3a3a3a" stroke-width=".6"/>${segs}</svg><div class="mid">${inner}</div></div>`;
 }
 /** $4.59K style for big numbers. */
 const moneyK = v => v == null ? "–" : v >= 100 && v < 1000 ? "$" + Math.round(v) : v >= 10000 ? "$" + (v / 1000).toFixed(1).replace(/\.0$/, "") + "K" : v >= 1000 ? "$" + (v / 1000).toFixed(2) + "K" : money(v);
