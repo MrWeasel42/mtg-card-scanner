@@ -1,5 +1,5 @@
-"""Render every step of assembly/steps2.py to assembly/img2/NNN.jpg (one picture per action).
-usage: python3 render_guide2.py [first_idx last_idx]"""
+"""Render every step of assembly/steps2.py to assembly/img2/<key>.jpg (one picture per action).
+usage: python3 render_guide2.py [step keys...]   e.g. 019 takeup_03 (default: all)"""
 import os, sys, json, math
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assembly"))
 from asm_engine import *
@@ -8,8 +8,7 @@ from PIL import Image
 
 OUT = os.path.join(HERE, "..", "assembly", "img2")
 os.makedirs(OUT, exist_ok=True)
-lo = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-hi = int(sys.argv[2]) if len(sys.argv) > 2 else len(STEPS) - 1
+WANT = set(sys.argv[1:]) or {st["key"] for st in STEPS}
 
 import colorsys
 from PIL import Image as _I
@@ -40,13 +39,15 @@ installed = set()          # actor names fitted so far (parts, screws, wires)
 ALLP = [n for n in sc.actors if n not in E.inst_extra]
 
 def resolve_screws(lst):
+    """a joint name, or (joint name, dx[, dy[, which]]) for the same screws somewhere else / only some of them"""
     out = []
     for s in lst:
         if isinstance(s, tuple):
-            name, dx = s
+            name, dx, dy, which = (*s, *(0.0, 0.0, None)[len(s) - 1:])
             ms = E.screw_meshes(name)
             for i, m in enumerate(ms):
-                m = m.copy(); m.apply_translation((dx, 0, 0))
+                if which and i not in which: continue
+                m = m.copy(); m.apply_translation((dx, dy, 0))
                 out.append(E.add_extra(f"screw|{name}|{dx}|{i}", m, "screw"))
         else:
             out += E.screw_names(s)
@@ -77,20 +78,20 @@ for idx, st in enumerate(STEPS):
     new_all = [n for n in new if n in sc.actors] + scr + ins + nts + wr
     solo = st["solo"]
     if solo:
-        shown = set(solo) | set(ins)
-        newset = set(ins)
+        shown = set(solo) | set(ins) | set(new_all)
+        newset = set(ins) | set(new_all)
         hide = set()
     else:
         shown = installed | set(new_all)
         newset = set(new_all)
-        hide = set(st["hide"] or [])
+        hide = {n for h in st["hide"] or [] for n in ([h] if "|" not in h else [x for x in shown if x.startswith(h)])}
         # extra actors (wires/screws) already fitted stay shown through `installed`
         # never hide something the step itself adds
         hide -= newset
-    if idx >= lo and idx <= hi:
+    if st["key"] in WANT:
         frame = None
         foc, dist = st["focus"], st["dist"]
-        if solo:
+        if solo and foc is None:
             b = E.bounds(solo)
             if b:
                 lo_, hi_ = b; foc = (lo_ + hi_) / 2; dist = float(np.linalg.norm(hi_ - lo_)) * 1.6 * st["dmul"]
@@ -123,13 +124,14 @@ for idx, st in enumerate(STEPS):
                         bb = sc.actors[n].GetBounds()
                         if all(bb[2 * k] <= hi_[k] and bb[2 * k + 1] >= lo_[k] for k in range(3)): gh.add(n)
                     FIX.setdefault(idx, dict(title=st["title"]))["ghost"] = sorted(gh - set(st["ghost"]))
-        path = os.path.join(OUT, f"{idx:03d}.png")
+        path = os.path.join(OUT, st["key"] + ".png")
         E.render(path, new=newset, shown=shown, hide=hide, ghost=gh, az=az, el=el, dmul=st["dmul"],
                  focus=foc, dist=dist)
         im = Image.open(path).convert("RGB"); im.save(path[:-4] + ".jpg", quality=82); os.remove(path)
         print(idx, st["title"], flush=True)
     if not solo:
         installed |= set(new_all)
+        installed -= {n for n in installed if n in st["gone"] or any(n.startswith(f"{k}|{j}|") for j in st["gone"] for k in ("screw", "wire"))}
         installed -= set(n for n in installed if n.startswith("insert|"))   # brass markers only in their own step
 
-json.dump(FIX, open(os.path.join(HERE, '..', 'assembly', 'view_fixes.json'), 'w'), indent=1)
+if len(WANT) == len(STEPS): json.dump(FIX, open(os.path.join(HERE, '..', 'assembly', 'view_fixes.json'), 'w'), indent=1)

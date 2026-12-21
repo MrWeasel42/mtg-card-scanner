@@ -64,6 +64,11 @@ M2 = 2.2
 FIN_START_X = 131.0   # start idlers (stub shafts in the posts on the feeder base); fins land here, 5 mm behind the exit nip
 END_SHAFT_X = FIN_START_X + (FIN_PITCHES * PITCH - 2 * math.pi * PUL_R) / 2   # drive shaft in the end module (711)
 TAKEUP = BELT_LEN > FIN_PITCHES * PITCH + 1.0   # longer belt than the plain loop: take-up module + drive moves there
+# Motor standoffs hold the NEMA 17s this far off the wall. The motor's own shaft is 24 mm long, so on the old 30 mm
+# standoff it ended 6 mm off the wall, inside the last 8.5 mm of the 5 mm drive / feed rod (which ends 14.5 mm off the
+# wall): both can't fit. 39 mm leaves 0.5 mm between the two and about 12 mm of each in the 25 mm coupler.
+STANDOFF_L = 39.0
+MOTOR_SHAFT_L, ROD_OUT = 24.0, 14.5
 NEMA = 42.3; NEMA_HOLES = 31.0; NEMA_BOSS = 22.5
 SLIDER_POCKET_X = (124.0, 139.0)   # start-idler slider pocket in each post top (the slider is 8 long: +-3.5 travel)
 SLIDER_Y = (50.0, 58.5)            # |Y| of the slider (post walls 1.3 mm either side)
@@ -262,7 +267,7 @@ def feeder_base():
     # exit roller bearings sit in slots (+-2 mm along X) so the 122 mm belt can be tensioned
     for yy in ((Y0 - 1, Y0 + 5), (Y1 - 5, Y1 + 1)):
         b = b.cut(tear_y(EXIT_X - 2, EXIT_Z, TEAR_625 / 2, *yy)).cut(tear_y(EXIT_X + 2, EXIT_Z, TEAR_625 / 2, *yy)).cut(box(EXIT_X - 2, EXIT_X + 2, yy[0], yy[1], EXIT_Z - TEAR_625 / 2, EXIT_Z + TEAR_625 / 2 * 1.2))
-    # feed motor on the back wall at the feed shaft (on a 30 mm standoff). The standoff's square is centred on the
+    # feed motor on the back wall at the feed shaft (on a 39 mm standoff). The standoff's square is centred on the
     # shaft, so its upper screws land above the hopper floor: a tab rises there (behind the tower skirt), and the
     # wall is thickened to 8 mm inside so every insert is fully buried (5.7 mm insert in a 7.5 mm hole).
     b = b.union(box(FEED_X - 23, FEED_X + 23, Y1 - 8, Y1 - 3.9, FEED_Z - 23, PATH - 3.9))
@@ -604,11 +609,11 @@ def sensor_clip():
     return c
 
 def motor_standoff():
-    """Holds a NEMA 17 30 mm off the wall so the 5x5 coupler sits outside the wall. Two 4 mm plates joined by
+    """Holds a NEMA 17 STANDOFF_L (39 mm) off the wall so the 5x5 coupler sits outside the wall. Two 4 mm plates joined by
     side walls, open top and bottom: an L-key reaches every screw head and the coupler set screws from above.
     Motor face plate: 4 x M3 x 8 into the motor. Wall plate: 4 x M3 x 10 into the wall's heat-set inserts.
-    Frame in its own coordinates: wall side at y=0, motor face at y=30."""
-    L, T = 30.0, 4.0
+    Frame in its own coordinates: wall side at y=0, motor face at y=STANDOFF_L."""
+    L, T = STANDOFF_L, 4.0
     m = box(-21.15, 21.15, 0, L, -21.15, 21.15)
     m = m.cut(box(-18.4, 18.4, T, L - T, -22, 22))            # open top + bottom between the plates
     m = m.cut(tear_y(0, 0, 11.5, -1, L + 1))                  # motor boss / shaft / coupler (teardrop: prints open side down)
@@ -1199,7 +1204,7 @@ def end_side(side):
     if s > 0:   # ramp flange screws into the underside of the back strip
         for xh in (RAMP_X0 + 15, PITCH - 5.0 - 15):
             f = f.cut(cyl_z(xh, 41.0, M3_INSERT / 2, PATH - 12.5, PATH - 5))
-    if s > 0:   # track motor on a 30 mm standoff on the back wall, screws into inserts
+    if s > 0:   # track motor on a 39 mm standoff on the back wall, screws into inserts
         for dx in (-1, 1):
             for dz in (-1, 1):
                 f = f.cut(cyl_y(xs + dx * NEMA_HOLES / 2, PUL_Z + dz * NEMA_HOLES / 2, M3_INSERT / 2, WALL_OUT - 6.5, WALL_OUT + 1))
@@ -1277,7 +1282,10 @@ FIN_SWEEP = PUL_R + 0.45 + FIN_DEPTH   # finger tip radius round a 30T pulley (1
 TU_L = RLEG_U + FIN_DEPTH + 0.45 + 1.6  # module length: right leg's fins + clearance to the end cap
 TU_TRAVEL = 10.0                       # take-up idler adjusts +-10 mm (+-20 mm of belt) about its nominal height
 TU_WALL_IN = 49.3                      # inner face of the take-up walls below the floor (idler flange at 48.5)
+TU_RIB_IN = 47.0                       # inside face of the rib that holds the end cap's inserts (same as the end walls; the belt turns up 2.3 mm before it)
+TU_PAD = 4.6                           # back wall: raised pad under the track motor's standoff, level with the guide wheel's boss
 DRIVE_X = TU_X0 + TU_DRIVE_U if TAKEUP else END_SHAFT_X   # world X of the track drive shaft (and motor)
+TRACK_SO_Y = WALL_OUT + (TU_PAD if TAKEUP else 0.0)       # the track motor standoff's wall side
 
 def loop_length(z_idler, slider=0.0):
     """Belt pitch-line length of the take-up loop with the idler's axle at z_idler (slider: start idlers moved
@@ -1313,7 +1321,7 @@ def guide_wheel_placed(side):
 
 def takeup_side(side):
     """One wall of the take-up module (side = -1 front, +1 back), module coordinates (u 0..TU_L). Stands on the rails
-    like every other module (foot + 2 x M5 x 10 into T-nuts) and lines up with the end module on one M3 x 12 into
+    like every other module (foot + 2 x M5 x 10 into T-nuts) and lines up with the end module on one M3 x 8 into
     the end module's lower end-cap insert (from a pocket open to the outside face). Carries: the guide wheel (M5
     through a boss, nyloc in a hex pocket), the take-up idler's vertical slot with the block's guide pocket and the
     tension-screw boss under it, the drive shaft's 625 seat and (back wall) the track motor's inserts, the end cap's
@@ -1331,14 +1339,24 @@ def takeup_side(side):
     hole = tear_y                      # every hole along Y is a teardrop: the walls print upright
     # --- guide wheel: recess for its flange + washer, boss outside with a nyloc pocket
     yo = s * WALL_OUT
-    f = f.union(cyl_y(GUIDE_U, GUIDE_Z, 8.0, *sorted((yo, s * (WALL_OUT + 4.0)))))
-    f = f.union(cq.Workplane("YZ").polyline([(yo, GUIDE_Z - 8.0), (s * (WALL_OUT + 4.0), GUIDE_Z - 4.0),
-                                            (s * (WALL_OUT + 4.0), GUIDE_Z), (yo, GUIDE_Z)]).close()
+    ym = s * (WALL_OUT + TU_PAD)
+    f = f.union(cyl_y(GUIDE_U, GUIDE_Z, 8.0, *sorted((yo, ym))))
+    f = f.union(cq.Workplane("YZ").polyline([(yo, GUIDE_Z - 8.0 - TU_PAD), (ym, GUIDE_Z - 8.0),
+                                            (ym, GUIDE_Z), (yo, GUIDE_Z)]).close()
                 .extrude(16.0).translate((GUIDE_U - 8.0, 0, 0)))                 # 45 deg underside under the boss
+    if s > 0:
+        # The standoff (42.3 mm square round the drive shaft) reaches over the guide wheel's boss and nyloc, so it stands
+        # on a raised pad level with that boss; the nyloc ends 1.1 mm below the pad's face. Open round the bearing seat
+        # (the coupler reaches in). 45 degree underside: prints upright.
+        pz0, pz1 = PUL_Z - NEMA / 2, PUL_Z + NEMA / 2
+        pad = box(TU_DRIVE_U - NEMA / 2, TU_L, yo, ym, pz0, pz1).union(
+            cq.Workplane("YZ").polyline([(yo, pz0 - TU_PAD), (ym, pz0), (yo, pz0)]).close().extrude(TU_L - TU_DRIVE_U + NEMA / 2)
+            .translate((TU_DRIVE_U - NEMA / 2, 0, 0)))
+        f = f.union(pad.cut(tear_y(TU_DRIVE_U, PUL_Z, 11.5, WALL_OUT, WALL_OUT + TU_PAD + 1)))
     f = f.cut(cyl_y(GUIDE_U, GUIDE_Z, GUIDE_R + 3.0, *sorted((s * 40.0, s * 50.5))))   # recess: flange + washer
     f = f.cut(hole(GUIDE_U, GUIDE_Z, M5 / 2, -WALL_OUT - 6, WALL_OUT + 6))
     nut = (cq.Workplane("XZ").center(GUIDE_U, GUIDE_Z).polygon(6, 8.4 / math.cos(math.pi / 6))
-           .extrude(-5.2).translate((0, s * (WALL_OUT + 4.0) - (5.2 if s > 0 else 0.0), 0)))
+           .extrude(-(TU_PAD + 1.2)).translate((0, s * (WALL_OUT + TU_PAD) - ((TU_PAD + 1.2) if s > 0 else 0.0), 0)))
     f = f.cut(nut.rotate((GUIDE_U, 0, GUIDE_Z), (GUIDE_U, 1, GUIDE_Z), 30))   # a vertex at the top: prints upright
     # --- take-up idler: vertical slot for its 5 mm stub, a 1.5 mm guide pocket for the block, screw boss under it
     z0, z1 = TU_Z - TU_TRAVEL, TU_Z + TU_TRAVEL
@@ -1351,6 +1369,7 @@ def takeup_side(side):
     f = f.union(cq.Workplane("YZ").polyline([(yo, zb - 6.0 - (TU_SCREW_Y + 4.0 - WALL_OUT)), (s * (TU_SCREW_Y + 4.0), zb - 6.0),
                                             (yo, zb - 6.0)]).close().extrude(12.0).translate((TU_DRIVE_U - 6.0, 0, 0)))
     f = f.cut(cyl_z(TU_DRIVE_U, s * TU_SCREW_Y, M3 / 2, zb - 30, zb + 1))
+    f = f.cut(cyl_z(TU_DRIVE_U, s * TU_SCREW_Y, 3.4, zb - 30, zb - 6.0))   # flat seat for the screw head, up through the 45 deg underside
     # --- drive shaft: 625 seat in the outer face, track motor inserts on the back wall (same as the end module)
     f = f.cut(hole(TU_DRIVE_U, PUL_Z, 2.75, -WALL_OUT - 1, WALL_OUT + 1))
     yb0, yb1 = sorted((s * (WALL_OUT - 5.2), s * (WALL_OUT + 0.1)))
@@ -1359,12 +1378,22 @@ def takeup_side(side):
         for dx in (-1, 1):
             for dz in (-1, 1):
                 f = f.cut(cyl_y(TU_DRIVE_U + dx * NEMA_HOLES / 2, PUL_Z + dz * NEMA_HOLES / 2, M3_INSERT / 2,
-                                WALL_OUT - 6.5, WALL_OUT + 1))
-    # --- lines up with the end module: M3 x 12 into its lower end-cap insert, from a pocket open to the outer face
+                                WALL_OUT + TU_PAD - 6.5, WALL_OUT + TU_PAD + 1))
+    # --- lines up with the end module: M3 x 8 into its lower end-cap insert, from a pocket open to the outer face. The
+    # pocket is long enough (13.5 mm) for the screw to go in straight (8 + 3 mm head); a ball-end key reaches it.
+    # Its roof steps in at 45 degrees to an 8 mm bridge.
     yc, zc = END_CAP_PTS[0]
-    f = f.cut(cyl_x(s * yc, zc, M3 / 2, -1, 6.0))
-    f = f.cut(box(5.0, 13.0, *sorted((s * (yc - 3.2), s * (WALL_OUT + 1))), zc - 3.5, zc + 3.5))
+    f = f.cut(cyl_x(s * yc, zc, M3 / 2, -1, 5.0))
+    pk = (cq.Workplane("XZ").polyline([(4.0, zc - 3.5), (17.5, zc - 3.5), (17.5, zc + 3.5), (14.75, zc + 6.25), (6.75, zc + 6.25),
+                                       (4.0, zc + 3.5)]).close().extrude(-20.0))
+    f = f.cut(pk.translate((0, (yc - 3.2) if s > 0 else -(yc - 3.2) - 20.0, 0)))
     # --- end cap inserts in the far end face (the end cap moves here from the end module)
+    # The wall is thinned to TU_WALL_IN on the inside, which left 0.06 mm beside these holes: a rib along the far edge, from
+    # below the lower insert up to the floor line, gives them 1.6 mm. It stays behind the belt's up run (45 degree underside).
+    zr0 = min(z for _, z in END_CAP_PTS) - 5.0
+    f = f.union(cq.Workplane("YZ").polyline([(s * TU_WALL_IN, zr0 - (TU_WALL_IN - TU_RIB_IN)), (s * TU_RIB_IN, zr0), (s * TU_RIB_IN, PATH),
+                                             (s * (TU_WALL_IN + 0.5), PATH), (s * (TU_WALL_IN + 0.5), zr0 - (TU_WALL_IN - TU_RIB_IN))]).close()
+                .extrude(7.0).translate((TU_L - 7.0, 0, 0)))
     for (yc2, zc2) in END_CAP_PTS:
         f = f.cut(cyl_x(s * yc2, zc2, M3_INSERT / 2, TU_L - 6.5, TU_L + 1))
     return f
@@ -1834,7 +1863,7 @@ PRINTED = {
     "fin_gauge":       (fin_gauge, "PETG", "Flat."),
     "track_pulley_idler": (lambda: track_pulley(False), "PETG", "Axis vertical, 0.12 mm layers, 100% infill. 2 x 685ZZ each."),
     "track_pulley_drive": (lambda: track_pulley(True), "PETG", "Hub down, 0.12 mm layers, 100% infill. M3 nut + M3 x 4 grub."),
-    "motor_standoff":  (motor_standoff, "PETG", "Rev H: stand it on its OPEN side (both plate edges on the bed): every wall is vertical, no bridges, no supports, 5 walls. The 2 printed on plate 1 (on a side wall) work as they are; the sag under their top wall is inside, cosmetic only."),
+    "motor_standoff":  (motor_standoff, "PETG", "Rev H: stand it on its OPEN side (both plate edges on the bed): every wall is vertical, no bridges, no supports, 5 walls. 39 mm long. The first 2 printed were 30 mm: too short, the motor's own 24 mm shaft hits the 5 mm rod."),
     "scan_side_front": (scan_side_front, "PETG", "UPRIGHT (foot down), 225 mm tall. No supports. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half."),
     "scan_side_back":  (scan_side_back, "PETG", "UPRIGHT (foot down). Tree supports only under the strip over the belt-home sensor. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half."),
     "scan_floor":      (scan_floor, "PLA matte green", "Top face DOWN on the smooth side of the plate."),

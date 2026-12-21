@@ -16,11 +16,11 @@ L = LENGTH
 put("rail_back", box(-5, L + 5, RAIL_Y - 10, RAIL_Y + 10, 0, 20), "alu")
 put("rail_front", box(-5, SCAN_X1, -RAIL_Y - 10, -RAIL_Y + 10, 0, 20), "alu")
 put("rail_back2", box(BIN_X[0] - PITCH / 2, END_X0, RAIL2_Y - 10, RAIL2_Y + 10, 0, 20), "alu")
-put("motor_feed", box(FEED_X - 21, FEED_X + 21, 60, 108, FEED_Z - 21, FEED_Z + 21), "motor")
-put("motor_track", box(DRIVE_X - 21, DRIVE_X + 21, WALL_OUT + 30, WALL_OUT + 78, PUL_Z - 21, PUL_Z + 21), "motor")
+put("motor_feed", box(FEED_X - 21, FEED_X + 21, 60 + STANDOFF_L, 60 + STANDOFF_L + 48, FEED_Z - 21, FEED_Z + 21), "motor")
+put("motor_track", box(DRIVE_X - 21, DRIVE_X + 21, TRACK_SO_Y + STANDOFF_L, TRACK_SO_Y + STANDOFF_L + 48, PUL_Z - 21, PUL_Z + 21), "motor")
 put("standoff_feed", motor_standoff().translate((FEED_X, 60, FEED_Z)), "petg")
-put("standoff_track", motor_standoff().translate((DRIVE_X, WALL_OUT, PUL_Z)), "petg")
-put("track_shaft", cyl_y(DRIVE_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + 30), "alu")
+put("standoff_track", motor_standoff().translate((DRIVE_X, TRACK_SO_Y, PUL_Z)), "petg")
+put("track_shaft", cyl_y(DRIVE_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + ROD_OUT), "alu")
 # 10 mm belts above the floor: bottom run pushes cards, top run returns; fins every 122 mm on the belt back
 yc = (BELT_Y0 + BELT_Y1) / 2
 for s in (-1, 1):
