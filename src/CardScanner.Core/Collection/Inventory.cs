@@ -298,6 +298,21 @@ public sealed partial class Inventory : IDisposable
         return n;
     }
 
+    /// <summary>The cards to build packs from (<see cref="PackBuilder"/>). Cards in deck boxes and lists of the synced
+    /// collection only count when that location is asked for.</summary>
+    public List<(PackCard Card, int Qty)> PackLines(InventoryFilter f)
+    {
+        var spoken = f.Location is null
+            ? Binders().Where(b => b.Kind is "deckbox" or "list").Select(b => b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
+        var (where, args) = Where(f);
+        using var c = Command($"SELECT name, set_code, number, rarity, price, location, qty FROM items WHERE {where}", args);
+        using var r = c.ExecuteReader();
+        var list = new List<(PackCard, int)>();
+        while (r.Read())
+            if (!spoken.Contains(Str(r, 5))) list.Add((new PackCard(Str(r, 0), Str(r, 1), Str(r, 2), Str(r, 3), Dec(r, 4) ?? 0, Str(r, 5)), r.GetInt32(6)));
+        return list;
+    }
+
     // ---------------------------------------------------------------- export
     public List<InventoryExportRow> ExportRows(InventoryFilter f)
     {

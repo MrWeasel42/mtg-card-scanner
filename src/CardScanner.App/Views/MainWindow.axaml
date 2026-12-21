@@ -30,6 +30,9 @@
     <DataTemplate DataType="{x:Type vm:CollectionViewModel}">
       <views:CollectionView />
     </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:PacksViewModel}">
+      <views:PacksView />
+    </DataTemplate>
     <DataTemplate DataType="{x:Type vm:SystemsCheckViewModel}">
       <views:SystemsCheckView />
     </DataTemplate>

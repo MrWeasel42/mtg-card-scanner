@@ -313,6 +313,7 @@ public partial class CollectionViewModel : ObservableObject
         HomeViewModel.OpenFolder(dir);
     });
 
+    [RelayCommand] private void OpenPacks() => _main.ShowPacks();
     [RelayCommand] private void OpenHistory() => _main.ShowHistory();
     [RelayCommand] private void Back() { _typing.Stop(); _main.GoBack(); }
 }

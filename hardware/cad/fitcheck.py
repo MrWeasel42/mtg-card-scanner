@@ -27,7 +27,7 @@ def check(label, part, against, min_gap, note=""):
 
 Y_BACK = 60.0
 # --- feed motor on its standoff (back wall of the feeder base); track motor on its standoff (back wall of the end module)
-feed_m = B.nema17().translate((FEED_X, Y_BACK + 30, FEED_Z))
+feed_m = B.nema17().translate((FEED_X, Y_BACK + STANDOFF_L, FEED_Z))
 so_f = motor_standoff().translate((FEED_X, Y_BACK, FEED_Z))
 cpl_f = cyl_y(FEED_X, FEED_Z, 9.5, Y_BACK + 2.5, Y_BACK + 27.5)
 base = P["feeder_base"]
@@ -54,12 +54,16 @@ for k in TOWERS:
 xe = END_X0
 TUP = ("takeup_side_back", "takeup_side_front", "takeup_stop") if TAKEUP else ()
 endm = pr("end_side_back", "end_side_front", "end_cap", EB, *TUP)
-trk_m = B.nema17().translate((DRIVE_X, WALL_OUT + 30, PUL_Z))
-so_t = motor_standoff().translate((DRIVE_X, WALL_OUT, PUL_Z))
-cpl_t = cyl_y(DRIVE_X, PUL_Z, 9.5, WALL_OUT + 2.5, WALL_OUT + 27.5)
+trk_m = B.nema17().translate((DRIVE_X, TRACK_SO_Y + STANDOFF_L, PUL_Z))
+so_t = motor_standoff().translate((DRIVE_X, TRACK_SO_Y, PUL_Z))
+cpl_t = cyl_y(DRIVE_X, PUL_Z, 9.5, TRACK_SO_Y + 0.5, TRACK_SO_Y + 25.5)
 check("Track motor vs end module, take-up module, end cap, end bin", trk_m, endm, 1.0,
-      "on a 30 mm standoff on the back wall of the " + ("take-up module" if TAKEUP else "end module"))
+      "on a 39 mm standoff on the back wall of the " + ("take-up module" if TAKEUP else "end module"))
 check("Track coupler vs its standoff", cpl_t, so_t, 0.5)
+for nm, y0 in (("Feed", Y_BACK), ("Track", TRACK_SO_Y)):
+    rod = (Y_BACK if nm == "Feed" else WALL_OUT) + ROD_OUT
+    checks.append(dict(label=f"{nm} motor's 24 mm shaft vs the 5 mm rod it drives (end to end in the coupler)", overlap=0, gap=round(y0 + STANDOFF_L - MOTOR_SHAFT_L - rod, 2),
+                       need=0.4, ok=y0 + STANDOFF_L - MOTOR_SHAFT_L - rod >= 0.4 - 1e-6, note="rod ends 14.5 mm past the wall"))
 check("Track-motor standoff vs end cap", so_t, P["end_cap"], 0.5)
 # --- belt pulleys (printed 30T, flanges D24) at both ends of the loop
 for sgn in (-1, 1):

@@ -27,6 +27,47 @@ def cyl(p0, d, length, r, sections=16):
     c.apply_translation(p0)
     return c
 
+def takeup_path(step=3.0):
+    """The 3000 mm loop as [(s, x, z, back_x, back_z)]: the belt's back surface and the way it faces, in the direction of
+    travel from the start idler's underside: bottom run, guide wheel, take-up idler, drive pulley, top run, start idler."""
+    xg, rb = TU_X0 + GUIDE_U, PUL_R + BELT_P_BACK
+    pts = []
+    def line(a, b, n):
+        for t in np.linspace(0, 1, max(2, int(math.dist(a, b) / step))): pts.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, *n))
+    def arc(cx, cz, r, a0, a1, out):            # out = +1: the back faces away from the centre, -1: toward it (guide wheel)
+        for a in np.linspace(math.radians(a0), math.radians(a1), 25):
+            c, z = math.cos(a), math.sin(a); pts.append((cx + r * c, cz + r * z, out * c, out * z))
+    line((FIN_START_X, PUL_Z - rb), (xg, PUL_Z - rb), (0, -1))
+    arc(xg, GUIDE_Z, GUIDE_R, 90, 0, -1)
+    line((xg + GUIDE_R, GUIDE_Z), (xg + GUIDE_R, TU_Z), (-1, 0))
+    arc(DRIVE_X, TU_Z, rb, 180, 360, 1)
+    line((DRIVE_X + rb, TU_Z), (DRIVE_X + rb, PUL_Z), (1, 0))
+    arc(DRIVE_X, PUL_Z, rb, 0, 90, 1)
+    line((DRIVE_X, PUL_Z + rb), (FIN_START_X, PUL_Z + rb), (0, 1))
+    arc(FIN_START_X, PUL_Z, rb, 90, 270, 1)
+    out, s = [], 0.0
+    for i, p in enumerate(pts):
+        if i: s += math.dist(p[:2], pts[i - 1][:2])
+        out.append((s, *p))
+    return out
+
+def belt_strip(path, side, t=1.38):
+    y0, y1 = sorted((side * BELT_Y0, side * BELT_Y1)); v, f = [], []
+    for s, x, z, bx, bz in path:
+        for y, d in ((y0, 0), (y1, 0), (y1, t), (y0, t)): v.append((x - bx * d, y, z - bz * d))
+    for i in range(len(path) - 1):
+        for k in range(4):
+            a, b, c, d = 4 * i + k, 4 * i + (k + 1) % 4, 4 * i + 4 + (k + 1) % 4, 4 * i + 4 + k
+            f += [(a, b, c), (a, c, d)]
+    m = trimesh.Trimesh(v, f, process=False); m.fix_normals(); return m
+
+def path_pose(path, s):
+    """4x4 that puts a fin built on the bottom run (belt back at z 0, travel +x) at s mm along the loop's back."""
+    s = s % path[-1][0]; i = max(1, next(k for k, p in enumerate(path) if p[0] >= s)); a, b = path[i - 1], path[i]
+    u = (s - a[0]) / max(b[0] - a[0], 1e-9); x, z, bx, bz = (a[k] + (b[k] - a[k]) * u for k in (1, 2, 3, 4))
+    n = math.hypot(bx, bz); bx, bz = bx / n, bz / n
+    M = np.eye(4); M[:3, 0] = (-bz, 0, bx); M[:3, 2] = (-bx, 0, -bz); M[:3, 3] = (x, 0, z); return M
+
 class Engine:
     def __init__(self, W=1200, H=760):
         self.sc = base_scene(W, H)
@@ -39,10 +80,41 @@ class Engine:
         self.R = {r["name"]: r for r in rep}
         import wiring
         self.runs = wiring.runs()
+        if S.TAKEUP: self.add_two_stages(wiring)
         self.extra = {}                      # extra actors (screws, wires...) created on demand
         self.installed = set()               # part names
         self.inst_extra = {}                 # extra-actor name -> kind ("screw","wire","insert")
         self.bounds_cache = {}
+
+    # ---------------------------------------------------------------- the machine before and after the take-up module
+    def add_two_stages(self, wiring):
+        """The CAD scene is the finished 9-bin machine (drive in the take-up module). The guide first builds the end module
+        with the drive in it, so those parts exist twice: "name@A" is where they sit before the take-up module goes on.
+        Also the 3000 mm belts with their fins (belts@B, finB_*), and the print-only ribs."""
+        def add(n, m, base, **kw):
+            self.sc.add(n, m, kind=kw.get("kind") or kind_of(base)); self.ALL.append(n)
+            p = self.sc.actors[n].GetProperty(); self.ORIG[n] = p.GetColor(); self.OPAC[n] = p.GetOpacity()
+        load = lambda n: trimesh.load(os.path.join(PL, n + ".stl"))
+        back = (END_SHAFT_X - DRIVE_X, 0, 0)
+        for n in ("drive_b", "drive_f", "shaft_track"):
+            m = load(n); m.apply_translation(back); add(n + "@A", m, n)
+        for n in ("motor_standoff_track", "nema_track", "coupler_track"):
+            m = load(n); m.apply_translation((back[0], WALL_OUT - TRACK_SO_Y, 0)); add(n + "@A", m, n)
+        m = load("end_cap"); m.apply_translation((-TU_L, 0, 0)); add("end_cap@A", m, "end_cap")
+        path = takeup_path()
+        add("belts@B", trimesh.util.concatenate([belt_strip(path, sg) for sg in (1, -1)]), "belts", kind="belt")
+        fm = fin_meshes(); nf = int(round(BELT_LEN / CLEAT_PITCH))
+        for k in range(nf):
+            M = path_pose(path, k * CLEAT_PITCH + 40)
+            for sg in (1, -1):
+                m = fm[sg].copy(); m.apply_translation((0, 0, -BELT_BACK_LOW)); m.apply_transform(M); add(f"finB_{sg}_{k}", m, "fin", kind="fin")
+        x0 = BIN_X[0] - PITCH / 2; ys, zs = SERVO_S; zc = zs - 5.75; xp = SERVO_TOP_X + 6.0
+        def bx(a, b):
+            q = trimesh.creation.box(extents=np.subtract(b, a)); q.apply_translation(np.add(a, b) / 2); return q
+        add("rib_servo", bx((x0 + xp, ys - 0.45, zc - 12), (x0 + xp + SERVO_BOSS_X, ys + 0.45, zc + 12)), "rib", kind="petg")
+        add("rib_sensor", bx((x0 + PITCH / 2 - 9.9, -WALL_OUT, PATH - 22.45), (x0 + PITCH / 2 + 9.9, -WALL_OUT + 7, PATH - 21.55)), "rib", kind="petg")
+        tm = next(r for r in self.runs if r["cable"] == "Track motor")
+        self.runs.append(dict(tm, cable="End-module motor", pts=[(p[0] + back[0], *p[1:]) if p[0] > TU_X0 else p for p in tm["pts"]]))
 
     # ---------------------------------------------------------------- geometry
     def screw_meshes(self, jname, idx=None):

@@ -30,6 +30,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public MachineViewModel? MachinePage { get; private set; }
     public HistoryViewModel? HistoryPage { get; private set; }
     public CollectionViewModel? CollectionPage { get; private set; }
+    public PacksViewModel? PacksPage { get; private set; }
     public SystemsCheckViewModel? ChecksPage { get; private set; }
     /// <summary>The account: collection sync and the web app's pages.</summary>
     public CloudLink Cloud { get; }
@@ -91,6 +92,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case MachineViewModel m: m.Show(); break;
             case HistoryViewModel h: h.Refresh(); break;
             case CollectionViewModel c: c.Refresh(); _ = Cloud.SyncAsync(); break;
+            case PacksViewModel p: p.Refresh(); break;
             case SystemsCheckViewModel k: if (!k.CheckCommand.IsRunning) k.CheckCommand.Execute(null); break;
         }
         CurrentPage = page;
@@ -108,14 +110,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Which button in the side menu is lit.</summary>
     public string NavKey => CurrentPage switch
     {
-        IdentifyViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel => "collection", SettingsViewModel => "settings",
+        IdentifyViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel or PacksViewModel => "collection", SettingsViewModel => "settings",
         WebAppViewModel w => w.Route == "collection" ? "library" : w.Route, _ => "home",
     };
     /// <summary>The name in the bar on top; blank for a page that has its own heading.</summary>
     public string PageTitle => CurrentPage switch
     {
         MachineViewModel => "Card sorter", CollectionViewModel => "Collection", SettingsViewModel => "Settings",
-        HistoryViewModel => "Session history", SystemsCheckViewModel => "Systems check", IdentifyViewModel => "Scan", _ => "",
+        HistoryViewModel => "Session history", SystemsCheckViewModel => "Systems check", IdentifyViewModel => "Scan", PacksViewModel => "Packs & lots", _ => "",
     };
     /// <summary>Home (and the first start) show the logo and name instead of a title.</summary>
     public bool ShowBrand => CurrentPage is null or HomeViewModel or SetupViewModel;
@@ -144,6 +146,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void ShowHistory() => Open(HistoryPage);
     public void ShowCollection() => Open(CollectionPage);
+    public void ShowPacks() => Open(PacksPage);
     public void ShowChecks() => Open(ChecksPage);
 
     /// <summary>The card sorter: the same controls as its touchscreen.</summary>
@@ -219,7 +222,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var old = _recognizer;
-            _recognizer = await Task.Run(() => { var r = Recognizer.Load(Paths); SetList.Load(r.Catalog); return r; });
+            _recognizer = await Task.Run(() => { var r = Recognizer.Load(Paths); SetList.Load(r.Catalog); CardWords.Load(r.Catalog); return r; });
             old?.Dispose();
             CatalogText = $"App v{AppVersion} · Database {_recognizer.Manifest.CatalogVersion} · {_recognizer.Manifest.Cards:N0} printings";
             bool wasHome = Scan is null || CurrentPage is HomeViewModel || CurrentPage is SetupViewModel;
@@ -230,6 +233,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             MachinePage = new MachineViewModel(this, Scan);
             HistoryPage = new HistoryViewModel(this, Scan);
             CollectionPage = new CollectionViewModel(this, Scan);
+            PacksPage = new PacksViewModel(this, Scan);
             ChecksPage = new SystemsCheckViewModel(this, Scan);
             Ready = true;
             if (wasHome) GoHome(); else ShowScan();

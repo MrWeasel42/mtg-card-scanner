@@ -610,78 +610,30 @@ window.addEventListener("load", () => setTimeout(() => {
 }, 1200));
 
 
-// --------------------------------------------------------------------------------------------- decks, tokens & trades (B8, B9, B10)
-let DK = { tab: "deck", text: "", res: null, keep: 4, min: 1, lists: [], trade: null, toks: null };
-VIEWS.decks = () => {
-  const tabs = [["deck", "Deck check"], ["tokens", "My tokens"], ["trade", "Trade binder"], ["value", "Value over time"], ["packs", "Packs & lots"]].map(([k, l]) => `<button class="${DK.tab === k ? "on" : ""}" data-act="dk-tab" data-arg="${k}">${l}</button>`).join("");
-  const lists = Object.keys(S?.settings?.cardLists || {});
-  let body = "";
-  if (DK.tab === "deck") {
-    const r = DK.res;
-    body = `<div class="panel"><div class="field"><h3>Deck list (paste from Moxfield, ManaBox, Arena…, or add cards)</h3>${lists.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:6px"><span class="muted small">Saved lists:</span>${lists.map(n => `<button class="btn small" data-act="dk-load" data-arg="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
-      ${addCardLine("dk_text", "1")}<textarea id="dk_text" class="input" rows="8" data-kbd>${esc(DK.text)}</textarea></div>
-      <div class="row"><button class="btn primary big" data-act="dk-check">Check against my collection</button></div></div>
-    ${r ? `<div class="panel"><div class="stats"><div class="stat"><div class="v">${r.owned}/${r.cards}</div><div class="k">cards owned</div></div><div class="stat"><div class="v">${r.missing}</div><div class="k">missing</div></div><div class="stat"><div class="v">${money(r.missingValue)}</div><div class="k">to buy the rest</div></div></div>
-      <h3>Cards</h3><div class="rvlist">${r.lines.map(l => `<div class="crow"><div class="q">${l.need}×</div><div class="grow"><b>${esc(l.name)}</b><div class="muted small">${l.have ? "✓ have " + l.have + " · " + l.where.map(esc).join(", ") : "✗ not in the collection"}</div></div>
-        <div>${l.missing ? `<span class="tag warn">need ${l.missing}</span> ${money(l.price)}` : `<span class="tag ok">✓</span>`}</div></div>`).join("")}</div>
-      <h3>Tokens this deck makes</h3>${r.tokens.length ? r.tokens.map(t => `<div class="crow"><div class="grow"><b>${esc(t.name)}</b><div class="muted small">made by ${t.madeBy.map(esc).join(", ")}</div></div><div>${t.have ? `<span class="tag ok">have ${t.have}</span>` : `<span class="tag warn">none</span>`}</div></div>`).join("") : `<p class="muted small">None found (needs the newer card catalog for cards you don't own).</p>`}
-      <h3>Put-back list</h3><p class="muted small">Where the deck's cards came from, grouped by box: use it to pull the deck or to put it away.</p>
-      ${r.putBack.map(p => `<div class="small">${esc(p.where.join(", "))}: <b>${esc(p.name)}</b></div>`).join("")}</div>` : ""}`;
-  } else if (DK.tab === "tokens") {
-    if (!DK.toks) api("token-inventory").then(x => { DK.toks = x.tokens || []; render(true); });
-    body = `<div class="panel">${!DK.toks ? "Loading…" : DK.toks.length ? `<p class="muted small">Tokens in your collection (scan them in Tokens mode, then "Add to collection"). ${DK.toks.reduce((t, x) => t + x.qty, 0)} tokens.</p>${DK.toks.map(t => `<div class="crow"><div class="q">${t.qty}×</div><div class="grow"><b>${esc(t.name)}</b><div class="muted small">${esc(t.set)} #${esc(t.number)} · ${esc(t.location || "no location")}</div></div></div>`).join("")}` : `<p class="muted">No tokens yet. Run a stack in Tokens mode, pair them, then Add to collection.</p>`}</div>`;
-  } else if (DK.tab === "packs") {
-    const P = DK.pk || (DK.pk = { packs: 10, common: 10, uncommon: 3, rare: 1, any: 0, tag: "", location: "", res: null });
-    const fx = COL?.facets || {};
-    const num = (k, l) => `<label class="small">${l}<input class="input" style="width:80px" data-pk="${k}" value="${P[k]}" inputmode="numeric"></label>`;
-    body = `<div class="panel"><p class="muted small" style="margin-top:0">Builds random packs or lots from your collection: a pick list with where each card is. Rares are spread so every pack gets a fair share of the value. Nothing is removed from the collection.</p>
-      <div class="row" style="flex-wrap:wrap">${num("packs", "Packs")}${num("common", "Commons")}${num("uncommon", "Uncommons")}${num("rare", "Rares / mythics")}${num("any", "Any rarity")}</div>
-      <div class="row" style="flex-wrap:wrap;margin-top:8px"><div class="grow">${suggest("pk_tag", P.tag, "tags", "one", "only cards with this tag (optional)")}</div><div class="grow">${suggest("pk_loc", P.location, "locations", "one", "only from this box (optional)")}</div></div>
-      <div class="row" style="margin-top:8px"><button class="btn primary big" data-act="pk-go">Build packs</button>${P.res ? `<button class="btn" data-act="pk-csv">⇩ Pick list CSV</button>` : ""}</div></div>
-    ${P.res ? `${Object.keys(P.res.short).length ? `<div class="panel warn">Not enough cards for every pack: short ${Object.entries(P.res.short).map(([k, n]) => n + " " + k).join(", ")}.</div>` : ""}
-      ${P.res.packs.map(p => `<div class="panel" style="margin-bottom:8px"><b>Pack ${p.pack}</b> · ${p.cards.length} cards · ${money(p.value)}<div class="small" style="columns:2;margin-top:6px">${p.cards.map(c => `<div>${esc(c.name)} <span class="muted">${esc(c.set)} ${c.rarity ? c.rarity[0].toUpperCase() : ""} · ${esc(c.location || "?")}</span></div>`).join("")}</div></div>`).join("")}` : ""}`;
-  } else if (DK.tab === "value") {
-    if (!DK.val) api("value-history").then(async x => { if (!x.history.length) { await api("value-history/now", {}); x = await api("value-history"); } DK.val = x; render(true); });
-    const v = DK.val;
-    if (!v) body = `<div class="panel">Loading…</div>`;
-    else {
-      const h = v.history, W = 700, H = 200;
-      const max = Math.max(...h.map(x => x.value), 1), min = Math.min(...h.map(x => x.value), max);
-      const pts = h.map((x, i) => `${h.length > 1 ? i / (h.length - 1) * W : W / 2},${H - 10 - (x.value - min) / Math.max(1, max - min) * (H - 30)}`).join(" ");
-      const last = h[h.length - 1] || { value: 0, cards: 0 }, first = h[0] || last;
-      body = `<div class="panel"><div class="stats"><div class="stat"><div class="v">${money(last.value)}</div><div class="k">collection value</div></div><div class="stat"><div class="v">${last.cards}</div><div class="k">cards</div></div>
-          <div class="stat"><div class="v">${last.value >= first.value ? "+" : ""}${money(last.value - first.value)}</div><div class="k">since ${esc(first.day || "")}</div></div></div>
-        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:200px;margin-top:10px"><polyline fill="none" stroke="var(--accent,#2dd4bf)" stroke-width="3" points="${pts}"/></svg>
-        <p class="muted small">Re-priced from the card catalog once a day. ${h.length < 2 ? "The line fills in day by day." : ""}</p></div>
-        <div class="panel"><h3>Biggest moves this week</h3>${v.moves.length ? v.moves.map(m => `<div class="crow"><div class="grow"><b>${esc(m.name)}</b> <span class="muted small">${m.qty}× · ${money(m.old)} → ${money(m.new)}</span></div><div class="${m.change >= 0 ? "" : "warn"}">${m.change >= 0 ? "▲" : "▼"} ${money(Math.abs(m.change))}</div></div>`).join("") : `<p class="muted small">No big moves yet.</p>`}</div>`;
-    }
-  } else {
-    const t = DK.trade;
-    body = `<div class="panel"><div class="row" style="flex-wrap:wrap"><label>Keep <input id="dk_keep" class="input" style="width:70px" value="${DK.keep}" inputmode="numeric"> of each</label><label>worth at least $<input id="dk_min" class="input" style="width:90px" value="${DK.min}" inputmode="decimal"></label>
-        <button class="btn primary" data-act="dk-trade">Find spares</button></div>
-      ${lists.length ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"><span class="muted small">Don't count cards my decks use:</span>${lists.map(n => `<button class="btn small ${DK.lists.includes(n) ? "on primary" : ""}" data-act="dk-list" data-arg="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}</div>
-    ${t ? `<div class="panel"><h3>Spares: ${t.spares.length} cards, ${money(t.spareValue)}</h3>${t.spares.map(x => `<div class="crow"><div class="q">${x.spare}×</div><div class="grow"><b>${esc(x.name)}</b><div class="muted small">have ${x.have}${x.inDecks ? ", decks use " + x.inDecks : ""} · ${x.where.map(esc).join(", ")}</div></div><div>${money(x.value)}</div></div>`).join("") || `<p class="muted">No spares above that price.</p>`}
-      ${t.notInDecks.length ? `<h3>Worth ${money(DK.min)}+ and in none of those decks</h3>${t.notInDecks.slice(0, 60).map(x => `<div class="small">${x.qty}× ${esc(x.name)} · ${money(x.price)}</div>`).join("")}` : ""}</div>` : ""}`;
-  }
-  return `<div class="seg" style="margin-bottom:12px">${tabs}</div>${body}`;
+// --------------------------------------------------------------------------------------------- packs & lots (B14)
+let PK = null;
+VIEWS.packs = () => {
+  const P = PK || (PK = { packs: 10, common: 10, uncommon: 3, rare: 1, any: 0, tag: "", location: "", res: null });
+  const num = (k, l) => `<label class="small">${l}<input class="input" style="width:80px" data-pk="${k}" value="${P[k]}" inputmode="numeric"></label>`;
+  return `<div class="panel"><p class="muted small" style="margin-top:0">Builds random packs or lots from your collection: a pick list with where each card is. Rares are spread so every pack gets a fair share of the value. Nothing is removed from the collection.</p>
+    <div class="row" style="flex-wrap:wrap">${num("packs", "Packs")}${num("common", "Commons")}${num("uncommon", "Uncommons")}${num("rare", "Rares / mythics")}${num("any", "Any rarity")}</div>
+    <div class="row" style="flex-wrap:wrap;margin-top:8px"><div class="grow">${suggest("pk_tag", P.tag, "tags", "one", "only cards with this tag (optional)")}</div><div class="grow">${suggest("pk_loc", P.location, "locations", "one", "only from this box (optional)")}</div></div>
+    <div class="row" style="margin-top:8px"><button class="btn primary big" data-act="pk-go">Build packs</button>${P.res ? `<button class="btn" data-act="pk-csv">⇩ Pick list CSV</button>` : ""}</div></div>
+  ${P.res ? `${Object.keys(P.res.short).length ? `<div class="panel warn">Not enough cards for every pack: short ${Object.entries(P.res.short).map(([k, n]) => n + " " + k).join(", ")}.</div>` : ""}
+    ${P.res.packs.map(p => `<div class="panel" style="margin-bottom:8px"><b>Pack ${p.pack}</b> · ${p.cards.length} cards · ${money(p.value)}<div class="small" style="columns:2;margin-top:6px">${p.cards.map(c => `<div>${esc(c.name)} <span class="muted">${esc(c.set)} ${c.rarity ? c.rarity[0].toUpperCase() : ""} · ${esc(c.location || "?")}</span></div>`).join("")}</div></div>`).join("")}` : ""}`;
 };
 Object.assign(ACT, {
   "pk-go": async () => {
-    const P = DK.pk; document.querySelectorAll("[data-pk]").forEach(i => P[i.dataset.pk] = Math.max(0, parseInt(i.value) || 0));
+    const P = PK; document.querySelectorAll("[data-pk]").forEach(i => P[i.dataset.pk] = Math.max(0, parseInt(i.value) || 0));
     P.tag = $("#pk_tag").value.trim(); P.location = $("#pk_loc").value.trim();
     const filter = {}; if (P.tag) filter.tag = P.tag; if (P.location) filter.location = P.location;
     P.res = await api("packs", { packs: P.packs, recipe: { common: P.common, uncommon: P.uncommon, rare: P.rare, any: P.any }, filter }); render(true);
   },
   "pk-csv": () => {
-    const rows = [["Pack", "Card", "Set", "Number", "Rarity", "Price", "Location"]].concat(DK.pk.res.packs.flatMap(p => p.cards.map(c => [p.pack, c.name, c.set, c.number, c.rarity, c.price, c.location])));
+    const rows = [["Pack", "Card", "Set", "Number", "Rarity", "Price", "Location"]].concat(PK.res.packs.flatMap(p => p.cards.map(c => [p.pack, c.name, c.set, c.number, c.rarity, c.price, c.location])));
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.map(r => r.map(x => `"${String(x ?? "").replace(/"/g, '""')}"`).join(",")).join("\n")], { type: "text/csv" }));
     a.download = "Packs pick list.csv"; a.click();
   },
-  "dk-tab": k => { if (DK.tab === "deck") DK.text = $("#dk_text")?.value ?? DK.text; DK.tab = k; render(true); },
-  "dk-load": n => { DK.text = S.settings.cardLists[n]; render(true); },
-  "dk-check": async () => { DK.text = $("#dk_text").value; DK.res = await api("deck-check", { text: DK.text }); render(true); },
-  "dk-list": n => { DK.lists.includes(n) ? DK.lists.splice(DK.lists.indexOf(n), 1) : DK.lists.push(n); render(true); },
-  "dk-trade": async () => { DK.keep = +$("#dk_keep").value || 4; DK.min = +$("#dk_min").value || 0; DK.trade = await api("trade-plan", { keep: DK.keep, minPrice: DK.min, lists: DK.lists }); render(true); },
 });
 
 

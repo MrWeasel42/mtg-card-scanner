@@ -448,7 +448,8 @@ class Store:
     def new(self, name: str, mode: str, setup: dict, set_lock: list[str] | None = None, assume_nonfoil: bool = False,
             source: str = "machine") -> Session:
         t = dt.datetime.now()
-        sid = t.strftime("%Y%m%d_%H%M%S")
+        while self.get(sid := t.strftime("%Y%m%d_%H%M%S")):    # two sessions in the same second
+            t += dt.timedelta(seconds=1)
         folder = os.path.join(self.root, f"{t:%Y-%m-%d %H%M} {safe_name(name)}")
         os.makedirs(os.path.join(folder, "photos"), exist_ok=True)
         s = Session(folder, {"id": sid, "name": name, "mode": mode, "state": "running", "started": now(), "ended": None,

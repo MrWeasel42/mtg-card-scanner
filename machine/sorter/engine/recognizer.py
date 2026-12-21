@@ -107,6 +107,17 @@ def _split2(number: str):
     return parts if len(parts) == 2 else None
 
 
+def set_outside_lock(cards, lock, set_codes, numbers) -> str | None:
+    """A set code + number read off the card that points at a real printing outside the locked sets. A List reprint
+    keeps its original set code and number, so with The List locked it doesn't count as from outside."""
+    lists = [s for s in ("plst", "ulst") if s in lock]
+    for sc in set_codes:
+        if sc not in lock and any(cards.printings_at(sc, n) for n in numbers) \
+                and not any(cards.printings_at(s, f"{sc}-{n}") for s in lists for n in numbers):
+            return sc
+    return None
+
+
 class Recognizer:
     def __init__(self, catalog_dir: str, ocr_dir: str, assets_dir: str, threads: int | None = None):
         threads = threads or max(1, (os.cpu_count() or 2) // 2)
@@ -253,8 +264,7 @@ class Recognizer:
         if lock is not None:
             strong = next((k for k, v in name_score.items() if v >= 0.95 and cards.printings_of_name(k)
                            and not any(allowed(p) for p in cards.printings_of_name(k))), None)
-            other_set = next((sc for sc in collector.set_codes if sc not in lock
-                              and any(cards.printings_at(sc, n) for n in collector.numbers)), None)
+            other_set = set_outside_lock(cards, lock, collector.set_codes, collector.numbers)
             if strong is not None:
                 outside_lock = f"Not from the locked sets: the name reads as {cards.printings_of_name(strong)[0].name}."
             elif other_set is not None and not any(sc in lock for sc in collector.set_codes):
@@ -400,6 +410,13 @@ class Recognizer:
 
         if list_doubt:
             pinned, pin_reason = False, None
+        if lock is not None and outside_lock is None and best_is_list and not list_seen:
+            # only its List reprint is in the locked sets, so the List symbol has to be there
+            pinned, pin_reason = False, None
+            if list_absent:
+                outside_lock = "Not from the locked sets: only its List reprint is, and there's no List symbol on this card."
+            elif flag is None:
+                flag = "Might be a List reprint — check the bottom-left corner for the List symbol."
         if outside_lock is not None:
             pinned, pin_reason, flag = False, None, outside_lock
         if (flag is None and best is not None and not pinned and not list_seen and not list_absent

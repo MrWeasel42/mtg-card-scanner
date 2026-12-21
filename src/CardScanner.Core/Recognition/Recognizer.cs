@@ -311,8 +311,7 @@ public sealed class Recognizer : IDisposable
         {
             var strongName = nameScore.Where(kv => kv.Value >= 0.95).Select(kv => kv.Key)
                 .FirstOrDefault(k => _cards.PrintingsOfName(k).Count > 0 && !_cards.PrintingsOfName(k).Any(Allowed));
-            var otherSet = collector.SetCodes.FirstOrDefault(sc => !setLock.Contains(sc)
-                && collector.Numbers.Any(n => _cards.PrintingsAt(sc, n).Count > 0));
+            var otherSet = SetOutsideLock(setLock, collector.SetCodes, collector.Numbers, (s, n) => _cards.PrintingsAt(s, n).Count > 0);
             if (strongName is not null) outsideLock = $"Not from the locked sets: the name reads as {_cards.PrintingsOfName(strongName)[0].Name}.";
             else if (otherSet is not null && !collector.SetCodes.Any(setLock.Contains))
                 outsideLock = $"Not from the locked sets: the set code reads {otherSet.ToUpperInvariant()}.";
@@ -504,6 +503,13 @@ public sealed class Recognizer : IDisposable
         }
 
         if (listDoubt) { pinned = false; pinReason = null; }
+        if (setLock is not null && outsideLock is null && bestIsList && !listSeen)
+        {
+            // only its List reprint is in the locked sets, so the List symbol has to be there
+            pinned = false; pinReason = null;
+            if (listAbsent) outsideLock = "Not from the locked sets: only its List reprint is, and there's no List symbol on this card.";
+            else flag ??= "Might be a List reprint — check the bottom-left corner for the List symbol.";
+        }
         if (outsideLock is not null) { pinned = false; pinReason = null; flag = outsideLock; }
         if (flag is null && best is not null && !pinned && !listSeen && !listAbsent
             && candidates.Any(c => c.Card.IsListReprint && c.Card.Name == best.Card.Name))
@@ -541,6 +547,16 @@ public sealed class Recognizer : IDisposable
             FlagReason = flag,
             Elapsed = sw.Elapsed,
         };
+    }
+
+    /// <summary>A set code + number read off the card that points at a real printing outside the locked sets. A List
+    /// reprint keeps its original set code and number, so with The List locked it doesn't count as from outside.</summary>
+    public static string? SetOutsideLock(IReadOnlySet<string> setLock, IEnumerable<string> setCodes, IReadOnlyCollection<string> numbers,
+                                         Func<string, string, bool> exists)
+    {
+        var lists = new[] { "plst", "ulst" }.Where(setLock.Contains).ToList();
+        return setCodes.FirstOrDefault(sc => !setLock.Contains(sc) && numbers.Any(n => exists(sc, n))
+                                             && !lists.Any(l => numbers.Any(n => exists(l, $"{sc}-{n}"))));
     }
 
     private static decimal Price(CardInfo c) => c.PriceUsd ?? c.PriceUsdFoil ?? c.PriceUsdEtched ?? 0m;

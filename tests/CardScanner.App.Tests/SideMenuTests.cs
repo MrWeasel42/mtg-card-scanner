@@ -24,7 +24,7 @@ public class SideMenuTests
         foreach (var (page, key, title) in new (object, string, string)[]
                  {
                      (new HomeViewModel(main, scan), "home", ""), (scan, "scan", "Scan"), (new CollectionViewModel(main, scan), "collection", "Collection"),
-                     (new HistoryViewModel(main, scan), "home", "Session history"), (new SettingsViewModel(main, scan), "settings", "Settings"),
+                     (new PacksViewModel(main, scan), "collection", "Packs & lots"), (new HistoryViewModel(main, scan), "home", "Session history"), (new SettingsViewModel(main, scan), "settings", "Settings"),
                  })
         {
             main.CurrentPage = page;

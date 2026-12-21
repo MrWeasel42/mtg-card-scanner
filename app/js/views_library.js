@@ -141,8 +141,8 @@ V.collection.actions = () => `<button class="ib" onclick="collMenu()">${icon("mo
 V.collection.after = () => { const i = $("#chq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { CH.q = i.value; redraw(); }, 200); }; } };
 async function collSort() { const v = await pick("Sort binders", [["custom", "Custom"], ["name", "Name"], ["value", "Value"], ["cards", "Number of cards"]], CH.sort); if (v) { CH.sort = v; redraw(); } }
 async function collMenu() {
-  const k = await menu("", [["imp", "upload", "Import / export"], ["new", "newfolder", "New binder, box or list"], ["ext", "swap", "Extras to sell or trade"], ["lbl", "box", "Print labels for binders and boxes"], ["set", "settings", "Settings"]]);
-  if (k === "ext") go("extras"); else if (k === "lbl") go("label", "all"); else if (k === "imp") go("import"); else if (k === "new") newFolder(); else if (k === "set") go("settings");
+  const k = await menu("", [["imp", "upload", "Import / export"], ["new", "newfolder", "New binder, box or list"], ["ext", "swap", "Extras to sell or trade"], ["pk", "box", "Packs & lots"], ["lbl", "box", "Print labels for binders and boxes"], ["set", "settings", "Settings"]]);
+  if (k === "ext") go("extras"); else if (k === "pk") go("packs"); else if (k === "lbl") go("label", "all"); else if (k === "imp") go("import"); else if (k === "new") newFolder(); else if (k === "set") go("settings");
 }
 async function newFolder(kind = "binder") {
   let pockets = 9;

@@ -63,6 +63,10 @@ public sealed record SetEntry(string Code, string Name, string Type, string Rele
     public string Year => Released.Length >= 4 ? Released[..4] : "";
 }
 
+/// <summary>What a card says and does: its text, numbers and rulings (blank on catalogs without them).</summary>
+public sealed record CardText(string Name, string ManaCost, string TypeLine, string OracleText, string Stats, IReadOnlyList<Ruling> Rulings);
+public sealed record Ruling(string Date, string Text);
+
 /// <summary>Read-only access to the card database.</summary>
 public sealed class CardCatalog : IDisposable
 {
@@ -167,6 +171,61 @@ public sealed class CardCatalog : IDisposable
             if (seen.Add(c.Name)) list.Add(c);
         }
         return list;
+    }
+
+    private const string NotTokens = "(layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))";
+
+    /// <summary>Every card name once (no tokens), for the type-ahead boxes.</summary>
+    public List<string> AllNames()
+    {
+        using var c = _con.CreateCommand();
+        c.CommandText = "SELECT DISTINCT name FROM cards" + (_present.Contains("layout") ? " WHERE " + NotTokens : "");
+        using var r = c.ExecuteReader();
+        var list = new List<string>();
+        while (r.Read()) list.Add(r.GetString(0));
+        return list;
+    }
+
+    /// <summary>Every card type, supertype and subtype in the catalog. Same as the machine app's catalog.type_words().</summary>
+    public List<string> TypeWords()
+    {
+        using var c = _con.CreateCommand();
+        c.CommandText = "SELECT DISTINCT type_line FROM cards WHERE type_line IS NOT NULL";
+        using var r = c.ExecuteReader();
+        var words = new SortedSet<string>(StringComparer.Ordinal);
+        while (r.Read())
+            foreach (var w in r.GetString(0).Replace('’', '\'').Split([' ', '—', '/'], StringSplitOptions.RemoveEmptyEntries))
+                if (char.IsUpper(w[0])) words.Add(w);
+        return [.. words];
+    }
+
+    /// <summary>The card's rules text and rulings, for the review screen.</summary>
+    public CardText? TextOf(string id)
+    {
+        if (!_present.Contains("oracle_text")) return null;
+        CardText text;
+        string oracleId;
+        using (var c = _con.CreateCommand())
+        {
+            c.CommandText = "SELECT name, mana_cost, type_line, oracle_text, power, toughness, loyalty, oracle_id FROM cards WHERE id = $id";
+            c.Parameters.AddWithValue("$id", id);
+            using var r = c.ExecuteReader();
+            if (!r.Read()) return null;
+            var stats = Any(r, 4) is { Length: > 0 } power ? $"{power}/{Any(r, 5)}" : Any(r, 6) is { Length: > 0 } loyalty ? $"Loyalty {loyalty}" : "";
+            text = new CardText(Any(r, 0), Any(r, 1), Any(r, 2), Any(r, 3), stats, []);
+            oracleId = Any(r, 7);
+        }
+        var rulings = new List<Ruling>();
+        try
+        {
+            using var c = _con.CreateCommand();
+            c.CommandText = "SELECT published, comment FROM rulings WHERE oracle_id = $o ORDER BY published";
+            c.Parameters.AddWithValue("$o", oracleId);
+            using var r = c.ExecuteReader();
+            while (r.Read()) rulings.Add(new Ruling(Any(r, 0), Any(r, 1)));
+        }
+        catch (SqliteException) { /* an older catalog has no rulings table */ }
+        return text with { Rulings = rulings };
     }
 
     /// <summary>Every set in the catalog, newest first, for the set picker (type a set's name or code). Tokens and

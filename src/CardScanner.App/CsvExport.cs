@@ -53,6 +53,21 @@ public static class CsvExport
         Save(dir, "Collection", Formats.First(f => f.Key == format),
              Grouped(format, [.. lines.Select(l => new Row(l.Card, l.Finish, l.Condition, l.Altered, l.Misprint, false, l.Qty))]));
 
+    /// <summary>The pick list of Packs &amp; lots: same columns as the machine's.</summary>
+    public static string WritePacks(CardScanner.Core.Collection.PackResult packs, string dir)
+    {
+        static string Q(string s) => $"\"{s.Replace("\"", "\"\"")}\"";
+        var sb = new StringBuilder("\"Pack\",\"Card\",\"Set\",\"Number\",\"Rarity\",\"Price\",\"Location\"\n");
+        foreach (var p in packs.Packs)
+            foreach (var c in p.Cards)
+                sb.Append(string.Join(",", new[] { p.Number.ToString(CultureInfo.InvariantCulture), c.Name, c.Set.ToUpperInvariant(), c.Number, c.Rarity,
+                                                   c.Price.ToString("0.00", CultureInfo.InvariantCulture), c.Location }.Select(Q))).Append('\n');
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "Packs pick list.csv");
+        File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+        return path;
+    }
+
     private static string Grouped(string format, List<Row> rows) => format switch
     {
         "ManaBox" => ManaBox(rows), "Moxfield" => Moxfield(rows), "Deckbox" => Deckbox(rows), "TCGplayer" => Tcgplayer(rows),

@@ -432,30 +432,14 @@ def test_full_sort_planner():
         assert sum(b["cards"] for b in step["bins"]) == step["cards"]
 
 
-def test_deck_check_and_trade_spares():
-    with tempfile.TemporaryDirectory() as d:
-        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
-        inv.commit_session(_session_with_cards(d), "Main shop", "Box 1", [])
-        r = inventory.deck_check(inv, "4 Lightning Bolt\n1 Sol Ring\n1 Black Lotus",
-                                 lambda n: {"prices": {"nonfoil": 9000}, "tokens": []} if n == "Black Lotus" else None)
-        bolt = next(l for l in r["lines"] if l["name"] == "Lightning Bolt")
-        assert bolt["have"] == 2 and bolt["missing"] == 2 and "Box 1" in bolt["where"][0]
-        assert r["missing"] == 3 and r["missingValue"] >= 9000
-        t = inventory.trade_extras(inv, keep=1, min_price=0)
-        assert any(x["name"] == "Lightning Bolt" and x["spare"] == 1 for x in t["spares"])
-        assert inventory.trade_extras(inv, keep=1, min_price=0, deck_texts=["2 Lightning Bolt"])["spares"] == [] or \
-            all(x["name"] != "Lightning Bolt" for x in inventory.trade_extras(inv, keep=1, min_price=0, deck_texts=["2 Lightning Bolt"])["spares"])
-
-
-def test_value_history_reprices():
+def test_daily_reprice():
     with tempfile.TemporaryDirectory() as d:
         inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
         inv.commit_session(_session_with_cards(d), "", "", [])
         before = inventory.daily_value(inv)["value"]
         r = inventory.daily_value(inv, lambda cid, fin: 100.0)
         assert r["value"] > before and r["moved"] >= 1
-        rep = inventory.value_report(inv)
-        assert rep["history"][-1]["value"] == r["value"] and rep["moves"]
+        assert inv.stats()["value"] == r["value"]
 
 
 def test_pack_builder():

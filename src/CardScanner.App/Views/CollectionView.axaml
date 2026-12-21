@@ -96,7 +96,7 @@
             </StackPanel>
             <StackPanel Spacing="3" Margin="0,0,12,8">
               <TextBlock Classes="muted" FontSize="12" Text="Type contains" />
-              <TextBox Text="{Binding Type}" Width="170" Watermark="Creature, Dwarf…" />
+              <views:SuggestBox Text="{Binding Type}" Source="Types" Mode="Single" Width="170" Watermark="Creature, Dwarf…" />
             </StackPanel>
             <StackPanel Spacing="3" Margin="0,0,12,8">
               <TextBlock Classes="muted" FontSize="12" Text="Price from $" />
@@ -125,7 +125,8 @@
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Button Content="Session history" Command="{Binding OpenHistoryCommand}" ToolTip.Tip="Add a session's cards from here" Margin="18,0,0,6" />
+        <Button Content="Packs &amp; lots" Command="{Binding OpenPacksCommand}" ToolTip.Tip="Build random packs or bulk lots from the collection" Margin="18,0,0,6" />
+        <Button Content="Session history" Command="{Binding OpenHistoryCommand}" ToolTip.Tip="Add a session's cards from here" Margin="8,0,0,6" />
       </WrapPanel>
       <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Foreground="{DynamicResource GoodTextBrush}"
                  IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />

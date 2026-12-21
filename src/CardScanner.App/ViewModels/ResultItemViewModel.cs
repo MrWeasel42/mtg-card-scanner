@@ -319,7 +319,7 @@ public partial class ResultItemViewModel : ObservableObject
     [ObservableProperty] private string _condition = "Near Mint";
     [ObservableProperty] private bool _altered;
     [ObservableProperty] private bool _misprint;
-    partial void OnConditionChanged(string value) => RecordIfVerified();
+    partial void OnConditionChanged(string value) { RecordIfVerified(); OnPropertyChanged(nameof(HasWearSuggestion)); }
     partial void OnAlteredChanged(bool value) => RecordIfVerified();
     partial void OnMisprintChanged(bool value) => RecordIfVerified();
     private void RecordIfVerified()
@@ -411,8 +411,54 @@ public partial class ResultItemViewModel : ObservableObject
         _owner.SaveStraightenedCrop(this, jpeg);
     }
 
+    /// <summary>The card's answer as it was before the last one, for Undo.</summary>
+    internal sealed record Answer(Verdict Verdict, CandidateViewModel? Chosen, int Rank, DateTime? At, string? Finish, bool FinishByUser);
+
+    internal Answer CurrentAnswer => new(Verdict, Chosen, _lastRank, VerifiedAt, SelectedFinish?.Key, _finishByUser);
+
+    /// <summary>Undo: back to an earlier answer (or to none at all, so the card waits for review again).</summary>
+    internal void Restore(Answer a)
+    {
+        foreach (var c in Candidates) c.IsChosen = c == a.Chosen;
+        Verdict = a.Verdict;
+        VerifiedAt = a.At;
+        _lastRank = a.Rank;
+        _finishByUser = false;
+        RefreshFinish();
+        if (a.FinishByUser && FinishOptions.FirstOrDefault(o => o.Key == a.Finish) is { } finish)
+        {
+            _settingFinish = true;
+            SelectedFinish = finish;
+            _settingFinish = false;
+            _finishByUser = true;
+            FinishUnsure = false;
+            FinishNote = finish.Key == FinishDetectedKey ? $"detected: {FinishReason}" : "set by you";
+        }
+        OnPropertyChanged(nameof(VerdictText));
+    }
+
+    // ---- Condition hint: does the photo show worn edges? (a hint, not a grade)
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWearSuggestion), nameof(WearSuggestionText))]
+    private WearHintResult? _wear;
+    public bool HasWearSuggestion => Wear?.Condition is { } c && c != Condition;
+    public string WearSuggestionText => $"Use {Wear?.Condition}";
+
+    [RelayCommand]
+    private async Task CheckWear()
+    {
+        if (Result is null) return;
+        if (!Result.CardOutlineFound) { Wear = new("Couldn't find the card's edges in the photo.", null, null); return; }
+        var jpeg = Result.CardImageJpeg;
+        try { Wear = await Task.Run(() => WearHint.Of(jpeg)); }
+        catch (Exception ex) { Log.Error($"Condition hint {Photo}", ex); Wear = new("Couldn't check this photo.", null, null); }
+    }
+
+    [RelayCommand] private void UseWear() { if (Wear?.Condition is { } c) Condition = c; }
+
     internal void Choose(CandidateViewModel? chosen, Verdict? verdict = null)
     {
+        _owner.RememberAnswer(this);
         foreach (var c in Candidates) c.IsChosen = c == chosen;
         VerifiedAt = DateTime.Now;
         Verdict = verdict ?? (chosen is null ? Verdict.NotListed : chosen.Rank == 1 ? Verdict.TopCorrect : Verdict.LowerCorrect);

@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CardScanner.App.Views.PacksView">
+  <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="28,6,28,0">
+    <Border Grid.Row="1" Classes="card" Margin="0,16,0,12">
+      <StackPanel Spacing="12">
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                   Text="Builds random packs or lots from your collection: a pick list with where each card is. Rares are spread so every pack gets a fair share of the value. Nothing is removed from the collection." />
+        <WrapPanel>
+          <StackPanel Spacing="3" Margin="0,0,12,8"><TextBlock Classes="muted" FontSize="12" Text="Packs" /><TextBox Text="{Binding Packs}" Width="110" /></StackPanel>
+          <StackPanel Spacing="3" Margin="0,0,12,8"><TextBlock Classes="muted" FontSize="12" Text="Commons" /><TextBox Text="{Binding Commons}" Width="110" /></StackPanel>
+          <StackPanel Spacing="3" Margin="0,0,12,8"><TextBlock Classes="muted" FontSize="12" Text="Uncommons" /><TextBox Text="{Binding Uncommons}" Width="110" /></StackPanel>
+          <StackPanel Spacing="3" Margin="0,0,12,8"><TextBlock Classes="muted" FontSize="12" Text="Rares / mythics" /><TextBox Text="{Binding Rares}" Width="110" /></StackPanel>
+          <StackPanel Spacing="3" Margin="0,0,24,8"><TextBlock Classes="muted" FontSize="12" Text="Any rarity" /><TextBox Text="{Binding AnyRarity}" Width="110" /></StackPanel>
+          <StackPanel Spacing="3" Margin="0,0,12,8"><TextBlock Classes="muted" FontSize="12" Text="Only this tag" /><ComboBox ItemsSource="{Binding Tags}" SelectedItem="{Binding Tag}" Width="180" /></StackPanel>
+          <StackPanel Spacing="3" Margin="0,0,12,8"><TextBlock Classes="muted" FontSize="12" Text="Only from this box" /><ComboBox ItemsSource="{Binding Locations}" SelectedItem="{Binding Location}" Width="180" /></StackPanel>
+        </WrapPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="accent" Content="Build packs" Command="{Binding BuildCommand}" />
+          <Button Content="⇩ Pick list CSV" Command="{Binding ExportCommand}" IsEnabled="{Binding HasResult}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+    <TextBlock Grid.Row="2" Text="{Binding Note}" TextWrapping="Wrap" Margin="0,0,0,10" Foreground="{DynamicResource WarnTextBrush}"
+               IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <ListBox Grid.Row="3" ItemsSource="{Binding Rows}" Background="Transparent">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <StackPanel Spacing="4" Margin="0,4">
+            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding Cards}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,0,16,2" /></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</UserControl>

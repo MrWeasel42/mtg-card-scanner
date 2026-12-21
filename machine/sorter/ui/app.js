@@ -105,7 +105,7 @@ function navFor() {
     case "collection": return { title: "Collection", back: "home" };
     case "checks": return { title: "Systems check", back: "home" };
     case "settings": return { title: "Settings", back: "home" };
-    case "decks": return { title: "Decks, tokens & trades", back: "home" };
+    case "packs": return { title: "Packs & lots", back: "home" };
     case "plan": return { title: "Full A–Z sort", back: "session", backArg: viewArg, home: true };
     case "labels": return { title: "Box labels", back: "session", backArg: viewArg, home: true };
     case "tokens": return { title: "Pair tokens", back: "session", backArg: viewArg, home: true };
@@ -148,7 +148,7 @@ const VIEWS = {
         <div class="s">${esc(s.settings.lastMode)} · ${s.binsInUse} bins · identifying on ${esc(s.identifier)}</div></span></button>
       <button class="tile" data-go="sessions"><span class="ico">🗂</span><span><div class="t">Sessions</div><div class="s">History, review cards, run again, download CSVs</div></span></button>
       <button class="tile" data-go="collection"><span class="ico">📚</span><span><div class="t">Collection</div><div class="s">Everything you've added: search, filter, edit, export</div></span></button>
-      <button class="tile" data-go="decks"><span class="ico">🃏</span><span><div class="t">Decks, tokens & trades</div><div class="s">What you own for a deck and where it is, tokens, spares, value</div></span></button>
+      <button class="tile" data-go="packs"><span class="ico">🎁</span><span><div class="t">Packs & lots</div><div class="s">Build random packs or bulk lots from your collection</div></span></button>
       ${KIOSK ? "" : `<button class="tile" data-go="photos"><span class="ico">🖼</span><span><div class="t">Identify photos</div><div class="s">Card photos from this phone or PC, no machine needed</div></span></button>`}
       <button class="tile" data-go="camera"><span class="ico">📷</span><span><div class="t">Camera</div><div class="s">Live view for focusing</div></span></button>
       <button class="tile" data-go="tools"><span class="ico">🛠</span><span><div class="t">Tools</div><div class="s">Home belt, test doors, bin levels</div></span></button>
@@ -275,11 +275,14 @@ function machineIdText(m) {
 }
 
 // --------------------------------------------------------------------------------------------- start screen
+/** A mode's own set lock, as the set picker writes it ("LTR, LTC"). */
+const lockText = mode => (ST.locks[mode] || []).join(", ").toUpperCase();
 let ST = null;   // {opts, name, mode, setup, labels, src}
 async function openStart() {
   const [o, fx] = await Promise.all([api("setup-options"), api("collection/facets").catch(() => null)]);
   ST = { opts: o, fx, name: o.defaultName, mode: o.lastMode || "Catalog", setup: o.last, src: "last",
-         sets: (o.lastSetLock || []).join(", ").toUpperCase() };
+         locks: o.setLocks || {} };
+  ST.sets = lockText(ST.mode);
   if (window.PLAN_SETUP) { ST.setup = PLAN_SETUP.setup; ST.name = PLAN_SETUP.name; ST.mode = "Sort"; ST.src = "plan"; window.PLAN_SETUP = null; }
   await relabel();
   render(true);
@@ -396,7 +399,7 @@ function sessionView() {
 // identified (on the PC while it's connected, else this machine) into a photo session, then reviewed like any other.
 let PH = null;   // {sid, name, queue, done, results}
 function photosView() {
-  if (!PH || PH.sid !== viewArg) PH = { sid: viewArg || null, queue: 0, done: 0, results: [], sets: (S?.settings.lastSetLock || []).join(", ").toUpperCase() };
+  if (!PH || PH.sid !== viewArg) PH = { sid: viewArg || null, queue: 0, done: 0, results: [], sets: (S?.settings.setLocks?.Catalog || []).join(", ").toUpperCase() };
   const head = PH.sid ? "" : `<div class="row" style="margin-bottom:12px"><div class="field grow"><h3>Session name</h3><input id="phname" class="input" placeholder="Photos ${new Date().toLocaleDateString()}"></div>
       <div class="field grow"><h3>Only these sets (optional)</h3>${setPicker("phsets", PH.sets)}</div></div>`;
   const res = PH.results.map(r => `<div class="rvrow" data-go="review" data-arg="${PH.sid}"><div class="th" style="background-image:url('/api/sessions/${PH.sid}/photo/${r.n}')"></div>
@@ -618,12 +621,13 @@ document.addEventListener("click", async e => {
   const d = t.dataset;
   if (d.go) { if (d.go === "start") ST = null; if (d.go === "sessions") SL = null; if (d.go === "review") RV = null; if (d.go === "collection") COL = null; if (d.go === "checks") CK = null; go(d.go, d.arg); return; }
   if (d.src) return pickSource(d.src);
-  if (d.mode) {   // each mode keeps its own set lock and bins (Tokens shouldn't wipe your Catalog setup)
+  if (d.mode) {   // each mode keeps its own set lock (saved on the machine at Start) and bins
     ST.name = $("#sname").value; ST.sets = $("#ssets").value;
     let pm = {}; try { pm = JSON.parse(localStorage.getItem("modeSetup") || "{}"); } catch { /* no storage */ }
-    pm[ST.mode] = { sets: ST.sets, setup: ST.setup, src: ST.src };
-    ST.mode = d.mode;
-    if (pm[d.mode]) { ST.sets = pm[d.mode].sets ?? ST.sets; if (pm[d.mode].setup) { ST.setup = pm[d.mode].setup; ST.src = pm[d.mode].src || "last"; await relabel(); } }
+    pm[ST.mode] = { setup: ST.setup, src: ST.src };
+    ST.locks[ST.mode] = ST.sets.split(/[ ,;/]+/).filter(Boolean);
+    ST.mode = d.mode; ST.sets = lockText(ST.mode);
+    if (pm[d.mode]?.setup) { ST.setup = pm[d.mode].setup; ST.src = pm[d.mode].src || "last"; await relabel(); }
     try { localStorage.setItem("modeSetup", JSON.stringify(pm)); } catch { /* no storage */ }
     return render(true);
   }
