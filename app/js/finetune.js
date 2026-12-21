@@ -240,7 +240,7 @@ function ftRead(R) {
   // what each deck card feeds (for the cut list) and whether it's a payoff itself
   const fedBy = new Map(); for (const I of active) for (const r of I.feeds) fedBy.set(r, (fedBy.get(r) || []).concat(I));
   const isPay = new Set(active.flatMap(I => I.payoffs));
-  const STAPLE = /(target|each) (player|opponent) (reveals|discards)|you control enchanted (creature|permanent|artifact)|exchange control|gain control of|put (two|three|\w+) of them into your hand|into your hand and the rest|(destroy|exile) target (non\w+ )?(creature|artifact|enchantment|permanent|planeswalker|nonland)|gets? -\d+\/-\d+|-x\/-x|deals? (\d+|x) damage to (any target|target|each)|counter target|(target|each) (player|opponent) sacrifices|draw (a|two|three|x) cards?|add \{|search your library/;
+  const STAPLE = /(target|each) (player|opponent) (reveals|discards)|you control enchanted (creature|permanent|artifact)|exchange control|gains? control of|put (two|three|\w+) of them into your hand|into your hand and the rest|(destroy|exile) target (non\w+ )?(creature|artifact|enchantment|permanent|planeswalker|nonland)|gets? -\d+\/-\d+|-x\/-x|deals? (\d+|x) damage to (any target|target|each)|counter target|(target|each) (player|opponent) sacrifices|draw (a|two|three|x) cards?|add \{|search your library/;
   const FINISH = /creatures you control get \+\d+\/\+\d+|(white|blue|black|red|green|other|all|attacking|[a-z]+s you control) creatures? (you control )?get \+\d+\/\+\d+|[a-z]+s you control get \+\d+\/\+\d+|creatures you control (gain|have) (trample|double strike|indestructible)|additional combat phase|each opponent loses \d+|double the power|you win the game|\bannihilator\b/;
   const copies = R.main.some(r => (r.c.qty || 1) >= 5), COPY = /\bripple\b|same name|cards? named/;
   const CHEAT = /put (a|an|any number of) [^.]*(creature|permanent) cards? [^.]*from your hand onto the battlefield|(exile|destroy) all (attacking )?creatures|each creature/;
@@ -388,7 +388,7 @@ async function ftRun(d, cs) {
         .filter(Boolean).sort((a, b) => b.s - a.s);
       // pair each weak deck card with the best unused option, closest in mana value
       for (const x of mine.slice(0, 3)) { const hx = ftHits(x.t), mv = x.cd.manaValue || 0, spell = isType(x.cd, /Instant|Sorcery/);
-        const pick = opts.filter(o => !used.has(o.c.name) && ((x.cd.edhrecRank ?? 99999) > 300 || o.s >= 5) && Math.abs((o.c.manaValue || 0) - mv) <= 2 && (k !== "removal" && k !== "wipe" || ftSameHits(hx, ftHits(o.t)))
+        const pick = opts.filter(o => !used.has(o.c.name) && ((x.cd.edhrecRank ?? 99999) > 300 || o.s >= 3.5) && Math.abs((o.c.manaValue || 0) - mv) <= 2 && (k !== "removal" && k !== "wipe" || ftSameHits(hx, ftHits(o.t)))
           && (k !== "ramp" || isType(o.c, /Artifact|Creature|Land/) === isType(x.cd, /Artifact|Creature|Land/) || spell === isType(o.c, /Instant|Sorcery/))).sort((a, b) => (b.s - a.s) - 0.4 * (Math.abs((a.c.manaValue || 0) - (x.cd.manaValue || 0)) - Math.abs((b.c.manaValue || 0) - (x.cd.manaValue || 0))))[0];
         if (pick) { used.add(pick.c.name); FT.swaps.push({ k, out: x.c.name, ...pick }); } }
     }
