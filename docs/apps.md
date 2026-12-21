@@ -41,9 +41,9 @@ When you add a feature to one side, add it to the other (or to the list just abo
 
 ## New in the machine app: rules, run options, collection, alerts
 
-These live in the machine's touchscreen/web app (Python). The Windows app does not have them yet; setups sent from the PC still work.
+These started in the machine's touchscreen/web app (Python). **Bin rules and presets are now in the Windows app too** (same JSON, same sorting: `src/CardScanner.Core/Sorting/BinSorter.cs`, tests in `tests/CardScanner.Core.Tests/BinRuleFeatureTests.cs` mirror `machine/sorter/test_features.py`); the rest below (run options, collection, history, systems check, alerts) is still machine-only.
 
-**Bin rules.** Besides Price, Color, Letters, Rarity, Set, Type and Deck, a bin can now match Mana value, Finish (foil/etched), Release year, Set type, Format legality, Reserved List, Duplicates (copy N of the same printing or name), a saved Card list, Overflow, or Everything. Under "More" on a bin you can add AND conditions, OR groups, invert a rule (NOT), make it a priority bin (tried first), and set a lot size (the bin takes N cards, then spills to the next fitting bin, then an Overflow bin, then the end bin). "Emptied" on the sorting screen restarts a bin's count.
+**Bin rules.** Besides Price, Color, Letters, Rarity, Set, Type and Deck, a bin can now match Mana value, Finish (foil/etched), Release year, Set type, Format legality, Reserved List, Language, Game Changers, Banned, Treatment / frame, Rotating soon, Duplicates (copy N of the same printing or name), a saved Card list, Overflow, or Everything. Under "More" on a bin you can add AND conditions, OR groups, invert a rule (NOT), make it a priority bin (tried first), and set a lot size (the bin takes N cards, then spills to the next fitting bin, then an Overflow bin, then the end bin). "Emptied" on the sorting screen restarts a bin's count.
 
 **Presets.** By mana value, By finish, and "Sift, then sort" (pull out cards worth at least $X, then sort the rest by any key).
 

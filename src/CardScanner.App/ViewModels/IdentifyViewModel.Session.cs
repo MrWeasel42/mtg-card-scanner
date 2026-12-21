@@ -22,6 +22,8 @@ public sealed class SessionRecord
     public int Flagged { get; set; }
     public int NoCardPhotos { get; set; }
     public Dictionary<int, int> BinCounts { get; set; } = [];
+    /// <summary>Bins emptied by hand: bin → how many session cards there were then. Lot sizes count from there.</summary>
+    public Dictionary<int, int> Emptied { get; set; } = [];
     public string? ManaBoxCsv { get; set; }
     public string? MoxfieldCsv { get; set; }
     public List<string> Exports { get; set; } = [];
@@ -37,6 +39,8 @@ public sealed partial class BinTile : ObservableObject
     [ObservableProperty] private int _count;
     [ObservableProperty] private bool _isFlaggedBin;
     [ObservableProperty] private bool _isOff;
+    /// <summary>Cards in the bin since it was last emptied, and its lot size ("12 / 20"); blank without a lot size.</summary>
+    [ObservableProperty] private string _lotText = "";
 }
 
 /// <summary>
@@ -203,8 +207,49 @@ public partial class IdentifyViewModel
         var deck = new DeckProgress();
         foreach (var o in _sessionItems)
             if (!ReferenceEquals(o, item) && o.Bin is { IsDeckHit: true } b) deck.Add(b.DeckBin, b.DeckLine);
-        return BinSorter.Choose(bins, new CardFacts(card.Name, item.Price, card.Colors, card.TypeLine, card.Rarity,
-                                                    card.SetCode, card.CollectorNumber, flagged, why), deck);
+        var finish = item.SelectedFinish?.Key;
+        return BinSorter.Choose(bins, BinSorter.Facts(card, item.Price, finish, flagged, why), deck, Context(item, card));
+    }
+
+    /// <summary>What the cards before this one already hold: cards in each bin since it was last emptied (lot sizes)
+    /// and earlier copies of this same card (the Duplicates condition). Same as the machine app's session.</summary>
+    private SortContext Context(ResultItemViewModel item, CardScanner.Core.Catalog.CardInfo card)
+    {
+        var counts = BinNow(item);
+        int exact = 0, byName = 0;
+        var me = DeckList.Norm(card.Name.Split(" // ")[0]);
+        foreach (var o in _sessionItems)
+        {
+            if (ReferenceEquals(o, item)) break;
+            if (o.ShownCard is not { } oc || !o.HasResult || o.Verdict == Verdict.NotListed) continue;
+            if (me.Length == 0 || DeckList.Norm(oc.Name.Split(" // ")[0]) != me) continue;
+            byName++;
+            if (oc.Id == card.Id) exact++;
+        }
+        return new SortContext { Counts = counts, CopiesExact = exact, CopiesName = byName };
+    }
+
+    /// <summary>Cards in each bin now (since each bin was last emptied), counting the cards before <paramref name="upTo"/>.</summary>
+    private Dictionary<int, int> BinNow(ResultItemViewModel? upTo = null)
+    {
+        var counts = new Dictionary<int, int>();
+        var emptied = _session?.Emptied ?? [];
+        for (int i = 0; i < _sessionItems.Count; i++)
+        {
+            var o = _sessionItems[i];
+            if (ReferenceEquals(o, upTo)) break;
+            if (o.Bin is { } b && i >= emptied.GetValueOrDefault(b.Bin)) counts[b.Bin] = counts.GetValueOrDefault(b.Bin) + 1;
+        }
+        return counts;
+    }
+
+    /// <summary>The bin was emptied by hand: its lot starts again from 0.</summary>
+    [RelayCommand]
+    private void EmptyBin(BinTile? tile)
+    {
+        if (_session is null || tile is null) return;
+        _session.Emptied[tile.Bin] = _sessionItems.Count;
+        Recount();
     }
 
     private void Recount()
@@ -213,7 +258,13 @@ public partial class IdentifyViewModel
         var counts = _sessionItems.Where(i => i.Bin is not null).GroupBy(i => i.Bin!.Bin).ToDictionary(g => g.Key, g => g.Count());
         _session.BinCounts = counts;
         _session.Flagged = _sessionItems.Count(i => i.Bin?.WantedBin == 0);
-        foreach (var t in BinTiles) t.Count = counts.GetValueOrDefault(t.Bin);
+        var now = BinNow();
+        var rules = _session.Bins.EffectiveRules();
+        foreach (var t in BinTiles)
+        {
+            t.Count = counts.GetValueOrDefault(t.Bin);
+            t.LotText = t.Bin <= rules.Count && rules[t.Bin - 1]?.Limit is int lot ? $"lot {now.GetValueOrDefault(t.Bin)} / {lot}" : "";
+        }
         UpdateSessionText();
         SaveSession();
     }

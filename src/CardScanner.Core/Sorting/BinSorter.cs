@@ -3,83 +3,185 @@ using System.Text.Json.Serialization;
 
 namespace CardScanner.Core.Sorting;
 
-/// <summary>Quick presets that fill the bins in one go (each bin can then be edited on its own).</summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
-public enum SortBy { Price, Alphabet, Color, Rarity, Set, Type }
+/// <summary>Quick presets that fill the bins in one go (each bin can then be edited on its own). Saved with the
+/// same names as the machine app (machine/sorter/rules.py), so "Mana value" keeps its space.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SortBy>))]
+public enum SortBy
+{
+    Price, Alphabet, Color, Rarity, Set, Type,
+    [JsonStringEnumMemberName("Mana value")] ManaValue,
+    Finish,
+    /// <summary>Pull out the cards worth at least <see cref="BinSetup.SiftMin"/> first (bin 1), then sort the rest by <see cref="BinSetup.ThenBy"/>.</summary>
+    Sift,
+}
 
-/// <summary>What one bin's rule looks at.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter))]
-public enum RuleKind { Price, Color, Letters, Rarity, Set, Type, Anything, Deck }
+/// <summary>What one condition looks at. The same kinds, in the same order, as the machine app's KINDS.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<RuleKind>))]
+public enum RuleKind
+{
+    Price, Color, Letters, Rarity, Set, Type, ManaValue, Foil, Released, SetType, Legal, Reserved, Language,
+    GameChanger, Banned, Treatment, Rotation, Copies, List, Overflow, Anything, Deck,
+}
+
+/// <summary>What the session already holds when a card is placed: cards in each bin since it was last emptied
+/// (for lot sizes) and earlier copies of this same card (for the Copies condition).</summary>
+public sealed class SortContext
+{
+    /// <summary>Cards in each bin now (bin number → count), since that bin was last emptied.</summary>
+    public IReadOnlyDictionary<int, int> Counts { get; init; } = new Dictionary<int, int>();
+    /// <summary>Earlier cards this session that are the same printing.</summary>
+    public int CopiesExact { get; init; }
+    /// <summary>Earlier cards this session with the same name (any printing).</summary>
+    public int CopiesName { get; init; }
+}
 
 /// <summary>
-/// The rule for one bin: which cards it takes. Bins are tried in order from the feeder (bin 1 first); the first
-/// bin whose rule fits gets the card. Anything no bin takes, and every flagged card, goes to the end bin.
+/// One condition: a kind and its settings, plus <see cref="Not"/> to turn it around. A bin's rule is a condition
+/// with bin options on top (<see cref="BinRule"/>); its AND conditions and OR groups are plain conditions.
+/// The JSON is the machine app's (rules.py docstring), so a setup saved on either side sorts the same way.
 /// </summary>
-public sealed class BinRule
+public class BinCondition
 {
     public RuleKind Kind { get; set; } = RuleKind.Price;
-    /// <summary>Your own name for the bin; blank = described from the rule.</summary>
-    public string Name { get; set; } = "";
-    /// <summary>Price range in USD, both ends included: Min &lt;= price &lt;= Max (either end may be open). A card on
-    /// the edge between two bins goes to the first of them: "$0–0.50" takes a $0.50 card, "$0.51–1" the next cent up.</summary>
+    /// <summary>Price in USD, mana value, release year, or (Copies) how many copies came before. Both ends included;
+    /// either may be open. A card on the edge between two price bins goes to the first of them.</summary>
     public decimal? Min { get; set; }
     public decimal? Max { get; set; }
     /// <summary>W, U, B, R, G, M (multicolour), C (colourless), L (lands). A card counts as one of these (front face).</summary>
     public List<string> Colors { get; set; } = [];
-    /// <summary>First letters of the name, e.g. "A-F" or "A-F, Q". "#" = starts with a number or symbol.</summary>
+    /// <summary>First letters of the name, e.g. "A-F" or "A-F, Q". "#" = starts with a number or symbol. Longer
+    /// prefixes ("SA-SH", "SOL") work too (the machine's full-sort planner makes them).</summary>
     public string Letters { get; set; } = "";
     /// <summary>common, uncommon, rare, mythic, special (special also covers bonus).</summary>
     public List<string> Rarities { get; set; } = [];
     /// <summary>Set codes, e.g. MH3, MH2.</summary>
     public List<string> Sets { get; set; } = [];
-    /// <summary>Card types on the front face: Creature, Instant, Sorcery, Artifact, Enchantment, Planeswalker, Land, Battle.</summary>
+    /// <summary>Types, supertypes or subtypes on the front face: Creature, Land, Legendary, Equipment, Goblin…</summary>
     public List<string> Types { get; set; } = [];
-    /// <summary>Deck bin: the pasted deck list (any common text format). The bin takes the cards the deck needs, ahead
-    /// of every other bin, until it has as many copies as the list says.</summary>
+    /// <summary>nonfoil, foil, etched.</summary>
+    public List<string> Finishes { get; set; } = [];
+    /// <summary>Scryfall set types: core, expansion, masters, commander…</summary>
+    public List<string> SetTypes { get; set; } = [];
+    /// <summary>Legal / Banned: standard, pioneer, modern, legacy, vintage, commander, pauper.</summary>
+    public List<string> Formats { get; set; } = [];
+    /// <summary>en, ja, de, fr, es, it, pt, ru, ko, zhs, zht, other.</summary>
+    public List<string> Languages { get; set; } = [];
+    /// <summary>borderless, showcase, extendedart, fullart, retro, serialized, promo, inverted, etchedframe, textless.</summary>
+    public List<string> Treatments { get; set; } = [];
+    /// <summary>Copies: "exact" = same printing, "name" = same card name.</summary>
+    public string DupeBy { get; set; } = "exact";
+    /// <summary>Deck / List: the pasted list (any common text format).</summary>
     public string DeckList { get; set; } = "";
-    /// <summary>Deck bin: false = any printing of a listed card counts; true = only the printing the list names
-    /// (set + collector number). Lines with no printing named still take any printing.</summary>
-    public bool ExactPrinting { get; set; }
+    /// <summary>The condition fits when the card does NOT match it. A card missing the fact (an old catalog with no
+    /// mana value) never fits, turned around or not.</summary>
+    public bool Not { get; set; }
 
     public static readonly string[] ColorCodes = ["W", "U", "B", "R", "G", "M", "C", "L"];
     public static readonly string[] ColorNames = ["White", "Blue", "Black", "Red", "Green", "Multicolor", "Colorless", "Lands"];
     public static readonly string[] RarityCodes = ["common", "uncommon", "rare", "mythic", "special"];
     public static readonly string[] TypeNames = ["Creature", "Instant", "Sorcery", "Artifact", "Enchantment", "Planeswalker", "Land", "Battle"];
+    public static readonly string[] FinishCodes = ["nonfoil", "foil", "etched"];
+    public static readonly string[] FinishNames = ["Non-foil", "Foil", "Etched foil"];
+    public static readonly string[] FormatCodes = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper"];
+    public static readonly string[] SetTypeCodes = ["core", "expansion", "masters", "commander", "draft_innovation", "funny", "promo", "token", "memorabilia"];
+    public static readonly string[] LanguageCodes = ["en", "ja", "de", "fr", "es", "it", "pt", "ru", "ko", "zhs", "zht", "other"];
+    public static readonly string[] LanguageNames = ["English", "Japanese", "German", "French", "Spanish", "Italian", "Portuguese", "Russian",
+                                                     "Korean", "Chinese (Simplified)", "Chinese (Traditional)", "Other (Hebrew, Latin, ...)"];
+    public static readonly string[] TreatmentCodes = ["borderless", "showcase", "extendedart", "fullart", "retro", "serialized", "promo", "inverted", "etchedframe", "textless"];
+    public static readonly string[] TreatmentNames = ["Borderless", "Showcase", "Extended art", "Full art", "Retro / old frame", "Serialized",
+                                                      "Promo (stamped, prerelease…)", "Inverted", "Etched frame", "Textless"];
 
-    public BinRule Clone() => new()
+    /// <summary>Just the condition's own fields (what an AND / OR condition keeps).</summary>
+    public BinCondition CloneCondition() => CopyTo(new BinCondition());
+
+    protected T CopyTo<T>(T o) where T : BinCondition
     {
-        Kind = Kind, Name = Name, Min = Min, Max = Max, Colors = [.. Colors], Letters = Letters,
-        Rarities = [.. Rarities], Sets = [.. Sets], Types = [.. Types], DeckList = DeckList, ExactPrinting = ExactPrinting,
+        o.Kind = Kind; o.Min = Min; o.Max = Max; o.Colors = [.. Colors]; o.Letters = Letters; o.Rarities = [.. Rarities];
+        o.Sets = [.. Sets]; o.Types = [.. Types]; o.Finishes = [.. Finishes]; o.SetTypes = [.. SetTypes]; o.Formats = [.. Formats];
+        o.Languages = [.. Languages]; o.Treatments = [.. Treatments]; o.DupeBy = DupeBy; o.DeckList = DeckList; o.Not = Not;
+        return o;
+    }
+
+    internal static string Money(decimal d) =>
+        "$" + (d == Math.Floor(d) ? d.ToString("0", CultureInfo.InvariantCulture) : d.ToString("0.##", CultureInfo.InvariantCulture));
+    private static string Int(decimal d) => ((long)d).ToString(CultureInfo.InvariantCulture);
+    private static string Cap(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    private static string RangeText(decimal? lo, decimal? hi) => (lo, hi) switch
+    {
+        (null, null) => "any",
+        (null, { } h) => $"up to {Int(h)}",
+        ({ } l, null) => $"{Int(l)}+",
+        ({ } l, { } h) => l == h ? Int(l) : $"{Int(l)}–{Int(h)}",
     };
 
-    [JsonIgnore] public string Label => Name.Trim() is { Length: > 0 } n ? n : Describe();
+    private static string Names(IEnumerable<string> picked, string[] codes, string[] names) =>
+        string.Join(" + ", codes.Select((c, i) => (c, i)).Where(x => picked.Contains(x.c)).Select(x => names[x.i]));
 
-    public string Describe()
+    /// <summary>Words for this condition alone (no name, NOT, AND / OR or lot size).</summary>
+    public string DescribeCondition()
     {
-        static string M(decimal d) => "$" + (d == Math.Floor(d) ? d.ToString("0", CultureInfo.InvariantCulture) : d.ToString("0.##", CultureInfo.InvariantCulture));
         switch (Kind)
         {
             case RuleKind.Price:
                 return (Min, Max) switch
                 {
                     (null, null) => "Any price",
-                    (null, { } hi) => $"Up to {M(hi)}",
-                    ({ } lo, null) => $"Over {M(lo)}",
-                    ({ } lo, { } hi) => $"{M(lo)}–{M(hi)[1..]}",
+                    (null, { } hi) => $"Up to {Money(hi)}",
+                    ({ } lo, null) => $"Over {Money(lo)}",
+                    ({ } lo, { } hi) => $"{Money(lo)}–{Money(hi)[1..]}",
                 };
             case RuleKind.Color:
-                return Colors.Count == 0 ? "No colors picked"
-                     : string.Join(" + ", ColorCodes.Where(Colors.Contains).Select(c => ColorNames[Array.IndexOf(ColorCodes, c)]));
+                return Colors.Count == 0 ? "No colors picked" : Names(Colors, ColorCodes, ColorNames);
             case RuleKind.Letters:
-                var parts = LetterRanges().Select(r => r == "#" ? "Numbers / symbols" : r.Length == 3 ? $"{r[0]}–{r[2]}" : r).ToList();
+                var parts = LetterRanges().Select(r => r == "#" ? "Numbers / symbols" : r.Length == 3 && r[1] == '-' ? $"{r[0]}–{r[2]}" : r).ToList();
                 return parts.Count == 0 ? "No letters set" : string.Join(", ", parts);
             case RuleKind.Rarity:
                 return Rarities.Count == 0 ? "No rarity picked"
-                     : string.Join(" + ", RarityCodes.Where(Rarities.Contains).Select(r => r == "special" ? "Special / bonus" : char.ToUpperInvariant(r[0]) + r[1..]));
+                     : string.Join(" + ", RarityCodes.Where(Rarities.Contains).Select(r => r == "special" ? "Special / bonus" : Cap(r)));
             case RuleKind.Set:
                 return Sets.Count == 0 ? "No sets listed" : string.Join(", ", Sets.Select(s => s.ToUpperInvariant()));
             case RuleKind.Type:
-                return Types.Count == 0 ? "No types picked" : string.Join(" + ", TypeNames.Where(Types.Contains));
+            {
+                var ts = TypeNames.Where(Types.Contains).Concat(Types.Where(t => !TypeNames.Contains(t))).ToList();
+                return ts.Count == 0 ? "No types picked" : string.Join(" + ", ts);
+            }
+            case RuleKind.ManaValue:
+                return "Mana value " + RangeText(Min, Max);
+            case RuleKind.Foil:
+                return Names(Finishes, FinishCodes, FinishNames) is { Length: > 0 } f ? f : "No finish picked";
+            case RuleKind.Released:
+                return "Released " + RangeText(Min, Max);
+            case RuleKind.SetType:
+                return SetTypes.Count == 0 ? "No set type picked" : string.Join(" + ", SetTypes.Select(t => Cap(t.Replace('_', ' ')))) + " sets";
+            case RuleKind.Legal:
+                return Formats.Count == 0 ? "No format picked" : "Legal in " + string.Join(", ", Formats.Select(Cap));
+            case RuleKind.Reserved:
+                return "Reserved List";
+            case RuleKind.GameChanger:
+                return "Commander Game Changers";
+            case RuleKind.Banned:
+                return Formats.Count == 0 ? "No format picked" : "Banned in " + string.Join(", ", Formats.Select(Cap));
+            case RuleKind.Treatment:
+                return Names(Treatments, TreatmentCodes, TreatmentNames) is { Length: > 0 } t ? t : "No treatment picked";
+            case RuleKind.Rotation:
+                return "Standard: next sets to rotate";
+            case RuleKind.Language:
+                return Names(Languages, LanguageCodes, LanguageNames) is { Length: > 0 } l ? l : "No language picked";
+            case RuleKind.Copies:
+            {
+                string what = DupeBy == "name" ? "same name" : "same printing";
+                if (Max == 0 && Min is null or 0) return $"First copy ({what})";
+                if (Max is null) return $"Copy {Int((Min ?? 0) + 1)}+ ({what})";
+                return $"Copies {Int((Min ?? 0) + 1)}–{Int(Max.Value + 1)} ({what})";
+            }
+            case RuleKind.List:
+            {
+                var d = Sorting.DeckList.Parse(DeckList);
+                return d.Count == 0 ? "Empty card list" : $"On list ({d.Count} cards)";
+            }
+            case RuleKind.Overflow:
+                return "Overflow";
             case RuleKind.Deck:
             {
                 var d = Sorting.DeckList.Parse(DeckList);
@@ -96,18 +198,22 @@ public sealed class BinRule
             .Select(r => new string(r.Where(ch => char.IsLetter(ch) || ch is '-' or '#').ToArray()))
             .Where(r => r.Length > 0).ToList();
 
-    public bool Matches(CardFacts c)
+    private bool InBounds(decimal v) => (Min is not { } lo || v >= lo) && (Max is not { } hi || v <= hi);
+
+    /// <summary>Does the card fit, before NOT? Null when the card doesn't carry the fact (an old catalog).</summary>
+    public bool? Fits(CardFacts c, SortContext? ctx = null)
     {
         switch (Kind)
         {
-            case RuleKind.Price:
-                return c.Price is { } p && (Min is not { } lo || p >= lo) && (Max is not { } hi || p <= hi);
-            case RuleKind.Color:
-                return Colors.Contains(ColorCodes[BinSorter.ColorIndex(c.Colors, c.TypeLine)]);
+            case RuleKind.Price: return c.Price is { } p ? InBounds(p) : null;
+            case RuleKind.ManaValue: return c.ManaValue is { } mv ? InBounds(mv) : null;
+            case RuleKind.Released: return c.ReleasedYear is { } y ? InBounds(y) : null;
+            case RuleKind.Color: return Colors.Contains(ColorCodes[BinSorter.ColorIndex(c.Colors, c.TypeLine)]);
             case RuleKind.Letters:
             {
                 char first = BinSorter.FirstLetter(c.Name);
-                return LetterRanges().Any(r => r == "#" ? first == '\0' : InRange(first, r));
+                var key = BinSorter.NameKey(c.Name);
+                return LetterRanges().Any(r => r == "#" ? first == '\0' : first != '\0' && InRange(key, r));
             }
             case RuleKind.Rarity:
             {
@@ -115,29 +221,130 @@ public sealed class BinRule
                 if (r is not ("common" or "uncommon" or "rare" or "mythic")) r = "special";
                 return Rarities.Contains(r);
             }
-            case RuleKind.Set:
-                return Sets.Any(s => s.Equals(c.SetCode, StringComparison.OrdinalIgnoreCase));
+            case RuleKind.Set: return Sets.Any(s => s.Equals(c.SetCode, StringComparison.OrdinalIgnoreCase));
             case RuleKind.Type:
             {
-                var front = c.TypeLine.Split(" // ")[0].Split('—')[0];
-                return Types.Any(t => front.Contains(t, StringComparison.OrdinalIgnoreCase));
+                // types, supertypes and subtypes of the front face, as words
+                var words = c.TypeLine.Split(" // ")[0].Replace('—', ' ').ToLowerInvariant()
+                             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+                return Types.Any(t => words.Contains(t.ToLowerInvariant()));
             }
+            case RuleKind.Foil: return Finishes.Contains(c.Finish is { Length: > 0 } f ? f : "nonfoil");
+            case RuleKind.SetType:
+                return c.SetType is { Length: > 0 } st ? SetTypes.Any(t => t.Equals(st, StringComparison.OrdinalIgnoreCase)) : null;
+            case RuleKind.Legal: return c.Legal is { } legal ? Formats.Any(legal.Contains) : null;
+            case RuleKind.GameChanger:
+                return c.GameChanger is null && c.Layout is null ? null : c.GameChanger == true;
+            case RuleKind.Banned:
+                return c.Banned is null && c.Layout is null ? null : Formats.Any(f => c.Banned?.Contains(f) == true);
+            case RuleKind.Treatment:
+            {
+                if (c.Layout is null && c.BorderColor is null) return null;              // an old catalog: no frame data
+                var fe = c.FrameEffects; var pt = c.PromoTypes;
+                bool Has(string t) => t switch
+                {
+                    "borderless" => c.BorderColor == "borderless",
+                    "showcase" or "extendedart" or "inverted" => fe.Contains(t),
+                    "fullart" => c.FullArt,
+                    "retro" => c.Frame is "1993" or "1997",
+                    "serialized" => pt.Contains("serialized"),
+                    "promo" => pt.Any(x => x is not ("boosterfun" or "serialized")) || c.SetType == "promo",
+                    "etchedframe" => fe.Contains("etched"),
+                    "textless" => pt.Contains("textless") || fe.Contains("textless"),
+                    _ => false,
+                };
+                return Treatments.Any(Has);
+            }
+            case RuleKind.Rotation: return c.RotatesNext;
+            case RuleKind.Language:
+            {
+                var lg = (c.Lang is { Length: > 0 } l ? l : "en").ToLowerInvariant();
+                return Languages.Contains(LanguageCodes.Contains(lg) ? lg : "other");
+            }
+            case RuleKind.Reserved: return c.Reserved;
+            case RuleKind.Copies:
+                return InBounds(DupeBy == "name" ? ctx?.CopiesName ?? 0 : ctx?.CopiesExact ?? 0);
+            case RuleKind.List:
+                return Sorting.DeckList.Parse(DeckList).Any(e => Sorting.DeckList.SameCard(e.Name, c.Name));
+            case RuleKind.Overflow:
             case RuleKind.Deck:
-                // without a progress count (preview) a listed card just matches; Choose does the counting
-                return Sorting.DeckList.Parse(DeckList).Any(e => e.Matches(c, ExactPrinting));
+                return false;
             default:
                 return true;
         }
     }
 
-    private static bool InRange(char c, string r)
+    /// <summary>The condition with NOT applied; a card missing the fact never fits.</summary>
+    public bool ConditionMatches(CardFacts c, SortContext? ctx = null) =>
+        Fits(c, ctx) is { } v && (Not && Kind != RuleKind.Anything ? !v : v);
+
+    /// <summary>"SA-SH": prefix ranges on the name's letters; "A-F" / "Q": the first letter.</summary>
+    private static bool InRange(string key, string r)
     {
-        if (c == '\0') return false;
+        if (key.Length == 0) return false;
         var parts = r.Split('-', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 0) return false;
-        char lo = parts[0][0], hi = parts.Length > 1 ? parts[^1][0] : parts[0][^1];
-        return c >= lo && c <= hi;
+        if (parts[0].Length > 1 || parts[^1].Length > 1)
+        {
+            string lo = parts[0], hi = parts[^1];
+            return string.CompareOrdinal(key[..Math.Min(lo.Length, key.Length)], lo) >= 0
+                && string.CompareOrdinal(key[..Math.Min(hi.Length, key.Length)], hi) <= 0;
+        }
+        char c = key[0];
+        return c >= parts[0][0] && c <= parts[^1][0];
     }
+}
+
+/// <summary>
+/// The rule for one bin: which cards it takes. Bins are tried in order from the feeder (bin 1 first), priority bins
+/// (<see cref="Trump"/>) before all the others; the first bin whose rule fits gets the card. Anything no bin takes,
+/// and every flagged card, goes to the end bin.
+/// A rule fits when its own condition AND every <see cref="Also"/> condition fit, or when every condition of any one
+/// of its <see cref="OrGroups"/> fits.
+/// </summary>
+public sealed class BinRule : BinCondition
+{
+    /// <summary>Your own name for the bin; blank = described from the rule.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>Deck bin: false = any printing of a listed card counts; true = only the printing the list names
+    /// (set + collector number). Lines with no printing named still take any printing.</summary>
+    public bool ExactPrinting { get; set; }
+    /// <summary>Priority bin: tried before every other bin, whatever its number.</summary>
+    public bool Trump { get; set; }
+    /// <summary>Lot size: the bin takes this many cards, then it is full (until it's emptied) and the card goes to
+    /// the next bin that fits, then an Overflow bin, then the end bin. Null = no limit.</summary>
+    public int? Limit { get; set; }
+    /// <summary>AND: every one of these must fit as well.</summary>
+    public List<BinCondition> Also { get; set; } = [];
+    /// <summary>OR: or any one of these groups (each group is an AND of its conditions).</summary>
+    public List<List<BinCondition>> OrGroups { get; set; } = [];
+
+    public BinRule Clone()
+    {
+        var r = CopyTo(new BinRule());
+        r.Name = Name; r.ExactPrinting = ExactPrinting; r.Trump = Trump; r.Limit = Limit;
+        r.Also = [.. Also.Select(x => x.CloneCondition())];
+        r.OrGroups = [.. OrGroups.Select(g => g.Select(x => x.CloneCondition()).ToList())];
+        return r;
+    }
+
+    [JsonIgnore] public string Label =>
+        (Name.Trim() is { Length: > 0 } n ? n : Describe()) + (Limit is > 0 ? $" · lot of {Limit}" : "");
+
+    /// <summary>Words for the whole rule: NOT, its condition, its AND conditions and OR groups (no name or lot size).</summary>
+    public string Describe()
+    {
+        static string One(BinCondition x) => (x.Not ? "not " : "") + x.DescribeCondition();
+        var text = (Not && Kind != RuleKind.Anything ? "Not " : "") + DescribeCondition();
+        foreach (var x in Also) text += " and " + One(x);
+        foreach (var g in OrGroups.Where(g => g.Count > 0)) text += " or " + string.Join(" and ", g.Select(One));
+        return text;
+    }
+
+    /// <summary>Does this bin's rule fit the card? Its own condition AND every Also; or any one of its OrGroups.</summary>
+    public bool Matches(CardFacts c, SortContext? ctx = null) =>
+        (ConditionMatches(c, ctx) && Also.All(x => x.ConditionMatches(c, ctx)))
+        || OrGroups.Any(g => g.Count > 0 && g.All(x => x.ConditionMatches(c, ctx)));
 }
 
 /// <summary>
@@ -162,11 +369,15 @@ public sealed class BinSetup
     public List<decimal> PriceBreaks { get; set; } = [1m, 5m, 10m, 25m, 50m];
     public List<string> AlphaRanges { get; set; } = ["A-F", "G-K", "L-R", "S-Z"];
     public List<string> SetGroups { get; set; } = [];
+    /// <summary>"Sift, then sort": cards worth at least this much go to bin 1 first.</summary>
+    public decimal SiftMin { get; set; } = 10m;
+    /// <summary>"Sift, then sort": what the rest are sorted by (anything but Price or Sift).</summary>
+    public SortBy ThenBy { get; set; } = SortBy.Color;
 
     public BinSetup Clone() => new()
     {
         BinsInUse = BinsInUse, By = By, PriceBreaks = [.. PriceBreaks], AlphaRanges = [.. AlphaRanges], SetGroups = [.. SetGroups],
-        Rules = [.. Rules.Select(r => r?.Clone())],
+        SiftMin = SiftMin, ThenBy = ThenBy, Rules = [.. Rules.Select(r => r?.Clone())],
     };
 
     public int FlaggedBin => Math.Clamp(BinsInUse, 1, MaxBins);
@@ -198,7 +409,31 @@ public sealed record CardFacts(
     string SetCode,
     string CollectorNumber,
     bool Flagged,
-    string? FlagReason = null);
+    string? FlagReason = null)
+{
+    // The facts the newer rule kinds look at. Null = not known (an older card catalog): such a condition never fits.
+    public decimal? ManaValue { get; init; }
+    /// <summary>nonfoil, foil or etched (blank = nonfoil).</summary>
+    public string? Finish { get; init; }
+    public int? ReleasedYear { get; init; }
+    public string? SetType { get; init; }
+    /// <summary>Formats the card is legal in.</summary>
+    public IReadOnlyCollection<string>? Legal { get; init; }
+    public bool? Reserved { get; init; }
+    public string Lang { get; init; } = "en";
+    public bool? GameChanger { get; init; }
+    /// <summary>Formats the card is banned in.</summary>
+    public IReadOnlyCollection<string>? Banned { get; init; }
+    /// <summary>Set only by newer catalogs (so a missing Game Changer / banned / frame fact means "no", not "unknown").</summary>
+    public string? Layout { get; init; }
+    public string? BorderColor { get; init; }
+    public IReadOnlyCollection<string> FrameEffects { get; init; } = [];
+    public IReadOnlyCollection<string> PromoTypes { get; init; } = [];
+    public bool FullArt { get; init; }
+    public string? Frame { get; init; }
+    /// <summary>From one of the oldest Standard sets (rotates out next).</summary>
+    public bool? RotatesNext { get; init; }
+}
 
 /// <summary>Where a card goes. <see cref="WantedBin"/> is the bin whose rule took it, with every bin on (0 = Flagged).</summary>
 public sealed record BinChoice(int Bin, string Label, int WantedBin, string Reason, int DeckBin = 0, int DeckLine = -1)
@@ -212,6 +447,22 @@ public static class BinSorter
 {
     public static readonly string[] ColorCategories = BinRule.ColorNames;
     public static readonly string[] RarityCategories = ["Common", "Uncommon", "Rare", "Mythic", "Special / bonus"];
+
+    /// <summary>The facts the rules look at, for one printing from the catalog (with the price and finish as
+    /// identified).</summary>
+    public static CardFacts Facts(Catalog.CardInfo card, decimal? price, string? finish, bool flagged = false, string? flagReason = null)
+    {
+        static List<string>? Split(string? v) => v is null ? null : [.. v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        return new CardFacts(card.Name, price, card.Colors, card.TypeLine, card.Rarity, card.SetCode, card.CollectorNumber, flagged, flagReason)
+        {
+            ManaValue = card.ManaValue, Finish = finish,
+            ReleasedYear = card.ReleasedAt.Length >= 4 && int.TryParse(card.ReleasedAt[..4], out var y) ? y : null,
+            SetType = card.SetType.Length > 0 ? card.SetType : null, Legal = Split(card.Legal), Reserved = card.Reserved, Lang = card.Lang,
+            GameChanger = card.GameChanger, Banned = Split(card.Banned), Layout = card.Layout,
+            BorderColor = card.BorderColor.Length > 0 ? card.BorderColor : null, FrameEffects = Split(card.FrameEffects) ?? [],
+            PromoTypes = Split(card.PromoTypes) ?? [], FullArt = card.FullArt, Frame = card.Frame, RotatesNext = card.RotatesNext,
+        };
+    }
 
     /// <summary>The bins' rules as labels, bin 1 first, skipping empty bins.</summary>
     public static List<string> Categories(BinSetup s) => [.. s.EffectiveRules().Where(r => r is not null).Select(r => r!.Label)];
@@ -230,7 +481,10 @@ public static class BinSorter
         return labels;
     }
 
-    public static BinChoice Choose(BinSetup s, CardFacts c, DeckProgress? deck = null)
+    /// <summary>Where the card goes. <paramref name="deck"/> = copies the deck bins already hold; <paramref name="ctx"/>
+    /// = what the session already holds, for lot sizes (a full bin passes the card on) and the Copies condition.
+    /// The same steps as the machine app's rules.choose.</summary>
+    public static BinChoice Choose(BinSetup s, CardFacts c, DeckProgress? deck = null, SortContext? ctx = null)
     {
         int end = s.FlaggedBin;
         if (c.Flagged) return new BinChoice(end, "Flagged", 0, c.FlagReason ?? "flagged");
@@ -253,16 +507,34 @@ public static class BinSorter
                 return new BinChoice(end, rule.Label, wanted, $"{why} · {note}", wanted, l);
             }
         }
-        for (int i = 0; i < rules.Count; i++)
+        var counts = ctx?.Counts ?? new Dictionary<int, int>();
+        // priority bins first, then the rest, each in bin order
+        var live = Enumerable.Range(0, rules.Count).Where(i => rules[i] is { Kind: not (RuleKind.Deck or RuleKind.Overflow) }).ToList();
+        var order = live.Where(i => rules[i]!.Trump).Concat(live.Where(i => !rules[i]!.Trump));
+        (int Bin, BinRule Rule)? fullFirst = null;           // the first bin that fitted but was full
+        foreach (int i in order)
         {
-            var rule = rules[i];
-            if (rule is null || rule.Kind == RuleKind.Deck || !rule.Matches(c)) continue;
+            var rule = rules[i]!;
+            if (!rule.Matches(c, ctx)) continue;
             int wanted = i + 1;
-            string why = Why(rule, c);
+            if (rule.Limit is > 0 && wanted < end && counts.GetValueOrDefault(wanted) >= rule.Limit)
+            {
+                fullFirst ??= (wanted, rule);
+                continue;
+            }
+            string why = Why(rule, c, ctx);
             if (wanted < end) return new BinChoice(wanted, rule.Label, wanted, why);
             // its bin is switched off, or it's the end bin itself: it rides to the end
             string note = wanted == end ? "shares the end bin with Flagged" : $"bin {wanted} is off";
             return new BinChoice(end, rule.Label, wanted, $"{why} · {note}");
+        }
+        if (fullFirst is { } full)
+        {
+            string why = $"bin {full.Bin} is full (lot of {full.Rule.Limit})";
+            for (int j = 0; j < rules.Count; j++)
+                if (rules[j] is { Kind: RuleKind.Overflow } o && j + 1 < end && !(o.Limit is > 0 && counts.GetValueOrDefault(j + 1) >= o.Limit))
+                    return new BinChoice(j + 1, o.Label, j + 1, $"{why} · overflow");
+            return new BinChoice(end, "Everything else", end, $"{why} · no overflow bin");
         }
         // No bin takes it. A price-sorted setup with no price for the card: that's a Flagged card.
         if (c.Price is null && rules.Any(r => r?.Kind == RuleKind.Price))
@@ -270,15 +542,21 @@ public static class BinSorter
         return new BinChoice(end, "Everything else", end, "no bin's rule fits");
     }
 
-    private static string Why(BinRule rule, CardFacts c) => rule.Kind switch
+    private static string Why(BinRule rule, CardFacts c, SortContext? ctx) => rule.Kind switch
     {
-        RuleKind.Price => $"${c.Price!.Value.ToString("0.00", CultureInfo.InvariantCulture)}",
+        RuleKind.Price when c.Price is { } p => $"${p.ToString("0.00", CultureInfo.InvariantCulture)}",
         RuleKind.Color => ColorCategories[ColorIndex(c.Colors, c.TypeLine)],
         RuleKind.Letters => FirstLetter(c.Name) is var f && f != '\0' ? $"starts with {f}" : "starts with a number / symbol",
         RuleKind.Rarity => c.Rarity,
         RuleKind.Set => c.SetCode.ToUpperInvariant(),
         RuleKind.Type => c.TypeLine.Split(" // ")[0],
-        _ => rule.Label,
+        RuleKind.ManaValue when c.ManaValue is { } mv => $"mana value {(long)mv}",
+        RuleKind.Foil => c.Finish is { Length: > 0 } f ? f : "nonfoil",
+        RuleKind.Released => $"released {c.ReleasedYear}",
+        RuleKind.Copies => $"copy {(rule.DupeBy == "name" ? ctx?.CopiesName ?? 0 : ctx?.CopiesExact ?? 0) + 1} of {c.Name}",
+        _ when rule.Also.Count > 0 || rule.OrGroups.Count > 0 => rule.Label,
+        RuleKind.Price or RuleKind.ManaValue => rule.Label,
+        _ => rule.DescribeCondition(),
     };
 
     /// <summary>Rules for bins 1..8 from a preset (categories past bin 8 go to the end bin).</summary>
@@ -310,6 +588,26 @@ public static class BinSorter
                 // one bin per type, first match wins (an Artifact Creature goes to Creature)
                 foreach (var t in BinRule.TypeNames) list.Add(new BinRule { Kind = RuleKind.Type, Types = [t] });
                 break;
+            case SortBy.ManaValue:
+                list.Add(new BinRule { Kind = RuleKind.ManaValue, Max = 1 });
+                foreach (var n in new decimal[] { 2, 3, 4, 5 }) list.Add(new BinRule { Kind = RuleKind.ManaValue, Min = n, Max = n });
+                list.Add(new BinRule { Kind = RuleKind.ManaValue, Min = 6 });
+                break;
+            case SortBy.Finish:
+                foreach (var f in BinRule.FinishCodes) list.Add(new BinRule { Kind = RuleKind.Foil, Finishes = [f] });
+                break;
+            case SortBy.Sift:
+            {
+                // the valuable cards come out first (bin 1, whatever else would take them), the rest are sorted by ThenBy
+                var lo = s.SiftMin > 0 ? s.SiftMin : 10m;
+                list.Add(new BinRule { Kind = RuleKind.Price, Min = lo, Trump = true, Name = $"Sift: {BinCondition.Money(lo)} and up" });
+                var then = s.ThenBy is SortBy.Price or SortBy.Sift ? SortBy.Color : s.ThenBy;
+                var sub = s.Clone();
+                sub.By = then;
+                sub.BinsInUse = Math.Max(2, s.BinsInUse - 1);
+                list.AddRange(PresetRules(sub).Take(BinSetup.MaxBins - 2));
+                break;
+            }
             case SortBy.Set:
                 foreach (var g in s.SetGroups)
                 {
@@ -335,6 +633,14 @@ public static class BinSorter
         if (front.Contains("Land", StringComparison.OrdinalIgnoreCase)) return 7;
         var cs = "WUBRG".Where(ch => colors.Contains(ch)).ToList();
         return cs.Count switch { 0 => 6, 1 => "WUBRG".IndexOf(cs[0]), _ => 5 };
+    }
+
+    /// <summary>Letters only, upper case, accents dropped, front face only: "Æther Vial" → "AETHERVIAL".</summary>
+    internal static string NameKey(string name)
+    {
+        name = name.Split(" // ")[0].Replace("Æ", "AE").Replace("æ", "ae").Replace("Œ", "OE").Replace("œ", "oe");
+        return string.Concat(name.Normalize(System.Text.NormalizationForm.FormD)
+                                 .Where(ch => char.IsLetter(ch) && char.IsAscii(ch)).Select(char.ToUpperInvariant));
     }
 
     internal static char FirstLetter(string name)

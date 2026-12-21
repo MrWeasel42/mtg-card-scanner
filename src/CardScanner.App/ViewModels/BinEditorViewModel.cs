@@ -17,12 +17,268 @@ public partial class RuleOption : ObservableObject
     partial void OnIsOnChanged(bool value) => _changed();
 }
 
+/// <summary>A one-click fill for a condition's range or letters ("$1 – $5", "2nd copy and later").</summary>
+public sealed record RangePreset(string Text, string Min, string Max);
+
+/// <summary>
+/// One condition being edited: a bin's own rule, one of its AND conditions, or a condition in an OR group. The
+/// same kinds and words as the machine's touchscreen editor (machine/sorter/ui/extras.js).
+/// </summary>
+public partial class ConditionEditor : ObservableObject
+{
+    /// <summary>Kinds a bin's own rule can be (Empty = the bin takes nothing).</summary>
+    public static readonly (string Text, RuleKind? Kind)[] MainKinds =
+    [
+        ("Empty (takes nothing)", null), ("Price range", RuleKind.Price), ("Color", RuleKind.Color), ("Name starts with", RuleKind.Letters),
+        ("Rarity", RuleKind.Rarity), ("Set", RuleKind.Set), ("Card type", RuleKind.Type), ("Mana value", RuleKind.ManaValue),
+        ("Finish (foil / etched)", RuleKind.Foil), ("Release year", RuleKind.Released), ("Set type", RuleKind.SetType),
+        ("Format (legal in)", RuleKind.Legal), ("Reserved List", RuleKind.Reserved), ("Language", RuleKind.Language),
+        ("Game Changers", RuleKind.GameChanger), ("Banned", RuleKind.Banned), ("Treatment / frame", RuleKind.Treatment),
+        ("Rotating soon", RuleKind.Rotation), ("Duplicates", RuleKind.Copies), ("Card list", RuleKind.List),
+        ("Overflow (full bins spill here)", RuleKind.Overflow), ("Everything else", RuleKind.Anything), ("Deck list (build a deck)", RuleKind.Deck),
+    ];
+    public static readonly string[] MainKindList = [.. MainKinds.Select(k => k.Text)];
+    /// <summary>AND / OR conditions: no Empty, Deck or Overflow.</summary>
+    public static readonly string[] SubKindList = [.. MainKinds.Where(k => k.Kind is not (null or RuleKind.Deck or RuleKind.Overflow)).Select(k => k.Text)];
+
+    private readonly Action _changed;
+    private readonly Action<ConditionEditor>? _remove;
+    private bool _loading;
+    public bool IsMain { get; }
+    public string[] KindChoices => IsMain ? MainKindList : SubKindList;
+
+    [ObservableProperty] private string _kind;
+    [ObservableProperty] private bool _not;
+    [ObservableProperty] private string _minText = "";
+    [ObservableProperty] private string _maxText = "";
+    [ObservableProperty] private string _letters = "";
+    [ObservableProperty] private string _setsText = "";
+    [ObservableProperty] private string _subtypesText = "";
+    [ObservableProperty] private string _deckText = "";
+    [ObservableProperty] private string _deckInfo = "";
+    [ObservableProperty] private bool _byName;
+
+    public ObservableCollection<RuleOption> Colors { get; } = [];
+    public ObservableCollection<RuleOption> Rarities { get; } = [];
+    public ObservableCollection<RuleOption> Types { get; } = [];
+    public ObservableCollection<RuleOption> Finishes { get; } = [];
+    public ObservableCollection<RuleOption> SetTypes { get; } = [];
+    public ObservableCollection<RuleOption> Formats { get; } = [];
+    public ObservableCollection<RuleOption> Languages { get; } = [];
+    public ObservableCollection<RuleOption> Treatments { get; } = [];
+
+    public ConditionEditor(bool isMain, Action changed, Action<ConditionEditor>? remove = null, RuleKind? kind = null)
+    {
+        IsMain = isMain;
+        _changed = changed;
+        _remove = remove;
+        _kind = kind is { } k ? TextOf(k) : isMain ? MainKindList[0] : TextOf(RuleKind.Rarity);
+        void Fill(ObservableCollection<RuleOption> list, string[] codes, Func<int, string> text)
+        {
+            for (int i = 0; i < codes.Length; i++) list.Add(new RuleOption(codes[i], text(i), Changed));
+        }
+        static string Cap(string x) => char.ToUpperInvariant(x[0]) + x[1..];
+        Fill(Colors, BinCondition.ColorCodes, i => BinCondition.ColorNames[i]);
+        Fill(Rarities, BinCondition.RarityCodes, i => BinCondition.RarityCodes[i] == "special" ? "Special / bonus" : Cap(BinCondition.RarityCodes[i]));
+        Fill(Types, BinCondition.TypeNames, i => BinCondition.TypeNames[i]);
+        Fill(Finishes, BinCondition.FinishCodes, i => BinCondition.FinishNames[i]);
+        Fill(SetTypes, BinCondition.SetTypeCodes, i => Cap(BinCondition.SetTypeCodes[i].Replace('_', ' ')));
+        Fill(Formats, BinCondition.FormatCodes, i => Cap(BinCondition.FormatCodes[i]));
+        Fill(Languages, BinCondition.LanguageCodes, i => BinCondition.LanguageNames[i]);
+        Fill(Treatments, BinCondition.TreatmentCodes, i => BinCondition.TreatmentNames[i]);
+    }
+
+    private static string TextOf(RuleKind k) => MainKinds.First(x => x.Kind == k).Text;
+    public RuleKind? KindValue => MainKinds.FirstOrDefault(x => x.Text == Kind).Kind;
+
+    public bool IsEmpty => KindValue is null;
+    public bool IsColor => KindValue == RuleKind.Color;
+    public bool IsLetters => KindValue == RuleKind.Letters;
+    public bool IsSet => KindValue == RuleKind.Set;
+    public bool IsType => KindValue == RuleKind.Type;
+    public bool IsCopies => KindValue == RuleKind.Copies;
+    public bool IsDeck => KindValue == RuleKind.Deck;
+    public bool HasCardList => KindValue is RuleKind.List or RuleKind.Deck;
+    public bool HasRange => KindValue is RuleKind.Price or RuleKind.ManaValue or RuleKind.Released or RuleKind.Copies;
+    /// <summary>The on/off chips for this kind (empty for kinds that have none).</summary>
+    public ObservableCollection<RuleOption>? Toggles => KindValue switch
+    {
+        RuleKind.Color => Colors, RuleKind.Rarity => Rarities, RuleKind.Type => Types, RuleKind.Foil => Finishes,
+        RuleKind.SetType => SetTypes, RuleKind.Legal or RuleKind.Banned => Formats, RuleKind.Language => Languages,
+        RuleKind.Treatment => Treatments, _ => null,
+    };
+    public bool HasToggles => Toggles is not null;
+    public bool CanNot => KindValue is not (null or RuleKind.Anything or RuleKind.Deck or RuleKind.Overflow);
+    public bool AnyName { get => !ByName; set { if (value) ByName = false; } }
+
+    public string MinLabel => KindValue switch
+    {
+        RuleKind.Price => "From $", RuleKind.ManaValue => "Mana value from", RuleKind.Released => "Released from (year)",
+        RuleKind.Copies => "This is copy number, from", _ => "From",
+    };
+    public string MaxLabel => KindValue switch { RuleKind.Price => "up to $", _ => "to" };
+    public IReadOnlyList<RangePreset> Presets => KindValue switch
+    {
+        RuleKind.Price => [new("Under $0.25", "", "0.25"), new("$0.25 – $1", "0.25", "1"), new("$1 – $5", "1", "5"), new("$5 – $20", "5", "20"),
+                           new("$5 and up", "5", ""), new("$20 and up", "20", "")],
+        RuleKind.Released => [new("Before 2003 (old frame)", "", "2002"), new("2003 – 2014", "2003", "2014"),
+                              new($"2015 – {DateTime.Now.Year - 3}", "2015", $"{DateTime.Now.Year - 3}"),
+                              new("Last 3 years", $"{DateTime.Now.Year - 2}", ""), new("This year", $"{DateTime.Now.Year}", "")],
+        RuleKind.Copies => [new("First copy only", "", "1"), new("2nd copy and later", "2", ""), new("5th copy and later (keep playsets)", "5", ""),
+                            new("Only the 2nd–4th copies", "2", "4")],
+        RuleKind.Letters => [new("A – F", "A-F", ""), new("G – M", "G-M", ""), new("N – S", "N-S", ""), new("T – Z", "T-Z", ""),
+                             new("Numbers #", "#", "")],
+        _ => [],
+    };
+    public bool HasPresets => Presets.Count > 0;
+
+    /// <summary>A line about what this kind takes, for the kinds with nothing to set (and a few notes).</summary>
+    public string Help => KindValue switch
+    {
+        null => "Nothing goes in this bin: the door stays shut.",
+        RuleKind.Price => "Both prices included: a card at exactly the top price stays in this bin.",
+        RuleKind.Letters => "First letter of the card's name. # = starts with a number or symbol. Æ counts as A.",
+        RuleKind.Set => "Set codes (the 3–5 letters in the bottom-left corner).",
+        RuleKind.SetType => "Needs the newer card catalog (Settings → update the catalog).",
+        RuleKind.Legal => "Legal in any of the formats picked. Needs the newer card catalog.",
+        RuleKind.Reserved => "Cards on the Reserved List. Needs the newer card catalog.",
+        RuleKind.Language => "The language of the printing that was identified.",
+        RuleKind.GameChanger => "Cards on the Commander Game Changers list (the bracket 3 limit). The list comes with the card catalog.",
+        RuleKind.Banned => "Banned in any of the formats picked (from the card catalog).",
+        RuleKind.Treatment => "Any of the treatments picked. Great for pulling collector-booster cards out of a box.",
+        RuleKind.Rotation => "Standard-legal cards from the oldest Standard sets: the ones that rotate out next. A best guess from the catalog.",
+        RuleKind.Copies => "Copy 1 is the first one this session sorts. \"From 2\" catches the second copy onward (a Duplicates bin); \"to 1\" is only first copies.",
+        RuleKind.List => "One name per line; quantities are ignored. Takes any card whose name is on the list, as many copies as come.",
+        RuleKind.Deck => "Takes the cards the deck still needs, ahead of every other bin, until it has the copies the list asks for; extras carry on to the other bins. Lines with no set named take any printing.",
+        RuleKind.Overflow => "Takes cards whose own bin is full (see Lot size below). It never takes cards any other way.",
+        RuleKind.Anything => "Takes every card that reached it (bins closer to the feeder get first pick).",
+        RuleKind.ManaValue => "Needs the newer card catalog.",
+        _ => "",
+    };
+
+    partial void OnKindChanged(string value)
+    {
+        foreach (var p in new[] { nameof(KindValue), nameof(IsEmpty), nameof(IsColor), nameof(IsLetters), nameof(IsSet), nameof(IsType),
+                                  nameof(IsCopies), nameof(IsDeck), nameof(HasCardList), nameof(HasRange), nameof(Toggles), nameof(HasToggles),
+                                  nameof(CanNot), nameof(MinLabel), nameof(MaxLabel), nameof(Presets), nameof(HasPresets), nameof(Help) })
+            OnPropertyChanged(p);
+        Changed();
+    }
+    partial void OnNotChanged(bool value) => Changed();
+    partial void OnMinTextChanged(string value) => Changed();
+    partial void OnMaxTextChanged(string value) => Changed();
+    partial void OnLettersChanged(string value) => Changed();
+    partial void OnSetsTextChanged(string value) => Changed();
+    partial void OnSubtypesTextChanged(string value) => Changed();
+    partial void OnByNameChanged(bool value) { OnPropertyChanged(nameof(AnyName)); Changed(); }
+    partial void OnDeckTextChanged(string value)
+    {
+        var d = DeckList.Parse(value);
+        DeckInfo = d.Count == 0 ? "No cards read yet." : $"{DeckList.TotalCards(d)} cards, {d.Count} different lines.";
+        Changed();
+    }
+
+    private void Changed()
+    {
+        if (!_loading) _changed();
+    }
+
+    [RelayCommand]
+    private void UsePreset(RangePreset p)
+    {
+        if (IsLetters) { Letters = p.Min; return; }
+        _loading = true;
+        MinText = p.Min;
+        _loading = false;
+        MaxText = p.Max;
+    }
+
+    [RelayCommand] private void Remove() => _remove?.Invoke(this);
+
+    private static string Num(decimal? d) => d?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
+
+    public void Load(BinCondition? c)
+    {
+        _loading = true;
+        Kind = c is null ? (IsMain ? MainKindList[0] : TextOf(RuleKind.Rarity)) : TextOf(c.Kind);
+        Not = c?.Not ?? false;
+        // Copies are typed as copy numbers (1 = the first copy) but kept as "copies before this one"
+        bool copies = c?.Kind == RuleKind.Copies;
+        MinText = copies ? Num(c!.Min + 1) : Num(c?.Min);
+        MaxText = copies ? Num(c!.Max + 1) : Num(c?.Max);
+        Letters = c?.Letters ?? "";
+        SetsText = c is null ? "" : string.Join(", ", c.Sets);
+        SubtypesText = c is null ? "" : string.Join(", ", c.Types.Where(t => !BinCondition.TypeNames.Contains(t)));
+        DeckText = c?.DeckList ?? "";
+        ByName = c?.DupeBy == "name";
+        void Set(ObservableCollection<RuleOption> opts, List<string>? on) { foreach (var o in opts) o.IsOn = on?.Contains(o.Code) == true; }
+        Set(Colors, c?.Colors); Set(Rarities, c?.Rarities); Set(Types, c?.Types); Set(Finishes, c?.Finishes);
+        Set(SetTypes, c?.SetTypes); Set(Formats, c?.Formats); Set(Languages, c?.Languages); Set(Treatments, c?.Treatments);
+        _loading = false;
+    }
+
+    /// <summary>Writes this editor's fields into a condition (or a rule). False when the kind is Empty.</summary>
+    public bool WriteTo(BinCondition c)
+    {
+        if (KindValue is not { } kind) return false;
+        static decimal? Number(string t) =>
+            decimal.TryParse(t.Trim().TrimStart('$'), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) && d >= 0 ? d : null;
+        static List<string> On(ObservableCollection<RuleOption> o) => [.. o.Where(x => x.IsOn).Select(x => x.Code)];
+        c.Kind = kind;
+        c.Not = CanNot && Not;
+        c.Min = Number(MinText);
+        c.Max = Number(MaxText);
+        if (kind == RuleKind.Copies)
+        {
+            c.Min = c.Min is { } lo && lo > 1 ? lo - 1 : null;
+            c.Max = c.Max is { } hi && hi >= 1 ? hi - 1 : null;
+        }
+        c.Letters = Letters.Trim();
+        c.Sets = [.. SetsText.Split([',', ' ', ';', '/', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                             .Select(s => s.ToUpperInvariant()).Distinct()];
+        c.Colors = On(Colors);
+        c.Rarities = On(Rarities);
+        c.Types = [.. On(Types).Concat(SubtypesText.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).Distinct()];
+        c.Finishes = On(Finishes);
+        c.SetTypes = On(SetTypes);
+        c.Formats = On(Formats);
+        c.Languages = On(Languages);
+        c.Treatments = On(Treatments);
+        c.DupeBy = ByName ? "name" : "exact";
+        c.DeckList = kind is RuleKind.Deck or RuleKind.List ? DeckText : "";
+        return true;
+    }
+
+    public BinCondition? ToCondition() => new BinCondition() is var c && WriteTo(c) ? c : null;
+}
+
+/// <summary>An OR group: the bin also takes cards that fit every condition in it.</summary>
+public partial class OrGroupEditor : ObservableObject
+{
+    private readonly BinSlot _slot;
+    public ObservableCollection<ConditionEditor> Conditions { get; } = [];
+    public OrGroupEditor(BinSlot slot) => _slot = slot;
+
+    internal ConditionEditor NewCondition(BinCondition? c = null)
+    {
+        var e = new ConditionEditor(false, _slot.ConditionChanged, x => { Conditions.Remove(x); if (Conditions.Count == 0) _slot.RemoveGroup(this); else _slot.ConditionChanged(); });
+        e.Load(c);
+        return e;
+    }
+
+    [RelayCommand]
+    private void AddCondition()
+    {
+        Conditions.Add(NewCondition());
+        _slot.ConditionChanged();
+    }
+
+    [RelayCommand] private void RemoveGroup() => _slot.RemoveGroup(this);
+}
+
 /// <summary>One bin in the picture of the machine, and the rule it's edited with.</summary>
 public partial class BinSlot : ObservableObject
 {
-    public static readonly string[] KindList = ["Empty (takes nothing)", "Price range", "Color", "Name starts with", "Rarity", "Set", "Card type", "Everything else", "Deck list (build a deck)"];
-    private static readonly RuleKind?[] KindOf = [null, RuleKind.Price, RuleKind.Color, RuleKind.Letters, RuleKind.Rarity, RuleKind.Set, RuleKind.Type, RuleKind.Anything, RuleKind.Deck];
-
     private readonly BinEditorViewModel _owner;
     private bool _loading;
     public int Bin { get; }
@@ -36,60 +292,83 @@ public partial class BinSlot : ObservableObject
     [ObservableProperty] private string _summary = "";
     [ObservableProperty] private string _role = "";
 
-    [ObservableProperty] private string _kind = KindList[0];
     [ObservableProperty] private string _name = "";
-    [ObservableProperty] private string _minText = "";
-    [ObservableProperty] private string _maxText = "";
-    [ObservableProperty] private string _letters = "";
-    [ObservableProperty] private string _setsText = "";
-    [ObservableProperty] private string _deckText = "";
     [ObservableProperty] private bool _exactPrinting;
-    [ObservableProperty] private string _deckInfo = "";
-    public ObservableCollection<RuleOption> Colors { get; } = [];
-    public ObservableCollection<RuleOption> Rarities { get; } = [];
-    public ObservableCollection<RuleOption> Types { get; } = [];
+    [ObservableProperty] private bool _trump;
+    [ObservableProperty] private string _limitText = "";
+    [ObservableProperty] private bool _showMore;
 
-    public bool IsPrice => Kind == KindList[1];
-    public bool IsColor => Kind == KindList[2];
-    public bool IsLetters => Kind == KindList[3];
-    public bool IsRarity => Kind == KindList[4];
-    public bool IsSet => Kind == KindList[5];
-    public bool IsType => Kind == KindList[6];
-    public bool IsAnything => Kind == KindList[7];
-    public bool IsDeck => Kind == KindList[8];
+    /// <summary>The bin's own condition (its kind and settings, and NOT).</summary>
+    public ConditionEditor Main { get; }
+    /// <summary>AND: every one of these must fit as well.</summary>
+    public ObservableCollection<ConditionEditor> Also { get; } = [];
+    /// <summary>OR: or any one of these groups (each group all of its conditions).</summary>
+    public ObservableCollection<OrGroupEditor> OrGroups { get; } = [];
+
     public bool AnyPrinting { get => !ExactPrinting; set { if (value) ExactPrinting = false; } }
-    public bool IsEmpty => Kind == KindList[0];
     /// <summary>The rule editor shows (not the end bin).</summary>
     public bool ShowRule => !IsEnd && CanHaveRule;
+    /// <summary>AND / OR, priority and lot size make sense for this kind.</summary>
+    public bool CanHaveMore => Main.KindValue is not (null or RuleKind.Deck);
+    public bool CanCombine => Main.KindValue is not (null or RuleKind.Deck or RuleKind.Overflow);
+    public bool HasAlso => Also.Count > 0;
+    public bool HasOrGroups => OrGroups.Count > 0;
 
     public BinSlot(BinEditorViewModel owner, int bin)
     {
         _owner = owner;
         Bin = bin;
-        for (int i = 0; i < BinRule.ColorCodes.Length; i++) Colors.Add(new RuleOption(BinRule.ColorCodes[i], BinRule.ColorNames[i], Changed));
-        foreach (var r in BinRule.RarityCodes) Rarities.Add(new RuleOption(r, r == "special" ? "Special / bonus" : char.ToUpperInvariant(r[0]) + r[1..], Changed));
-        foreach (var t in BinRule.TypeNames) Types.Add(new RuleOption(t, t, Changed));
+        Main = new ConditionEditor(true, MainChanged);
     }
 
-    partial void OnKindChanged(string value)
+    private void MainChanged()
     {
-        foreach (var p in new[] { nameof(IsPrice), nameof(IsColor), nameof(IsLetters), nameof(IsRarity), nameof(IsSet), nameof(IsType), nameof(IsAnything), nameof(IsDeck), nameof(IsEmpty) })
-            OnPropertyChanged(p);
+        OnPropertyChanged(nameof(CanHaveMore));
+        OnPropertyChanged(nameof(CanCombine));
         Changed();
     }
+
     partial void OnNameChanged(string value) => Changed();
-    partial void OnMinTextChanged(string value) => Changed();
-    partial void OnMaxTextChanged(string value) => Changed();
-    partial void OnLettersChanged(string value) => Changed();
-    partial void OnSetsTextChanged(string value) => Changed();
-    partial void OnDeckTextChanged(string value)
-    {
-        var d = DeckList.Parse(value);
-        DeckInfo = d.Count == 0 ? "No cards read yet." : $"{DeckList.TotalCards(d)} cards, {d.Count} different lines.";
-        Changed();
-    }
+    partial void OnTrumpChanged(bool value) => Changed();
+    partial void OnLimitTextChanged(string value) => Changed();
     partial void OnExactPrintingChanged(bool value) { OnPropertyChanged(nameof(AnyPrinting)); Changed(); }
     partial void OnIsEndChanged(bool value) => OnPropertyChanged(nameof(ShowRule));
+
+    internal void ConditionChanged()
+    {
+        OnPropertyChanged(nameof(HasAlso));
+        OnPropertyChanged(nameof(HasOrGroups));
+        Changed();
+    }
+
+    private ConditionEditor NewAnd(BinCondition? c = null)
+    {
+        var e = new ConditionEditor(false, ConditionChanged, x => { Also.Remove(x); ConditionChanged(); });
+        e.Load(c);
+        return e;
+    }
+
+    [RelayCommand]
+    private void AddAnd()
+    {
+        Also.Add(NewAnd());
+        ConditionChanged();
+    }
+
+    [RelayCommand]
+    private void AddOrGroup()
+    {
+        var g = new OrGroupEditor(this);
+        g.Conditions.Add(g.NewCondition());
+        OrGroups.Add(g);
+        ConditionChanged();
+    }
+
+    internal void RemoveGroup(OrGroupEditor g)
+    {
+        OrGroups.Remove(g);
+        ConditionChanged();
+    }
 
     private void Changed()
     {
@@ -101,48 +380,49 @@ public partial class BinSlot : ObservableObject
     internal void Refresh()
     {
         Summary = IsEnd ? "Flagged + everything else" : !CanHaveRule ? "End bin only" : ToRule()?.Label ?? "Empty";
-        Role = IsOff ? "off" : IsEnd ? "end of the line" : Bin == 1 ? "first door" : "door";
+        Role = IsOff ? "off" : IsEnd ? "end of the line" : (Trump ? "★ priority · " : "") + (Bin == 1 ? "first door" : "door");
     }
 
     public void Load(BinRule? r)
     {
         _loading = true;
-        Kind = r is null ? KindList[0] : KindList[Array.IndexOf(KindOf, r.Kind)];
+        Main.Load(r);
         Name = r?.Name ?? "";
-        MinText = r?.Min?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
-        MaxText = r?.Max?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
-        Letters = r?.Letters ?? "";
-        SetsText = r is null ? "" : string.Join(", ", r.Sets);
-        DeckText = r?.DeckList ?? "";
         ExactPrinting = r?.ExactPrinting ?? false;
-        foreach (var o in Colors) o.IsOn = r?.Colors.Contains(o.Code) == true;
-        foreach (var o in Rarities) o.IsOn = r?.Rarities.Contains(o.Code) == true;
-        foreach (var o in Types) o.IsOn = r?.Types.Contains(o.Code) == true;
+        Trump = r?.Trump ?? false;
+        LimitText = r?.Limit?.ToString(CultureInfo.InvariantCulture) ?? "";
+        Also.Clear();
+        foreach (var c in r?.Also ?? []) Also.Add(NewAnd(c));
+        OrGroups.Clear();
+        foreach (var grp in r?.OrGroups ?? [])
+        {
+            if (grp.Count == 0) continue;
+            var g = new OrGroupEditor(this);
+            foreach (var c in grp) g.Conditions.Add(g.NewCondition(c));
+            OrGroups.Add(g);
+        }
+        ShowMore = r is not null && (r.Not || r.Trump || r.Limit is > 0 || r.Also.Count > 0 || r.OrGroups.Count > 0);
         _loading = false;
+        OnPropertyChanged(nameof(CanHaveMore));
+        OnPropertyChanged(nameof(CanCombine));
+        OnPropertyChanged(nameof(HasAlso));
+        OnPropertyChanged(nameof(HasOrGroups));
         Refresh();
     }
 
     public BinRule? ToRule()
     {
-        int k = Array.IndexOf(KindList, Kind);
-        if (k <= 0 || KindOf[k] is not { } kind) return null;
-        static decimal? Dollars(string t) =>
-            decimal.TryParse(t.Trim().TrimStart('$'), NumberStyles.Number, CultureInfo.InvariantCulture, out var d) && d >= 0 ? d : null;
-        return new BinRule
-        {
-            Kind = kind,
-            Name = Name.Trim(),
-            Min = Dollars(MinText),
-            Max = Dollars(MaxText),
-            Letters = Letters.Trim(),
-            Sets = SetsText.Split([',', ' ', ';', '/', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                           .Select(s => s.ToUpperInvariant()).Distinct().ToList(),
-            Colors = Colors.Where(o => o.IsOn).Select(o => o.Code).ToList(),
-            Rarities = Rarities.Where(o => o.IsOn).Select(o => o.Code).ToList(),
-            Types = Types.Where(o => o.IsOn).Select(o => o.Code).ToList(),
-            DeckList = kind == RuleKind.Deck ? DeckText : "",
-            ExactPrinting = kind == RuleKind.Deck && ExactPrinting,
-        };
+        var r = new BinRule();
+        if (!Main.WriteTo(r)) return null;
+        r.Name = Name.Trim();
+        r.ExactPrinting = r.Kind == RuleKind.Deck && ExactPrinting;
+        if (r.Kind == RuleKind.Deck) return r;
+        r.Trump = Trump;
+        r.Limit = int.TryParse(LimitText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
+        if (r.Kind == RuleKind.Overflow) return r;
+        r.Also = [.. Also.Select(e => e.ToCondition()).OfType<BinCondition>()];
+        r.OrGroups = [.. OrGroups.Select(g => g.Conditions.Select(e => e.ToCondition()).OfType<BinCondition>().ToList()).Where(g => g.Count > 0)];
+        return r;
     }
 }
 
@@ -153,12 +433,19 @@ public partial class BinSlot : ObservableObject
 public partial class BinEditorViewModel : ObservableObject
 {
     public static readonly int[] BinCountList = [2, 3, 4, 5, 6, 7, 8, 9];
-    public static readonly string[] PresetList = ["Price brackets", "Color", "Alphabetical", "Rarity", "Set (keeps your set lists)", "Card type"];
+    public static readonly string[] PresetList = ["Price brackets", "Color", "Alphabetical", "Rarity", "Set (keeps your set lists)", "Card type", "Mana value", "Finish (foil / etched)", "Sift, then sort"];
+    public static readonly string[] ThenByList = ["Color", "Alphabetical", "Rarity", "Set", "Card type", "Mana value", "Finish"];
+    private static readonly SortBy[] ThenByOf = [SortBy.Color, SortBy.Alphabet, SortBy.Rarity, SortBy.Set, SortBy.Type, SortBy.ManaValue, SortBy.Finish];
 
     public ObservableCollection<BinSlot> Slots { get; } = [];
     [ObservableProperty] private int _binsInUse = 3;
     [ObservableProperty] private BinSlot? _selected;
     [ObservableProperty] private string _preset = PresetList[0];
+    /// <summary>"Sift, then sort": the price that comes out first, and what the rest are sorted by.</summary>
+    [ObservableProperty] private string _siftMinText = "10";
+    [ObservableProperty] private string _thenBy = ThenByList[0];
+    public bool IsSift => Preset == PresetList[8];
+    partial void OnPresetChanged(string value) => OnPropertyChanged(nameof(IsSift));
     private BinSetup _base = new();
     private bool _loading;
     private UiSettings? _store;
@@ -276,7 +563,13 @@ public partial class BinEditorViewModel : ObservableObject
     {
         var setup = ToSetup();
         int i = Array.IndexOf(PresetList, Preset);
-        setup.ApplyPreset(i switch { 1 => SortBy.Color, 2 => SortBy.Alphabet, 3 => SortBy.Rarity, 4 => SortBy.Set, 5 => SortBy.Type, _ => SortBy.Price });
+        if (decimal.TryParse(SiftMinText.Trim().TrimStart('$'), NumberStyles.Number, CultureInfo.InvariantCulture, out var lo) && lo > 0) setup.SiftMin = lo;
+        setup.ThenBy = ThenByOf[Math.Max(0, Array.IndexOf(ThenByList, ThenBy))];
+        setup.ApplyPreset(i switch
+        {
+            1 => SortBy.Color, 2 => SortBy.Alphabet, 3 => SortBy.Rarity, 4 => SortBy.Set, 5 => SortBy.Type,
+            6 => SortBy.ManaValue, 7 => SortBy.Finish, 8 => SortBy.Sift, _ => SortBy.Price,
+        });
         Load(setup);
         Changed?.Invoke();
     }
@@ -287,6 +580,8 @@ public partial class BinEditorViewModel : ObservableObject
     {
         _loading = true;
         _base = setup.Clone();
+        SiftMinText = setup.SiftMin.ToString("0.##", CultureInfo.InvariantCulture);
+        ThenBy = ThenByList[Math.Max(0, Array.IndexOf(ThenByOf, setup.ThenBy))];
         var rules = setup.EffectiveRules();
         BinsInUse = Math.Clamp(setup.BinsInUse, 2, BinSetup.MaxBins);
         foreach (var s in Slots) s.Load(s.CanHaveRule ? rules[s.Bin - 1] : null);

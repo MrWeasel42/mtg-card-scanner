@@ -32,7 +32,73 @@
       <Setter Property="CornerRadius" Value="999" />
       <Setter Property="FontSize" Value="12" />
     </Style>
+    <Style Selector="Border.cond">
+      <Setter Property="Background" Value="{DynamicResource InsetBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource InsetEdgeBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10" />
+      <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
   </UserControl.Styles>
+
+  <UserControl.Resources>
+    <!-- the settings of one condition (a bin's own rule, an AND condition, or one in an OR group) -->
+    <DataTemplate x:Key="CondBody">
+      <StackPanel Spacing="8">
+        <ItemsControl ItemsSource="{Binding Presets}" IsVisible="{Binding HasPresets}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Content="{Binding Text}" FontSize="12" Padding="8,3" Margin="0,0,6,6"
+                      Command="{Binding $parent[ItemsControl].DataContext.UsePresetCommand}" CommandParameter="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsCopies}">
+          <RadioButton Content="Same printing" IsChecked="{Binding AnyName}" />
+          <RadioButton Content="Same card name (any printing)" IsChecked="{Binding ByName}" />
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding HasRange}">
+          <TextBlock Text="{Binding MinLabel}" VerticalAlignment="Center" />
+          <TextBox Text="{Binding MinText}" Width="90" Watermark="no minimum" />
+          <TextBlock Text="{Binding MaxLabel}" VerticalAlignment="Center" />
+          <TextBox Text="{Binding MaxText}" Width="90" Watermark="no limit" />
+        </StackPanel>
+        <ItemsControl ItemsSource="{Binding Toggles}" IsVisible="{Binding HasToggles}">
+          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate><ToggleButton Classes="opt" Content="{Binding Text}" IsChecked="{Binding IsOn}" /></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBox Text="{Binding SubtypesText}" IsVisible="{Binding IsType}" Width="360" HorizontalAlignment="Left"
+                 Watermark="Or a subtype / supertype: Dwarf, Equipment, Legendary, Treasure…" />
+        <TextBox Text="{Binding Letters}" IsVisible="{Binding IsLetters}" Watermark="A-F   (or several: A-C, Q, #)" Width="260" HorizontalAlignment="Left" />
+        <TextBox Text="{Binding SetsText}" IsVisible="{Binding IsSet}" Watermark="MH3, MH2, TRK" Width="360" HorizontalAlignment="Left" />
+        <StackPanel Spacing="4" IsVisible="{Binding HasCardList}">
+          <TextBox Text="{Binding DeckText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="180" Width="460" HorizontalAlignment="Left"
+                   Watermark="Paste a list (Moxfield, Arena, ManaBox, MTGO, plain text):&#10;4 Lightning Bolt&#10;1 Sol Ring (CMM) 400" />
+          <TextBlock Classes="muted" FontSize="12" Text="{Binding DeckInfo}" />
+        </StackPanel>
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding Help}" IsVisible="{Binding Help, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </DataTemplate>
+
+    <!-- an AND / OR condition: its kind, NOT, remove, then its settings -->
+    <DataTemplate x:Key="SubCond">
+      <Border Classes="cond">
+        <StackPanel Spacing="8">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <ComboBox ItemsSource="{Binding KindChoices}" SelectedItem="{Binding Kind}" Width="220" />
+            <ToggleButton Content="NOT" IsChecked="{Binding Not}" IsVisible="{Binding CanNot}"
+                          ToolTip.Tip="Turn this condition around: cards that do NOT match it." />
+            <Button Content="Remove" Command="{Binding RemoveCommand}" />
+          </StackPanel>
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource CondBody}" />
+        </StackPanel>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
 
   <StackPanel Spacing="12">
     <!-- saved setups (the same list idea as the machine's touchscreen) -->
@@ -59,6 +125,12 @@
       <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
         <TextBlock Text="Fill all bins from a preset" VerticalAlignment="Center" />
         <ComboBox ItemsSource="{x:Static vm:BinEditorViewModel.PresetList}" SelectedItem="{Binding Preset}" Width="210" />
+        <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding IsSift}">
+          <TextBlock Text="worth $" VerticalAlignment="Center" />
+          <TextBox Text="{Binding SiftMinText}" Width="60" />
+          <TextBlock Text="and up first, then by" VerticalAlignment="Center" />
+          <ComboBox ItemsSource="{x:Static vm:BinEditorViewModel.ThenByList}" SelectedItem="{Binding ThenBy}" Width="130" />
+        </StackPanel>
         <Button Content="Fill" Command="{Binding ApplyPresetCommand}"
                 ToolTip.Tip="Replaces every bin's rule with the preset. Then change any bin you like." />
       </StackPanel>
@@ -92,7 +164,7 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
-                 Text="Each card goes to the first bin (from the feeder) whose rule fits. Flagged cards and anything no bin takes go to the end bin ⚑." />
+                 Text="Each card goes to the first bin (from the feeder) whose rule fits; ★ priority bins are tried first. Flagged cards and anything no bin takes go to the end bin ⚑." />
     </StackPanel>
 
     <!-- the selected bin -->
@@ -113,65 +185,59 @@
         <StackPanel Spacing="10" IsVisible="{Binding ShowRule}">
           <Grid ColumnDefinitions="Auto,12,240,24,Auto,12,*">
             <TextBlock Text="Takes" VerticalAlignment="Center" />
-            <ComboBox Grid.Column="2" ItemsSource="{x:Static vm:BinSlot.KindList}" SelectedItem="{Binding Kind}" HorizontalAlignment="Stretch" />
+            <ComboBox Grid.Column="2" ItemsSource="{Binding Main.KindChoices}" SelectedItem="{Binding Main.Kind}" HorizontalAlignment="Stretch" />
             <TextBlock Grid.Column="4" Text="Name (optional)" VerticalAlignment="Center" />
             <TextBox Grid.Column="6" Text="{Binding Name}" Watermark="{Binding Summary}" />
           </Grid>
 
-          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsPrice}">
-            <TextBlock Text="From $" VerticalAlignment="Center" />
-            <TextBox Text="{Binding MinText}" Width="90" Watermark="0" />
-            <TextBlock Text="up to $" VerticalAlignment="Center" />
-            <TextBox Text="{Binding MaxText}" Width="90" Watermark="no limit" />
-            <TextBlock Classes="muted" FontSize="12" VerticalAlignment="Center" Text="(both prices included: a card at exactly the top price stays in this bin)" />
+          <ContentControl Content="{Binding Main}" ContentTemplate="{StaticResource CondBody}" />
+
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Main.IsDeck}">
+            <RadioButton GroupName="deckprint" Content="Any printing" IsChecked="{Binding AnyPrinting}" />
+            <RadioButton GroupName="deckprint" Content="Only the printing in the list" IsChecked="{Binding ExactPrinting}" />
           </StackPanel>
 
-          <ItemsControl ItemsSource="{Binding Colors}" IsVisible="{Binding IsColor}">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate><ToggleButton Classes="opt" Content="{Binding Text}" IsChecked="{Binding IsOn}" /></DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <Expander Header="More: AND / OR, NOT, priority, lot size" IsExpanded="{Binding ShowMore}" IsVisible="{Binding CanHaveMore}"
+                    HorizontalAlignment="Stretch">
+            <StackPanel Spacing="10">
+              <CheckBox Content="NOT: take cards that do NOT match the above" IsChecked="{Binding Main.Not}" IsVisible="{Binding Main.CanNot}" />
+              <CheckBox Content="★ Priority: try this bin before every other bin" IsChecked="{Binding Trump}" IsVisible="{Binding CanCombine}" />
 
-          <StackPanel Spacing="4" IsVisible="{Binding IsLetters}">
-            <TextBox Text="{Binding Letters}" Watermark="A-F   (or several: A-C, Q, #)" Width="260" HorizontalAlignment="Left" />
-            <TextBlock Classes="muted" FontSize="12" Text="First letter of the card's name. # = starts with a number or symbol. Æ counts as A." />
-          </StackPanel>
+              <StackPanel Spacing="6" IsVisible="{Binding CanCombine}">
+                <TextBlock FontWeight="SemiBold" Text="AND also (every one of these must fit too)" IsVisible="{Binding HasAlso}" />
+                <ItemsControl ItemsSource="{Binding Also}" ItemTemplate="{StaticResource SubCond}" />
+                <ItemsControl ItemsSource="{Binding OrGroups}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border BorderBrush="{DynamicResource TealBrush}" BorderThickness="1" CornerRadius="10" Padding="10" Margin="0,0,0,8">
+                        <StackPanel Spacing="6">
+                          <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="OR this group (all of these):" />
+                            <Button Grid.Column="1" Content="Remove group" Command="{Binding RemoveGroupCommand}" />
+                          </Grid>
+                          <ItemsControl ItemsSource="{Binding Conditions}" ItemTemplate="{StaticResource SubCond}" />
+                          <Button Content="+ Condition in this group" Command="{Binding AddConditionCommand}" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Content="+ AND condition" Command="{Binding AddAndCommand}"
+                          ToolTip.Tip="The card must also fit this (e.g. Rare AND over $10)." />
+                  <Button Content="+ OR group" Command="{Binding AddOrGroupCommand}"
+                          ToolTip.Tip="Or take cards that fit every condition in this group instead." />
+                </StackPanel>
+              </StackPanel>
 
-          <ItemsControl ItemsSource="{Binding Rarities}" IsVisible="{Binding IsRarity}">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate><ToggleButton Classes="opt" Content="{Binding Text}" IsChecked="{Binding IsOn}" /></DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-
-          <StackPanel Spacing="4" IsVisible="{Binding IsSet}">
-            <TextBox Text="{Binding SetsText}" Watermark="MH3, MH2, TRK" Width="360" HorizontalAlignment="Left" />
-            <TextBlock Classes="muted" FontSize="12" Text="Set codes (the 3–5 letters in the bottom-left corner)." />
-          </StackPanel>
-
-          <ItemsControl ItemsSource="{Binding Types}" IsVisible="{Binding IsType}">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate><ToggleButton Classes="opt" Content="{Binding Text}" IsChecked="{Binding IsOn}" /></DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-
-          <StackPanel Spacing="6" IsVisible="{Binding IsDeck}">
-            <TextBox Text="{Binding DeckText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="200" Width="460" HorizontalAlignment="Left"
-                     Watermark="Paste a deck list (Moxfield, Arena, ManaBox, MTGO, plain text):&#10;4 Lightning Bolt&#10;1 Sol Ring (CMM) 400" />
-            <TextBlock Classes="muted" FontSize="12" Text="{Binding DeckInfo}" />
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <RadioButton GroupName="deckprint" Content="Any printing" IsChecked="{Binding AnyPrinting}" />
-              <RadioButton GroupName="deckprint" Content="Only the printing in the list" IsChecked="{Binding ExactPrinting}" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Lot size (optional)" VerticalAlignment="Center" />
+                <TextBox Text="{Binding LimitText}" Width="90" Watermark="no limit" />
+              </StackPanel>
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                         Text="The bin takes this many cards, then it is full: the next card goes to the next bin that fits, then an Overflow bin, then the end bin. “Emptied” on the bin's tile while sorting starts it again." />
             </StackPanel>
-            <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
-                       Text="Takes the cards the deck still needs, ahead of every other bin, until it has the copies the list asks for; extras carry on to the other bins. Lines with no set named take any printing." />
-          </StackPanel>
-          <TextBlock IsVisible="{Binding IsAnything}" Classes="muted" FontSize="12" TextWrapping="Wrap"
-                     Text="Takes every card that reached it (bins closer to the feeder get first pick)." />
-          <TextBlock IsVisible="{Binding IsEmpty}" Classes="muted" FontSize="12" TextWrapping="Wrap"
-                     Text="Nothing goes in this bin: the door stays shut." />
+          </Expander>
         </StackPanel>
       </StackPanel>
     </Border>

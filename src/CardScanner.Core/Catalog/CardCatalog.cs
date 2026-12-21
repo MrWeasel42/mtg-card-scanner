@@ -38,6 +38,22 @@ public sealed record CardInfo(
     public string RarityLabel => Rarity is { Length: > 0 } r ? char.ToUpperInvariant(r[0]) + r[1..] : "";
     public string SetLabel => $"{SetName} ({SetCode.ToUpperInvariant()}) #{CollectorNumber}";
     public bool IsListReprint => SetCode is "plst" or "ulst";
+
+    // What the newer bin rules look at. Null / blank on older catalogs that don't have the column.
+    public string SetType { get; init; } = "";
+    public decimal? ManaValue { get; init; }
+    public bool? Reserved { get; init; }
+    /// <summary>Formats the card is legal in, comma separated ("modern,legacy").</summary>
+    public string? Legal { get; init; }
+    public string? Layout { get; init; }
+    public string BorderColor { get; init; } = "";
+    public bool FullArt { get; init; }
+    public string FrameEffects { get; init; } = "";
+    public bool? GameChanger { get; init; }
+    /// <summary>Formats the card is banned in, comma separated.</summary>
+    public string? Banned { get; init; }
+    /// <summary>From one of the oldest Standard sets, so it rotates out next (a best guess from the catalog).</summary>
+    public bool? RotatesNext { get; init; }
     public string? BestPriceText => PriceUsd is { } p ? $"${p:0.00}" : PriceUsdFoil is { } f ? $"${f:0.00} foil" : null;
 }
 
@@ -49,6 +65,11 @@ public sealed class CardCatalog : IDisposable
         "id, name, set_code, set_name, collector_number, released_at, frame, finishes, promo_types, " +
         "special_foil, price_usd, price_usd_foil, price_usd_etched, image_url, rarity, colors, type_line";
     private readonly string Columns;
+    /// <summary>Newer catalog columns the bin rules use, read when the catalog has them.</summary>
+    private static readonly string[] RuleColumns =
+        ["set_type", "cmc", "reserved", "legal", "layout", "border_color", "full_art", "frame_effects", "game_changer", "banned"];
+    private readonly HashSet<string> _present;
+    private readonly HashSet<string>? _rotating;
 
     /// <summary>Sizes a card of each set may print after the slash ("/280"): printed size and booster size.
     /// From the catalog's set_info table (empty on older catalogs).</summary>
@@ -67,6 +88,15 @@ public sealed class CardCatalog : IDisposable
         Columns = BaseColumns + (Has("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'lang'") ? ", lang" : ", 'en'")
                   + (Has("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'tcgplayer_id'")
                      ? ", tcgplayer_id, tcgplayer_etched_id" : ", NULL, NULL");
+        _present = [];
+        using (var c = _con.CreateCommand())
+        {
+            c.CommandText = "SELECT name FROM pragma_table_info('cards')";
+            using var r = c.ExecuteReader();
+            while (r.Read()) _present.Add(r.GetString(0));
+        }
+        foreach (var col in RuleColumns) Columns += _present.Contains(col) ? ", " + col : ", NULL";
+        _rotating = _present.Contains("legal") && _present.Contains("set_type") ? RotatingSets() : null;
         var sizes = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
         if (Has("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'set_info'"))
         {
@@ -133,7 +163,39 @@ public sealed class CardCatalog : IDisposable
         return list;
     }
 
-    private static CardInfo Read(SqliteDataReader r) => new(
+    /// <summary>The oldest Standard-legal main sets: the ones that rotate out next (a best guess from the catalog's
+    /// legality data; Wizards announces the actual date). Same as the machine app.</summary>
+    private HashSet<string>? RotatingSets(int n = 4)
+    {
+        try
+        {
+            using var c = _con.CreateCommand();
+            c.CommandText = "SELECT set_code, MIN(released_at) FROM cards WHERE legal LIKE '%standard%' AND " +
+                            "set_type IN ('expansion', 'core') GROUP BY set_code ORDER BY MIN(released_at)";
+            using var r = c.ExecuteReader();
+            var list = new List<string>();
+            while (r.Read() && list.Count < n) list.Add(r.GetString(0).ToLowerInvariant());
+            return list.Count > 0 ? [.. list] : null;
+        }
+        catch (SqliteException) { return null; }
+    }
+
+    private CardInfo Read(SqliteDataReader r)
+    {
+        var info = ReadBase(r);
+        string? Opt(int i) => r.IsDBNull(i) ? null : Convert.ToString(r.GetValue(i), System.Globalization.CultureInfo.InvariantCulture);
+        bool? Bool(int i) => r.IsDBNull(i) ? null : Convert.ToInt64(r.GetValue(i), System.Globalization.CultureInfo.InvariantCulture) != 0;
+        var legal = Opt(23);
+        return info with
+        {
+            SetType = Opt(20) ?? "", ManaValue = Dec(r, 21), Reserved = Bool(22), Legal = legal,
+            Layout = Opt(24) is { Length: > 0 } layout ? layout : null, BorderColor = Opt(25) ?? "", FullArt = Bool(26) == true,
+            FrameEffects = Opt(27) ?? "", GameChanger = Bool(28), Banned = Opt(29),
+            RotatesNext = _rotating is null ? null : _rotating.Contains(info.SetCode.ToLowerInvariant()) && (legal ?? "").Contains("standard"),
+        };
+    }
+
+    private static CardInfo ReadBase(SqliteDataReader r) => new(
         r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4),
         Str(r, 5), Str(r, 6), Str(r, 7), Str(r, 8), Str(r, 9),
         Dec(r, 10), Dec(r, 11), Dec(r, 12), Str(r, 13), Str(r, 14), Str(r, 15), Str(r, 16),
