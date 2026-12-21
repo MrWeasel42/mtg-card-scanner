@@ -19,7 +19,7 @@ const PLURAL = w => w.replace(/ves$/, "f").replace(/(ss)es$/, "$1").replace(/([^
    th = the Rough-draft themes it belongs to (for the theme filter). */
 const WANTS = [
   { id: "dies", gen: 0.9, th: ["sac"], label: "creatures dying",
-    pay: t => /whenever (a|another|one or more)( other)?( nontoken)? creatures?( you control)? (dies|die)\b|whenever you sacrifice (a|another|one or more) (other )?(creature|permanent)s?|whenever (a|another) creature is put into (a|your) graveyard/.test(t),
+    pay: t => /whenever (a|another|one or more)( other)?( nontoken)? creatures?( you control)? (dies|die)\b|whenever you sacrifice (a|another|one or more) (other )?(creature|permanent)s?|whenever (a|another) creature is put into (a|your) graveyard|whenever this or another creature dies/.test(t),
     feed: (t, cd) => DO.outlet(t) || ftTokCreature(t) || /\bpersist\b|\bundying\b|when this dies|\bexploit\b|\bblitz\b|sacrifice (a|another) creature|toughness 0|0 toughness/.test(t) || (ftCreature(cd) && ftNum(cd.toughness) === 0),
     q: () => `(o:"sacrifice a creature:" or o:"sacrifice another creature:" or keyword:persist or keyword:undying or (t:creature o:"when ~ dies" o:create))` },
   { id: "cdies", th: ["sac"], label: "colorless creatures dying",
@@ -83,7 +83,7 @@ const WANTS = [
     feed: (t, cd) => ROLES[2].test(t, cd) || ROLES[3].test(t, cd) || DO.dt(t),
     q: () => `((o:"destroy target creature" or o:"exile target creature" or o:"destroy all creatures") (t:instant or t:sorcery) mv<=4)` },
   { id: "attack", gen: 0.6, th: [], label: "attacking", noWeak: true,
-    pay: t => /whenever (this|this and[^,]*|a creature you control|one or more (other )?creatures you control|you|another creature you control|(a|an|another|one or more) [a-zà-ÿ]+s? you control) attacks?\b(?! you)|whenever you attack|at the beginning of combat on your turn/.test(t),
+    pay: t => /whenever (this|this and[^,]*|a creature you control|one or more (other )?creatures you control|you|another creature you control|(a|an|another|one or more) [a-zà-ÿ]+s? you control) attacks?\b(?! you)|whenever equipped creature attacks|whenever you attack|at the beginning of combat on your turn/.test(t),
     feed: t => /additional combat phase|creatures you control (have|gain) haste|untap all creatures you control/.test(t),
     q: () => `(o:"additional combat phase" or o:"creatures you control have haste" or o:"creatures you control gain haste")` },
   { id: "hits", gen: 0.35, th: ["eq"], label: "combat damage to players",
@@ -115,8 +115,8 @@ const WANTS = [
     feed: t => DO.life(t),
     q: () => `o:gain o:life (o:whenever or o:"at the beginning") t:creature` },
   { id: "equip", th: ["eq"], label: "equipment",
-    pay: t => /equipped creatures? you control|whenever (an equipment|one or more equipment|equipment) (becomes attached|you control|enters)|for each equipment|equip abilities you activate|whenever you attach|equipment you control|whenever (this|a creature you control) becomes equipped/.test(t),
-    feed: (t, cd) => isType(cd, /Equipment/),
+    pay: t => /equipped creatures? you control|whenever (an equipment|one or more equipment|equipment) (becomes attached|you control|enters)|for each equipment|equip abilit(y|ies) you activate|equip costs?|whenever you attach|equipment you control|equipment cards?|whenever (this|a creature you control) becomes equipped/.test(t),
+    feed: (t, cd) => isType(cd, /Equipment/) || /equip abilit(y|ies)|equip costs?|equipment cards?|attach target equipment/.test(t),
     q: () => `t:equipment (o:"whenever equipped creature" or o:"equipped creature gets +")` },
   { id: "aura", th: ["eq"], label: "auras",
     pay: t => /enchanted creatures? you control|for each aura|whenever (an aura|you cast an aura)|aura spells/.test(t),
@@ -130,6 +130,14 @@ const WANTS = [
     pay: t => /\bwordy spell/.test(t),
     feed: (t, cd) => !isType(cd, /Land/) && (cd.oracleText || "").split("\n").filter(l => l.trim() && !/^\(.*\)$/.test(l.trim())).length >= 4,
     q: () => `-t:land (t:saga or t:class or t:case or o:"choose one —" or o:"choose two —" or o:"choose three —") mv<=4` },
+  { id: "flood", th: ["land"], label: "more flood counters on lands",
+    pay: t => /flood counters?/.test(t),
+    feed: t => /proliferate|additional combat phase|counters? on (target|each|up to \w+ target) lands?/.test(t) || DO.blink(t),
+    q: () => `(o:proliferate or o:"additional combat phase" or ${BLINK_Q})` },
+  { id: "retrig", th: ["etb"], cmdOnly: true, label: "your commander entering or attacking again",
+    pay: t => /whenever this (enters or attacks|attacks or enters|enters)\b/.test(t),
+    feed: t => DO.blink(t) || /additional combat phase/.test(t),
+    q: () => `(o:"additional combat phase" or ${BLINK_Q})` },
   { id: "legend", th: [], label: "legendary spells",
     pay: t => /whenever you cast a legendary spell|legendary (creatures|permanents) you control|for each legendary/.test(t),
     feed: (t, cd) => isType(cd, /Legendary/),
@@ -139,7 +147,7 @@ const WANTS = [
       const re = /(?:other|another|each|all) ([a-zà-ÿ'-]+?)s? you control|all ([a-zà-ÿ'-]+?)s? (?:have|get|gain)|number of ([a-zà-ÿ'-]+?)s? you control|sacrifice (?:a|an|another) ([a-zà-ÿ'-]+?)\b|that's (?:a token or )?an? ([a-zà-ÿ'-]+?)\b|([a-zà-ÿ'-]+?)s? you control (?:get|have|gain)|whenever (?:a|an|another|one or more)(?: other)? ([a-zà-ÿ'-]+?)s? (?:you control )?(?:attacks?|dies|die|enters?|deals)|([a-zà-ÿ'-]+?) spells? you cast|for each ([a-zà-ÿ'-]+?) you control|([a-zà-ÿ'-]+?) creatures? you control|untapped ([a-zà-ÿ'-]+?)s? you control|([a-zà-ÿ'-]+?)s you control/g;
       for (const m of t.matchAll(re)) for (const w of m.slice(1).filter(Boolean)) { const k = types.get(w) || types.get(PLURAL(w)) || types.get(PLURAL(w + "s")); if (k) return k; }
       return null; },
-    feed: (t, cd, ty) => new RegExp(`\\b${ty}\\b`, "i").test((cd.typeLine || "").split(" // ")[0]) || /\bchangeling\b/.test(t) || new RegExp(`create[^.]*\\b${ty.toLowerCase()}\\b[^.]*tokens?`).test(t),
+    feed: (t, cd, ty) => new RegExp(`\\b${ty}\\b`, "i").test((cd.typeLine || "").split(" // ")[0]) || /\bchangeling\b|chooses? a creature type/.test(t) || new RegExp(`create[^.]*\\b${ty.toLowerCase()}\\b[^.]*tokens?`).test(t),
     q: ty => `(t:"${ty}" or keyword:changeling) -t:land` },
   { id: "poison", th: ["poison"], label: "poison counters",
     pay: t => /(for each|has (\w+ )?or more|number of) poison counters?|whenever [^.]*poison counter|opponents? (with|who has) (\w+ )?poison/.test(t),
@@ -159,7 +167,7 @@ const WANTS = [
     q: () => `o:"the ring tempts you" -o:"whenever the ring tempts you"` },
   { id: "steal", th: ["steal"], label: "stolen cards",
     pay: t => DO.notOwn(t),
-    feed: t => DO.steal(t) || DO.theirGy(t) || DO.theirCards(t),
+    feed: t => DO.steal(t) || DO.theirGy(t) || DO.theirCards(t) || /copy target (instant or sorcery |instant |sorcery )?spell|copy target spell/.test(t),
     q: () => `(o:"gain control of target creature" or o:"from an opponent's graveyard" or o:"you don't own")` },
   { id: "gy", gen: 0.55, th: ["rean"], label: "a full graveyard",
     pay: t => /\bdelirium\b|\bthreshold\b|for each (creature )?card in your graveyard|(creature )?cards? in your graveyard|whenever one or more (creature )?cards (are put into|leave) your graveyard|creature cards? from your graveyard (on)?to the battlefield/.test(t),
@@ -205,7 +213,7 @@ function ftRead(R) {
   const all = R.cmdRows.concat(R.main), feeders = R.main.concat(R.lands);
   const inst = new Map();                                       // "id|param" → { w, p, key, payoffs:[rows], label }
   for (const r of all) for (const w of WANTS) {
-    if (!r.cmd && isType(r.cd, /^(Instant|Sorcery)/) && !["gy", "steal"].includes(w.id)) continue;   // one-shot spells aren't engines
+    if (!r.cmd && (w.cmdOnly || (isType(r.cd, /^(Instant|Sorcery)/) && !["gy", "steal"].includes(w.id)))) continue;   // one-shot spells aren't engines
     const p = w.pay(r.t, r.cd, types); if (!p) continue;
     const key = w.id + (p === true ? "" : "|" + p);
     if (!inst.has(key)) inst.set(key, { w, p: p === true ? null : p, key, payoffs: [], label: typeof w.label === "function" ? w.label(p) : w.label });
@@ -229,9 +237,12 @@ function ftRead(R) {
   const fedBy = new Map(); for (const I of active) for (const r of I.feeds) fedBy.set(r, (fedBy.get(r) || []).concat(I));
   const isPay = new Set(active.flatMap(I => I.payoffs));
   const STAPLE = /(destroy|exile) target (non\w+ )?(creature|artifact|enchantment|permanent|planeswalker|nonland)|gets? -\d+\/-\d+|-x\/-x|deals? (\d+|x) damage to (any target|target|each)|counter target|(target|each) (player|opponent) sacrifices|draw (a|two|three|x) cards?|add \{|search your library/;
-  const role = r => ROLES.some(ro => ro.test(r.t, r.cd)) || STAPLE.test(r.t) || (typeof cardRoles === "function" && Object.values(cardRoles(r.cd)).some(Boolean));
+  const FINISH = /creatures you control get \+\d+\/\+\d+|creatures you control (gain|have) (trample|double strike|indestructible)|additional combat phase|each opponent loses \d+|double the power|you win the game|\bannihilator\b/;
+  const copies = R.main.some(r => (r.c.qty || 1) >= 5), COPY = /\bripple\b|same name|cards? named/;
+  const keep = r => FINISH.test(r.t) || (copies && COPY.test(r.t)) || /\b(hexproof|shroud|indestructible|protection from|phase out)\b/.test(r.t) || (r.cd.edhrecRank ?? 99999) < 400;
+  const role = r => keep(r) || ROLES.some(ro => ro.test(r.t, r.cd)) || STAPLE.test(r.t) || (typeof cardRoles === "function" && Object.values(cardRoles(r.cd)).some(Boolean));
   const cuts = R.main.filter(r => !fedBy.has(r) && !isPay.has(r) && !role(r)).sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
-  return { list, active, fedBy, isPay, cuts, types };
+  return { list, active, fedBy, isPay, cuts, types, keep };
 }
 
 /** How competitive the deck reads (from the Info tab's power score) and what that means for suggestions. */
@@ -241,6 +252,45 @@ function ftGoal(d, cs) {
   const kind = p == null ? "" : p >= 8.5 ? "competitive combo" : p >= 6.5 ? "high power" : p >= 4.5 ? "upgraded / themed" : "casual / themed";
   const why = p == null ? "" : p >= 8.5 ? "combos and cheap interaction first, then synergy" : p >= 6.5 ? "strong synergy plus the combos that fit" : "synergy first; only casual-friendly combos";
   return { p, band: P?.band, tags, kind, why, combo: p != null && p >= 8.5 };
+}
+
+/* Deck balance by bracket: medians (and the middle half of decks) from ScrollVault's count of 6,532 Archidekt decks
+   labeled Bracket 1–5 (scrollvault.net/guides/commander-deck-ratios.html, collected before the Dec 14 2026 bracket
+   update, so their "5" is cEDH). Spot removal there is single-target only; counterspells count as interaction too. */
+const FT_BAL = {
+  1: { lands: [37, 35, 38], ramp: [10, 6, 15], draw: [8, 5, 12], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [0, 0, 2], tutor: [3, 1, 5] },
+  2: { lands: [36, 35, 37], ramp: [13, 9, 17], draw: [10, 7, 13], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [0, 0, 2], tutor: [3, 2, 6] },
+  3: { lands: [36, 34, 37], ramp: [13, 10, 18], draw: [10, 7, 13], removal: [5, 3, 7], wipe: [2, 1, 4], counter: [1, 0, 3], tutor: [4, 2, 7] },
+  4: { lands: [35, 33, 37], ramp: [14, 10, 19], draw: [9, 7, 12], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [2, 0, 5], tutor: [5, 3, 8] },
+  5: { lands: [28, 26, 30], ramp: [21, 17, 25], draw: [9, 6, 11], removal: [4, 2, 6], wipe: [1, 0, 2], counter: [8, 2, 11], tutor: [9, 6, 12] },
+};
+const BAL_LABEL = { lands: "Lands", ramp: "Ramp", draw: "Card draw", removal: "Spot removal", wipe: "Board wipes", counter: "Counterspells", tutor: "Tutors" };
+const BAL_Q = {
+  ramp: `((t:artifact o:"{T}: Add" mv<=3 -t:land) or (o:"search your library for a basic land" (t:sorcery or t:instant)) or (t:creature o:"{T}: Add" mv<=2))`,
+  draw: `(o:"draw two cards" or o:"draw three cards" or (o:"draw a card" (o:whenever or o:"at the beginning"))) -t:land`,
+  removal: `((o:"destroy target" or o:"exile target") (o:creature or o:"nonland permanent" or o:permanent) (t:instant or t:sorcery) mv<=3)`,
+  wipe: `(o:"destroy all creatures" or o:"destroy all nonland" or o:"exile all creatures" or o:"return all nonland permanents" or o:"each creature gets -")`,
+  counter: `o:"counter target spell" t:instant mv<=3`,
+};
+/** Which bracket's numbers to hold the deck to: the cEDH column for competitive decks, else the bracket floor (1–2 → 2). */
+function ftBracket(d, cs, G) {
+  const sb = BK.cache[d.id]?.sig === deckSig(cs) ? BK.cache[d.id] : null;
+  const e = typeof bracketEstimate === "function" ? bracketEstimate(d, cs, sb) : { b: 2 };
+  return G.p != null && G.p >= 8.5 ? 5 : Math.min(4, Math.max(2, e.b));
+}
+function ftBalance(d, cs, G) {
+  const B = ftBracket(d, cs, G), T = FT_BAL[B], n = { lands: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, tutor: 0 }, who = {};
+  for (const c of cs) { if (c.board !== "main" && c.board !== "commander") continue; const cd = DV.cards?.get(c.card_id); if (!cd) continue; const q = c.qty || 1;
+    if (/Land/.test((cd.typeLine || "").split(" // ")[0])) { n.lands += q; continue; }
+    const r = cardRoles(cd); for (const k of ["ramp", "draw", "removal", "wipe", "counter", "tutor"]) if (r[k] || (k === "ramp" && r.fast)) { n[k] += q; (who[k] = who[k] || []).push(c.name); } }
+  const blue = /U/.test(deckIdent(d.id) || "");
+  const size = cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0), part = size < 95;
+  const rows = Object.keys(T).filter(k => !(part && k === "lands")).map(k => { const [med, lo, hi] = T[k]; const v = n[k], sv = part ? Math.round(v * 100 / Math.max(size, 30)) : v;  // unfinished deck: judge it as if it were 100 cards
+    let st = sv < lo ? "low" : sv > hi && k !== "removal" && k !== "counter" && k !== "wipe" ? "high" : "ok";
+    if (k === "removal" && st === "low" && n.removal + n.counter >= lo + 2) st = "ok";            // counterspells cover for removal
+    if (k === "counter" && !blue) st = "ok";
+    return { k, label: BAL_LABEL[k], v, sv, med, lo, hi, st }; });
+  return { B, rows, n, who, size, part };
 }
 
 const FT = { sig: "", busy: false, deck: null, read: null, cands: null, combos: null, err: "", theme: null, open: {} };
@@ -276,6 +326,23 @@ async function ftRun(d, cs) {
       cands.push({ c, fed, pays, who, score });
     }
     cands.sort((a, b) => b.score - a.score);
+    // deck balance: for each job the deck is short on, cards that do that job AND feed its payoffs
+    const G = ftGoal(d, cs), BAL = ftBalance(d, cs, G); FT.bal = BAL; FT.fill = [];
+    for (const row of BAL.rows.filter(r => r.st === "low" && BAL_Q[r.k])) {
+      const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${BAL_Q[row.k]}) ${base}`)}`).catch(() => null);
+      await new Promise(res => setTimeout(res, 110));
+      const list = (r?.data || []).slice(0, 80).map(x => Cards.fromScryfall(x)).filter(c => !have.has(c.name) && (row.k !== "ramp" || !G.p || G.p >= 6.5 || !gcCategory(c.name)) && (G.p >= 6.5 || !gcCategory(c.name)))
+        .map((c, k) => { const t = cardT(c), fed = act.filter(I => I.w.feed(t, c, I.p)); return { c, fed, who: [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => r.c.name.split(",")[0]).join(" & ") : I.label))], s: fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1), 0) * 1.5 - k * 0.08 }; })
+        .sort((a, b) => b.s - a.s).slice(0, 8);
+      if (list.length) FT.fill.push({ row, list });
+    }
+    // trims: a job the deck is over-stuffed on gives up its card that feeds the fewest payoffs
+    // only ramp or draw that's far past the usual range; never interaction, payoffs, feeders, finishers or win cards
+    FT.trim = BAL.part ? [] : BAL.rows.filter(r => (r.k === "ramp" || r.k === "draw") && r.v > r.hi + 4).map(row => {
+      const names = new Set(BAL.who[row.k] || []);
+      const pool = R.main.filter(x => names.has(x.c.name) && !F.fedBy.has(x) && !F.isPay.has(x) && !DO.win(x.t) && !F.keep(x) && !(row.k === "ramp" && cardRoles(x.cd).fast));
+      const by = pool.sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
+      return { row, cut: by.slice(0, Math.min(3, row.v - row.hi)).map(x => x.c.name) }; }).filter(t => t.cut.length);
     FT.cands = cands;
     // combos one card away, for this deck's power level
     FT.combos = null; ftCombos(d, cs);
@@ -334,9 +401,13 @@ function ftTab(d, cs) {
       <div class="small">Wanted by ${esc(I.payoffs.slice(0, 4).map(short).join(", "))}${I.payoffs.length > 4 ? ` +${I.payoffs.length - 4}` : ""}${I.feeds.length ? `. Fed by ${esc(I.feeds.slice(0, 4).map(short).join(", "))}${I.feeds.length > 4 ? "…" : ""}` : ". Nothing in the deck feeds it yet"}.</div></div>`).join("")}
     ${shown.length > 8 ? `<button class="btn text small" onclick="FT.open.map=${!mapOpen};redraw()">${mapOpen ? "Show fewer" : `Show all ${shown.length}`}</button>` : ""}</div>`
     : `<div class="card-s" style="margin-top:10px"><div class="muted small">No payoffs with clear conditions${FT.theme ? " in this theme" : ""} yet. Rough draft has the broad suggestions.</div></div>`;
+  const BAL = FT.bal && FT.deck === d.id ? FT.bal : null;
+  const balCard = BAL ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">Deck balance <span class="muted small">vs. Bracket ${BAL.B === 5 ? "5 (cEDH)" : BAL.B} decks</span></div>
+    ${BAL.rows.map(r => `<div class="small" style="display:flex;justify-content:space-between;margin-top:6px"><span>${esc(r.label)}</span><span><b>${r.v}</b>${BAL.part ? ` <span class="muted">(≈${r.sv} at 100)</span>` : ""} <span class="muted">· most run ${r.lo}–${r.hi}</span> ${r.st === "low" ? `<b style="color:var(--warn,#d98b00)">low</b>` : r.st === "high" ? `<b style="color:var(--warn,#d98b00)">high</b>` : "✓"}</span></div>`).join("")}
+    <div class="muted small" style="margin-top:8px">${BAL.part ? `Your deck has ${BAL.size} cards, so counts are scaled to 100 and lands aren't judged yet. ` : ""}From 6,532 real decks by bracket (ScrollVault). Interaction is never marked as too much: more is fine.</div></div>` : "";
   if (FT.busy || FT.cands == null) return head + map + `<div class="empty"><span class="spinner"></span> Checking cards against every payoff…</div>`;
   if (FT.err) return head + map + `<div class="empty">Couldn't search right now: ${esc(FT.err)}</div>`;
-  const out = [head, map];
+  const out = [head, map, balCard];
   const sec = (cls, title, sub) => `<div class="bsec ${cls}" style="margin-top:22px">${esc(title)}<div class="bsub">${esc(sub)}</div></div>`;
   const comboBlock = () => {
     const C = FT.combos;
@@ -361,10 +432,19 @@ function ftTab(d, cs) {
     if (fit.length) out.push(sec("gold", `Feed ${I.label}`, `${I.payoffs.slice(0, 3).map(short).join(", ")} want it; only ${I.n} card${I.n === 1 ? "" : "s"} do it now`) + fit.map(x => ftLine(x.c, d, "")).join(""));
   }
   if (!G.combo) out.push(comboBlock());
-  if (F.cuts.length) {
+  // the balance check fills these gaps
+  for (const f of FT.fill || []) {
+    const n = FT.open["fill" + f.row.k] ? 8 : 3;
+    out.push(sec("blue", `${f.row.label}: you have ${f.row.v}${FT.bal.part ? ` (≈${f.row.sv} at 100)` : ""}, most Bracket ${FT.bal.B === 5 ? "5 (cEDH)" : FT.bal.B} decks run ${f.row.lo}–${f.row.hi}`, "these do the job and feed your payoffs at the same time")
+      + f.list.slice(0, n).map(x => ftLine(x.c, d, x.who.length ? `<div class="small" style="margin-top:5px"><b>also feeds:</b> ${esc(x.who.slice(0, 4).join(" · "))}</div>` : "")).join("") + ftMore("fill" + f.row.k, 3, f.list.length));
+  }
+  const lands = FT.bal?.rows.find(r => r.k === "lands");
+  if (F.cuts.length || FT.trim?.length || lands?.st === "high") {
     const n = FT.open.cut ? 12 : 5;
-    out.push(sec("gray", "Weakest links", "don't feed any of your payoffs and aren't ramp, draw or removal: swap these out first")
-      + `<div class="card-s">${F.cuts.slice(0, n).map(r => `<div style="padding:4px 0">${esc(r.c.name)}</div>`).join("")}${ftMore("cut", 5, Math.min(12, F.cuts.length))}</div>`);
+    out.push(sec("gray", "Weakest links", "swap these out first: they don't feed your payoffs, aren't finishers or protection, and aren't a job you're short on")
+      + `<div class="card-s">${F.cuts.slice(0, n).map(r => `<div style="padding:4px 0">${esc(r.c.name)}</div>`).join("")}${ftMore("cut", 5, Math.min(12, F.cuts.length))}
+      ${(FT.trim || []).map(t => `<div class="small" style="margin-top:8px"><b>Too much ${esc(t.row.label.toLowerCase())}</b> (${t.row.v}; most run ${t.row.lo}–${t.row.hi}): ${esc(t.cut.join(", "))}</div>`).join("")}
+      ${lands?.st === "high" ? `<div class="small" style="margin-top:8px"><b>${lands.v} lands</b> (most run ${lands.lo}–${lands.hi}): you could cut ${lands.v - lands.hi} for spells</div>` : ""}</div>`);
   }
   DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card));
   return out.join("");
