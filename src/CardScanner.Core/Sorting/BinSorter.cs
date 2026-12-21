@@ -501,10 +501,42 @@ public static class BinSorter
         for (int b = 1; b <= BinSetup.MaxBins; b++)
         {
             if (b > s.BinsInUse) labels.Add("off");
-            else if (b == s.FlaggedBin) labels.Add("Flagged + everything else");
+            else if (b == s.FlaggedBin) labels.Add(EndLabel(s));
             else labels.Add(rules[b - 1]?.Label ?? "(empty)");
         }
         return labels;
+    }
+
+    /// <summary>A bin before the end takes every card left over ("Everything else" with no lot size and no AND),
+    /// so the end bin only gets the Flagged cards.</summary>
+    public static bool CatchesAll(BinSetup s)
+    {
+        var rules = s.EffectiveRules();
+        return rules.Take(Math.Max(0, s.FlaggedBin - 1)).Any(r => r is { Kind: RuleKind.Anything, Limit: null or <= 0 } && r.Also.Count == 0);
+    }
+
+    /// <summary>What the end bin takes: "Flagged", or "Flagged + everything else".</summary>
+    public static string EndLabel(BinSetup s) => CatchesAll(s) ? "Flagged" : "Flagged + everything else";
+
+    private static string SameRuleKey(BinRule r)
+    {
+        var c = r.Clone();
+        c.Name = "";
+        return System.Text.Json.JsonSerializer.Serialize(c);
+    }
+
+    /// <summary>Bins (before the end bin) that share bin i+1's rule: several bins with the same rule (names aside)
+    /// and no lot size split its cards, each card going to the one holding the fewest ("Everything else" over bins
+    /// 4 to 8). Same as the machine app's rules.shared_bins.</summary>
+    public static List<int> SharedBins(IReadOnlyList<BinRule?> rules, int i, int end)
+    {
+        var r = rules[i];
+        if (r is null || r.Limit is > 0 || r.Kind is RuleKind.Deck or RuleKind.Overflow) return [i + 1];
+        var key = SameRuleKey(r);
+        var group = new List<int>();
+        for (int j = 0; j < Math.Min(rules.Count, end - 1); j++)
+            if (rules[j] is { } o && o.Limit is null or <= 0 && SameRuleKey(o) == key) group.Add(j + 1);
+        return group.Count > 0 ? group : [i + 1];
     }
 
     /// <summary>Where the card goes. <paramref name="deck"/> = copies the deck bins already hold; <paramref name="ctx"/>
@@ -549,7 +581,16 @@ public static class BinSorter
                 continue;
             }
             string why = Why(rule, c, ctx);
-            if (wanted < end) return new BinChoice(wanted, rule.Label, wanted, why);
+            if (wanted < end)
+            {
+                var group = SharedBins(rules, i, end);
+                if (group.Count > 1)                     // same rule in several bins: the emptiest one (first on a tie)
+                {
+                    wanted = group.OrderBy(b => counts.GetValueOrDefault(b)).ThenBy(b => b).First();
+                    why += $" · shared by bins {string.Join(", ", group)}";
+                }
+                return new BinChoice(wanted, rule.Label, wanted, why);
+            }
             // its bin is switched off, or it's the end bin itself: it rides to the end
             string note = wanted == end ? "shares the end bin with Flagged" : $"bin {wanted} is off";
             return new BinChoice(end, rule.Label, wanted, $"{why} · {note}");

@@ -286,4 +286,79 @@ public class BinRuleFeatureTests
         }
         finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(np); File.Delete(op); }
     }
+
+    /// <summary>Eric's setup: 1 = $5–10, 2 = over $10, 3 = LTR + LTC, 4–8 = everything else (shared), 9 = Flagged only.
+    /// Same checks as the machine's test_everything_else_over_several_bins_and_flagged_only_end.</summary>
+    [Fact]
+    public void EverythingElseSharedOverSeveralBins()
+    {
+        var s = Setup(9, [new BinRule { Kind = RuleKind.Price, Min = 5, Max = 10 }, new BinRule { Kind = RuleKind.Price, Min = 10 },
+                          new BinRule { Kind = RuleKind.Set, Sets = ["LTR", "LTC"] }, .. Enumerable.Range(0, 5).Select(_ => Everything.Clone())]);
+        var bulk = C(price: 0.5m);
+        SortContext Ctx(params (int Bin, int N)[] n) => new() { Counts = n.ToDictionary(x => x.Bin, x => x.N) };
+        Assert.Equal(1, Bin(s, C(price: 7)));
+        Assert.Equal(2, Bin(s, C(price: 25)));
+        Assert.Equal(3, Bin(s, C(price: 1) with { SetCode = "ltc" }));
+        Assert.Equal(4, Bin(s, bulk));
+        Assert.Equal(7, Bin(s, bulk, Ctx((4, 3), (5, 1), (6, 1), (7, 0), (8, 2))));
+        Assert.Equal(4, Bin(s, bulk, Ctx((4, 1), (5, 1), (6, 1), (7, 1), (8, 1))));
+        Assert.Contains("shared by bins 4, 5, 6, 7, 8", BinSorter.Choose(s, bulk).Reason);
+        Assert.Equal(9, Bin(s, bulk with { Flagged = true }));
+        Assert.Equal("Flagged", BinSorter.BinLabels(s)[8]);
+
+        Assert.Equal(1, Bin(Setup(5, Everything), bulk, Ctx((1, 50))));
+        var named = Setup(5, new BinRule { Kind = RuleKind.Anything, Name = "Bulk A" }, new BinRule { Kind = RuleKind.Anything, Name = "Bulk B" });
+        Assert.Equal(2, Bin(named, bulk, Ctx((1, 2))));
+        var lots = Setup(5, new BinRule { Kind = RuleKind.Anything, Limit = 2 }, new BinRule { Kind = RuleKind.Anything, Limit = 2 });
+        Assert.Equal(1, Bin(lots, bulk, Ctx((1, 1))));
+        Assert.Equal(2, Bin(lots, bulk, Ctx((1, 2))));
+        Assert.Equal("Flagged + everything else", BinSorter.BinLabels(lots)[4]);
+    }
+
+    /// <summary>The set picker's list: one row per set, newest first, tokens not counted; works on older catalogs too.</summary>
+    [Fact]
+    public void CatalogListsSetsNewestFirst()
+    {
+        string Make(bool newer)
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"sets_{Guid.NewGuid():N}.sqlite");
+            using var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False");
+            con.Open();
+            using var cmd = con.CreateCommand();
+            var cols = "id, name, set_code, set_name, collector_number, released_at, frame, finishes, promo_types, special_foil, " +
+                       "price_usd, price_usd_foil, price_usd_etched, image_url, rarity, colors, type_line, lang";
+            string Row(string id, string set, string setName, string date, string type, string layout) =>
+                $"('{id}', 'Card {id}', '{set}', '{setName}', '1', '{date}', '2015', 'nonfoil', '', '', NULL, NULL, NULL, '', 'common', '', 'Creature', 'en'" +
+                (newer ? $", '{type}', 1.0, 0, '', '{layout}', 'black', 0, '', 0, ''" : "") + ")";
+            cmd.CommandText = $"CREATE TABLE cards ({cols}{(newer ? ", set_type, cmc, reserved, legal, layout, border_color, full_art, frame_effects, game_changer, banned" : "")});" +
+                "INSERT INTO cards VALUES " + string.Join(", ",
+                    Row("a", "ltr", "The Lord of the Rings: Tales of Middle-earth", "2023-06-23", "expansion", "normal"),
+                    Row("b", "ltr", "The Lord of the Rings: Tales of Middle-earth", "2023-06-23", "expansion", "normal"),
+                    Row("c", "ltr", "The Lord of the Rings: Tales of Middle-earth", "2023-06-23", "expansion", "token"),
+                    Row("d", "hob", "The Hobbit", "2026-08-14", "expansion", "normal"),
+                    Row("e", "m10", "Magic 2010", "2009-07-17", "core", "normal")) + ";";
+            cmd.ExecuteNonQuery();
+            return path;
+        }
+        string np = Make(true), op = Make(false);
+        try
+        {
+            using (var cat = new Catalog.CardCatalog(np))
+            {
+                var sets = cat.Sets();
+                Assert.Equal(["HOB", "LTR", "M10"], sets.Select(x => x.Code));
+                Assert.Equal(2, sets[1].Cards);                     // the token doesn't count
+                Assert.Equal("expansion", sets[1].Type);
+                Assert.Equal("2023", sets[1].Year);
+                Assert.Equal("The Hobbit", sets[0].Name);
+            }
+            using (var cat = new Catalog.CardCatalog(op))
+            {
+                var sets = cat.Sets();
+                Assert.Equal(["HOB", "LTR", "M10"], sets.Select(x => x.Code));
+                Assert.Equal("", sets[0].Type);
+            }
+        }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(np); File.Delete(op); }
+    }
 }

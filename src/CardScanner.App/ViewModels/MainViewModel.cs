@@ -129,7 +129,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var old = _recognizer;
-            _recognizer = await Task.Run(() => Recognizer.Load(Paths));
+            _recognizer = await Task.Run(() => { var r = Recognizer.Load(Paths); SetList.Load(r.Catalog); return r; });
             old?.Dispose();
             CatalogText = $"App v{AppVersion} · Database {_recognizer.Manifest.CatalogVersion} · {_recognizer.Manifest.Cards:N0} printings";
             bool wasHome = Scan is null || CurrentPage is HomeViewModel || CurrentPage is SetupViewModel;

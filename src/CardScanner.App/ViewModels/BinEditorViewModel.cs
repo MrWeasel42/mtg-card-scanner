@@ -138,7 +138,7 @@ public partial class ConditionEditor : ObservableObject
         null => "Nothing goes in this bin: the door stays shut.",
         RuleKind.Price => "Both prices included: a card at exactly the top price stays in this bin.",
         RuleKind.Letters => "First letter of the card's name. # = starts with a number or symbol. Æ counts as A.",
-        RuleKind.Set => "Set codes (the 3–5 letters in the bottom-left corner).",
+        RuleKind.Set => "Type a set's name or code (the 3–5 letters in the bottom-left corner) and pick it from the list.",
         RuleKind.SetType => "Needs the newer card catalog (Settings → update the catalog).",
         RuleKind.Legal => "Legal in any of the formats picked. Needs the newer card catalog.",
         RuleKind.Reserved => "Cards on the Reserved List. Needs the newer card catalog.",
@@ -379,7 +379,7 @@ public partial class BinSlot : ObservableObject
 
     internal void Refresh()
     {
-        Summary = IsEnd ? "Flagged + everything else" : !CanHaveRule ? "End bin only" : ToRule()?.Label ?? "Empty";
+        Summary = IsEnd ? _owner.EndLabel : !CanHaveRule ? "End bin only" : ToRule()?.Label ?? "Empty";
         Role = IsOff ? "off" : IsEnd ? "end of the line" : (Trump ? "★ priority · " : "") + (Bin == 1 ? "first door" : "door");
     }
 
@@ -519,6 +519,39 @@ public partial class BinEditorViewModel : ObservableObject
     }
 
     public bool SelectedIsOff => Selected?.IsOff == true;
+
+    /// <summary>The end bin: "Flagged", or "Flagged + everything else" when no bin takes the leftovers.</summary>
+    public string EndLabel => BinSorter.EndLabel(ToSetup());
+
+    // ---- "Use this rule in more bins": the bins share its cards (each card to the emptiest one)
+    /// <summary>"Bins 5–6", "Bins 5–8"...: the bins after the selected one, up to the bin before the end.</summary>
+    public IReadOnlyList<string> CopyChoices => Selected is { ShowRule: true } s
+        ? [.. Enumerable.Range(s.Bin + 1, Math.Max(0, Math.Clamp(BinsInUse, 2, BinSetup.MaxBins) - 1 - s.Bin))
+                        .Select(t => t == s.Bin + 1 ? $"Bin {t}" : $"Bins {s.Bin + 1}–{t}")]
+        : [];
+    public bool CanCopy => CopyChoices.Count > 0;
+    [ObservableProperty] private string? _copyThru;
+
+    /// <summary>Copies the selected bin's rule into the next bins (as far as <see cref="CopyThru"/>).</summary>
+    [RelayCommand]
+    private void CopyRule()
+    {
+        if (Selected is not { } s) return;
+        int k = CopyChoices.ToList().IndexOf(CopyThru ?? "");
+        if (k < 0) k = CopyChoices.Count - 1;
+        if (k < 0) return;
+        var rule = s.ToRule();
+        for (int b = s.Bin + 1; b <= s.Bin + 1 + k; b++) Slots[b - 1].Load(rule?.Clone());
+        UpdateRoles();
+        Changed?.Invoke();
+    }
+
+    private void CopyChanged()
+    {
+        OnPropertyChanged(nameof(CopyChoices));
+        OnPropertyChanged(nameof(CanCopy));
+        CopyThru = CopyChoices.LastOrDefault();
+    }
     public string SelectedHeader => Selected is not { } s ? "" : $"Bin {s.Bin} · {s.Role}";
     public string TurnOnText => Selected is { } s ? $"Use bins 1–{s.Bin}" : "";
 
@@ -529,6 +562,7 @@ public partial class BinEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedIsOff));
         OnPropertyChanged(nameof(SelectedHeader));
         OnPropertyChanged(nameof(TurnOnText));
+        CopyChanged();
     }
 
     partial void OnBinsInUseChanged(int oldValue, int newValue)
@@ -555,6 +589,7 @@ public partial class BinEditorViewModel : ObservableObject
         }
         OnPropertyChanged(nameof(SelectedIsOff));
         OnPropertyChanged(nameof(SelectedHeader));
+        CopyChanged();
     }
 
     [RelayCommand] private void Select(BinSlot? slot) => Selected = slot;
@@ -581,7 +616,12 @@ public partial class BinEditorViewModel : ObservableObject
         Changed?.Invoke();
     }
 
-    internal void SlotChanged() => Changed?.Invoke();
+    internal void SlotChanged()
+    {
+        if (_loading) return;
+        foreach (var x in Slots) if (x.IsEnd) x.Refresh();     // an "Everything else" bin makes the end bin Flagged only
+        Changed?.Invoke();
+    }
 
     public void Load(BinSetup setup)
     {

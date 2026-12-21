@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import json
 import re
 import unicodedata
 
@@ -478,11 +479,38 @@ def flagged_bin(s: dict) -> int:
     return max(1, min(MAX_BINS, int(s["binsInUse"])))
 
 
+def catches_all(s: dict) -> bool:
+    """A bin before the end takes every card left over ("Everything else" with no lot size and no AND), so the end
+    bin only gets the Flagged cards."""
+    rules = effective_rules(s)
+    end = flagged_bin(s)
+    return any(r and r["kind"] == "Anything" and not r.get("limit") and not r.get("also") for r in rules[:end - 1])
+
+
+def end_label(s: dict) -> str:
+    return "Flagged" if catches_all(s) else "Flagged + everything else"
+
+
 def bin_labels(s: dict) -> list[str]:
     """Label for bins 1..binsInUse."""
     rules = effective_rules(s)
     end = flagged_bin(s)
-    return ["Flagged + everything else" if b == end else describe(rules[b - 1]) for b in range(1, end + 1)]
+    return [end_label(s) if b == end else describe(rules[b - 1]) for b in range(1, end + 1)]
+
+
+def _same_rule(a: dict, b: dict) -> bool:
+    """Two bins with the same rule (their names aside)."""
+    key = lambda r: json.dumps({k: v for k, v in r.items() if k != "name"}, sort_keys=True)
+    return key(a) == key(b)
+
+
+def shared_bins(rules: list, i: int, end: int) -> list[int]:
+    """Bins (1-based, before the end bin) that share bin i+1's rule: several bins with the same rule and no lot size
+    split its cards, each card going to the one holding the fewest ("Everything else" over bins 4 to 8)."""
+    r = rules[i]
+    if not r or r.get("limit") or r["kind"] in ("Deck", "Overflow"):
+        return [i + 1]
+    return [j + 1 for j, o in enumerate(rules[:end - 1]) if o and not o.get("limit") and _same_rule(o, r)] or [i + 1]
 
 
 def _name_key(name: str) -> str:
@@ -756,6 +784,10 @@ def choose(s: dict, c: dict, flagged: bool = False, flag_reason: str | None = No
             continue
         why = _why(r, c, ctx)
         if wanted < end:
+            group = shared_bins(rules, i, end)
+            if len(group) > 1:                       # same rule in several bins: the emptiest one (first on a tie)
+                wanted = min(group, key=lambda b: (counts.get(b, 0), b))
+                why += f" · shared by bins {', '.join(map(str, group))}"
             return out(wanted, describe(r), wanted, why)
         note = "shares the end bin with Flagged" if wanted == end else f"bin {wanted} is off"
         return out(end, describe(r), wanted, f"{why} · {note}")

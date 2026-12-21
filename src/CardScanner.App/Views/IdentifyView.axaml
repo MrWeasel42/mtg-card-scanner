@@ -576,7 +576,7 @@
           </StackPanel>
           <StackPanel Spacing="4">
             <TextBlock Classes="muted" Text="Only these sets (optional): set lock" />
-            <TextBox Text="{Binding SetupSetLock}" Watermark="e.g. HOB, HOC   (blank = every set)" />
+            <views:SetPicker Codes="{Binding SetupSetLock}" Watermark="Type a set name or code (e.g. hobbit, HOB). None = every set." />
             <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding SetupSetLockInfo}" />
             <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
                        Text="Opening boosters? Lock to their sets: only those printings are considered, so it's quicker and can't drift to a reprint. A card from any other set goes to the Flagged bin. Add any bonus sheet the boosters include (e.g. SPG for Special Guests)." />

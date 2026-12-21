@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:CardScanner.App.ViewModels"
+             xmlns:views="using:CardScanner.App.Views"
              x:Class="CardScanner.App.Views.BinEditorView">
   <UserControl.Styles>
     <Style Selector="Button.bin">
@@ -74,7 +75,7 @@
         <TextBox Text="{Binding SubtypesText}" IsVisible="{Binding IsType}" Width="360" HorizontalAlignment="Left"
                  Watermark="Or a subtype / supertype: Dwarf, Equipment, Legendary, Treasure…" />
         <TextBox Text="{Binding Letters}" IsVisible="{Binding IsLetters}" Watermark="A-F   (or several: A-C, Q, #)" Width="260" HorizontalAlignment="Left" />
-        <TextBox Text="{Binding SetsText}" IsVisible="{Binding IsSet}" Watermark="MH3, MH2, TRK" Width="360" HorizontalAlignment="Left" />
+        <views:SetPicker Codes="{Binding SetsText}" IsVisible="{Binding IsSet}" />
         <StackPanel Spacing="4" IsVisible="{Binding HasCardList}">
           <TextBox Text="{Binding DeckText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="180" Width="460" HorizontalAlignment="Left"
                    Watermark="Paste a list (Moxfield, Arena, ManaBox, MTGO, plain text):&#10;4 Lightning Bolt&#10;1 Sol Ring (CMM) 400" />
@@ -164,7 +165,7 @@
         </ItemsControl.ItemTemplate>
       </ItemsControl>
       <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
-                 Text="Each card goes to the first bin (from the feeder) whose rule fits; ★ priority bins are tried first. Flagged cards and anything no bin takes go to the end bin ⚑." />
+                 Text="Each card goes to the first bin (from the feeder) whose rule fits; ★ priority bins are tried first. Bins with the same rule share its cards (each card goes to the emptiest of them). Flagged cards and anything no bin takes go to the end bin ⚑." />
     </StackPanel>
 
     <!-- the selected bin -->
@@ -173,7 +174,7 @@
         <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding $parent[UserControl].DataContext.SelectedHeader}" />
 
         <TextBlock IsVisible="{Binding IsEnd}" TextWrapping="Wrap"
-                   Text="The end of the line: cards that aren't sure (Flagged), and anything no other bin takes, land here. Use more bins to give this bin a rule of its own." />
+                   Text="The end of the line: cards that aren't sure (Flagged), and anything no other bin takes, land here. Want it Flagged only? Give another bin “Everything else” (and copy that to more bins to spread the rest over them)." />
         <TextBlock IsVisible="{Binding !CanHaveRule}" Classes="muted" TextWrapping="Wrap"
                    Text="Bin 9 is the last bin there is, so it's only ever the end of the line." />
         <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsOff}">
@@ -191,6 +192,14 @@
           </Grid>
 
           <ContentControl Content="{Binding Main}" ContentTemplate="{StaticResource CondBody}" />
+
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding $parent[UserControl].DataContext.CanCopy}">
+            <TextBlock Text="Use this rule in" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding $parent[UserControl].DataContext.CopyChoices}"
+                      SelectedItem="{Binding $parent[UserControl].DataContext.CopyThru}" Width="130" />
+            <Button Content="Copy" Command="{Binding $parent[UserControl].DataContext.CopyRuleCommand}"
+                    ToolTip.Tip="Gives those bins this same rule. Bins with the same rule share its cards: each card goes to the emptiest one. E.g. Everything else in bins 4–8, so the end bin only gets Flagged cards." />
+          </StackPanel>
 
           <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Main.IsDeck}">
             <RadioButton GroupName="deckprint" Content="Any printing" IsChecked="{Binding AnyPrinting}" />

@@ -319,7 +319,7 @@ function startView() {
       ${binTargetsHtml()}
       <div class="row" style="margin-top:12px"><button class="btn small" data-act="savesetup">★ Save these bins as…</button>
         ${ST.src.startsWith("saved:") ? `<button class="btn small danger" data-act="delsetup">Delete this saved setup</button>` : ""}
-        <span class="muted small grow">Bins are tried from bin 1 (★ priority bins first); the END bin takes flagged cards and anything no bin takes.</span></div>
+        <span class="muted small grow">Bins are tried from bin 1 (★ priority bins first); the END bin takes flagged cards and anything no bin takes. Want a Flagged-only END bin? Give another bin "Everything" (it can span several bins).</span></div>
       ${runOptionsHtml()}
     </div></div>`;
 }

@@ -70,6 +70,8 @@ function editBin(b) {
   const o = ST.opts;
   const r = Object.assign(blankRule(), JSON.parse(JSON.stringify(ST.setup.rules[b - 1] || {})));
   r.also = r.also || []; r.orGroups = r.orGroups || [];
+  const last = ST.setup.binsInUse - 1;   // the END bin's rule is fixed: Flagged (+ anything no bin takes)
+  let thru = b;                          // "use this rule in bins b to thru"
   const get = p => { const x = p.split(":"); return x[0] === "m" ? r : x[0] === "a" ? r.also[+x[1]] : r.orGroups[+x[1]][+x[2]]; };
   const allPaths = () => ["m", ...r.also.map((_, i) => "a:" + i), ...r.orGroups.flatMap((g, gi) => g.map((_, ci) => `o:${gi}:${ci}`))];
   const id = (p, f) => `c_${p.replace(/:/g, "_")}_${f}`;
@@ -144,7 +146,10 @@ function editBin(b) {
     $("#sheet").innerHTML = `<div class="shead"><h1>Bin ${b}</h1><button class="btn" data-b="cancel">✕ Cancel</button></div>
       <div class="field"><h3>Bin name (shown on the sorting screen and in the CSVs)</h3><input id="rname" class="input" value="${esc(r.name)}" data-kbd placeholder="e.g. Trade binder, Bulk, Eluge deck (blank = described from the rule)"></div>
       <div class="toggles" style="margin-bottom:14px">${kinds}</div>${body("m")}${adv}
-      <div class="row"><button class="btn primary big grow" data-b="save">Save bin ${b}</button><button class="btn big" data-b="clear">Clear this bin</button></div>`;
+      ${last > b ? `<div class="field"><h3>Use this rule in more bins (they share its cards, the emptiest bin first)</h3>
+        <select id="r_thru" class="input" style="width:auto;min-height:48px">${Array.from({ length: last - b + 1 }, (_, i) => b + i).map(t => `<option value="${t}" ${t === thru ? "selected" : ""}>${t === b ? `Just bin ${b}` : `Bins ${b} to ${t}`}</option>`).join("")}</select>
+        <div class="muted small">E.g. "Everything" in bins 4 to 8: every card no other bin takes is spread over bins 4–8, and the END bin only gets Flagged cards.</div></div>` : ""}
+      <div class="row"><button class="btn primary big grow" data-b="save">Save bin ${b}${thru > b ? "–" + thru : ""}</button><button class="btn big" data-b="clear">Clear this bin</button></div>`;
   };
   const read = () => {
     const v = f => $("#" + f)?.value;
@@ -158,6 +163,7 @@ function editBin(b) {
       if (k === "Deck" || k === "List") c.deckList = v(id(p, "deck")) ?? c.deckList;
     }
     r.name = v("rname") ?? r.name;
+    if ($("#r_thru")) thru = +v("r_thru") || b;
     const lim = parseInt(v("r_limit")); if ($("#r_limit")) r.limit = isNaN(lim) || lim < 1 ? null : lim;
   };
   openModal(); draw();
@@ -187,11 +193,13 @@ function editBin(b) {
       read();
       const rl = ST.setup.rules.slice(); while (rl.length < 8) rl.push(null);
       rl[b - 1] = d.b === "clear" ? null : r;
+      if (d.b === "save") for (let t = b + 1; t <= thru; t++) rl[t - 1] = JSON.parse(JSON.stringify(r));
       ST.setup = Object.assign({}, ST.setup, { rules: rl }); ST.src = "custom";
       closeModal(); await relabel(); render(true);
     } else if (d.b === "cancel") closeModal();
   };
   $("#sheet").onchange = e => {
+    if (e.target.id === "r_thru") { read(); draw(); return; }
     const sel = e.target.closest("[data-ksel]"); if (!sel) return;
     read(); const c = get(sel.dataset.ksel), nn = blankCond(sel.value); nn.not = c.not;
     Object.keys(c).forEach(k => delete c[k]); Object.assign(c, nn); draw();

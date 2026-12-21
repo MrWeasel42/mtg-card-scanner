@@ -57,6 +57,12 @@ public sealed record CardInfo(
     public string? BestPriceText => PriceUsd is { } p ? $"${p:0.00}" : PriceUsdFoil is { } f ? $"${f:0.00} foil" : null;
 }
 
+/// <summary>One set, for the set picker: code (upper case), name, Scryfall set type, release date, card count.</summary>
+public sealed record SetEntry(string Code, string Name, string Type, string Released, int Cards)
+{
+    public string Year => Released.Length >= 4 ? Released[..4] : "";
+}
+
 /// <summary>Read-only access to the card database.</summary>
 public sealed class CardCatalog : IDisposable
 {
@@ -159,6 +165,28 @@ public sealed class CardCatalog : IDisposable
         {
             var c = Read(r);
             if (seen.Add(c.Name)) list.Add(c);
+        }
+        return list;
+    }
+
+    /// <summary>Every set in the catalog, newest first, for the set picker (type a set's name or code). Tokens and
+    /// emblems don't count towards a set's cards. Same as the machine app's catalog.sets().</summary>
+    public List<SetEntry> Sets()
+    {
+        var list = new List<SetEntry>();
+        string st = _present.Contains("set_type") ? "set_type" : "''";
+        string skip = _present.Contains("layout")
+            ? "WHERE layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem') " : "";
+        using var c = _con.CreateCommand();
+        c.CommandText = $"SELECT set_code, MAX(set_name), MAX({st}), MAX(released_at), COUNT(*) FROM cards {skip}" +
+                        "GROUP BY set_code ORDER BY MAX(released_at) DESC";
+        using var r = c.ExecuteReader();
+        while (r.Read())
+        {
+            var code = r.GetString(0).ToUpperInvariant();
+            var released = Str(r, 3);
+            list.Add(new SetEntry(code, Str(r, 1) is { Length: > 0 } n ? n : code, Str(r, 2),
+                                  released.Length > 10 ? released[..10] : released, r.GetInt32(4)));
         }
         return list;
     }
