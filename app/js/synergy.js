@@ -7,6 +7,16 @@
    Our own logic on top of Scryfall search, not EDHREC's lists. */
 "use strict";
 
+/** Suggestions aren't filtered by legality (home games don't care), but an illegal card gets flagged. The deck's format
+    decides; a deck with no format (or casual/cube) that has a commander is checked against Commander. */
+function sugFmt(d) { const f = d?.format; if (f && !["casual", "cube"].includes(f)) return f;
+  return typeof deckCards === "function" && deckCards(d.id).some(c => c.board === "commander") ? "commander" : null; }
+function sugIllegal(c, d) { const f = sugFmt(d); return !!f && !(c.legal || []).includes(f); }
+function sugLegalNote(c, d) { const f = sugFmt(d); if (!f || (c.legal || []).includes(f)) return "";
+  const why = (c.banned || []).includes(f) ? "banned" : (c.legal || []).length ? "not legal" : "not tournament legal in any format (sticker / Acorn / Un-card)";
+  return `<div class="small" style="margin-top:4px;color:var(--warn,#d98b00)"><b>⚠ Not legal in ${esc(f[0].toUpperCase() + f.slice(1))}</b> · ${why}. Fine for home games, not at the store.</div>`; }
+
+
 IC.bulb = "M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z";
 
 const isType = (cd, re) => re.test((cd.typeLine || "").split(" // ")[0]);
@@ -313,8 +323,8 @@ function synRough(d, cs) {
     const secHead = sk !== lastSec ? (lastSec = sk, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${esc(g.sec.kind)}: ${esc(g.sec.label)}${g.sec.n ? ` <span class="bn">${g.sec.n}</span>` : ""}<div class="bsub">${esc(g.sec.sub)}</div>${g.sec.id ? `<button class="btn text small" style="padding:2px 0" onclick="ftOpen('${g.sec.id}')">Fine tune this theme →</button>` : ""}</div>`) : "";
     return secHead + `<div class="hd" style="margin:10px 0 2px">${esc(g.p.label)}${g.p.weak ? ` <small class="muted">· needs more</small>` : ""}</div><div class="muted small" style="margin-bottom:4px">${esc(g.why)}</div>`
       + shown.map(c => { const pr = Cards.price(c);
-        return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}</div>
-          <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div><div class="muted small" style="margin-top:4px">${esc((c.typeLine || "").split(" // ")[0])}</div></div>
+        return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${sugIllegal(c, d) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
+          <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div><div class="muted small" style="margin-top:4px">${esc((c.typeLine || "").split(" // ")[0])}</div>${sugLegalNote(c, d)}</div>
           <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("")
       + (g.cards.length > 4 ? `<button class="btn text small" onclick="SYN.open[${JSON.stringify(key).replace(/"/g, "&quot;")}]=${!open};redraw()">${open ? "Show fewer" : `Show ${g.cards.length - 4} more`}</button>` : "");
   }).join("");

@@ -427,8 +427,8 @@ function ftOpen(theme) { SYN.mode = "fine"; FT.theme = theme || null; FT.cands =
 const TAG_NAME = { R: "competitive", S: "spicy", P: "powerful", O: "oddball", C: "casual", E: "precon-friendly" };
 function ftLine(c, d, extra) {
   const pr = Cards.price(c);
-  return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}</div>
-    <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${extra}</div><div class="qc">${resCtl(c, d.id)}</div></div>`;
+  return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${sugIllegal(c, d) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
+    <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${extra}${sugLegalNote(c, d)}</div><div class="qc">${resCtl(c, d.id)}</div></div>`;
 }
 function ftMore(key, n, total) { return total > n ? `<button class="btn text small" onclick="FT.open['${key}']=${!FT.open[key]};redraw()">${FT.open[key] ? "Show fewer" : `Show ${total - n} more`}</button>` : ""; }
 
