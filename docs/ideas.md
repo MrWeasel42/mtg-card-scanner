@@ -6,17 +6,20 @@ and B is already built. "Built" below means in the sorter app (`machine/sorter`)
 **Built:** A1-A15 (A10 through the set picker's year buttons on Set rules), B1, B2, B4-B12, B13 (rotation; Pauper
 through the Format rule; a cube list through the Card list rule), B14, B15 in the phone/web app, and phases 1-3 of section C.
 
-## Still open: Eric's answers
+## Eric's answers (Dec 21)
 
 | # | From | Question | Answer |
 |---|------|----------|--------|
-| 1 | A16 | Sorter: remember the set lock separately for Catalog, Sort only and Tokens (one shared set lock today) | waiting |
-| 2 | B3 | Flag Universes Beyond / reflavored cards, and cards whose printed text differs from Oracle where Scryfall has it | waiting |
+| 1 | A16 | Sorter: remember the set lock separately for Catalog, Sort only and Tokens (one shared set lock today) | **Yes** (Dec 21) |
+| 2 | B3 | Flag Universes Beyond / reflavored cards, and cards whose printed text differs from Oracle where Scryfall has it | **No** (Dec 21) |
 | 3 | B15 | Life counter on the sorter's touchscreen too (phone/web app already has it) | **No** (Dec 21) |
 | 4 | A1, A3 | Windows: suggestions while typing card names in card lists and creature types in Type rules | **Yes** (Dec 21) |
 | 5 | A14 | Windows: undo the last review answer, and a keyboard shortcut cheat sheet | **Yes** (Dec 21) |
 | 6 | B2 | Windows: rules text and rulings on the review screen | **Yes** (Dec 21) |
 | 7 | B12 | Windows: the edge-wear condition hint on the review screen | **Yes** (Dec 21) |
+
+**Scope rule (Eric, Dec 21):** the sorter gets only what helps scanning and sorting (bin setups, CSVs, sorting settings).
+Deck lists, bracket checks, life counter and the like belong in the phone/web app, not on the machine.
 
 The original list is kept below for reference.
 
