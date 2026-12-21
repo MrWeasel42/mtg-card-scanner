@@ -259,13 +259,17 @@ def calibrate_lens(jpegs: list[bytes], path: str, board=(9, 6), square_mm: float
 class SimMachine:
     """Pretend hardware: a hopper of N cards, fins on a belt, sensors that answer like the real ones."""
 
-    def __init__(self, cards: int = 12, seed: int = 1, jam_at: int | None = None, track: dict | None = None):
+    def __init__(self, cards: int = 12, seed: int = 1, jam_at: int | None = None, track: dict | None = None,
+                 fin_errors: list[float] | None = None):
         self.hopper = cards
         self.rng = random.Random(seed)
         t = track or {}
         self.fin_pitch = float(t.get("fin_pitch_mm", t.get("pitch_mm", 122.0)))
         self.loop = float(t.get("belt_loop_mm") or 10 * self.fin_pitch)
         self.track_pos = self.rng.uniform(0, self.loop)   # where the belt happens to be at power-up
+        n = max(1, round(self.loop / self.fin_pitch))
+        err = list(fin_errors or []) + [0.0] * n
+        self.fins = [k * self.fin_pitch + err[k] for k in range(n)]   # where each fin really is on the belt
         self.card_on_sensor = False
         self.jam_at = jam_at
         self.fed = 0
@@ -277,7 +281,11 @@ class SimMachine:
 
     # Klipper-like
     def card_at_sensor(self) -> bool: return self.card_on_sensor
-    def fin_at_home(self) -> bool: return (self.track_pos % self.fin_pitch) < 4.0
+    def _since_fin(self) -> float:
+        """mm the belt has moved since the nearest fin reached the home sensor"""
+        return min((self.track_pos - p) % self.loop for p in self.fins)
+
+    def fin_at_home(self) -> bool: return self._since_fin() < 4.0
     def enable(self, on: bool) -> None: pass
     def lights(self, v: float) -> None: self.light = v
 
@@ -286,10 +294,12 @@ class SimMachine:
         if stepper == "track":
             if stop_on == 2:
                 # run until a fin reaches the home sensor
-                p = self.fin_pitch
-                d = (p - (self.track_pos % p)) % p
-                d = d if d > 0 else p
+                d = min(((p - self.track_pos) % self.loop) or self.loop for p in self.fins)
                 self._moved = min(d, mm)
+            elif stop_on == -2:
+                # run until the fin on the sensor has passed it (4 mm wide)
+                s = self._since_fin()
+                self._moved = min(max(4.0 - s, 0.0) + 1e-6, mm) if s < 4.0 else 0.0
             self.track_pos = (self.track_pos + self._moved) % self.loop
             self.track_moves = getattr(self, "track_moves", []) + [self._moved]
         else:

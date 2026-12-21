@@ -146,9 +146,43 @@ class Sorter:
         self.m.move("track", t["home_search_mm"], t["home_speed"], stop_on=2)
         if not self.m.fin_at_home():
             raise Stop("Home sensor never saw a fin. Check the sensor, the white paint on the fins and the belt.")
+        if t.get("calibrate_fins", True) and self.track.fins_per_loop:
+            self.calibrate_fins()
         self.m.move("track", t["home_to_station_mm"], t["index_speed"])
         self.track.reset()                            # a fin is on the scan station now
         self.say("Belt homed: a fin is on the scan station.")
+
+    def calibrate_fins(self) -> list[float]:
+        """One lap of the belt with the home sensor: measures where every fin really is (drilled or welded fins are
+        never exactly evenly spaced) so each card is placed by its own fin. Starts and ends with fin 0 on the sensor.
+        About 3000 mm at the index speed: ~30 s per session."""
+        t = self.cfg["track"]
+        P, n = self.track.P, self.track.fins_per_loop
+        speed = t.get("calibrate_speed", t["index_speed"])
+        self.say(f"Measuring the {n} fins (one belt lap)...")
+        d, offsets = 0.0, [0.0]
+        for k in range(1, n + 1):
+            self.m.move("track", 30, speed, stop_on=-2)          # off this fin
+            d += self.m.moved("track")
+            if self.m.fin_at_home():
+                raise Stop("A fin never left the home sensor during the fin check. Check the sensor.")
+            self.m.move("track", P * 1.5, speed, stop_on=2)      # on to the next one
+            d += self.m.moved("track")
+            if not self.m.fin_at_home():
+                raise Stop(f"Fin check: no fin within {P * 1.5:.0f} mm after fin {k - 1}. A fin is missing or the sensor missed it.")
+            if k < n:
+                offsets.append(d - k * P)
+        lap = d
+        if abs(lap - self.track.loop) > t.get("lap_tolerance_mm", 6.0):
+            raise Stop(f"Fin check: one lap measured {lap:.1f} mm, the belt should be {self.track.loop:.0f} mm. "
+                       f"Check track.belt_loop_mm / fin_pitch_mm and the motor's rotation_distance.")
+        worst = max(offsets, key=abs)
+        self.track.set_offsets(offsets)
+        self.fin_offsets = offsets
+        self.say(f"Fins measured: lap {lap:.1f} mm, furthest off {worst:+.1f} mm. Each card uses its own fin's position.")
+        if abs(worst) > t.get("fin_warn_mm", 4.0):
+            self.say(f"WARNING: a fin is {worst:+.1f} mm off its spot. Fine for sorting, but check it's not loose.")
+        return offsets
 
     # ---------------------------------------------------------------- feeding
     def feed(self) -> bool:

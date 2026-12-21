@@ -56,7 +56,7 @@ def test_jam_stops():
 # ---------------------------------------------------------------- mm tracking (fins needn't match the 122 mm bins)
 from track import Track
 
-BELT_3000 = dict(CFG["track"], fin_pitch_mm=120.0, belt_loop_mm=3000.0)
+BELT_3000 = dict(CFG["track"], fin_pitch_mm=120.0, belt_loop_mm=3000.0, calibrate_fins=False)
 
 def nine_bin_3000():
     cfg = copy.deepcopy(CFG); cfg["bins"]["in_use"] = 9; cfg["track"] = dict(BELT_3000)
@@ -123,10 +123,36 @@ def test_bad_fin_pitch_is_refused():
             pass
 
 def test_old_122_mm_belt_still_one_stop_per_station():
-    m, s = make(20, track=CFG["track"])
+    cfg = copy.deepcopy(CFG); cfg["track"]["calibrate_fins"] = False
+    m, s = make(20, cfg=cfg, track=cfg["track"])
     s.run()
     assert sum(s.bin_counts.values()) == 20
     assert all(abs(d - 122.0) < 1e-6 for d in m.track_moves[2:])
+
+def test_fin_check_measures_each_fin_and_cards_use_it():
+    import random
+    rnd = random.Random(7)
+    errs = [0.0] + [rnd.uniform(-1.5, 1.5) for _ in range(24)]
+    cfg = nine_bin_3000(); cfg["track"]["calibrate_fins"] = True
+    p = pc.SimPc(bins_in_use=9, idle_polls_to_stop=20)   # (the pretend PC says Stop after N stops with no new card)
+    m = hw.SimMachine(cards=30, track=cfg["track"], fin_errors=errs)
+    s = sorter.Sorter(cfg, m, m, m, m, m, p, "/tmp/sorter_test_logs", sleep=lambda _: None)
+    s.m.enable(True); s.home()
+    # offsets are relative to whichever fin was homed (fin 0); the true errors, re-based on that fin, must match
+    k0 = min(range(25), key=lambda k: (m.track_pos - m.fins[k] - s.cfg["track"]["home_to_station_mm"]) % 3000)
+    want = [(errs[(k0 + k) % 25] - errs[k0]) for k in range(25)]
+    assert all(abs(a - b) < 0.01 for a, b in zip(s.track.offsets, want)), (s.track.offsets[:5], want[:5])
+    s.run(); assert sum(s.bin_counts.values()) == 30
+
+def test_fin_check_stops_on_a_missing_fin():
+    cfg = nine_bin_3000(); cfg["track"]["calibrate_fins"] = True
+    m = hw.SimMachine(cards=1, track=cfg["track"])
+    m.fins.pop(5)                                   # a fin fell off
+    s = sorter.Sorter(cfg, m, m, m, m, m, pc.SimPc(), "/tmp/sorter_test_logs", sleep=lambda _: None)
+    try:
+        s.home(); assert False
+    except sorter.Stop as e:
+        assert "missing" in str(e)
 
 if __name__ == "__main__":
     for f in [v for k, v in dict(globals()).items() if k.startswith("test_")]:
