@@ -24,6 +24,9 @@ Let each part cool before you load it.
 | bin_side_back (each) | 4 back panel (outer face round the window), 2 joint plates (outer face, just under the floor line) |
 | bin_side_front (each) | 2 joint plates |
 | tie_bar (each) | one in each end boss |
+| takeup_side_back (9 bins) | 4 track-motor standoff (in the raised pad), 2 end cap (far end face), 1 card stop (wall top) |
+| takeup_side_front (9 bins) | 2 end cap (far end face), 1 card stop (wall top) |
+| takeup_block (x2, 9 bins) | 1 each, in the underside |
 | end_side_back | 4 track-motor standoff, 2 ramp flange (underside of the strip), 1 joint plate, 2 end cap (in the end face) |
 | end_side_front | 1 joint plate, 2 end cap (end face) |
 | hood | 2 sheen cap (back bosses) |
@@ -35,7 +38,8 @@ Let each part cool before you load it.
 ## 1. Frame
 
 1. Cut the 2020 rails (9-bin build): back rail 1522 mm (X 0 to the take-up module's end cap), second back rail 976 mm (X 355 to 1331,
-   under the doors of bin modules 1-8), front rail 355 mm (under the feeder base and scan module only). Stage A uses
+   under the doors of bin modules 1-8), front rail 355 mm (under the feeder base and scan module only), and a 55 mm (2.2 in) piece that goes under
+   the take-up module's front foot (the front rail doesn't reach that far). Stage A uses
    the same back rail (it sticks out past the end module until modules 3-8 go in) or a shorter cut for now.
 2. Drop M5 T-nuts in the top slots: 2 per foot, for every foot you'll bolt down. Feet are counterbored, so the
    screws are **M5 x 10** everywhere (4 mm of foot + the slot's 1.8 mm lip leaves 4.2 mm in the T-nut).
@@ -52,7 +56,9 @@ Let each part cool before you load it.
    only reach them through the bay window with a long ball-end key.
 3. Feed roller onto the feed shaft (grub on the flat), O-rings on both rollers (3 + 2).
 4. Feed motor: standoff onto the back wall (4 x M3 x 10; the upper two go into the tab above the hopper floor), motor
-   onto the standoff (4 x M3 x 8), coupler. Both sets of screw heads sit inside the standoff: use an L-key through its
+   onto the standoff (4 x M3 x 8). **⚠ Coupler before the motor**: in through the round hole in the standoff's outer
+   plate, about 12 mm onto the shaft. Use the 39 mm (1.54 in) standoffs: on the first 30 mm ones the motor's own 24 mm
+   shaft hits the feed / drive rod before the motor sits down. Both sets of screw heads sit inside the standoff: use an L-key through its
    open top or bottom (19 mm of room for the short arm). Tighten the coupler through the open top.
 5. Start idlers (one each post): drop an **idler_slider** into the pocket in the post top (insert toward the hopper).
    Two 685ZZ in the idler pulley. Hold the pulley between the posts and push a 23 mm piece of the 5 mm shaft in from
@@ -130,7 +136,7 @@ Each module: back side, tie bar, front side, door, servo, link, sensors, looms, 
 6. Link: **M2 x 8** through the link into the door's lever; **M2 x 6** through the link into the horn (an M2 x 8 there
    runs 1 mm into the servo case: use a 6, or cut an 8 down). Both snug, not tight: the link has to turn.
    Tools → Test doors: open 60°, close flat (the link would touch at about 64°). Tune `closed_us` / `open_us`.
-7. Beam emitter (back) and receiver (front) into their pockets, lens to the window; leads in through the slot
+7. Snap the print-only rib out of the front wall's sensor pocket. Beam emitter (back) and receiver (front) into their pockets, lens to the window; leads in through the slot
    beside each pocket. Bin-level sensor (VL53L1X carrier, headers soldered) into its pocket under the front strip.
 8. Looms: front ones (receiver, level sensor) along the front wall's inner face under the strip's gusset to the
    module's start, across **under** the tie bar (clear of both doors), down the back wall into the window and out
@@ -146,9 +152,13 @@ Each module: back side, tie bar, front side, door, servo, link, sensors, looms, 
 
 ## 6. End module
 
-1. Back side on the rail (2 x M5 x 10), tie bar 8, front side, joint plates to bin module 8 (or 2 in stage A).
-2. Drive shaft through the end walls (625 in the back wall), drive pulleys (hubs facing the track), track motor on
-   its standoff on the back wall (4 x M3 x 10 into the wall, 4 x M3 x 8 into the motor).
+Snap the 0.2 mm (0.008 in) print-only skin out of the front wall's shaft hole before the 625 goes in.
+
+1. Back side on the rail (2 x M5 x 10), the last tie bar, front side, joint plates to bin module 8 (or 2 in stage A).
+2. **⚠ Belts before the drive.** They are closed loops: feed them in from the open end first (section 7), then hold the
+   drive pulleys inside the loops (hubs facing the track) and push the drive shaft in from the back (625 in the back
+   wall). Standoff on the back wall (4 x M3 x 10), coupler, then the track motor (4 x M3 x 8). A 3-bin machine only:
+   with all 9 bins the drive goes in the take-up module instead.
 3. End ramp under the back strip: 2 x M3 x 8 up through its flange into the inserts. End cap on the end: 4 x M3 x 8
    into the inserts in both walls' end faces (it ties the two walls together at the far end). End bin.
 
@@ -174,6 +184,9 @@ Each module: back side, tie bar, front side, door, servo, link, sensors, looms, 
 ## 9. First power-up
 
 Follow [machine/README.md](../machine/README.md) step 3 ("Set up and test, one part at a time") before the first run.
+`python3 sorter.py --home-only` homes the belt and runs one full lap that measures where every fin really is. The sorter
+does the same at the start of every session, so a hole drilled a millimeter off doesn't matter; it stops if the lap is
+more than 6 mm (0.24 in) off `belt_loop_mm` or a fin is missing, and warns about any fin more than 4 mm (0.16 in) off.
 
 ## Going from 3 bins to 9
 
@@ -182,26 +195,30 @@ Follow [machine/README.md](../machine/README.md) step 3 ("Set up and test, one p
 2. Bolt bin modules 3-8 on in order (each complete, as in section 5), then the end module back on.
 3. **Take-up module** (the 3000 mm belts are 316 mm / 12.4 in longer than the plain loop; the spare hangs in a loop
    here). See the picture `renders/takeup_side_view.png`:
-   1. Take the drive shaft, both drive pulleys, the track motor + standoff and the end cap off the end module (its
-      bearing hole just stays empty).
+   1. Take the end cap, track motor, coupler, standoff, drive shaft and both drive pulleys off the end module, and the old
+      belts out of its open end (its bearing holes just stay empty). Do this before step 1 above.
    2. Guide wheels: press a 685ZZ into each. On each take-up wall: M5 x 16 button head from the track side + a DIN 433
       washer (9 mm OD, so it only touches the inner race), wheel (flange toward the wall), another DIN 433 washer, the
-      wall, M5 nyloc in the hex pocket on the outside.
+      wall, M5 nyloc in the hex pocket on the outside. **⚠ Before the motor standoff**: it covers the back wall's nut.
    3. Take-up idlers: press 23 mm of the 5 mm shaft into each take-up block (4.3 mm deep), M3 insert in the block's
       underside. Idler pulley (two 685ZZ, the same part as the start idlers) on the stub from inside the wall, stub
       through the vertical slot, block in its pocket on the outside. M3 x 35 up through the boss under the block into
-      its insert, a few turns only for now.
-   4. Stand both take-up walls on the rails against the end module (2 x M5 x 10 each), M3 x 12 from the pocket on the
-      outside into the end module's lower end-cap insert. Drive shaft through both walls (625 bearings in the outer
-      faces), drive pulleys (hubs toward the track), motor + standoff on the back wall. End cap on the far end
-      (4 x M3 x 8), card stop across the wall tops (2 x M3 x 10).
-4. New belts: 3000 mm (1500T) loops, fins every 120 mm (25 a belt). Route each one: start idler, bottom run, over the
-   guide wheel (fins pointing at its axle), down, under the take-up idler, up, over the drive pulley, back along the
-   top. Tighten the two M3 x 35 under the blocks evenly until the belt twangs, then fine-tune with the start-idler
-   screws as before. Fin gauge on a pair of fins on the scan station. Back rail: the 1522 mm cut (60 mm / 2.4 in
-   longer than the end module).
-5. config.yaml: `bins: in_use: 9`, `track: fin_pitch_mm: 120`, `belt_loop_mm: 3000`. Run `--home-only` and set
-   `home_to_station_mm` with the fin gauge again. Tools → Test doors, Bin levels.
+      its insert, a few turns only for now. A 625 in the outer face of each wall.
+   4. Bolt the 55 mm (2.2 in) piece of 2020 under the front wall's foot. Stand both take-up walls against the end module,
+      the back one on the rail (2 x M5 x 10 each). First M3 x 8 from the pocket on the outside into the end module's
+      lower end-cap insert (ball-end key), then the M5s. Standoff on the back wall's raised pad (4 x M3 x 10).
+4. New belts: 3000 mm (1500T) loops, a hole every 120 mm (25 a belt).
+   1. **⚠ Belts before the drive shaft.** Feed each loop in from the open end, no fins yet: start idler, bottom run, over
+      the guide wheel (smooth back on the wheel), down, under the take-up idler, up, back along the top.
+   2. Drive pulleys inside the loops at the top (hubs toward the track), drive shaft in from the back, both grubs. Coupler
+      (about 9 mm onto the shaft), motor (4 x M3 x 8), its cable, end cap (4 x M3 x 8).
+   3. Fins on at the open top run (the fins point at the guide wheel's axle as they go over it). Turn the belts one lap by
+      hand: nothing may touch.
+   4. Tighten the two M3 x 35 under the blocks evenly until the belt twangs (tighter pulls the idler down, 10 mm of travel
+      either way), then fine-tune with the start-idler screws as before. Fin gauge on a pair of fins on the scan station.
+      Card stop across the wall tops (2 x M3 x 10).
+5. config.yaml: `bins: in_use: 9`, `track: fin_pitch_mm: 120`, `belt_loop_mm: 3000`. Run `--home-only` (homes, then one
+   30 second lap that measures all 25 fins) and set `home_to_station_mm` with the fin gauge again. Tools → Test doors, Bin levels.
 
 ## Every screw
 
@@ -215,13 +232,13 @@ From the kit (M2 / M3 / M4 / M5, socket cap) unless noted. Stage A = the 3-bin m
 | M3 x 20 | 2 | 2 | start-idler tension (post faces) |
 | M3 x 16 | 2 | 2 | tower to base |
 | M3 x 12 | 19 | 31 | tie bars 2 each (3 / 9 bars), PSU cradles 4 (+ 4 M3 nuts), bay fan 4 (+ 4 nuts), gate 1 (+ M3 jam nut), sheen cap 2, GoPro standoff 2 |
-| M3 x 10 | 20 | 20 | motor standoffs 8, pressure bridge 2, hood 4, camera plate 2, pod cover 4 |
-| M3 x 8 | 44 | 92 | bay cover 4, tray 2, motors 8, inlet 4, ramp 2, end cap 4, screen mount 2, converter 2, back panels 4 per bin module, joint plates 4 per joint |
+| M3 x 10 | 20 | 22 | motor standoffs 8, pressure bridge 2, hood 4, camera plate 2, pod cover 4, card stop 2 (take-up module) |
+| M3 x 8 | 44 | 94 | bay cover 4, tray 2, motors 8, inlet 4, ramp 2, end cap 4, screen mount 2, converter 2, back panels 4 per bin module, joint plates 4 per joint, take-up walls to end module 2 |
 | M3 x 6 | 1 | 1 | belt-home sensor (or an M3 x 8 + washer) |
 | M2 x 8 | 18 | 36 | SKR Pico 4, camera 4, PCA9685 4, per bin module: servo tabs 2 + door lever 1 |
-| M2 x 6 | 22 | 52 | servo horn 1 per bin module, fins (20 / 44) |
+| M2 x 6 | 22 | 58 | servo horn 1 per bin module, fins (20 / 50) |
 | M3 x 4 grub + M3 nut | 2 | 2 | drive pulleys |
-| M3 heat-set insert (5.7 long) | 74 | 134 | see section 0 |
+| M3 heat-set insert (5.7 long) | 74 | 146 | see section 0 |
 
 No M2.5 screws anywhere any more: the SKR Pico, the camera and the PCA9685 take M2 x 8 self-tapping through their
 2.7 mm holes into 2.1 mm pilots. If your kit has no M2 x 6, cut M2 x 8s down (side cutters, then run a nut off to

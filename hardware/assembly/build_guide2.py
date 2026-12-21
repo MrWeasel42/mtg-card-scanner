@@ -26,8 +26,11 @@ PN = [  # actor prefix -> plain name (part number)
  ("beam_tx", "break-beam emitter (Adafruit 2168, one half)"), ("beam_rx", "break-beam receiver (Adafruit 2168, other half)"), ("tof_", "time-of-flight distance sensor (Pololu VL53L1X carrier, #3415)"),
  ("hub_pca9685", "servo driver board (PCA9685, HiLetgo)"), ("hub_mcp23017", "I/O expander (MCP23017, CQRobot)"), ("hub_tca9548a", "I2C multiplexer (TCA9548A, AITRIP)"),
  ("hub_reg_3v3", "3.3 V regulator (Pololu D24V5F3, #2842)"), ("back_panel", "back panel (3D printed)"), ("joint_plate", "joint plate (3D printed)"), ("bin_", "card bin (3D printed)"),
- ("end_side", "end module wall (3D printed)"), ("drive_", "GT2 20-tooth drive pulley, 5 mm bore"), ("end_ramp", "end ramp (3D printed)"), ("end_cap", "end cap (3D printed)"),
- ("belts", "2 GT2 belts, 10 mm wide"), ("screen_cradle", "screen cradle (3D printed)"), ("screen_block", "Raspberry Pi Touch Display 2 (7 in) with Raspberry Pi 5"),
+ ("end_side", "end module wall (3D printed)"), ("drive_", "track drive pulley (3D printed, 30-tooth) + M3 nut"), ("end_ramp", "end ramp (3D printed)"), ("end_cap", "end cap (3D printed)"),
+ ("belts@B", "2 GT2 belt loops, 10 mm wide, 3000 mm (1500T), drilled every 120 mm"), ("belts", "2 GT2 belts, 10 mm wide"), ("fin", "fin (3D printed)"),
+ ("takeup_side", "take-up wall (3D printed)"), ("takeup_block", "take-up block (3D printed)"), ("takeup_stop", "card stop (3D printed)"),
+ ("takeup_idler", "idler pulley (3D printed) + 2 bearings 685ZZ"), ("takeup_stub", "23 mm piece of 5 mm rod"), ("guide_wheel", "guide wheel (3D printed)"),
+ ("guide_bearing", "bearing 685ZZ"), ("guide_bolt", "M5 x 16 button head + 2 DIN 433 washers + M5 nyloc nut"), ("rib_", "(board outline)"), ("screen_cradle", "screen cradle (3D printed)"), ("screen_block", "Raspberry Pi Touch Display 2 (7 in) with Raspberry Pi 5"),
  ("pod_cover", "pod cover (3D printed)"), ("pod_standoff", "GoPro standoff (3D printed)"), ("mount_wall_gap", "wall mount (3D printed)"),
 ]
 def pn(a):
@@ -76,6 +79,7 @@ def need(st):
             if t not in tools: tools.append(t)
     if st["nuts"]: lines.append("2 x M5 T-nut (2020 T-nut, M5 kit) per foot")
     for w in st["wires"]:
+        if w == "End-module motor": w = "Track motor"
         lines.append("cable: " + w.replace(" (", " (").strip())
     for key, tl in EXTRA_TOOLS:
         if key.lower() in st["title"].lower():
@@ -91,7 +95,8 @@ def need(st):
 esc = html.escape
 def md(t):
     t = esc(t)
-    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+    return re.sub(r"`(.+?)`", r"<code>\1</code>", t)
 
 out_dir = os.path.join(HERE, "guide2"); os.makedirs(os.path.join(out_dir, "img"), exist_ok=True)
 rows = []; nav = []
@@ -102,23 +107,24 @@ for i, st in enumerate(STEPS):
         rows.append(f'<h2 id="s{cur}">{esc(sc["title"])}</h2>' + (f'<p class="intro">{esc(sc["intro"])}</p>' if sc["intro"] else ""))
         nav.append((cur, sc["title"]))
     n += 1
-    src = os.path.join(HERE, "img2", f"{i:03d}.jpg")
+    key, box_id = st["key"], st["box"]
+    src = os.path.join(HERE, "img2", f"{key}.jpg")
     ext = "jpg"
-    card = os.path.join(HERE, "cards", f"{i:03d}.png")
+    card = os.path.join(HERE, "cards", f"{key}.png")
     if os.path.exists(card):
-        shutil.copy(card, os.path.join(out_dir, "img", f"{i:03d}.png")); ext = "png"
+        shutil.copy(card, os.path.join(out_dir, "img", f"{key}.png")); ext = "png"
     elif st.get("img"):
         wsrc = os.path.join(HERE, "..", st["img"])
-        shutil.copy(wsrc, os.path.join(out_dir, "img", f"{i:03d}.png")); ext = "png"
-    elif os.path.exists(src): shutil.copy(src, os.path.join(out_dir, "img", f"{i:03d}.jpg"))
+        shutil.copy(wsrc, os.path.join(out_dir, "img", f"{key}.png")); ext = "png"
+    elif os.path.exists(src): shutil.copy(src, os.path.join(out_dir, "img", f"{key}.jpg"))
     lines, tools = need(st)
     box = ""
     if lines or tools:
-        box = '<div class="need"><div><h4>Parts</h4><ul>' + "".join(f"<li>{esc(x)}</li>" for x in lines) + '</ul></div>' + \
+        box = '<div class="need">' + ('<div><h4>Parts</h4><ul>' + "".join(f"<li>{esc(x)}</li>" for x in lines) + '</ul></div>' if lines else "") + \
               ('<div><h4>Tools</h4><ul>' + "".join(f"<li>{esc(x)}</li>" for x in tools) + '</ul></div>' if tools else "") + '</div>'
     warn = f'<div class="warn"><b>Careful:</b> {esc(st["warn"])}</div>' if st["warn"] else ""
-    rows.append(f'''<section class="step" id="n{n}"><label class="chk"><input type="checkbox" data-k="n{n}"><span>Step {n}</span></label>
-<h3>{esc(st["title"])}</h3><img loading="lazy" src="img/{i:03d}.{ext}" alt="{esc(st["title"])}">{box}<ol>{"".join(f"<li>{md(t)}</li>" for t in st["text"])}</ol>{warn}</section>''')
+    rows.append(f'''<section class="step" id="{box_id}"><label class="chk"><input type="checkbox" data-k="{box_id}"><span>Step {n}</span></label>
+<h3>{esc(st["title"])}</h3><img loading="lazy" src="img/{key}.{ext}" alt="{esc(st["title"])}">{box}<ol>{"".join(f"<li>{md(t)}</li>" for t in st["text"])}</ol>{warn}</section>''')
 
 CSS = """:root{--bg:#f6f7f8;--card:#fff;--ink:#14212b;--mut:#5a6a75;--line:#d6dde1;--acc:#e8660b;--warn:#fdf0dc;--wt:#8a4b08}
 @media(prefers-color-scheme:dark){:root{--bg:#0d1319;--card:#141d26;--ink:#e6edf1;--mut:#9aa9b3;--line:#26333e;--acc:#ff8a3d;--warn:#2e2210;--wt:#f2b36a}}
@@ -135,6 +141,7 @@ h2{margin:30px 0 4px;font-size:22px;border-bottom:2px solid var(--acc);padding-b
 .need h4{margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}.need ul{margin:0;padding-left:18px;font-size:14px}
 @media(max-width:560px){.need{grid-template-columns:1fr}}
 ol{padding-left:22px;margin:8px 0}li{margin:4px 0}.warn{background:var(--warn);color:var(--wt);padding:8px 10px;border-radius:6px;margin-top:8px}
+code{font:.9em ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 4px;overflow-wrap:anywhere}
 .key{font-size:13px;color:var(--mut);margin:6px 0}.key b.o{color:#e8660b}.key b.b{color:#1a5fff}.key b.y{color:#b58a10}.key b.c{color:#0aa}"""
 JS = """const K='mtg-asm2';let s={};try{s=JSON.parse(localStorage.getItem(K)||'{}')}catch(e){}
 const bx=[...document.querySelectorAll('input[data-k]')];

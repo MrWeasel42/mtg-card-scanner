@@ -133,6 +133,17 @@
    "stage": "A"
   },
   {
+   "cable": "Take-up motor",
+   "frm": "take-up module back (NEMA 17)",
+   "to": "SKR Pico Y driver",
+   "route": "down the take-up module -> back channel -> back window -> tray",
+   "run": 1633,
+   "need": 1880,
+   "have": 2000,
+   "use": "its 1 m cable + a 1 m 4-pin stepper extension (BUY)",
+   "stage": "B"
+  },
+  {
    "cable": "Card-clear sensor (TCRT5000)",
    "frm": "under the floor at the feeder exit",
    "to": "SKR X-STOP (3.3 V, GND, signal)",
@@ -593,5 +604,11 @@
   "shaft_track": 124.5,
   "shaft_pressure": 40.0,
   "idler_stub_b": 23.2
+ },
+ "takeup": {
+  "module_l": 55.3,
+  "a_dx": -57.5,
+  "a_dy": -4.6,
+  "foot_rail": 55
  }
 }
