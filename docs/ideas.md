@@ -1,6 +1,24 @@
 # Ideas for the card sorter: quality of life, new features, and a bigger app
 
-Reply with the numbers you want ("yes to A1-A6, B1, B3, no to B7"). Nothing here is built yet except the set picker.
+Status checked against the code on Dec 21, 2026 (by reading it, not by running it on the machine): nearly everything in A
+and B is already built. "Built" below means in the sorter app (`machine/sorter`) or the phone/web app (`app/`).
+
+**Built:** A1-A15 (A10 through the set picker's year buttons on Set rules), B1, B2, B4-B12, B13 (rotation; Pauper
+through the Format rule; a cube list through the Card list rule), B14, B15 in the phone/web app, and phases 1-3 of section C.
+
+## Still open: Eric's answers
+
+| # | From | Question | Answer |
+|---|------|----------|--------|
+| 1 | A16 | Sorter: remember the set lock separately for Catalog, Sort only and Tokens (one shared set lock today) | waiting |
+| 2 | B3 | Flag Universes Beyond / reflavored cards, and cards whose printed text differs from Oracle where Scryfall has it | waiting |
+| 3 | B15 | Life counter on the sorter's touchscreen too (phone/web app already has it) | waiting |
+| 4 | A1, A3 | Windows: suggestions while typing card names in card lists and creature types in Type rules | waiting |
+| 5 | A14 | Windows: undo the last review answer, and a keyboard shortcut cheat sheet | waiting |
+| 6 | B2 | Windows: rules text and rulings on the review screen | waiting |
+| 7 | B12 | Windows: the edge-wear condition hint on the review screen | waiting |
+
+The original list is kept below for reference.
 
 ## Already done this round
 - Set picker: type a set name or code and pick from a list (set bin rule, set lock, photo import).
