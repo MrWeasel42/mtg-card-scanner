@@ -134,7 +134,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             "resolution=merge-duplicates,return=representation", ct) as JsonArray ?? []).OfType<JsonObject>()];
 
     /// <summary>The same id the machine makes for this location (Python's uuid5), so both make one box, not two.</summary>
-    internal static string BoxId(string user, string location)
+    public static string BoxId(string user, string location)
     {
         var space = Guid.Parse("5c1d7a3e-1f2b-4b8e-9c55-7a1b9e0d2f10").ToByteArray(bigEndian: true);
         var hash = SHA1.HashData([.. space, .. Encoding.UTF8.GetBytes($"{user}:box:{location.ToLowerInvariant()}")])[..16];

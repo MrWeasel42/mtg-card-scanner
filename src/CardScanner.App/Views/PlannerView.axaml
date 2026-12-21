@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CardScanner.App.ViewModels"
+             x:Class="CardScanner.App.Views.PlannerView">
+  <ScrollViewer>
+    <StackPanel Margin="28,22" MaxWidth="1100" Spacing="16">
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="muted" TextWrapping="Wrap"
+                     Text="Puts a stack of any size in alphabetical order: which letters go in which bin, and which piles to run again. Scan the stack once first, then plan it here." />
+          <WrapPanel>
+            <ComboBox ItemsSource="{Binding Stacks}" SelectedIndex="{Binding Stack}" Width="460" Margin="0,0,18,6" />
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+              <TextBlock Text="Finish by hand at" VerticalAlignment="Center" />
+              <ComboBox ItemsSource="{x:Static vm:PlannerViewModel.HandList}" SelectedItem="{Binding HandMax}" Width="90" />
+              <TextBlock Text="cards or fewer" VerticalAlignment="Center" />
+            </StackPanel>
+          </WrapPanel>
+          <StackPanel Spacing="8" IsVisible="{Binding IsTyped}">
+            <TextBox Text="{Binding Names}" AcceptsReturn="True" Height="130" Watermark="One card per line (4 Lightning Bolt works too)" />
+            <Button Classes="accent" Content="Plan it" Command="{Binding PlanCommand}" />
+          </StackPanel>
+          <TextBlock Text="{Binding Note}" TextWrapping="Wrap" FontWeight="SemiBold" />
+        </StackPanel>
+      </Border>
+      <ItemsControl ItemsSource="{Binding Passes}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <Border Classes="card" Margin="0,0,0,12">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                  <Button Grid.Column="1" Classes="accent" Content="▶ Load these bins"
+                          Command="{Binding $parent[ItemsControl].DataContext.LoadBinsCommand}" CommandParameter="{Binding}" />
+                </Grid>
+                <ItemsControl ItemsSource="{Binding Bins}">
+                  <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <Border BorderBrush="{DynamicResource PanelEdgeBrush}" BorderThickness="1" CornerRadius="10" Padding="12,8" Margin="0,0,8,8" Width="150">
+                        <StackPanel Spacing="2">
+                          <TextBlock Classes="muted" FontSize="11" Text="{Binding Bin, StringFormat='BIN {0}'}" />
+                          <TextBlock Text="{Binding Range}" FontSize="17" FontWeight="SemiBold" />
+                          <TextBlock Text="{Binding Cards, StringFormat='{}{0} cards'}" />
+                          <TextBlock Classes="muted" FontSize="11" Text="{Binding Then}" TextWrapping="Wrap" />
+                        </StackPanel>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+      <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding HasPasses}"
+                 Text="When the passes are done, stack the piles in order: pass 1 bin 1 (its own piles in order if it was run again), then bin 2, and so on." />
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

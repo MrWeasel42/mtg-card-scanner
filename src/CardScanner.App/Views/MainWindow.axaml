@@ -33,6 +33,12 @@
     <DataTemplate DataType="{x:Type vm:PacksViewModel}">
       <views:PacksView />
     </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:TokensViewModel}">
+      <views:TokensView />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:PlannerViewModel}">
+      <views:PlannerView />
+    </DataTemplate>
     <DataTemplate DataType="{x:Type vm:SystemsCheckViewModel}">
       <views:SystemsCheckView />
     </DataTemplate>

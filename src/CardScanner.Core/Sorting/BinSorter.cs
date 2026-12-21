@@ -349,6 +349,9 @@ public sealed class BinRule : BinCondition
         || OrGroups.Any(g => g.Count > 0 && g.All(x => x.ConditionMatches(c, ctx)));
 }
 
+/// <summary>The binder or box a bin's cards go to in the collection. Kind: binder, box, trade, list or deckbox.</summary>
+public sealed record BinTarget(string Name, string Kind = "box");
+
 /// <summary>
 /// The machine's bins. Bins are numbered from the feeder: 1 is the first door, the last bin in use is the end of
 /// the line and always takes the Flagged cards (not identified, not sure, no price) and anything no other bin
@@ -390,11 +393,17 @@ public sealed class BinSetup
     public string Watch { get; set; } = "";
     /// <summary>The condition scanned cards start with.</summary>
     public string DefaultCondition { get; set; } = "Near Mint";
+    /// <summary>Where each bin's cards go in the collection, by bin number. A bin without one goes where the session goes.</summary>
+    public Dictionary<int, BinTarget> BinTargets { get; set; } = [];
+
+    /// <summary>The binder or box for a card that dropped into this bin; null = none picked.</summary>
+    public BinTarget? TargetOf(int bin) => BinTargets?.GetValueOrDefault(bin) is { Name.Length: > 0 } t ? t : null;
 
     public BinSetup Clone() => new()
     {
         ScanOnly = ScanOnly, MissingPrice = MissingPrice, ConditionPricing = ConditionPricing, AlertAbove = AlertAbove,
         ConditionMultipliers = new(ConditionMultipliers ?? []), Watch = Watch, DefaultCondition = DefaultCondition,
+        BinTargets = new(BinTargets ?? []),
         BinsInUse = BinsInUse, By = By, PriceBreaks = [.. PriceBreaks], AlphaRanges = [.. AlphaRanges], SetGroups = [.. SetGroups],
         SiftMin = SiftMin, ThenBy = ThenBy, Rules = [.. Rules.Select(r => r?.Clone())],
     };

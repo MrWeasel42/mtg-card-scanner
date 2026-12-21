@@ -42,6 +42,19 @@ public partial class HistoryViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<string> _locations = [];
     public bool HasSelected => Selected is not null;
 
+    // ---- a friend's session
+    [ObservableProperty] private string _friendText = "";
+    [ObservableProperty] private bool _canSend;
+    // ---- box labels
+    public sealed partial class LabelRow(BinContents bin, string title) : ObservableObject
+    {
+        public BinContents Bin { get; } = bin;
+        public string Text => $"Bin {Bin.Bin} · {Bin.Cards} cards";
+        [ObservableProperty] private string? _title = title;
+    }
+    public ObservableCollection<LabelRow> Labels { get; } = [];
+    [ObservableProperty] private bool _labelsOpen;
+
     public HistoryViewModel(MainViewModel main, IdentifyViewModel scan)
     {
         _main = main;
@@ -114,6 +127,7 @@ public partial class HistoryViewModel : ObservableObject
         RenameText = s.Name;
         if (oldValue?.Folder != s.Folder)
         {
+            LabelsOpen = false;
             Store = Scan.Settings.DefaultStore;
             Location = Scan.Settings.DefaultLocation;
             Tags = "";
@@ -139,9 +153,13 @@ public partial class HistoryViewModel : ObservableObject
         }
         Details = string.Join("\n", lines);
         CanMark = cards is not null;
-        CanAdd = cards is not null && s.Record.Catalog;
+        var friend = s.Record.Friend;
+        CanAdd = cards is not null && s.Record.Catalog && friend is null;
+        CanSend = cards is not null && friend is { TokenLocked.Length: > 0 };
+        FriendText = friend is null ? "" : $"Scanned for {friend.Email}. " + (friend.SentAt is { } at ? $"{friend.Sent} cards sent {at:MMM d, h:mm tt}." : "Not sent yet.")
+                   + (!CanSend ? " They're signed out here." : "");
         CannotAddText = cards is null ? "This session is from before the app kept each card, so it can't be added to the collection or marked here. Its CSVs are in its folder."
-                      : s.Record.Catalog ? "" : "Sort sessions aren't added to the collection (Catalog sessions are).";
+                      : s.Record.Catalog || friend is not null ? "" : "Sort sessions aren't added to the collection (Catalog sessions are).";
     }
 
     [RelayCommand] private void Select(PastSession s) => Selected = s;
@@ -200,6 +218,56 @@ public partial class HistoryViewModel : ObservableObject
         }
         catch (Exception ex) { Log.Error("Add to collection", ex); Note = "Couldn't add them: " + ex.Message; }
         ShowDetails(s);
+    }
+
+    /// <summary>The friend's cards, to the friend's account.</summary>
+    [RelayCommand]
+    private async Task SendToFriend()
+    {
+        if (Selected is not { } s) return;
+        Note = "Sending…";
+        var said = await Scan.SendToFriendAsync(s.Folder, s.Record);
+        if (Selected?.Folder != s.Folder) return;
+        Note = said;
+        ShowDetails(s);
+    }
+
+    [RelayCommand]
+    private async Task SignOutFriend()
+    {
+        if (Selected is not { } s) return;
+        await Scan.SignOutFriendAsync(s.Folder, s.Record);
+        ShowDetails(s);
+    }
+
+    [RelayCommand] private void PlanSort() { if (Selected is { } s) _main.ShowPlanner(s); }
+
+    [RelayCommand]
+    private void OpenLabels()
+    {
+        if (Selected is not { } s) return;
+        Labels.Clear();
+        foreach (var b in BinContents.Of(Scan.CardsOf(s.Folder) ?? [], CardScanner.Core.Sorting.BinSorter.BinLabels(s.Record.Bins)))
+            Labels.Add(new LabelRow(b, s.Record.Bins.TargetOf(b.Bin)?.Name ?? $"{s.Name} · bin {b.Bin}"));
+        LabelsOpen = Labels.Count > 0;
+        Note = LabelsOpen ? "" : "This session has no cards to label.";
+    }
+
+    [RelayCommand]
+    private void PrintLabels()
+    {
+        if (Selected is not { } s) return;
+        try
+        {
+            using var inv = new Inventory(Scan.AppPaths.Inventory);
+            // a friend's boxes aren't in your account: their labels have no code
+            var folders = BoxLabels.Folders(inv, s.Record.Friend is null ? _main.Cloud.Account.Login?.UserId : null);
+            var file = Path.Combine(s.Folder, "Box labels.html");
+            File.WriteAllText(file, BoxLabels.Html(s.Name, Labels.Select(l => (l.Bin, l.Title?.Trim() ?? "")), folders));
+            Note = "The labels open in your browser: press Print there. (Saved in the session's folder.)";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file) { UseShellExecute = true });
+        }
+        catch (Exception ex) { Log.Error("Box labels", ex); Note = "Couldn't make the labels: " + ex.Message; }
     }
 
     [RelayCommand] private void OpenCollection() => _main.ShowCollection();

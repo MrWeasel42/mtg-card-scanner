@@ -30,6 +30,8 @@ public sealed class SessionRecord
     public List<string> Exports { get; set; } = [];
     /// <summary>Set lock: only these sets were considered (empty = the whole catalog).</summary>
     public List<string> SetLock { get; set; } = [];
+    /// <summary>Scanned for a friend: the cards go to their account, never into this collection.</summary>
+    public FriendRecord? Friend { get; set; }
 }
 
 /// <summary>One bin's tile in the session panel.</summary>
@@ -96,21 +98,29 @@ public partial class IdentifyViewModel
     private BinSetup SetupToBins() => BinEditor.ToSetup();
     private void BinsToSetup(BinSetup b) => BinEditor.Load(b);
 
+    private bool _setupOneTime;
+
     [RelayCommand]
     private void OpenSessionSetup()
     {
+        if (TokenPhoto is not null) { ExportText = "A token session is open: save or close it on the Tokens page first."; return; }
+        _setupOneTime = false;
         SetupName = $"Scan {DateTime.Now:MMM d, h:mm tt}";
         SetupSetLock = "";
         OnSetupSetLockChanged("");
         SetupCatalog = _settings.CatalogMode;
+        ForgetFriend();
+        LoadBinders();
         BinsToSetup(_settings.Bins);
         SetupOpen = true;
     }
 
     /// <summary>History's "Run again": the start panel, filled in with a past session's settings.</summary>
-    internal void OpenSessionSetup(SessionRecord like)
+    /// <param name="oneTime">these bins don't become the next session's default (a pass of the sort planner)</param>
+    internal void OpenSessionSetup(SessionRecord like, bool oneTime = false)
     {
         OpenSessionSetup();
+        _setupOneTime = oneTime;
         SetupName = like.Name;
         SetupCatalog = like.Catalog;
         SetupSetLock = string.Join(", ", like.SetLock.Select(x => x.ToUpperInvariant()));
@@ -118,29 +128,37 @@ public partial class IdentifyViewModel
     }
 
     [RelayCommand]
-    private void CancelSessionSetup() => SetupOpen = false;
+    private void CancelSessionSetup()
+    {
+        SetupOpen = false;
+        FriendCancel();
+    }
 
     [RelayCommand]
     private void StartSessionFromSetup()
     {
         var bins = SetupToBins();
-        _settings.Bins = bins.Clone();
-        _settings.CatalogMode = SetupCatalog;
-        _settings.Save();
+        var friend = TakeFriend();
+        if (friend is null && !_setupOneTime)         // a friend's bins and a planned pass aren't your next default
+        {
+            _settings.Bins = bins.Clone();
+            _settings.CatalogMode = SetupCatalog;
+            _settings.Save();
+        }
         SetupOpen = false;
         var lockSets = _recognizer is null ? [] : _recognizer.CheckSets(SplitSets(SetupSetLock)).Known;
-        BeginSession(string.IsNullOrWhiteSpace(SetupName) ? $"Scan {DateTime.Now:MMM d, h:mm tt}" : SetupName.Trim(), SetupCatalog, bins, lockSets);
+        BeginSession(string.IsNullOrWhiteSpace(SetupName) ? $"Scan {DateTime.Now:MMM d, h:mm tt}" : SetupName.Trim(), SetupCatalog || friend is not null, bins, lockSets, friend);
     }
 
     /// <summary>Starts a session (from the start panel, or from the phone / machine with the last setup).</summary>
-    private void BeginSession(string name, bool catalog, BinSetup bins, List<string>? setLock = null)
+    private void BeginSession(string name, bool catalog, BinSetup bins, List<string>? setLock = null, FriendRecord? friend = null)
     {
         FlushSessionCards();                     // the last session's late review answers
         if (_recognizer is not null) _recognizer.SetLock = setLock is { Count: > 0 } ? new HashSet<string>(setLock) : null;
         _session = new SessionRecord
         {
             Id = DateTime.Now.ToString("yyyyMMdd_HHmmss"), Name = name, Catalog = catalog, Started = DateTime.Now, Bins = bins.Clone(),
-            SetLock = setLock ?? [],
+            SetLock = setLock ?? [], Friend = friend,
         };
         var safe = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c)).Trim();
         _sessionDir = Path.Combine(ExportRoot, $"{DateTime.Now:yyyy-MM-dd HHmm} {safe}");
@@ -174,6 +192,7 @@ public partial class IdentifyViewModel
     internal void LoadSetupDefaults()
     {
         SetupCatalog = _settings.CatalogMode;
+        LoadBinders();
         BinsToSetup(_settings.Bins);
     }
 
@@ -375,7 +394,7 @@ public partial class IdentifyViewModel
         string baseName = s is null ? "cards" : string.Concat(s.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c));
         try
         {
-            var (files, cards, unreviewed) = CsvExport.Write(items, dir, baseName, chosen);
+            var (files, cards, unreviewed) = CsvExport.Write(items, dir, baseName, chosen, s?.Bins, _settings.Selling());
             if (files.Count == 0) { ExportText = "Nothing to export yet."; return; }
             if (s is not null)
             {
@@ -448,6 +467,7 @@ public partial class IdentifyViewModel
     {
         var ui = Avalonia.Threading.Dispatcher.UIThread;
         if (await HandleMachineRequestAsync(req) is { } machineReply) return machineReply;
+        if (await HandleTokenRequestAsync(req) is { } tokenReply) return tokenReply;
         switch (req.Path)
         {
             case "/api/session/start":
@@ -544,6 +564,35 @@ public partial class IdentifyViewModel
                 flagged = b?.WantedBin == 0,
                 paused = SessionPaused,
                 stop = _stopRequested,
+            });
+        });
+    }
+
+    // ---- a token session (Tokens page) takes the phone's photos while it is open ----
+    /// <summary>Takes one photo; returns what to show on the phone.</summary>
+    internal Func<string, Task<string>>? TokenPhoto { get; set; }
+    internal Func<(string Name, int Count)>? TokenStatus { get; set; }
+
+    private async Task<(int, object)?> HandleTokenRequestAsync(PhoneLink.Request req)
+    {
+        var ui = Avalonia.Threading.Dispatcher.UIThread;
+        return await ui.InvokeAsync<(int, object)?>(async () =>
+        {
+            if (TokenPhoto is not { } take || TokenStatus is not { } status) return null;
+            if (req.Path == "/api/undo") return (409, new { ok = false, error = "Remove a token scan on the PC's Tokens page." });
+            if (req.Path != "/api/scan")
+                return (200, new { ok = true, active = true, paused = false, stop = false, session = status().Name, mode = "Tokens", count = status().Count, bins = new[] { "Tokens" }, binsInUse = 1 });
+            var dir = Path.Combine(_paths.PhonePhotosDir, DateTime.Now.ToString("yyyy-MM-dd"));
+            Directory.CreateDirectory(dir);
+            var file = Path.Combine(dir, $"phone_{DateTime.Now:HHmmss_fff}.jpg");
+            await File.WriteAllBytesAsync(file, req.Body);
+            var name = await take(file);
+            var (session, count) = status();
+            return (200, new
+            {
+                ok = true, scan = count.ToString(), name, set = "", setCode = "", number = "", finish = "", finishUnsure = false, pinned = true, pinReason = "",
+                price = (decimal?)null, rarity = "", sameAsLast = false, count, session, bin = 1, binLabel = "Tokens", binWanted = 1, binReason = "token mode",
+                flagged = false, paused = false, stop = false,
             });
         });
     }

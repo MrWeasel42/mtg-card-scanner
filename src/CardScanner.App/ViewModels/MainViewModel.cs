@@ -31,6 +31,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public HistoryViewModel? HistoryPage { get; private set; }
     public CollectionViewModel? CollectionPage { get; private set; }
     public PacksViewModel? PacksPage { get; private set; }
+    public TokensViewModel? TokensPage { get; private set; }
+    public PlannerViewModel? PlannerPage { get; private set; }
     public SystemsCheckViewModel? ChecksPage { get; private set; }
     /// <summary>The account: collection sync and the web app's pages.</summary>
     public CloudLink Cloud { get; }
@@ -93,6 +95,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case HistoryViewModel h: h.Refresh(); break;
             case CollectionViewModel c: c.Refresh(); _ = Cloud.SyncAsync(); break;
             case PacksViewModel p: p.Refresh(); break;
+            case TokensViewModel t: t.Refresh(); break;
+            case PlannerViewModel p: p.Refresh(); break;
             case SystemsCheckViewModel k: if (!k.CheckCommand.IsRunning) k.CheckCommand.Execute(null); break;
         }
         CurrentPage = page;
@@ -110,14 +114,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Which button in the side menu is lit.</summary>
     public string NavKey => CurrentPage switch
     {
-        IdentifyViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel or PacksViewModel => "collection", SettingsViewModel => "settings",
+        IdentifyViewModel or TokensViewModel or PlannerViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel or PacksViewModel => "collection", SettingsViewModel => "settings",
         WebAppViewModel w => w.Route == "collection" ? "library" : w.Route, _ => "home",
     };
     /// <summary>The name in the bar on top; blank for a page that has its own heading.</summary>
     public string PageTitle => CurrentPage switch
     {
         MachineViewModel => "Card sorter", CollectionViewModel => "Collection", SettingsViewModel => "Settings",
-        HistoryViewModel => "Session history", SystemsCheckViewModel => "Systems check", IdentifyViewModel => "Scan", PacksViewModel => "Packs & lots", _ => "",
+        HistoryViewModel => "Session history", SystemsCheckViewModel => "Systems check", IdentifyViewModel => "Scan", PacksViewModel => "Packs & lots", TokensViewModel => "Tokens", PlannerViewModel => "A–Z sort planner", _ => "",
     };
     /// <summary>Home (and the first start) show the logo and name instead of a title.</summary>
     public bool ShowBrand => CurrentPage is null or HomeViewModel or SetupViewModel;
@@ -147,6 +151,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void ShowHistory() => Open(HistoryPage);
     public void ShowCollection() => Open(CollectionPage);
     public void ShowPacks() => Open(PacksPage);
+    public void ShowTokens() => Open(TokensPage);
+    public void ShowPlanner(PastSession? of = null)
+    {
+        Open(PlannerPage);
+        if (of is not null) PlannerPage?.Pick(of);
+    }
     public void ShowChecks() => Open(ChecksPage);
 
     /// <summary>The card sorter: the same controls as its touchscreen.</summary>
@@ -234,6 +244,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             HistoryPage = new HistoryViewModel(this, Scan);
             CollectionPage = new CollectionViewModel(this, Scan);
             PacksPage = new PacksViewModel(this, Scan);
+            TokensPage = new TokensViewModel(this, Scan);
+            PlannerPage = new PlannerViewModel(this, Scan);
             ChecksPage = new SystemsCheckViewModel(this, Scan);
             Ready = true;
             if (wasHome) GoHome(); else ShowScan();

@@ -41,6 +41,7 @@ public partial class IdentifyViewModel : ObservableObject
         _logPath = Path.Combine(paths.LogsDir, "identify_results_v7.csv");
         _settings = UiSettings.Load(paths);
         BinEditor.AttachStore(_settings);
+        Prices = new CardScanner.Core.Prices.PriceBook(Path.Combine(paths.Root, "prices.sqlite"), Http);
         PhoneLink.Instance.StatusChanged += t => Avalonia.Threading.Dispatcher.UIThread.Post(() => PhoneLinkStatus = t);
         PhoneLinkStatus = PhoneLink.Instance.Status;
         PhoneLink.Instance.Handler = HandlePhoneRequestAsync;
@@ -280,6 +281,14 @@ public partial class IdentifyViewModel : ObservableObject
         }
     }
 
+    /// <summary>Work with the card reader: one thing at a time, off the UI thread.</summary>
+    internal async Task<T> WithReader<T>(Func<Recognizer, T> work)
+    {
+        await _gate.WaitAsync();
+        try { return await Task.Run(() => work(_recognizer ?? throw new InvalidOperationException("The card database isn't loaded yet."))); }
+        finally { _gate.Release(); }
+    }
+
     internal void Insert(ResultItemViewModel item)
     {
         item.ScanNumber = ++_scanCount;
@@ -302,6 +311,7 @@ public partial class IdentifyViewModel : ObservableObject
             Log.Error($"Identify {file}", ex);
             item = ResultItemViewModel.Failed(Path.GetFileName(file), ex.Message, this);
         }
+        await LookUpPricesAsync(item);
         if (insert) Insert(item);
         return item;
     }
@@ -348,7 +358,7 @@ public partial class IdentifyViewModel : ObservableObject
         if (ok && PhoneLinkOn) { PhoneLink.Instance.Stop(); PhoneLink.Instance.Start(); }
     }
 
-    private static IEnumerable<string> Expand(IEnumerable<string> paths)
+    internal static IEnumerable<string> Expand(IEnumerable<string> paths)
     {
         foreach (var p in paths)
         {

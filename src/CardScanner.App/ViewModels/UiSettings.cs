@@ -67,6 +67,14 @@ public sealed class UiSettings
     public string DefaultStore { get; set; } = "";
     public string DefaultLocation { get; set; } = "";
 
+    // ---- prices: whose price a card counts as, and the asking prices of the selling exports ----
+    /// <summary>tcgplayer, cardkingdom, cardmarket, manapool or average.</summary>
+    public string PriceSource { get; set; } = CardScanner.Core.Prices.PriceBook.Default;
+    public List<string> PriceAverageOf { get; set; } = [.. CardScanner.Core.Prices.PriceBook.Sources.Select(s => s.Key)];
+    public decimal SellFloor { get; set; } = 0.25m;
+    public decimal SellFactor { get; set; } = 1m;
+    internal CsvExport.Selling Selling() => new(SellFloor, SellFactor);
+
     /// <summary>"Dark", "Light" or "System".</summary>
     public string Theme { get; set; } = "Dark";
 

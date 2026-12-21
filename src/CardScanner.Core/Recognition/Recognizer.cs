@@ -72,7 +72,7 @@ public sealed class RecognitionResult
 /// If the name can't be read, it falls back to the collector line, then to the picture alone,
 /// and flags the card for review.
 /// </summary>
-public sealed class Recognizer : IDisposable
+public sealed partial class Recognizer : IDisposable
 {
     // Scoring weights, tuned on real phone photos (see docs/recognition.md).
     private const double ImageWeight = 2.0;

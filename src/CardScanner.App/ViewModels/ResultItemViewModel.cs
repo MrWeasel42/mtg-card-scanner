@@ -339,12 +339,22 @@ public partial class ResultItemViewModel : ObservableObject
     /// worn card if the session prices by condition. Bins, filters, exports and the collection all use this.</summary>
     public decimal? Price => ShownCard is null ? null : CardScanner.Core.Sorting.RunOptions.Price(Setup, MarketPrice, Condition).Price;
     /// <summary>Market price of that printing in the finish set for this card.</summary>
-    public decimal? MarketPrice => ShownCard is not { } c ? null : SelectedFinish?.Key switch
+    public decimal? MarketPrice => Prices?.Marked(SelectedFinish?.Key);
+
+    private CardScanner.Core.Prices.PriceSnapshot? _prices;
+    private string _pricesFor = "";
+    /// <summary>Every seller's price for the printing on screen, as they were when it was first shown.</summary>
+    public CardScanner.Core.Prices.PriceSnapshot? Prices
     {
-        "foil" => c.PriceUsdFoil ?? c.PriceUsd,
-        "etched" => c.PriceUsdEtched ?? c.PriceUsdFoil ?? c.PriceUsd,
-        _ => c.PriceUsd ?? c.PriceUsdFoil,
-    };
+        get
+        {
+            if (ShownCard is not { } c) return null;
+            if (_pricesFor != c.Id) (_prices, _pricesFor) = (_owner.PricesOf(c), c.Id);
+            return _prices;
+        }
+    }
+    /// <summary>A price just arrived: read them again.</summary>
+    internal void ForgetPrices() => _pricesFor = "";
 
     partial void OnSelectedFinishChanged(Finish.Option? value)
     {

@@ -85,6 +85,8 @@ public partial class HomeViewModel : ObservableObject
     [RelayCommand] private void OpenHistory() => _main.ShowHistory();
     [RelayCommand] private void OpenCollection() => _main.ShowCollection();
     [RelayCommand] private void OpenChecks() => _main.ShowChecks();
+    [RelayCommand] private void OpenTokens() => _main.ShowTokens();
+    [RelayCommand] private void OpenPlanner() => _main.ShowPlanner();
     [RelayCommand] private void OpenLibrary() => _main.ShowWeb("collection", "Library");
     [RelayCommand] private void OpenDecks() => _main.ShowWeb("decks", "Decks");
     [RelayCommand] private void OpenSearch() => _main.ShowWeb("search", "Card search");
@@ -191,6 +193,7 @@ public partial class SettingsViewModel : ObservableObject
         foreach (var (key, text) in Kinds) MessageKinds.Add(new KindPick(key, text, Scan.Settings.NotifyKinds.Contains(key), SaveKinds));
         MessageNote = ListNote = NewPassword = "";
         RefreshLists();
+        RefreshPrices();
         _shown = false;
         Scan.LoadSetupDefaults();
         BinsSavedText = "";
@@ -316,6 +319,72 @@ public partial class SettingsViewModel : ObservableObject
         MessageNote = problem is null ? "✓ Test message sent." : "⚠ " + problem;
     }
     [RelayCommand] private void TestSound() => Notices.Show(Scan.Settings, "valuable", "Black Lotus is worth $20,000.00 (just a test, sorry)");
+
+    // ---- prices and selling ----
+    public static readonly string[] PriceSourceList =
+        [.. CardScanner.Core.Prices.PriceBook.Sources.Select(s => s.Name), CardScanner.Core.Prices.PriceBook.NameOf(CardScanner.Core.Prices.PriceBook.AverageKey)];
+    private static readonly string[] SourceKeys = [.. CardScanner.Core.Prices.PriceBook.Sources.Select(s => s.Key), CardScanner.Core.Prices.PriceBook.AverageKey];
+    public string PriceSource
+    {
+        get => PriceSourceList[Math.Max(0, Array.IndexOf(SourceKeys, Scan.Settings.PriceSource))];
+        set
+        {
+            if (Array.IndexOf(PriceSourceList, value) is >= 0 and var i) Save(Scan.Settings.PriceSource, SourceKeys[i], v => Scan.Settings.PriceSource = v);
+            OnPropertyChanged(nameof(IsAverage));
+        }
+    }
+    public bool IsAverage => Scan.Settings.PriceSource == CardScanner.Core.Prices.PriceBook.AverageKey;
+    public ObservableCollection<KindPick> AverageOf { get; } = [];
+    [ObservableProperty] private string _priceNote = "";
+    [ObservableProperty] private string _sellNote = "";
+
+    private void RefreshPrices()
+    {
+        AverageOf.Clear();
+        foreach (var (key, name) in CardScanner.Core.Prices.PriceBook.Sources)
+            AverageOf.Add(new KindPick(key, name, Scan.Settings.PriceAverageOf.Contains(key), SaveAverage));
+        SellNote = "";
+        try
+        {
+            PriceNote = Scan.Prices.Updated is { } at ? $"Card Kingdom and Mana Pool prices are from {at:MMM d, h:mm tt}." : "Card Kingdom and Mana Pool prices haven't been downloaded yet.";
+        }
+        catch (Exception ex) { Log.Error("Prices", ex); PriceNote = "Couldn't read the saved prices: " + ex.Message; }
+        foreach (var p in new[] { nameof(PriceSource), nameof(IsAverage), nameof(SellFloor), nameof(SellFactor) }) OnPropertyChanged(p);
+    }
+
+    private void SaveAverage()
+    {
+        var on = AverageOf.Where(a => a.IsOn).Select(a => a.Key).ToList();
+        if (on.Count == 0) return;                      // at least one
+        Scan.Settings.PriceAverageOf = on;
+        Scan.Settings.Save();
+    }
+
+    [RelayCommand]
+    private async Task UpdatePrices()
+    {
+        PriceNote = "Downloading the price lists…";
+        try
+        {
+            var r = await Task.Run(() => Scan.Prices.UpdateAsync());
+            static string List(string name, int n) => n > 0 ? $"✓ {name}: {n:N0} printings" : $"⚠ {name}: couldn't get the list";
+            PriceNote = $"{List("Card Kingdom", r.CardKingdom)} · {List("Mana Pool", r.ManaPool)} · " +
+                        (r.UsdPerEur is { } e ? $"✓ €1 = ${e:0.00}" : "⚠ euro rate: couldn't get it");
+        }
+        catch (Exception ex) { Log.Error("Update prices", ex); PriceNote = "Couldn't update the prices: " + ex.Message; }
+    }
+
+    public string SellFloor { get => Money(Scan.Settings.SellFloor); set => SaveMoney(value, 0, 1000, v => Scan.Settings.SellFloor = v); }
+    public string SellFactor { get => Money(Scan.Settings.SellFactor); set => SaveMoney(value, 0.01m, 10, v => Scan.Settings.SellFactor = v); }
+    private static string Money(decimal d) => d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+    private void SaveMoney(string? text, decimal min, decimal max, Action<decimal> set)
+    {
+        if (!decimal.TryParse(text, System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var d) || d < min || d > max)
+        { SellNote = $"Type a number from {min:0.##} to {max:0.##}."; return; }
+        SellNote = "";
+        set(d);
+        Scan.Settings.Save();
+    }
 
     // ---- collection defaults ----
     public string DefaultStore { get => Scan.Settings.DefaultStore; set => Save(DefaultStore, value, v => Scan.Settings.DefaultStore = v); }

@@ -196,6 +196,8 @@ def normalize(s: dict | None, bins_in_use: int | None = None) -> dict:
             b = int(k)
         except (TypeError, ValueError):
             continue
+        if isinstance(v, dict):
+            v = {k2.lower(): x for k2, x in v.items()}              # the Windows app writes Name / Kind
         name = (v.get("name") if isinstance(v, dict) else v) or ""
         if 1 <= b <= out["binsInUse"] and str(name).strip():
             kind = v.get("kind") if isinstance(v, dict) else ""

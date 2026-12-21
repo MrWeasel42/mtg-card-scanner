@@ -192,6 +192,13 @@
           <Button Content="{Binding $parent[UserControl].DataContext.TurnOnText}" Command="{Binding $parent[UserControl].DataContext.TurnOnUpToCommand}" />
         </StackPanel>
 
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanHaveTarget}">
+          <TextBlock Text="Its cards go to" VerticalAlignment="Center" />
+          <AutoCompleteBox Text="{Binding Target}" ItemsSource="{Binding $parent[UserControl].DataContext.Binders}" FilterMode="Contains"
+                           MinimumPrefixLength="0" Width="280" Watermark="same place as the session"
+                           ToolTip.Tip="A binder or box in your collection. Adding the session puts this bin's cards there, and the ManaBox CSV says so. A new name becomes a new box." />
+        </StackPanel>
+
         <StackPanel Spacing="10" IsVisible="{Binding ShowRule}">
           <Grid ColumnDefinitions="Auto,12,240,24,Auto,12,*">
             <TextBlock Text="Takes" VerticalAlignment="Center" />

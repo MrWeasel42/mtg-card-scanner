@@ -297,6 +297,12 @@ public partial class BinSlot : ObservableObject
     [ObservableProperty] private bool _trump;
     [ObservableProperty] private string _limitText = "";
     [ObservableProperty] private bool _showMore;
+    /// <summary>The binder or box its cards go to in the collection; blank = where the session goes.</summary>
+    [ObservableProperty] private string? _target = "";
+    public bool CanHaveTarget => !IsOff;
+    partial void OnIsOffChanged(bool value) => OnPropertyChanged(nameof(CanHaveTarget));
+    partial void OnTargetChanged(string? value) { if (!_loading) _owner.SlotChanged(); }
+    internal void LoadTarget(string name) { _loading = true; Target = name; _loading = false; }
 
     /// <summary>The bin's own condition (its kind and settings, and NOT).</summary>
     public ConditionEditor Main { get; }
@@ -586,6 +592,18 @@ public partial class BinEditorViewModel : ObservableObject
 
     public bool SelectedIsOff => Selected?.IsOff == true;
 
+    // ---- the binder or box each bin's cards go to
+    private Dictionary<string, string> _binderKinds = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Binders, boxes and locations to pick from (a new name can be typed too).</summary>
+    [ObservableProperty] private IReadOnlyList<string> _binders = [];
+    internal void SetBinders(IEnumerable<(string Name, string Kind)> binders)
+    {
+        _binderKinds = new(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, kind) in binders) _binderKinds.TryAdd(name, kind);
+        Binders = [.. _binderKinds.Keys.Order(StringComparer.OrdinalIgnoreCase)];
+    }
+    internal void ClearTargets() { foreach (var s in Slots) s.LoadTarget(""); Changed?.Invoke(); }
+
     /// <summary>"1st", "2nd"...: where a ★ priority bin comes among the priority bins (they're tried in bin order).</summary>
     internal string PriorityRank(int bin)
     {
@@ -687,6 +705,9 @@ public partial class BinEditorViewModel : ObservableObject
         var rb = b.ToRule()?.Clone();
         a.Load(rb);
         b.Load(ra);
+        var (ta, tb) = (a.Target ?? "", b.Target ?? "");
+        a.LoadTarget(tb);
+        b.LoadTarget(ta);
         UpdateRoles();
         Selected = b;
         Changed?.Invoke();
@@ -741,7 +762,11 @@ public partial class BinEditorViewModel : ObservableObject
         WatchPick = null;
         var rules = setup.EffectiveRules();
         BinsInUse = Math.Clamp(setup.BinsInUse, 2, BinSetup.MaxBins);
-        foreach (var s in Slots) s.Load(s.CanHaveRule ? rules[s.Bin - 1] : null);
+        foreach (var s in Slots)
+        {
+            s.Load(s.CanHaveRule ? rules[s.Bin - 1] : null);
+            s.LoadTarget(setup.TargetOf(s.Bin)?.Name ?? "");
+        }
         UpdateRoles();
         _loading = false;
         Selected ??= Slots[0];
@@ -760,6 +785,8 @@ public partial class BinEditorViewModel : ObservableObject
         foreach (var f in Factors)
             if (Numbers.Money(f.Text) is > 0 and var m) s.ConditionMultipliers[f.Condition] = m;
         s.Rules = [.. Slots.Where(x => x.CanHaveRule).Select(x => x.ToRule())];
+        s.BinTargets = Slots.Where(x => !string.IsNullOrWhiteSpace(x.Target))
+            .ToDictionary(x => x.Bin, x => x.Target!.Trim() is var n ? new BinTarget(n, _binderKinds.GetValueOrDefault(n, "box")) : null!);
         // set lists typed in Set bins are remembered for the Set preset
         var sets = s.Rules.Where(r => r?.Kind == RuleKind.Set).Select(r => string.Join(", ", r!.Sets)).Where(g => g.Length > 0).ToList();
         if (sets.Count > 0) s.SetGroups = sets;

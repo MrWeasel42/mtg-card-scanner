@@ -31,7 +31,15 @@ fingers on the 7″ touchscreen.
 | Run options (scan only, missing price, price by condition, default condition, beep above $, watch list) | Start a session / Settings → Run options | Start sorting → Run options |
 | Alerts: beeps, phone push (ntfy), email | Settings → Alerts | Settings → Alerts |
 | Saved card lists | Settings → Saved card lists | Settings → Saved card lists |
-| Collection (search, filter, bulk edit, export) | Collection (this PC's own) | Collection |
+| Collection (search, filter, bulk edit, export) | Collection | Collection |
+| Cloud sync of the collection (Schmidt TCG account) | Settings → Account and sync (`CloudSync.cs`) | Settings → Account (`cloud.py`) |
+| A binder or box per bin | Its cards go to (bin editor) | Start sorting → a bin |
+| Tokens (two passes, front and back paired) | Home → Tokens (`Tokens.cs`) | Tokens mode (`tokens.py`) |
+| Scan for a friend | Start a session, then Session history → Send (`FriendSend.cs`) | Start sorting, then the session (`guest.py`) |
+| Price sources (TCGplayer, Card Kingdom, Cardmarket, Mana Pool, average) | Settings → Prices (`PriceBook.cs`) | Settings → Prices (`pricing.py`) |
+| Selling exports (TCGplayer seller, Card Kingdom, sale list) | ✓ | ✓ |
+| A–Z sort planner | Home, or a session in Session history (`SortPlanner.cs`) | A session (`planner.py`) |
+| Box labels with a QR code | Session history → a session | A session |
 | Packs & lots (random packs as a pick list CSV) | Collection → 🎁 Packs & lots | 🎁 Packs & lots |
 | History: filters, run again, mark pinned up to a price, add to collection | Session history | Sessions |
 | Systems check | Systems check (this PC, plus the machine's own check) | Systems check |
@@ -43,11 +51,9 @@ fingers on the 7″ touchscreen.
 
 Only on one side:
 
-* **Windows only:** phone link and firewall, the data folders, the card database download (the machine keeps its
+* **Windows only:** the web app's own pages (library, decks, card search, trade, rules), shown live inside the app with
+  WebView2 (`WebPages.cs`; the web app hides its menu and life counter when `WINAPP` is set), phone link and firewall, the data folders, the card database download (the machine keeps its
   own copy up to date), the compare-view layout.
-* **Machine only, not in the Windows app yet:** cloud sync of the collection (so the PC's collection is separate from the
-  machine / phone / web one), a binder or box per bin, token mode, scan for a friend, other price sources, the full A–Z
-  sort planner, box labels, and the selling exports (TCGplayer seller, Card Kingdom, sale list).
 * **Machine only, because of the hardware:** the live camera view and lens calibration (they need the checkerboard under the camera), screen
   sleep and brightness, the on-screen keyboard.
 
