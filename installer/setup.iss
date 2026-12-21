@@ -1,4 +1,6 @@
-; Windows installer for MTG Card Scanner (Inno Setup 6.3+).
+; Windows installer for Schmidt TCG Scanner & Sorter (Inno Setup 6.3+).
+; The exe name, AppId, install folder and data folder (%LOCALAPPDATA%\MTGCardScanner) keep the old
+; "MTG Card Scanner" names on purpose, so updates go over existing installs and nobody loses data.
 ; Built automatically by .github/workflows/app.yml; the app files come from ..\publish.
 
 #ifndef MyAppVersion
@@ -7,7 +9,7 @@
 
 [Setup]
 AppId={{8F3C2B1A-6D2E-4E8A-9C51-6B1F3E2A7D10}
-AppName=MTG Card Scanner
+AppName=Schmidt TCG Scanner & Sorter
 AppVersion={#MyAppVersion}
 AppPublisher=MrWeasel42
 AppPublisherURL=https://github.com/MrWeasel42/mtg-card-scanner
@@ -24,7 +26,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\MTGCardScanner.exe
 SetupIconFile=..\src\CardScanner.App\Assets\app.ico
-UninstallDisplayName=MTG Card Scanner
+UninstallDisplayName=Schmidt TCG Scanner & Sorter
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"
@@ -35,12 +37,15 @@ Source: "..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 [InstallDelete]
 ; Clear out files from older versions so nothing stale is left behind.
 Type: filesandordirs; Name: "{app}\*"
+; Shortcuts from before the Schmidt TCG rename.
+Type: files; Name: "{autoprograms}\MTG Card Scanner.lnk"
+Type: files; Name: "{autodesktop}\MTG Card Scanner.lnk"
 
 [Icons]
-Name: "{autoprograms}\MTG Card Scanner"; Filename: "{app}\MTGCardScanner.exe"
-Name: "{autodesktop}\MTG Card Scanner"; Filename: "{app}\MTGCardScanner.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Schmidt TCG Scanner & Sorter"; Filename: "{app}\MTGCardScanner.exe"
+Name: "{autodesktop}\Schmidt TCG Scanner & Sorter"; Filename: "{app}\MTGCardScanner.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\MTGCardScanner.exe"; Description: "Start MTG Card Scanner"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MTGCardScanner.exe"; Description: "Start Schmidt TCG Scanner & Sorter"; Flags: nowait postinstall skipifsilent
 ; In-app updates run the installer silently; reopen the app afterwards.
 Filename: "{app}\MTGCardScanner.exe"; Flags: nowait skipifnotsilent

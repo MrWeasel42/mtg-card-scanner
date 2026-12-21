@@ -171,7 +171,7 @@ public sealed class PhoneLink
             if (method == "GET" && path == "/api/hello")
             {
                 SetStatus($"Phone link on · {Addresses()} · phone connected ({peer})");
-                await Reply(stream, 200, new { app = "MTG Card Scanner", pc = Environment.MachineName, version = ViewModels.MainViewModel.AppVersion,
+                await Reply(stream, 200, new { app = "Schmidt TCG Scanner & Sorter", pc = Environment.MachineName, version = ViewModels.MainViewModel.AppVersion,
                     features = new[] { "scan", "identify", "feedback", "setup", "printings", "search", "card-image" } });
             }
             else if (path.StartsWith("/api/"))

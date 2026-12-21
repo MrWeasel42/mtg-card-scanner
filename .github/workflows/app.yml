@@ -125,4 +125,4 @@ jobs:
 
           **Phone scanner (Android):** download [MTGScanner.apk](https://github.com/MrWeasel42/mtg-card-scanner/releases/download/phone-app/MTGScanner.apk) on the phone and install it, then turn on **⚙ Settings → Phone link** in this app (same Wi-Fi).
           "@
-          gh release create "v$v" dist\*.exe --target "${{ github.sha }}" --title "MTG Card Scanner $v" --notes $notes --latest
+          gh release create "v$v" dist\*.exe --target "${{ github.sha }}" --title "Schmidt TCG Scanner & Sorter $v" --notes $notes --latest
