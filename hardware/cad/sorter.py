@@ -534,17 +534,21 @@ def fin():
     f = f.cut(cyl_z(2.0, 0, PILOT_M2 / 2, -4.5, 0.1))                    # pilot for the M2 self-tapping screw
     return f
 
-def belt_drill_jig():
+def belt_drill_jig(pitch=PITCH):
     """Clamps on a straight run of the 10 mm belt, teeth down on printed GT2 ridges, so every fin hole is drilled
-    on the belt's centre line at a tooth. Guide holes 61 teeth (122 mm) apart: drill one, slide the jig on until
-    its first hole sits over the last hole drilled, drill the next. 10 fins on each factory 1220 mm loop."""
+    on the belt's centre line at a tooth. Guide holes one fin pitch apart: drill one, slide the jig on until
+    its first hole sits over the last hole drilled, drill the next. pitch 122 (61 teeth): 10 fins on each factory
+    1220 mm loop. pitch 120 (60 teeth): 25 fins on each 3000 mm (1500T) loop of the 9-bin machine."""
     L = 130.0
     j = box(0, L, -9, 9, 0, 6)
     j = j.cut(box(-1, L + 1, -5.1, 5.1, 3, 7))               # belt channel (10.2 wide)
     for k in range(int(L / 2)):
         j = j.union(box(2 * k + 0.6, 2 * k + 1.4, -5.1, 5.1, 3, 3.75))   # tooth ridges at 2 mm pitch
-    for x in (2.0 + 1.0, 2.0 + 1.0 + PITCH):
+    for x in (2.0 + 1.0, 2.0 + 1.0 + pitch):
         j = j.cut(cyl_z(x, 0, 1.25, -1, 8))    # 2 mm drill guide (prints ~2.1)
+    if pitch != PITCH:   # tell the two jigs apart: a notch per mm of difference at the far end
+        for k in range(int(round(abs(PITCH - pitch)))):
+            j = j.cut(box(L - 3 - 4 * k, L - 1.5 - 4 * k, 7.5, 9.1, 6, 9.1))
     j = j.union(box(0, L, -9, -5.1, 6, 9)).union(box(0, L, 5.1, 9, 6, 9))  # lips; a strip of tape holds the belt
     return j
 
@@ -1825,7 +1829,8 @@ PRINTED = {
     "idler_slider":    (idler_slider, "PETG", "On its side, 100% infill. One M3 insert; print 2 (one mirrored in the slicer is not needed: it's symmetric)."),
     "joint_plate":     (joint_plate, "PETG", "Flat."),
     "fin":             (fin, "PETG", "Half of them mirrored. On its side, 0.12 mm layers. 3 x 3 mm silicone square in the face pocket."),
-    "belt_drill_jig":  (belt_drill_jig, "PETG", "Ridges up."),
+    "belt_drill_jig":  (belt_drill_jig, "PETG", "Ridges up. Holes 122 mm (61 teeth) apart: the 1220 mm belts."),
+    "belt_drill_jig_120": (lambda: belt_drill_jig(120.0), "PETG", "Ridges up. Holes 120 mm (60 teeth) apart: the 3000 mm (1500T) belts. Two notches on one lip tell it from the 122 jig."),
     "fin_gauge":       (fin_gauge, "PETG", "Flat."),
     "track_pulley_idler": (lambda: track_pulley(False), "PETG", "Axis vertical, 0.12 mm layers, 100% infill. 2 x 685ZZ each."),
     "track_pulley_drive": (lambda: track_pulley(True), "PETG", "Hub down, 0.12 mm layers, 100% infill. M3 nut + M3 x 4 grub."),
@@ -1867,7 +1872,7 @@ PRINTED = {
 STAGES = {   # name: (A, B, C)
     "fit_coupon": (1, 0, 0), "feeder_base": (1, 0, 0), "raw_tower": (1, 0, 0), "single_tower": (0, 0, 1), "double_tower": (0, 0, 1),
     "gate_plate": (1, 0, 0), "feed_roller": (1, 0, 0), "exit_roller": (2, 0, 0), "pressure_bridge": (1, 0, 0), "stack_weight": (1, 0, 0),
-    "fin": (24, 30, 0), "belt_drill_jig": (1, 0, 0), "fin_gauge": (1, 0, 0), "track_pulley_idler": (2, 2, 0), "track_pulley_drive": (2, 0, 0),
+    "fin": (24, 30, 0), "belt_drill_jig": (1, 0, 0), "belt_drill_jig_120": (0, 1, 0), "fin_gauge": (1, 0, 0), "track_pulley_idler": (2, 2, 0), "track_pulley_drive": (2, 0, 0),
     "takeup_side_front": (0, 1, 0), "takeup_side_back": (0, 1, 0), "takeup_block": (0, 2, 0), "guide_wheel": (0, 2, 0), "takeup_stop": (0, 1, 0),
     "motor_standoff": (2, 0, 0), "scan_side_front": (1, 0, 0), "scan_side_back": (1, 0, 0), "scan_floor": (1, 0, 0), "hood": (1, 0, 0),
     "hood_lid": (1, 0, 0), "sheen_cap": (1, 0, 0), "camera_plate": (1, 0, 0), "polarizer_cap": (1, 0, 0),

@@ -20,7 +20,7 @@ the 1220 mm belts for the 3000 mm (1500T) ones with a fin every 120 mm (25 per b
 | `idler_slider.stl` | 2 | PETG | 8 x 8 x 18 mm (0.3 x 0.3 x 0.7 in) |  | On its side, 100% infill. One M3 insert; print 2 (one mirrored in the slicer is not needed: it's symmetric). |
 | `joint_plate.stl` | 4 | PETG | 28 x 3 x 14 mm (1.1 x 0.1 x 0.6 in) |  | Flat. |
 | `fin.stl` | 24 | PETG | 5 x 17 x 8 mm (0.2 x 0.7 x 0.3 in) |  | Half of them mirrored. On its side, 0.12 mm layers. 3 x 3 mm silicone square in the face pocket. |
-| `belt_drill_jig.stl` | 1 | PETG | 130 x 18 x 9 mm (5.1 x 0.7 x 0.4 in) |  | Ridges up. |
+| `belt_drill_jig.stl` | 1 | PETG | 130 x 18 x 9 mm (5.1 x 0.7 x 0.4 in) |  | Ridges up. Holes 122 mm (61 teeth) apart: the 1220 mm belts. |
 | `fin_gauge.stl` | 1 | PETG | 12 x 84 x 8 mm (0.5 x 3.3 x 0.3 in) |  | Flat. |
 | `track_pulley_idler.stl` | 2 | PETG | 24 x 13 x 24 mm (0.9 x 0.5 x 0.9 in) |  | Axis vertical, 0.12 mm layers, 100% infill. 2 x 685ZZ each. |
 | `track_pulley_drive.stl` | 2 | PETG | 24 x 20 x 24 mm (0.9 x 0.8 x 0.9 in) |  | Hub down, 0.12 mm layers, 100% infill. M3 nut + M3 x 4 grub. |
@@ -60,6 +60,7 @@ the 1220 mm belts for the 3000 mm (1500T) ones with a fin every 120 mm (25 per b
 |---|---|---|---|---|---|
 | `joint_plate.stl` | 12 | PETG | 28 x 3 x 14 mm (1.1 x 0.1 x 0.6 in) |  | Flat. |
 | `fin.stl` | 30 | PETG | 5 x 17 x 8 mm (0.2 x 0.7 x 0.3 in) |  | Half of them mirrored. On its side, 0.12 mm layers. 3 x 3 mm silicone square in the face pocket. |
+| `belt_drill_jig_120.stl` | 1 | PETG | 130 x 18 x 9 mm (5.1 x 0.7 x 0.4 in) |  | Ridges up. Holes 120 mm (60 teeth) apart: the 3000 mm (1500T) belts. Two notches on one lip tell it from the 122 jig. |
 | `track_pulley_idler.stl` | 2 | PETG | 24 x 13 x 24 mm (0.9 x 0.5 x 0.9 in) |  | Axis vertical, 0.12 mm layers, 100% infill. 2 x 685ZZ each. |
 | `bin_side_back.stl` | 6 | PETG | 122 x 58 x 225 mm (4.8 x 2.3 x 8.9 in) |  | UPRIGHT (foot down), 225 mm tall. Tree supports under the hinge knuckles only. A thin sacrificial rib stands in the servo pocket under its roof: snap it out with pliers before the servo goes in. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half. |
 | `bin_side_front.stl` | 6 | PETG | 122 x 21 x 115 mm (4.8 x 0.8 x 4.5 in) |  | On its outer face (flat, 122 x 105). No supports. A thin sacrificial rib inside the sensor pocket props its roof: snap it out with pliers. |

@@ -155,7 +155,8 @@ Each module: back side, tie bar, front side, door, servo, link, sensors, looms, 
 ## 7. Belts and fins
 
 1. 3-bin build (factory 1220 mm loops): drill the belts with the drill jig, a 2 mm hole on the belt's centre line every
-   61 teeth (122 mm), 10 per belt. 9 bins: 3000 mm (1500T) loops with a fin every 60 teeth (120 mm), 25 per belt (see
+   61 teeth (122 mm), 10 per belt. 9 bins: 3000 mm (1500T) loops, drilled the same way with `belt_drill_jig_120` (holes
+   60 teeth / 120 mm apart, two notches on one lip), 25 per belt (see
    "Going from 3 bins to 9"). The fins don't have to line up with the bins any more: the sorter tracks each card in mm.
 2. Fins on: M2 x 6 from the tooth side into each fin (mirrored fins on the front belt), silicone square in each face.
 3. Belts round the start idlers and drive pulleys; tension with the two M3 x 20 screws in the post faces. Fin gauge:
