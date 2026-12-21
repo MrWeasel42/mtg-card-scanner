@@ -32,6 +32,10 @@ track:                        # the sorter tracks every card in mm, so the fins 
   home_speed: 40
   home_search_mm: 300         # longer than the fin pitch, so a fin always passes the home sensor
   home_to_station_mm: 94.5    # from the home sensor trigger to a fin on the scan station; set with the fin gauge
+  calibrate_fins: true        # every session: one belt lap past the home sensor measures where each fin really is
+                              # (~30 s), so a fin drilled 1 mm off still drops its card dead centre
+  lap_tolerance_mm: 6.0       # that lap must measure belt_loop_mm within this, else stop (wrong belt/settings)
+  fin_warn_mm: 4.0            # warn on screen if a fin is further than this off its spot
 
 feed:
   speed: 60

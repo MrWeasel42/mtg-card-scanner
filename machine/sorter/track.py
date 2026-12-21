@@ -42,7 +42,14 @@ class Track:
             if abs(n - round(n)) > 1e-6:
                 raise ValueError(f"track.belt_loop_mm {self.loop:g} isn't a whole number of fin pitches "
                                  f"({self.P:g} mm): fins must be evenly spaced round the belt")
+        self.offsets: list[float] = []   # measured: how far each fin sits behind its ideal spot (see set_offsets)
         self.reset()
+
+    def set_offsets(self, offsets: list[float]) -> None:
+        """Fin calibration (sorter.Sorter.calibrate_fins): offsets[k] = how many mm fin k (counted from the fin that
+        was homed, fin 0) trails k fin pitches. Welded or drilled fins are never exactly evenly spaced; with this
+        every fin's real position is used."""
+        self.offsets = [float(o) for o in offsets]
 
     # ------------------------------------------------------------------ state
     def reset(self) -> None:
@@ -53,7 +60,8 @@ class Track:
     def fin_x(self, j: int) -> float:
         """Fin j's pushing face, mm past the landing station (fin 0 was on the scan station at homing; fin 1 is
         the one behind it, and so on)."""
-        return self.S + self.pos - j * self.P
+        off = self.offsets[j % len(self.offsets)] if self.offsets else 0.0
+        return self.S + self.pos - j * self.P - off
 
     @property
     def fins_per_loop(self) -> int | None:
@@ -61,9 +69,10 @@ class Track:
 
     def landing_fin(self) -> int | None:
         """The fin sitting on the landing station now (within tolerance), if it has no card yet."""
-        j = round((self.S + self.pos) / self.P)
-        if abs(self.fin_x(j)) <= self.tol["feed"] and j not in self.cards:
-            return j
+        j0 = round((self.S + self.pos) / self.P)
+        for j in (j0, j0 - 1, j0 + 1):
+            if abs(self.fin_x(j)) <= self.tol["feed"] and j not in self.cards:
+                return j
         return None
 
     def load(self, card) -> int:
@@ -135,8 +144,8 @@ class Track:
                     best = min(best, d)
         if want_feed:
             # next fin to reach the landing that is still behind it (the one on it now, if any, was already used)
-            j = math.floor((self.S + self.pos + self.tol["feed"]) / self.P) + 1
-            while j in self.cards:
+            j = math.floor((self.S + self.pos + self.tol["feed"]) / self.P) - 1
+            while self.fin_x(j) >= -self.tol["feed"] or j in self.cards:
                 j += 1
             best = min(best, -self.fin_x(j))
         if best == math.inf and self.cards:
