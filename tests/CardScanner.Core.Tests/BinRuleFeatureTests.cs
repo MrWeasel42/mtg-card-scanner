@@ -167,10 +167,10 @@ public class BinRuleFeatureTests
     {
         var mv = new BinSetup { BinsInUse = 8 };
         mv.ApplyPreset(SortBy.ManaValue);
-        Assert.Equal([1, 1, 2, 3, 4, 5, 6, 6], new decimal[] { 0, 1, 2, 3, 4, 5, 6, 9 }.Select(v => Bin(mv, C() with { ManaValue = v })));
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 7], new decimal[] { 0, 1, 2, 3, 4, 5, 6, 9 }.Select(v => Bin(mv, C() with { ManaValue = v })));
         var fin = new BinSetup { BinsInUse = 8 };
         fin.ApplyPreset(SortBy.Finish);
-        Assert.Equal(2, Bin(fin, C() with { Finish = "foil" }));
+        Assert.Equal(6, Bin(fin, C() with { Finish = "foil" }));                   // non-foils get bins 1-5 (A-Z)
         var sift = new BinSetup { BinsInUse = 8, SiftMin = 10, ThenBy = SortBy.Rarity };
         sift.ApplyPreset(SortBy.Sift);
         Assert.True(sift.Rules[0]!.Trump);
@@ -180,6 +180,37 @@ public class BinRuleFeatureTests
         var siftA = new BinSetup { BinsInUse = 4, ThenBy = SortBy.Alphabet };
         siftA.ApplyPreset(SortBy.Sift);
         Assert.NotEqual(1, Bin(siftA, C(name: "Zap", price: 1)));
+    }
+
+    /// <summary>Fill uses every bin but the end one, and the same bins as the machine app (test_features.py).</summary>
+    [Fact]
+    public void FillUsesEveryBinAndFollowsTheBinCount()
+    {
+        static List<string> Labels(BinSetup s) => [.. BinSorter.BinLabels(s).Take(s.BinsInUse)];
+        var p9 = new BinSetup { BinsInUse = 9 };
+        p9.ApplyPreset(SortBy.Price);
+        Assert.Equal(["Up to $0.5", "$0.5–1", "$1–5", "$5–10", "$10–25", "$25–50", "$50–100", "Over $100", "Flagged + everything else"], Labels(p9));
+        Assert.True(p9.Resize(4));
+        Assert.Equal(["Up to $1", "$1–10", "Over $10", "Flagged + everything else"], Labels(p9));
+        var r9 = new BinSetup { BinsInUse = 9 };
+        r9.ApplyPreset(SortBy.Rarity);
+        Assert.Equal(["Common and A–F", "Common and G–Q", "Common and R–Z", "Uncommon and A–L", "Uncommon and M–Z", "Rare", "Mythic", "Special / bonus"],
+                     Labels(r9).Take(8));
+        Assert.Equal(3, Bin(r9, C(name: "Zap", rarity: "common")));
+        Assert.Equal(4, Bin(r9, C(name: "Bolt", rarity: "uncommon")));
+        var hand = r9.Clone();
+        Assert.True(r9.Resize(5));
+        Assert.Equal(["Common", "Uncommon", "Rare", "Mythic + Special / bonus"], Labels(r9).Take(4));
+        hand.Rules[0]!.Name = "My commons";
+        Assert.False(hand.Resize(5));                                            // edited by hand: left alone
+        Assert.Equal("My commons", hand.Rules[0]!.Label);
+        foreach (var by in Enum.GetValues<SortBy>().Where(b => b != SortBy.Set))
+            for (int n = 2; n <= 9; n++)
+            {
+                var s = new BinSetup { BinsInUse = n };
+                s.ApplyPreset(by);
+                Assert.Equal(n - 1, s.EffectiveRules().Take(n - 1).Count(r => r is not null));   // no empty bins
+            }
     }
 
     /// <summary>The machine app's JSON (camelCase, "Mana value") reads back the same, and ours round-trips.</summary>

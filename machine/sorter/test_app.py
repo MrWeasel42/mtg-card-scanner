@@ -21,7 +21,7 @@ def test_price_bins():
     s = rules.apply_preset(rules.normalize({"by": "Price", "priceBreaks": [1, 5]}, 3), "Price")
     f = lambda p: rules.choose(s, {"name": "X", "price": p})["bin"]
     assert f(0.5) == 1 and f(3) == 2
-    assert f(20) == rules.flagged_bin(s)            # top bin shares the end bin with Flagged
+    assert f(20) == 2 and rules.flagged_bin(s) == 3  # Fill uses every bin but the end one (Up to $1 | Over $1)
     assert rules.choose(s, {"name": "X", "price": None})["label"] == "Flagged"
     assert rules.choose(s, {"name": "X", "price": 1}, flagged=True)["wanted"] == 0
 

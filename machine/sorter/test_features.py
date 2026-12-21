@@ -132,15 +132,37 @@ def test_scan_only_and_flagged():
 def test_presets_new_sorts():
     base = rules.default_setup(8)
     mv = rules.apply_preset(base, "Mana value")
-    assert [rules.choose(mv, {"name": "A", "manaValue": v})["bin"] for v in (0, 1, 2, 3, 4, 5, 6, 9)] == [1, 1, 2, 3, 4, 5, 6, 6]
+    assert [rules.choose(mv, {"name": "A", "manaValue": v})["bin"] for v in (0, 1, 2, 3, 4, 5, 6, 9)] == [1, 2, 3, 4, 5, 6, 7, 7]
     fin = rules.apply_preset(base, "Finish")
-    assert rules.choose(fin, {"name": "A", "finish": "foil"})["bin"] == 2
+    assert rules.choose(fin, {"name": "A", "finish": "foil"})["bin"] == 6       # non-foils get bins 1-5 (A-Z)
     sift = rules.apply_preset(dict(base, siftMin=10, thenBy="Rarity"), "Sift")
     assert sift["rules"][0]["trump"] and sift["rules"][0]["min"] == 10
     assert rules.choose(sift, {"name": "A", "price": 30, "rarity": "common"})["bin"] == 1
     assert rules.choose(sift, {"name": "A", "price": 1, "rarity": "uncommon"})["label"].startswith("Uncommon")
     sift_a = rules.apply_preset(dict(base, thenBy="Alphabet", binsInUse=4), "Sift")
     assert rules.choose(sift_a, {"name": "Zap", "price": 1})["bin"] != 1
+
+
+def test_fill_uses_every_bin_and_follows_the_bin_count():
+    labels = lambda s: rules.bin_labels(s)[:s["binsInUse"]]
+    p9 = rules.apply_preset(rules.default_setup(9), "Price")
+    assert labels(p9) == ["Up to $0.5", "$0.5–1", "$1–5", "$5–10", "$10–25", "$25–50", "$50–100", "Over $100", "Flagged + everything else"]
+    assert labels(rules.rescale(p9, 4)) == ["Up to $1", "$1–10", "Over $10", "Flagged + everything else"]
+    r9 = rules.apply_preset(rules.default_setup(9), "Rarity")
+    assert labels(r9)[:8] == ["Common and A–F", "Common and G–Q", "Common and R–Z", "Uncommon and A–L", "Uncommon and M–Z",
+                              "Rare", "Mythic", "Special / bonus"]
+    pick = lambda s, **c: rules.choose(s, dict({"name": "A"}, **c))["bin"]
+    assert pick(r9, name="Zap", rarity="common") == 3 and pick(r9, name="Bolt", rarity="uncommon") == 4
+    assert labels(rules.rescale(r9, 5))[:4] == ["Common", "Uncommon", "Rare", "Mythic + Special / bonus"]
+    for by in rules.SORT_BY:
+        if by != "Set":
+            for n in range(2, 10):
+                s = rules.apply_preset(rules.default_setup(n), by)
+                assert len([r for r in s["rules"][:n - 1] if r]) == n - 1, (by, n)     # no empty bins
+    hand = copy.deepcopy(r9)
+    hand["rules"][0]["name"] = "My commons"
+    assert rules.rescale(hand, 5)["rules"][:2] == hand["rules"][:2]                    # edited by hand: left alone
+    assert rules.normalize(r9, 5)["rules"] == rules.rescale(r9, 5)["rules"]          # the machine's own bin count
 
 
 def test_normalize_keeps_new_fields_and_windows_json():

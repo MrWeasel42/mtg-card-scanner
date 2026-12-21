@@ -531,8 +531,15 @@ public partial class BinEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(TurnOnText));
     }
 
-    partial void OnBinsInUseChanged(int value)
+    partial void OnBinsInUseChanged(int oldValue, int newValue)
     {
+        if (!_loading)
+        {
+            // bins filled from a preset are filled again for the new count (prices, letters, rarities re-spread)
+            var setup = ToSetup();
+            setup.BinsInUse = Math.Clamp(oldValue, 2, BinSetup.MaxBins);
+            if (setup.Resize(newValue)) Load(setup);
+        }
         UpdateRoles();
         if (!_loading) Changed?.Invoke();
     }

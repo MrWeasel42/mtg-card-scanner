@@ -716,10 +716,12 @@ public class BinSorterTests
         var t = new BinSetup { BinsInUse = 9, By = SortBy.Type };
         t.ApplyPreset(SortBy.Type);
         Assert.Equal(8, t.EffectiveRules().Count(r => r?.Kind == RuleKind.Type));
-        Assert.Equal(1, BinSorter.Choose(t, Card(type: "Legendary Creature — Elf")).Bin);
-        Assert.Equal(1, BinSorter.Choose(t, Card(type: "Artifact Creature — Golem")).Bin);
-        Assert.Equal(4, BinSorter.Choose(t, Card(type: "Artifact")).Bin);
-        Assert.Equal(7, BinSorter.Choose(t, Card(type: "Basic Land — Forest")).Bin);
+        // 9 bins: creatures (the biggest pile) get two, A-L and M-Z; planeswalkers and battles share one
+        Assert.Equal(2, BinSorter.Choose(t, Card(name: "Tarmogoyf", type: "Legendary Creature — Elf")).Bin);
+        Assert.Equal(1, BinSorter.Choose(t, Card(name: "Bronze Golem", type: "Artifact Creature — Golem")).Bin);
+        Assert.Equal(5, BinSorter.Choose(t, Card(type: "Artifact")).Bin);
+        Assert.Equal(7, BinSorter.Choose(t, Card(type: "Battle — Siege")).Bin);
+        Assert.Equal(8, BinSorter.Choose(t, Card(type: "Basic Land — Forest")).Bin);
     }
 
     private static BinSetup DeckSetup(string list, bool exact) => new()

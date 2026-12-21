@@ -391,11 +391,37 @@ public sealed class BinSetup
         return list;
     }
 
-    /// <summary>Replaces the rules with the ones the preset makes.</summary>
+    /// <summary>Replaces the rules with the ones the preset makes, spread over every bin but the end one.</summary>
     public void ApplyPreset(SortBy by)
     {
         By = by;
-        Rules = BinSorter.PresetRules(this);
+        Rules = BinSorter.PresetRules(this, scaled: true);
+    }
+
+    /// <summary>Are the bins still exactly what Fill made for this many bins (nothing edited by hand)?</summary>
+    public bool IsPreset()
+    {
+        if (By == SortBy.Set || Rules.Count == 0) return false;
+        var made = Clone();
+        made.ApplyPreset(By);
+        static string Json(List<BinRule?> r)
+        {
+            var list = r.Take(MaxBins - 1).ToList();
+            while (list.Count > 0 && list[^1] is null) list.RemoveAt(list.Count - 1);
+            return System.Text.Json.JsonSerializer.Serialize(list);
+        }
+        return Json(Rules) == Json(made.Rules);
+    }
+
+    /// <summary>A different number of bins: bins filled from a preset are filled again to use them all; bins set
+    /// up by hand are left as they are (any past the end bin just aren't used). True when the bins were refilled.</summary>
+    public bool Resize(int binsInUse)
+    {
+        int n = Math.Clamp(binsInUse, 2, MaxBins);
+        bool refill = n != BinsInUse && IsPreset();
+        BinsInUse = n;
+        if (refill) ApplyPreset(By);
+        return refill;
     }
 }
 
@@ -559,14 +585,105 @@ public static class BinSorter
         _ => rule.DescribeCondition(),
     };
 
-    /// <summary>Rules for bins 1..8 from a preset (categories past bin 8 go to the end bin).</summary>
-    public static List<BinRule?> PresetRules(BinSetup s)
+    // Fill uses every bin but the end one ("sorting bins" = bins in use - 1). The same tables as the machine app
+    // (machine/sorter/rules.py). Price brackets for each number of sorting bins:
+    private static readonly decimal[][] PriceLadder =
+    [
+        [], [], [1], [1, 10], [1, 5, 25], [1, 5, 10, 50], [1, 5, 10, 25, 50], [0.5m, 1, 5, 10, 25, 50], [0.5m, 1, 5, 10, 25, 50, 100],
+    ];
+    // Rough share of a typical bulk pile per category, per mille (estimates). With fewer bins than categories,
+    // neighbors are merged so no bin gets swamped; with more, the biggest (commons, uncommons, non-foils) get extra
+    // bins, split A-Z.
+    private static readonly double[] ColorShare = [140, 140, 140, 140, 140, 130, 70, 100];
+    private static readonly double[] RarityShare = [550, 280, 130, 30, 10];
+    // planeswalkers and battles are few, so they share a bin (Battle moved up next to them)
+    private static readonly string[][] TypeGroups = [["Creature"], ["Instant"], ["Sorcery"], ["Artifact"], ["Enchantment"], ["Planeswalker", "Battle"], ["Land"]];
+    private static readonly double[] TypeShare = [460, 120, 100, 90, 100, 20, 110];
+    private static readonly double[] ManaShare = [90, 120, 210, 200, 150, 100, 60, 70];   // mana value 0, 1, ..., 6, 7+
+    private static readonly double[] FinishShare = [800, 180, 20];
+
+    // Share of all paper Magic printings by first letter of the name (Scryfall, Nov 2026), in %: rules.py LETTER_SHARE.
+    private static readonly double[] LetterShare = [5.56, 5.49, 6.92, 5.61, 3.49, 5.07, 5.03, 3.16, 3.2, 1.15, 2.47, 3.11, 6.37,
+                                                     2.11, 2.01, 5.09, 0.35, 5.0, 13.18, 7.29, 1.46, 2.39, 3.39, 0.09, 0.46, 0.54];
+
+    /// <summary>Cuts w into runs (start, end exclusive) in order, keeping the biggest run's total as small as possible.</summary>
+    public static List<(int Start, int End)> BalancedCuts(IReadOnlyList<double> w, int groups)
+    {
+        int n = w.Count;
+        groups = Math.Max(1, Math.Min(groups, n));
+        var pre = new double[n + 1];
+        for (int i = 0; i < n; i++) pre[i + 1] = pre[i] + w[i];
+        var best = new double[groups + 1, n + 1];
+        var cut = new int[groups + 1, n + 1];
+        for (int k = 0; k <= groups; k++) for (int i = 0; i <= n; i++) best[k, i] = double.PositiveInfinity;
+        best[0, 0] = 0;
+        for (int k = 1; k <= groups; k++)
+            for (int i = k; i <= n; i++)
+                for (int j = k - 1; j < i; j++)
+                {
+                    var v = Math.Max(best[k - 1, j], pre[i] - pre[j]);
+                    if (v < best[k, i] - 1e-9) { best[k, i] = v; cut[k, i] = j; }
+                }
+        var outList = new List<(int, int)>();
+        for (int k = groups, i = n; k > 0; k--)
+        {
+            int j = cut[k, i];
+            outList.Add((j, i));
+            i = j;
+        }
+        outList.Reverse();
+        return outList;
+    }
+
+    /// <summary>A-Z cut into runs of letters with about the same number of cards in each ("A-F", "G-K", "S"...).</summary>
+    public static List<string> AlphaSplit(int groups)
+    {
+        const string L = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        return [.. BalancedCuts(LetterShare, Math.Min(groups, 26)).Select(c => c.End - c.Start == 1 ? L[c.Start].ToString() : $"{L[c.Start]}-{L[c.End - 1]}")];
+    }
+
+    /// <summary>(first category, last category, bins it gets) for each run: categories merged when bins are short,
+    /// the biggest ones split over several bins when there are bins to spare.</summary>
+    public static List<(int First, int Last, int Bins)> SharePlan(IReadOnlyList<double> share, int bins)
+    {
+        int n = share.Count;
+        bins = Math.Max(1, bins);
+        if (bins < n) return [.. BalancedCuts(share, bins).Select(c => (c.Start, c.End - 1, 1))];
+        var got = Enumerable.Repeat(1, n).ToArray();
+        for (int e = 0; e < bins - n; e++)
+        {
+            int k = 0;
+            for (int x = 1; x < n; x++) if (share[x] / got[x] > share[k] / got[k]) k = x;
+            got[k]++;
+        }
+        return [.. Enumerable.Range(0, n).Select(i => (i, i, got[i]))];
+    }
+
+    private static IEnumerable<BinRule> Scaled(IReadOnlyList<double> share, int bins, Func<int, int, BinRule> make)
+    {
+        foreach (var (a, b, parts) in SharePlan(share, bins))
+        {
+            if (parts == 1) { yield return make(a, b); continue; }
+            foreach (var r in AlphaSplit(parts))
+            {
+                var rule = make(a, b);
+                rule.Also = [new BinCondition { Kind = RuleKind.Letters, Letters = r }];
+                yield return rule;
+            }
+        }
+    }
+
+    /// <summary>Rules for bins 1..8 from a preset. scaled (what Fill does): spread over every sorting bin (bins in
+    /// use - 1). Not scaled: the old fixed layout, for settings saved before bins had their own rules.</summary>
+    public static List<BinRule?> PresetRules(BinSetup s, bool scaled = false)
     {
         var list = new List<BinRule?>();
+        int k = Math.Clamp(s.BinsInUse, 2, BinSetup.MaxBins) - 1;
         switch (s.By)
         {
             case SortBy.Price:
             {
+                if (scaled) s.PriceBreaks = [.. PriceLadder[k]];
                 var b = s.PriceBreaks.Where(x => x > 0).Distinct().OrderBy(x => x).ToList();
                 if (b.Count == 0) { list.Add(new BinRule { Kind = RuleKind.Price }); break; }
                 list.Add(new BinRule { Kind = RuleKind.Price, Max = b[0] });
@@ -575,25 +692,41 @@ public static class BinSorter
                 break;
             }
             case SortBy.Alphabet:
+                if (scaled)
+                {
+                    // every bin but the end one gets a run of A-Z; names starting with a number go to the end bin
+                    s.AlphaRanges = AlphaSplit(k);
+                    foreach (var r in s.AlphaRanges) list.Add(new BinRule { Kind = RuleKind.Letters, Letters = r });
+                    break;
+                }
                 foreach (var r in s.AlphaRanges.Where(r => r.Trim().Length > 0)) list.Add(new BinRule { Kind = RuleKind.Letters, Letters = r.Trim() });
                 list.Add(new BinRule { Kind = RuleKind.Letters, Letters = "#" });
                 break;
             case SortBy.Color:
+                if (scaled) { list.AddRange(Scaled(ColorShare, k, (a, b) => new BinRule { Kind = RuleKind.Color, Colors = [.. BinRule.ColorCodes[a..(b + 1)]] })); break; }
                 foreach (var code in BinRule.ColorCodes) list.Add(new BinRule { Kind = RuleKind.Color, Colors = [code] });
                 break;
             case SortBy.Rarity:
+                if (scaled) { list.AddRange(Scaled(RarityShare, k, (a, b) => new BinRule { Kind = RuleKind.Rarity, Rarities = [.. BinRule.RarityCodes[a..(b + 1)]] })); break; }
                 foreach (var r in BinRule.RarityCodes) list.Add(new BinRule { Kind = RuleKind.Rarity, Rarities = [r] });
                 break;
             case SortBy.Type:
                 // one bin per type, first match wins (an Artifact Creature goes to Creature)
+                if (scaled) { list.AddRange(Scaled(TypeShare, k, (a, b) => new BinRule { Kind = RuleKind.Type, Types = [.. TypeGroups[a..(b + 1)].SelectMany(g => g)] })); break; }
                 foreach (var t in BinRule.TypeNames) list.Add(new BinRule { Kind = RuleKind.Type, Types = [t] });
                 break;
             case SortBy.ManaValue:
+                if (scaled)
+                {
+                    list.AddRange(Scaled(ManaShare, k, (a, b) => new BinRule { Kind = RuleKind.ManaValue, Min = a, Max = b < ManaShare.Length - 1 ? b : null }));
+                    break;
+                }
                 list.Add(new BinRule { Kind = RuleKind.ManaValue, Max = 1 });
                 foreach (var n in new decimal[] { 2, 3, 4, 5 }) list.Add(new BinRule { Kind = RuleKind.ManaValue, Min = n, Max = n });
                 list.Add(new BinRule { Kind = RuleKind.ManaValue, Min = 6 });
                 break;
             case SortBy.Finish:
+                if (scaled) { list.AddRange(Scaled(FinishShare, k, (a, b) => new BinRule { Kind = RuleKind.Foil, Finishes = [.. BinRule.FinishCodes[a..(b + 1)]] })); break; }
                 foreach (var f in BinRule.FinishCodes) list.Add(new BinRule { Kind = RuleKind.Foil, Finishes = [f] });
                 break;
             case SortBy.Sift:
@@ -605,7 +738,8 @@ public static class BinSorter
                 var sub = s.Clone();
                 sub.By = then;
                 sub.BinsInUse = Math.Max(2, s.BinsInUse - 1);
-                list.AddRange(PresetRules(sub).Take(BinSetup.MaxBins - 2));
+                list.AddRange(PresetRules(sub, scaled).Take(BinSetup.MaxBins - 2));
+                if (then == SortBy.Alphabet) s.AlphaRanges = sub.AlphaRanges;
                 break;
             }
             case SortBy.Set:
