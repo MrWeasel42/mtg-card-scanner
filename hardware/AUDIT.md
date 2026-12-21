@@ -116,6 +116,14 @@ longer reports a fake 120 mm overhang.
     O-rings on printed rollers, inserts in thick bosses, dark matte PLA for covers, 100% infill for small loaded
     parts.
 
+35. **Servo bracket pilots (bin back walls, Dec 21):** the servo's tab holes are 27.8 mm apart on a 23.54 mm body, so
+    only 0.85 mm (0.033 in) of the 3 mm plate sat between each M2 pilot and the servo pocket; the self-tapping screw
+    would crack that sliver, and the top one sat on the pocket's 12 mm (0.47 in) roof bridge. Each pilot now runs on
+    into a 6 x 6 mm boss behind the plate (45 degree chin, prints upright): 5.5 mm of thread on the solid 3/4 of the
+    hole, at least 1.95 mm of wall round it. A print-only 0.9 mm rib splits the roof bridge into two 5.6 mm spans:
+    snap it out before the servo goes in. `insert_walls.py` checks the servo pilots on that solid 3/4 (the body side
+    can't be thicker than the servo's own tab).
+
 ## What the simulation can't prove (check on the prototype)
 
 * Feeding: friction of the O-rings vs the gate pad, and how the stack weight behaves near empty.

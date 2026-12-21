@@ -33,7 +33,7 @@ module from bin module 2, bolt modules 3-8 in, bolt the end module back on, swap
 | `sheen_cap.stl` | 1 | PLA matte black | 76 x 9 x 20 mm (3.0 x 0.4 x 0.8 in) |  | Back face down. 50 mm piece of the COB strip inside. |
 | `camera_plate.stl` | 1 | PETG | 62 x 69 x 14 mm (2.4 x 2.7 x 0.6 in) |  | Tabs up. Camera connector faces LEFT (hopper side). |
 | `polarizer_cap.stl` | 1 | PETG | 39 x 34 x 10 mm (1.5 x 1.3 x 0.4 in) |  | Open end up, no supports. Slip fit on the 30.00 mm lens; film disc goes in the seat at the bottom. |
-| `bin_side_back.stl` | 2 | PETG | 122 x 58 x 225 mm (4.8 x 2.3 x 8.9 in) |  | UPRIGHT (foot down), 225 mm tall. Tree supports under the hinge knuckles only. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half. |
+| `bin_side_back.stl` | 2 | PETG | 122 x 58 x 225 mm (4.8 x 2.3 x 8.9 in) |  | UPRIGHT (foot down), 225 mm tall. Tree supports under the hinge knuckles only. A thin sacrificial rib stands in the servo pocket under its roof: snap it out with pliers before the servo goes in. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half. |
 | `bin_side_front.stl` | 2 | PETG | 122 x 21 x 115 mm (4.8 x 0.8 x 4.5 in) |  | On its outer face (flat, 122 x 105). No supports. A thin sacrificial rib inside the sensor pocket props its roof: snap it out with pliers. |
 | `door.stl` | 2 | PETG | 111 x 70 x 18 mm (4.4 x 2.8 x 0.7 in) |  | Top face DOWN on the smooth side, tree supports under the barrels and lever. |
 | `servo_link.stl` | 3 | PETG | 28 x 6 x 2 mm (1.1 x 0.2 x 0.1 in) | printed (plate 1) | Flat, 100% infill. |
@@ -60,7 +60,7 @@ module from bin module 2, bolt modules 3-8 in, bolt the end module back on, swap
 |---|---|---|---|---|---|
 | `joint_plate.stl` | 12 | PETG | 28 x 3 x 14 mm (1.1 x 0.1 x 0.6 in) |  | Flat. |
 | `fin.stl` | 24 | PETG | 5 x 17 x 8 mm (0.2 x 0.7 x 0.3 in) |  | Half of them mirrored. On its side, 0.12 mm layers. 3 x 3 mm silicone square in the face pocket. |
-| `bin_side_back.stl` | 6 | PETG | 122 x 58 x 225 mm (4.8 x 2.3 x 8.9 in) |  | UPRIGHT (foot down), 225 mm tall. Tree supports under the hinge knuckles only. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half. |
+| `bin_side_back.stl` | 6 | PETG | 122 x 58 x 225 mm (4.8 x 2.3 x 8.9 in) |  | UPRIGHT (foot down), 225 mm tall. Tree supports under the hinge knuckles only. A thin sacrificial rib stands in the servo pocket under its roof: snap it out with pliers before the servo goes in. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half. |
 | `bin_side_front.stl` | 6 | PETG | 122 x 21 x 115 mm (4.8 x 0.8 x 4.5 in) |  | On its outer face (flat, 122 x 105). No supports. A thin sacrificial rib inside the sensor pocket props its roof: snap it out with pliers. |
 | `door.stl` | 6 | PETG | 111 x 70 x 18 mm (4.4 x 2.8 x 0.7 in) |  | Top face DOWN on the smooth side, tree supports under the barrels and lever. |
 | `servo_link.stl` | 6 | PETG | 28 x 6 x 2 mm (1.1 x 0.2 x 0.1 in) |  | Flat, 100% infill. |

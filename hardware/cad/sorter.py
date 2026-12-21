@@ -967,6 +967,7 @@ LEVER_X = (84.5, 88.5)        # lever plate on the second barrel
 LEVER_R, LEVER_A0 = 12.0, 240.0   # lever length; angle (deg, in the YZ plane from +Y) with the door closed
 SERVO_S = (HINGE_Y + 3.0, HINGE_Z - 22.0)   # servo shaft (Y, Z)
 SERVO_PLATE_Y = 27.5          # front edge of the servo bracket plate (was 29.5: left a 1.45 mm strip that snapped)
+SERVO_BOSS_X = 6.5           # servo bracket pilots run on into bosses behind the 3 mm plate, to X +6.5 from its tab face
 SERVO_TOP_X = 96.0            # servo's top face (the horn side); body runs to X 120
 LINK_X = (89.0, 91.5)
 
@@ -1059,8 +1060,21 @@ def bin_module_side(side, sacrificial=False):
         br = br.cut(cq.Workplane("YZ").polyline([(yb - 1, PATH - 17.0), (yb + 5.0, PATH - 11.0), (yb - 1, PATH - 11.0)]).close()
                     .extrude(5.0).translate((xp - 1, 0, 0)))            # top front corner chamfered: the open door swings past it
         br = br.cut(box(xp - 1, xp + 4, ys - 6.05, ys + 6.05, zc - 12.0, zc + 12.0))   # measured ES08MA II body 11.63 x 23.54
+        # Pilot walls: the tab holes are 27.8 apart on a 23.54 body, so only ~0.85 mm (0.033 in) of plate can sit
+        # between each pilot and the servo pocket (the servo's own tab is no thicker there). On its own that sliver
+        # cracked into the pocket when the screw cut its thread, and the top one sat on the pocket's 12 mm roof
+        # bridge. So each pilot gets a boss behind the plate (out past the body, 45 degree chin: prints upright):
+        # 5.5 mm (0.22 in) of thread on the solid 3/4 of the hole instead of 3 mm, and the sliver no longer carries
+        # the screw. The roof bridge gets a print-only rib (see sacrificial below).
         for dz in (-13.9, 13.9):
-            br = br.cut(cyl_x(ys, zc + dz, PILOT_M2 / 2, xp - 1, xp + 4))
+            zh = zc + dz
+            boss = (cq.Workplane("XZ").polyline([(xp + 2.99, zh + 3.0), (xp + SERVO_BOSS_X, zh + 3.0), (xp + SERVO_BOSS_X, zh - 3.0),
+                                                 (xp + 2.99, zh - 3.0 - (SERVO_BOSS_X - 3.0))]).close()
+                    .extrude(-6.0).translate((0, ys - 3.0, 0)))
+            br = br.union(boss)
+        br = br.cut(box(xp - 1, xp + SERVO_BOSS_X + 1, ys - 6.05, ys + 6.05, zc - 12.0, zc + 12.0))   # body clears the bosses too
+        for dz in (-13.9, 13.9):
+            br = br.cut(cyl_x(ys, zc + dz, PILOT_M2 / 2, xp - 1, xp + SERVO_BOSS_X + 1))
         f = f.union(br)
         # back panel inserts round the window
         for xh in (6.5, PITCH - 6.5):
@@ -1074,7 +1088,13 @@ def bin_module_side(side, sacrificial=False):
     f = f.cut(box(PITCH / 2 - 10.2, PITCH / 2 + 10.2, yp0, yp1, PATH - 27.2, PATH - 16.8))
     f = f.cut(cyl_y(PITCH / 2, PATH - 22, 2.0, -WALL_OUT - 1, WALL_OUT + 1))
     f = f.cut(box(PITCH / 2 + 4.0, PITCH / 2 + 9.0, *sorted((s * (WALL_IN - 1), s * (WALL_OUT - 6))), PATH - 27.2, PATH - 23.5))
-    if sacrificial:
+    if sacrificial and s > 0:
+        # print-only: the servo pocket's roof (under the top tab pilot) is a 12.1 mm bridge, past the 10 mm this printer
+        # bridges cleanly, and it sags into the pilot above it. A 0.9 mm rib from the pocket floor to the roof splits it
+        # into two 5.6 mm spans; it runs out under the top boss too. Snap it out with pliers before the servo goes in.
+        ys, zs = SERVO_S; zc = zs - 5.75; xp = SERVO_TOP_X + 6.0
+        f = f.union(box(xp, xp + SERVO_BOSS_X, ys - 0.45, ys + 0.45, zc - 12.01, zc + 12.01))
+    if sacrificial and s < 0:
         # print-only: the pocket opens onto the bed, so its 1 mm roof is a 20 x 10 mm bridge over 7 mm of air (it came out as
         # strings). A 0.9 mm rib stands on the bed up to the roof and halves the span; 0.3 mm clear of the pocket ends so it
         # only touches the roof. Snap it out with pliers before the sensor goes in.
@@ -1643,7 +1663,7 @@ PRINTED = {
     "sheen_cap":       (sheen_cap, "PLA matte black", "Back face down. 50 mm piece of the COB strip inside."),
     "camera_plate":    (camera_plate, "PETG", "Tabs up. Camera connector faces LEFT (hopper side)."),
     "polarizer_cap":   (polarizer_cap, "PETG", "Open end up, no supports. Slip fit on the 30.00 mm lens; film disc goes in the seat at the bottom."),
-    "bin_side_back":   (lambda: bin_module_side(1), "PETG", "UPRIGHT (foot down), 225 mm tall. Tree supports under the hinge knuckles only. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half."),
+    "bin_side_back":   (lambda: bin_module_side(1, sacrificial=True), "PETG", "UPRIGHT (foot down), 225 mm tall. Tree supports under the hinge knuckles only. A thin sacrificial rib stands in the servo pocket under its roof: snap it out with pliers before the servo goes in. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half."),
     "bin_side_front":  (lambda: bin_module_side(-1, sacrificial=True), "PETG", "On its outer face (flat, 122 x 105). No supports. A thin sacrificial rib inside the sensor pocket props its roof: snap it out with pliers."),
     "door":            (door, "PETG", "Top face DOWN on the smooth side, tree supports under the barrels and lever."),
     "servo_link":      (servo_link, "PETG", "Flat, 100% infill."),
