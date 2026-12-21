@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm');
 const strip=s=>s.replace(/^"use strict";/m,'').replace(/localStorage\.setItem\([^;]*;/g,'');
-const files=['bracket.js','power.js','synergy.js','finetune.js'].map(f=>strip(fs.readFileSync('/home/claude/mtg-card-scanner/app/js/'+f,'utf8')));
+const files=['bracket.js','power.js','synergy.js','finetune.js','comboplan.js'].map(f=>strip(fs.readFileSync('/home/claude/mtg-card-scanner/app/js/'+f,'utf8')));
 const ctx={console,fetch,setTimeout,Map,Set,Math,JSON,Promise,Date,localStorage:{getItem:()=>null,setItem:()=>{}}};
 ctx.__spellbook=async body=>{const req={main:body.main.map(card=>({card,quantity:1})),commanders:body.commanders.map(card=>({card,quantity:1}))};
   const r=await fetch('https://backend.commanderspellbook.com/find-my-combos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req)}); const f=(await r.json()).results;

@@ -301,7 +301,9 @@ function deckSuggestTab(d, cs) {
   if (cs.some(c => !DV.cards?.get(c.card_id))) return `<div class="empty"><span class="spinner"></span></div>`;
   if (SYN.deck !== d.id) { SYN.groups = null; SYN.pick = null; SYN.sig = ""; SYN.open = {}; SYN.plan = null; SYN.read = null; SYN.mode = null; SYN.deck = d.id; }
   // Rough draft for a deck still being built, Fine tune once it's close to full; either is one tap away
-  if (!SYN.mode) SYN.mode = cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0) < 80 ? "rough" : "fine";
+  if (typeof cpEnsure === "function") cpEnsure(d, cs);
+  const CPv = typeof comboPlan === "function" ? comboPlan(d, cs) : null;
+  if (!SYN.mode) SYN.mode = CPv?.verdict === "cedh" ? "fine" : cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0) < 80 ? "rough" : "fine";
   const bar = `<div class="seg" style="display:flex;gap:6px;margin-bottom:10px">${[["rough", "Rough draft"], ["fine", "Fine tune"]].map(([m, l]) => `<button class="chip ${SYN.mode === m ? "on" : ""}" style="flex:1;justify-content:center" onclick="SYN.mode='${m}';${m === "fine" ? "FT.theme=null;FT.cands=null;" : ""}redraw()">${l}</button>`).join("")}</div>`;
   if (SYN.mode === "fine") return bar + ftTab(d, cs);
   return bar + synRough(d, cs);
@@ -315,13 +317,15 @@ function synRough(d, cs) {
     <div class="chips" style="margin-top:10px">${R.themes.length ? R.themes.slice(0, 8).map(t => `<button class="chip ${role(t.th.id) ? "on" : ""}" onclick="synToggle('${t.th.id}')">${role(t.th.id) ? `<b>${role(t.th.id)}:</b> ` : ""}${esc(t.th.label)} <small>${t.n}</small></button>`).join("") : `<span class="muted">Not enough cards to read the deck yet.</span>`}</div>
     <div class="chips" style="margin-top:6px">${BUDGETS.map(([v, l]) => `<button class="chip ${SYN.budget === v ? "on" : ""}" onclick="SYN.budget=${v};SYN.groups=null;redraw()">${l}</button>`).join("")}</div></div>`;
   const planHtml = SYN.plan && !SYN.busy ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">How it plays</div>${SYN.plan.lines.map(l => `<div style="margin-top:8px"><b>${esc(l.k)}:</b> <span class="small">${esc(l.v)}</span></div>`).join("")}</div>` : "";
-  if (SYN.busy || SYN.groups == null) return head + `<div class="empty"><span class="spinner"></span> Reading every card and how they work together…</div>`;
-  if (SYN.err) return head + `<div class="empty">Couldn't search right now: ${esc(SYN.err)}</div>`;
-  if (!SYN.groups.length) return head + planHtml + (R.themes.length ? `<div class="empty">Nothing found${SYN.budget ? " in that budget" : ""}.</div>` : "");
+  const CPh = typeof cpCard === "function" ? cpCard(d, cs) : "", CPx = typeof comboPlan === "function" ? comboPlan(d, cs) : null;
+  const cedhNote = CPx?.verdict === "cedh" ? `<div class="muted small" style="margin-top:8px">This deck wins with its combo, so the themes below are side notes. Fine tune has the combo suggestions.</div>` : "";
+  if (SYN.busy || SYN.groups == null) return CPh + head + `<div class="empty"><span class="spinner"></span> Reading every card and how they work together…</div>`;
+  if (SYN.err) return CPh + head + `<div class="empty">Couldn't search right now: ${esc(SYN.err)}</div>`;
+  if (!SYN.groups.length) return CPh + head + planHtml + (R.themes.length ? `<div class="empty">Nothing found${SYN.budget ? " in that budget" : ""}.</div>` : "");
   DV.res = SYN.groups.flatMap(g => g.cards);
   const COLORS = ["teal", "gold", "blue", "red", "gray"];
   let lastSec = null, ci = -1;
-  return head + planHtml + SYN.groups.map(g => {
+  return CPh + head + cedhNote + planHtml + SYN.groups.map(g => {
     const sk = g.sec.kind + g.sec.label, key = sk + ":" + g.p.id, open = SYN.open[key], shown = open ? g.cards : g.cards.slice(0, 4);
     const secHead = sk !== lastSec ? (lastSec = sk, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${esc(g.sec.kind)}: ${esc(g.sec.label)}${g.sec.n ? ` <span class="bn">${g.sec.n}</span>` : ""}<div class="bsub">${esc(g.sec.sub)}</div>${g.sec.id ? `<button class="btn text small" style="padding:2px 0" onclick="ftOpen('${g.sec.id}')">Fine tune this theme →</button>` : ""}</div>`) : "";
     return secHead + `<div class="hd" style="margin:10px 0 2px">${esc(g.p.label)}${g.p.weak ? ` <small class="muted">· needs more</small>` : ""}</div><div class="muted small" style="margin-bottom:4px">${esc(g.why)}</div>`

@@ -257,7 +257,10 @@ function ftGoal(d, cs) {
   const tags = p == null ? ["E", "C", "O", "P", "S", "R"] : p >= 8.5 ? ["R", "S", "P", "E", "C", "O"] : p >= 6.5 ? ["S", "P", "R", "E", "C", "O"] : p >= 4.5 ? ["P", "S", "E", "C", "O"] : ["E", "C", "O", "P"];
   const kind = p == null ? "" : p >= 8.5 ? "competitive combo" : p >= 6.5 ? "high power" : p >= 4.5 ? "upgraded / themed" : "casual / themed";
   const why = p == null ? "" : p >= 8.5 ? "combos and cheap interaction first, then synergy" : p >= 6.5 ? "strong synergy plus the combos that fit" : "synergy first; only casual-friendly combos";
-  return { p, band: P?.band, tags, kind, why, combo: p != null && p >= 8.5 };
+  const C = typeof comboPlan === "function" ? comboPlan(d, cs) : null;
+  if (C?.verdict === "cedh") return { p, band: P?.band, tags: ["R", "S", "P", "E", "C", "O"], kind: "cEDH combo", why: "it wins with its combo: suggestions find it faster, protect it and back it up", combo: true, cedh: true, C };
+  if (C?.verdict === "combo") return { p, band: P?.band, tags, kind: "high-power combo", why: "combo pieces, tutors and protection first, then synergy", combo: true, C };
+  return { p, band: P?.band, tags, kind, why, combo: false, C };
 }
 
 /* Deck balance by bracket: medians (and the middle half of decks) from ScrollVault's count of 6,532 Archidekt decks
@@ -393,6 +396,16 @@ async function ftRun(d, cs) {
         if (pick) { used.add(pick.c.name); FT.swaps.push({ k, out: x.c.name, ...pick }); } }
     }
     FT.swaps.sort((a, b) => b.s - a.s); FT.swaps = FT.swaps.slice(0, 10);
+    // combo decks: more ways to find the win, ways to protect it, faster mana
+    FT.cedh = null; const CPn = comboPlan(d, cs);
+    if (CPn && (CPn.verdict === "cedh" || CPn.verdict === "combo")) {
+      const pieces = CPn.lines.slice(0, 2).flatMap(g => g.pieces), types = new Set(pieces.flatMap(n => { const r = R.cmdRows.concat(R.main).find(x => x.c.name === n || x.c.name.split(" // ")[0] === n.split(" // ")[0]); return r ? cpType(r.cd) : []; }));
+      const look = async q => { const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${q}) ${base}`)}`).catch(() => null); await new Promise(res => setTimeout(res, 110)); return (r?.data || []).map(x => Cards.fromScryfall(x)).filter(c => !have.has(c.name) && !isGimmick(c)); };
+      const tut = (await look(`o:"search your library for" -o:land -t:land mv<=3`)).filter(c => { const re = cpReach(c); return re && (re.has("any") || [...types].some(t => re.has(t))); }).slice(0, 8);
+      const prot = (await look(`t:instant (o:"counter target" or o:"change the target" or o:"phase out" or o:"can't be countered" or o:"hexproof") (mv<=1 or o:"rather than pay this spell's mana cost" or o:"without paying its mana cost" or o:"exile a" o:"from your hand")`)).slice(0, 8);
+      const fastM = (await look(`((t:artifact mv<=1 o:"add {") or ((t:instant or t:sorcery) (o:"add {b}{b}{b}" or o:"add {r}{r}{r}" or o:"add {u}{u}{u}" or o:"add {g}{g}{g}")) or o:"rather than pay this spell's mana cost" o:add) -t:land`)).slice(0, 8);
+      FT.cedh = { pieces, tut, prot, fast: fastM };
+    }
     FT.cands = cands;
     // combos one card away, for this deck's power level
     FT.combos = null; ftCombos(d, cs);
@@ -457,7 +470,8 @@ function ftTab(d, cs) {
     <div class="muted small" style="margin-top:8px">${BAL.part ? `Your deck has ${BAL.size} cards, so counts are scaled to 100 and lands aren't judged yet. ` : ""}From 6,532 real decks by bracket (ScrollVault). Interaction is never marked as too much: more is fine.</div></div>` : "";
   if (FT.busy || FT.cands == null) return head + map + `<div class="empty"><span class="spinner"></span> Checking cards against every payoff…</div>`;
   if (FT.err) return head + map + `<div class="empty">Couldn't search right now: ${esc(FT.err)}</div>`;
-  const out = [head, map, balCard];
+  const cpHtml = typeof cpCard === "function" ? cpCard(d, cs) : "";
+  const out = G.cedh ? [head, cpHtml, balCard] : [head, cpHtml, map, balCard];
   const sec = (cls, title, sub) => `<div class="bsec ${cls}" style="margin-top:22px">${esc(title)}<div class="bsub">${esc(sub)}</div></div>`;
   const comboBlock = () => {
     const C = FT.combos;
@@ -467,9 +481,19 @@ function ftTab(d, cs) {
     if (!C.list.length) return sec("red", "Combos", `none one card away that fit this deck's power level${C.hidden ? ` (${C.hidden} competitive ones hidden)` : ""}`) + mine;
     const n = FT.open.combo ? C.list.length : 4;
     return sec("red", "Combos one card away", `${C.hidden ? `${C.hidden} too competitive for this deck hidden` : "each needs just the card shown"}`) + mine
-      + C.list.slice(0, n).map(x => ftLine(x.card, d, `<div class="muted small" style="margin-top:4px">+ ${esc(x.cards.filter(n => n !== x.missing[0]).map(n => n.split(",")[0]).join(" + "))}: ${esc(x.results.slice(0, 2).join(", "))}${x.tag ? ` · <i>${esc(TAG_NAME[x.tag] || x.tag)}</i>` : ""}${x.also ? `<br>also combos with ${esc(x.also.join("; "))}` : ""}</div>`)).join("") + ftMore("combo", 4, C.list.length);
+      + C.list.slice(0, n).map(x => ftLine(x.card, d, `<div class="muted small" style="margin-top:4px"> ${G.C?.lines?.[0]?.pieces.some(p => x.cards.includes(p)) ? "<b>backup for your main win</b> · " : ""}+ ${esc(x.cards.filter(n => n !== x.missing[0]).map(n => n.split(",")[0]).join(" + "))}: ${esc(x.results.slice(0, 2).join(", "))}${x.tag ? ` · <i>${esc(TAG_NAME[x.tag] || x.tag)}</i>` : ""}${x.also ? `<br>also combos with ${esc(x.also.join("; "))}` : ""}</div>`)).join("") + ftMore("combo", 4, C.list.length);
   };
+  if (G.combo && FT.cedh) {
+    const blk = (key, title, sub, list, note) => list.length ? sec("red", title, sub) + list.slice(0, FT.open[key] ? 8 : 3).map(c => ftLine(c, d, note ? note(c) : "")).join("") + ftMore(key, 3, list.length) : "";
+    out.push(blk("ctut", "Find the combo faster", "tutors you don't run yet that can reach your combo pieces", FT.cedh.tut, c => { const re = cpReach(c); return `<div class="muted small" style="margin-top:4px">finds ${re.has("any") ? "any card" : [...re].join(" / ")}</div>`; }));
+    out.push(blk("cprot", "Protect the win", "cheap or free interaction to force the combo through or stop someone else's", FT.cedh.prot));
+    out.push(blk("cfast", "Faster mana", "get to the combo a turn earlier", FT.cedh.fast));
+  }
   if (G.combo) out.push(comboBlock());
+  if (G.cedh) {   // synergy picks matter less here; keep them one tap away
+    if (!FT.open.syn) { out.push(`<button class="btn text small" style="margin-top:18px" onclick="FT.open.syn=true;redraw()">Show synergy picks (themes, swaps, weakest links) →</button>`); DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card), FT.cedh ? [...FT.cedh.tut, ...FT.cedh.prot, ...FT.cedh.fast] : []); return out.join(""); }
+    out.push(map);
+  }
   const multi = FT.cands.filter(x => x.fed.filter(I => !I.w.gen || I.w.gen >= 0.7).length + x.pays.length >= 2);
   const list = multi.length >= 4 ? multi : FT.cands;
   const nb = FT.open.box ? 16 : 6;
@@ -503,6 +527,6 @@ function ftTab(d, cs) {
       ${(FT.trim || []).map(t => `<div class="small" style="margin-top:8px"><b>Too much ${esc(t.row.label.toLowerCase())}</b> (${t.row.v}; most run ${t.row.lo}–${t.row.hi}): ${esc(t.cut.join(", "))}</div>`).join("")}
       ${lands?.st === "high" ? `<div class="small" style="margin-top:8px"><b>${lands.v} lands</b> (most run ${lands.lo}–${lands.hi}): you could cut ${lands.v - lands.hi - 1} for spells</div>` : ""}</div>`);
   }
-  DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card));
+  DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card), FT.cedh ? [...FT.cedh.tut, ...FT.cedh.prot, ...FT.cedh.fast] : []);
   return out.join("");
 }
