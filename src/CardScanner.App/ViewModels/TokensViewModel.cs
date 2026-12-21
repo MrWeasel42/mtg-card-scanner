@@ -165,7 +165,11 @@ public partial class TokensViewModel(MainViewModel main, IdentifyViewModel scan)
             await File.WriteAllBytesAsync(Path.Combine(Crops, t.Crop), crop);
             t.Read = read;
         }
-        catch (Exception ex) { Log.Error($"Token {file}", ex); Note = $"Scan {t.Number} couldn't be read, but it keeps its place: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            if (scan.HasReader) Log.Error($"Token {file}", ex);                 // (no database yet isn't a fault: the note says so)
+            Note = $"Scan {t.Number} couldn't be read, but it keeps its place: {ex.Message}";
+        }
         if (ReferenceEquals(s, _s)) Changed();
         return t;
     }

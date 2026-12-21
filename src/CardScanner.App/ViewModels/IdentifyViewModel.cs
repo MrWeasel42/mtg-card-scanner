@@ -281,6 +281,8 @@ public partial class IdentifyViewModel : ObservableObject
         }
     }
 
+    internal bool HasReader => _recognizer is not null;
+
     /// <summary>Work with the card reader: one thing at a time, off the UI thread.</summary>
     internal async Task<T> WithReader<T>(Func<Recognizer, T> work)
     {
