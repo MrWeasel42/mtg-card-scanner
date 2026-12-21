@@ -328,7 +328,7 @@ async function ftRun(d, cs) {
   try {
     const R = deckRead(cs), F = ftRead(R); FT.read = F;
     const ci = deckIdent(d.id), have = new Set(cs.map(c => c.name));
-    const base = `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${SYN.budget ? `usd<=${SYN.budget}` : ""}`;
+    const base = `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${NO_GIMMICK_Q} ${SYN.budget ? `usd<=${SYN.budget}` : ""}`;
     const poisonDeck = F.active.some(I => I.w.id === "poison");
     const inTheme = I => !FT.theme || I.w.th.includes(FT.theme);
     const act = F.active.filter(inTheme);
@@ -415,7 +415,7 @@ async function ftCombos(d, cs) {
     const t = cardT(x.card), fit = (F?.active || []).filter(I => I.w.feed(t, x.card, I.p)).reduce((s, I) => s + Math.min(I.weight, 4) * (I.w.gen || 1), 0);
     const engine = x.cards.filter(n => keyNames.has(n)).length;
     return { ...x, rank: fit + engine * 3 + Math.log10((x.popularity || 1) + 1) - (G.combo ? G.tags.indexOf(x.tag || "E") : 0) };
-  }).sort((a, b) => b.rank - a.rank).filter((x, i, arr) => {          // one line per card: its other combos join that line
+  }).filter(x => !isGimmick(x.card)).sort((a, b) => b.rank - a.rank).filter((x, i, arr) => {          // one line per card: its other combos join that line
     const first = arr.findIndex(y => y.missing[0] === x.missing[0]); if (first === i) return true;
     const f = arr[first]; f.also = (f.also || []).concat(x.cards.filter(n => n !== x.missing[0]).map(n => n.split(",")[0]).join(" + ")); return false; });
   FT.combos = { list, hidden, have: (sb.combos || []).length, mine: (sb.combos || []).slice().sort((a, b) => a.cards.length - b.cards.length).slice(0, 6) };

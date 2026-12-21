@@ -9,6 +9,9 @@
 
 /** Suggestions aren't filtered by legality (home games don't care), but an illegal card gets flagged. The deck's format
     decides; a deck with no format (or casual/cube) that has a commander is checked against Commander. */
+/** Never suggested at all: Attractions and sticker cards (Unfinity), per Eric. Other illegal cards are suggested with a warning. */
+const NO_GIMMICK_Q = `-t:attraction -t:stickers -o:sticker -o:attraction -o:"{TK}"`;
+const isGimmick = c => /Attraction|Stickers/.test(c.typeLine || "") || /sticker|attraction|\{tk\}/i.test(c.oracleText || "");
 function sugFmt(d) { const f = d?.format; if (f && !["casual", "cube"].includes(f)) return f;
   return typeof deckCards === "function" && deckCards(d.id).some(c => c.board === "commander") ? "commander" : null; }
 function sugIllegal(c, d) { const f = sugFmt(d); return !!f && !(c.legal || []).includes(f); }
@@ -264,7 +267,7 @@ async function synRun(d, cs) {
     const on = synPicked(R).map(id => R.themes.find(t => t.th.id === id)).filter(Boolean);
     const plan = deckPlan(R, on); SYN.plan = plan;
     const ci = deckIdent(d.id), have = new Set(cs.map(c => c.name)), poisonDeck = on.some(t => t.th.id === "poison");
-    const base = `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${SYN.budget ? `usd<=${SYN.budget} prefer:usd-low` : "prefer:default"}`;
+    const base = `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${NO_GIMMICK_Q} ${SYN.budget ? `usd<=${SYN.budget} prefer:usd-low` : "prefer:default"}`;
     const cp = commanderPlan(cs);
     const groups = [], seen = new Set();
     const search = async (sec, p, why) => {
