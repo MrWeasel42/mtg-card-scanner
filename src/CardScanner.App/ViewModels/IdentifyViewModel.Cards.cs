@@ -61,9 +61,9 @@ public partial class IdentifyViewModel
     /// <summary>Adds a session's cards to the collection. Null when it has no cards kept.</summary>
     internal CommitResult? AddToCollection(string folder, SessionRecord s, string store, string location, string tags)
     {
-        if (CardsOf(folder) is not { } cards) return null;
+        if (s.Friend is not null || CardsOf(folder) is not { } cards) return null;
         using var inv = new Inventory(_paths.Inventory);
-        var r = inv.Commit(cards, s.Id, s.Name, store, location, tags);
+        var r = inv.Commit(cards, s.Id, s.Name, store, location, tags, s.Bins);
         if (IsLive(folder))
             for (int i = 0; i < cards.Count; i++) _sessionItems[i].Committed = cards[i].Committed;
         SessionCards.Save(folder, cards);

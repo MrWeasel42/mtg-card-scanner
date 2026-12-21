@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import unicodedata
 
+import rules
+
 
 def name_key(name: str) -> str:
     """Letters only, upper case, accents dropped, front face only: "Æther Vial" -> "AETHERVIAL"."""
@@ -43,8 +45,10 @@ def plan_sort(names: list[str], bins: int, hand_max: int = 40) -> dict:
     """names: the cards in the stack. bins: bins the machine sorts into in one pass (not counting the end bin).
     -> {"passes": [{"step", "stack", "cards", "bins": [{"bin", "range", "cards", "then"}]}], "handSorts": n}"""
     passes, hand = [], 0
-    nums = [n for n in names if not name_key(n)]
-    todo = [("All cards", [name_key(n) for n in names if name_key(n)], 0)]
+    # a name with a digit before its first letter matches no letter bin, so it goes to the end bin (rules.first_letter)
+    all_keys = [name_key(n) if rules.first_letter(n) else "" for n in names]
+    nums = [k for k in all_keys if not k]
+    todo = [("All cards", [k for k in all_keys if k], 0)]
     while todo:
         label, keys, depth = todo.pop(0)
         if len(keys) <= hand_max or len(set(keys)) == 1:

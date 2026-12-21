@@ -92,6 +92,37 @@
         </StackPanel>
       </Border>
 
+      <!-- Prices -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="section" Text="Prices" />
+          <TextBlock Classes="note" Text="The price new scans count as, for the bins, filters, exports and the collection. TCGplayer's comes with the card database. Card Kingdom and Mana Pool are lists you download here; Cardmarket (euros, turned into dollars) is looked up card by card while you scan. Cards already scanned keep their price." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <ComboBox Width="220" ItemsSource="{x:Static vm:SettingsViewModel.PriceSourceList}" SelectedItem="{Binding PriceSource}" />
+            <Button Content="↻ Update prices" Command="{Binding UpdatePricesCommand}" />
+          </StackPanel>
+          <StackPanel Spacing="4" IsVisible="{Binding IsAverage}">
+            <TextBlock Text="Average of" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding AverageOf}">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate><CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Content="{Binding Text}" Margin="0,0,18,0" /></DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+          <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding PriceNote}" />
+          <TextBlock Text="Selling" FontWeight="SemiBold" Margin="0,6,0,0" />
+          <TextBlock Classes="note" Text="Asking prices in the TCGplayer seller and Sale list exports: market price × the factor, but never under the floor." />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Factor" VerticalAlignment="Center" />
+            <TextBox Text="{Binding SellFactor}" Width="80" />
+            <TextBlock Text="Floor $" VerticalAlignment="Center" Margin="10,0,0,0" />
+            <TextBox Text="{Binding SellFloor}" Width="80" />
+            <TextBlock Text="{Binding SellNote}" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
       <!-- Alerts -->
       <Border Classes="card">
         <StackPanel Spacing="10">

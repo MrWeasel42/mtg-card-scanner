@@ -85,8 +85,38 @@
                       ToolTip.Tip="Opens the start panel filled in with this session's name, mode, bins, run options and set lock." />
               <WrapPanel>
                 <Button Content="📁 Open folder" Command="{Binding OpenFolderCommand}" Margin="0,0,8,0" ToolTip.Tip="Its CSVs, summary and card crops" />
+                <Button Content="🔤 Plan A–Z sort" Command="{Binding PlanSortCommand}" Margin="0,0,8,0" IsVisible="{Binding CanMark}" ToolTip.Tip="Which passes put these cards in alphabetical order" />
+                <Button Content="🏷 Box labels" Command="{Binding OpenLabelsCommand}" Margin="0,0,8,0" IsVisible="{Binding CanMark}" ToolTip.Tip="A printable label per bin, with a QR code that opens that box on your phone" />
                 <Button Content="🗑 Delete" Command="{Binding DeleteCommand}" ToolTip.Tip="Moves its folder to the Recycle Bin. Cards already in the collection stay there." />
               </WrapPanel>
+            </StackPanel>
+          </Border>
+          <Border Classes="card" IsVisible="{Binding LabelsOpen}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Box labels" FontWeight="SemiBold" />
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                         Text="3.5 × 1.2 in (89 × 30 mm) each. While you're signed in, a label gets a QR code that opens the binder or box with that name, so use the name its cards have in the collection." />
+              <ItemsControl ItemsSource="{Binding Labels}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel Spacing="2" Margin="0,0,0,8">
+                      <TextBlock Classes="muted" FontSize="12" Text="{Binding Text}" />
+                      <AutoCompleteBox Text="{Binding Title}" ItemsSource="{Binding $parent[ItemsControl].DataContext.Locations}" FilterMode="Contains" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <Button Classes="accent" Content="🖨 Print labels" Command="{Binding PrintLabelsCommand}" />
+            </StackPanel>
+          </Border>
+          <Border Classes="card" IsVisible="{Binding FriendText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Scanned for a friend" FontWeight="SemiBold" />
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding FriendText}" />
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding CanSend}">
+                <Button Classes="accent" Content="Send to their account" Command="{Binding SendToFriendCommand}" />
+                <Button Content="Sign them out" Command="{Binding SignOutFriendCommand}" />
+              </StackPanel>
             </StackPanel>
           </Border>
           <Border Classes="card" IsVisible="{Binding HasSelected}">

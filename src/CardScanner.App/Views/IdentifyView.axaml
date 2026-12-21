@@ -651,6 +651,22 @@
             <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap"
                        Text="Opening boosters? Lock to their sets: only those printings are considered, so it's quicker and can't drift to a reprint. A card from any other set goes to the Flagged bin. Add any bonus sheet the boosters include (e.g. SPG for Special Guests)." />
           </StackPanel>
+          <Expander Header="Scan for a friend" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                         Text="The cards go to their Schmidt TCG account instead of your collection. They sign in here; the password isn't kept, and they're signed out once everything is sent (Session history → Send)." />
+              <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding FriendOff}">
+                <TextBox Text="{Binding FriendEmail}" Width="260" Watermark="their email" />
+                <TextBox Text="{Binding FriendPassword}" Width="220" PasswordChar="●" Watermark="their password" />
+                <Button Content="Sign in" Command="{Binding FriendSignInCommand}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding FriendOn}">
+                <TextBlock Text="{Binding FriendText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Button Content="Not for them" Command="{Binding FriendCancelCommand}" />
+              </StackPanel>
+              <TextBlock Text="{Binding FriendNote}" TextWrapping="Wrap" IsVisible="{Binding FriendNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+          </Expander>
           <views:BinEditorView DataContext="{Binding BinEditor}" />
           <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
             <Button Content="Cancel" Command="{Binding CancelSessionSetupCommand}" />

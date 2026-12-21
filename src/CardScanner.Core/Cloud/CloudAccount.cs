@@ -44,6 +44,16 @@ public sealed class CloudAccount(HttpClient http, CloudLogin? login, Action<Clou
         return pages!.ToJsonString();
     }
 
+    /// <summary>Signs in for this program alone (a friend's account: the pages stay on yours).</summary>
+    public async Task SignInHereAsync(string email, string password, CancellationToken ct = default)
+    {
+        var r = await SendAsync(HttpMethod.Post, "/auth/v1/token?grant_type=password",
+            new JsonObject { ["email"] = email.Trim(), ["password"] = password }, null, null, ct);
+        await _gate.WaitAsync(ct);
+        try { Take(r!.AsObject(), email.Trim()); }
+        finally { _gate.Release(); }
+    }
+
     /// <summary>A new account. Null when it can be used right away, else what to do first (confirm the email).</summary>
     public async Task<string?> SignUpAsync(string email, string password, CancellationToken ct = default)
     {

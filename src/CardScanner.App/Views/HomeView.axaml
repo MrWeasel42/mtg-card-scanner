@@ -9,7 +9,7 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
       <Setter Property="Padding" Value="8,16" />
-      <Setter Property="Margin" Value="0,0,12,0" />
+      <Setter Property="Margin" Value="0,0,12,12" />
       <Setter Property="CornerRadius" Value="16" />
       <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
@@ -46,7 +46,7 @@
         </Grid>
       </Button>
 
-      <UniformGrid Columns="6" Margin="0,0,-12,0">
+      <UniformGrid Columns="4" Margin="0,0,-12,-12">
         <Button Classes="tile" Command="{Binding StartSessionCommand}" ToolTip.Tip="Name it, pick Catalog or Sort and the bin rules. The phone and the machine join it." ToolTip.ShowOnDisabled="True">
           <StackPanel Spacing="9" HorizontalAlignment="Center">
             <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.play}" /></Border>
@@ -75,6 +75,18 @@
           <StackPanel Spacing="9" HorizontalAlignment="Center">
             <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.history}" /></Border>
             <TextBlock Text="Session history" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button Classes="tile" Command="{Binding OpenTokensCommand}" ToolTip.Tip="Scan a stack of tokens, flip it, scan it again: both sides are paired up." ToolTip.ShowOnDisabled="True">
+          <StackPanel Spacing="9" HorizontalAlignment="Center">
+            <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.decks}" /></Border>
+            <TextBlock Text="Tokens" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <Button Classes="tile" Command="{Binding OpenPlannerCommand}" ToolTip.Tip="Put a big stack in alphabetical order: which letters go in which bin, pass by pass." ToolTip.ShowOnDisabled="True">
+          <StackPanel Spacing="9" HorizontalAlignment="Center">
+            <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.list}" /></Border>
+            <TextBlock Text="A–Z sort planner" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Button>
         <Button Classes="tile" Command="{Binding OpenChecksCommand}" ToolTip.Tip="What works, what doesn't and what to do about it: this PC and the card sorter." ToolTip.ShowOnDisabled="True">

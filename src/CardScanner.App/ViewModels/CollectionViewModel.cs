@@ -308,7 +308,7 @@ public partial class CollectionViewModel : ObservableObject
         var rows = inv.ExportRows(Scope());
         if (rows.Count == 0) { Note = "Nothing to export."; return; }
         var dir = Path.Combine(_scan.AppPaths.ExportsDir, $"{DateTime.Now:yyyy-MM-dd HHmm} collection");
-        var file = CsvExport.WriteCollection(rows, dir, format);
+        var file = CsvExport.WriteCollection(rows, dir, format, _scan.Settings.Selling());
         Note = $"Saved {rows.Sum(r => r.Qty):N0} cards to {file}";
         HomeViewModel.OpenFolder(dir);
     });

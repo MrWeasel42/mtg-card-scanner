@@ -1,0 +1,93 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="CardScanner.App.Views.TokensView" DragDrop.AllowDrop="True" Background="Transparent">
+  <Grid RowDefinitions="Auto,*" Margin="28,22,28,0">
+    <StackPanel Spacing="12" Margin="0,0,0,16">
+      <Border Classes="card" IsVisible="{Binding NoSession}">
+        <StackPanel Spacing="10">
+          <TextBlock TextWrapping="Wrap"
+                     Text="Scan the whole stack of tokens, flip it, and scan it again. The two sides are paired by their order, so a double-sided token, a normal one and one with an ad on the back all come out right." />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <TextBox Text="{Binding Name}" Width="300" />
+            <Button Classes="accent" Content="▶ Start" Command="{Binding StartCommand}" />
+          </StackPanel>
+          <Button Content="{Binding ContinueText}" Command="{Binding ContinueCommand}"
+                  IsVisible="{Binding ContinueText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+      <Border Classes="card" IsVisible="{Binding Open}">
+        <StackPanel Spacing="10">
+          <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="SemiBold" />
+          <TextBlock IsVisible="{Binding IsPass1}" TextWrapping="Wrap"
+                     Text="Pass 1: scan the first side of every token with the phone, or drop their photos here (in name order). Then flip the stack and start pass 2." />
+          <TextBlock IsVisible="{Binding IsPass2}" TextWrapping="Wrap" Text="Pass 2: scan the other side of every token." />
+          <WrapPanel>
+            <Button x:Name="AddButton" Content="＋ Add photos" Margin="0,0,8,6" />
+            <Button Classes="accent" Content="⤵ Start pass 2 (stack flipped)" Command="{Binding Pass2Command}" IsVisible="{Binding IsPass1}" Margin="0,0,8,6" />
+            <Button Content="Scan more of pass 1" Command="{Binding Pass1Command}" IsVisible="{Binding IsPass2}" Margin="0,0,8,6" />
+            <Button Classes="accent" Content="✓ Save the pairs" Command="{Binding FinishCommand}" IsVisible="{Binding IsPass2}" Margin="0,0,8,6" />
+            <Button Content="Close (continue later)" Command="{Binding LeaveCommand}" Margin="0,0,8,6" />
+          </WrapPanel>
+          <WrapPanel IsVisible="{Binding IsPass2}">
+            <CheckBox IsChecked="{Binding Reversed, Mode=TwoWay}" Content="Pass 2 is in reverse order (the whole stack was turned over)" Margin="0,0,20,0" />
+            <CheckBox IsChecked="{Binding OnlyUnsure, Mode=TwoWay}" Content="Only show the ones to check" />
+          </WrapPanel>
+          <TextBlock Classes="muted" FontSize="12" Text="{Binding Progress}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Busy}" IsVisible="{Binding Busy, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <TextBlock Text="{Binding Warning}" TextWrapping="Wrap" Foreground="{DynamicResource WarnTextBrush}"
+                     IsVisible="{Binding Warning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+      <TextBlock Text="{Binding Note}" TextWrapping="Wrap" IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+
+    <ListBox Grid.Row="1" ItemsSource="{Binding Rows}" Background="Transparent" Padding="0,0,10,16">
+      <ListBox.Styles>
+        <Style Selector="ListBoxItem"><Setter Property="Padding" Value="0,0,0,10" /></Style>
+        <Style Selector="ListBoxItem /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+      </ListBox.Styles>
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <Border Classes="card" Padding="14">
+            <Grid ColumnDefinitions="Auto,14,Auto,18,*">
+              <StackPanel Spacing="4">
+                <Image Source="{Binding FirstPicture}" Width="96" Height="134" />
+                <Button Content="Remove scan" FontSize="11" IsVisible="{Binding HasFirst}" HorizontalAlignment="Center"
+                        Command="{Binding $parent[ListBox].DataContext.RemoveFirstCommand}" CommandParameter="{Binding}" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="4">
+                <Image Source="{Binding SecondPicture}" Width="96" Height="134" />
+                <Button Content="Remove scan" FontSize="11" IsVisible="{Binding HasSecond}" HorizontalAlignment="Center"
+                        Command="{Binding $parent[ListBox].DataContext.RemoveSecondCommand}" CommandParameter="{Binding}" />
+              </StackPanel>
+              <StackPanel Grid.Column="4" Spacing="8">
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Classes="muted" FontSize="12" Text="{Binding Text}" TextWrapping="Wrap" />
+                <WrapPanel IsVisible="{Binding HasBoth}">
+                  <Button Content="Single (normal back)" Classes.accent="{Binding IsSingle}" Margin="0,0,6,6"
+                          Command="{Binding $parent[ListBox].DataContext.SetSingleCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Double-sided" Classes.accent="{Binding IsDouble}" Margin="0,0,6,6"
+                          Command="{Binding $parent[ListBox].DataContext.SetDoubleCommand}" CommandParameter="{Binding}" />
+                  <Button Content="Ad / helper back" Classes.accent="{Binding IsAd}" Margin="0,0,6,6"
+                          Command="{Binding $parent[ListBox].DataContext.SetAdCommand}" CommandParameter="{Binding}" />
+                </WrapPanel>
+                <StackPanel Spacing="4" IsVisible="{Binding HasOthers}">
+                  <TextBlock Classes="muted" FontSize="12" Text="Same art, other printings:" />
+                  <ItemsControl ItemsSource="{Binding Printings}">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Content="{Binding Text}" FontSize="12" Margin="0,0,6,6"
+                                Command="{Binding $parent[ListBox].DataContext.PickCommand}" CommandParameter="{Binding}" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+          </Border>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </Grid>
+</UserControl>

@@ -54,7 +54,8 @@ public sealed record InventoryFacets(List<string> Stores, List<string> Locations
     List<string> Conditions, List<string> Finishes, List<string> Langs);
 public sealed record CommitResult(int Added, int NeedsReview);
 /// <summary>A collection line ready for the export formats.</summary>
-public sealed record InventoryExportRow(CardInfo Card, string Finish, string Condition, bool Altered, bool Misprint, int Qty);
+public sealed record InventoryExportRow(CardInfo Card, string Finish, string Condition, bool Altered, bool Misprint, int Qty,
+    string Location = "", string LocationKind = "box");
 
 /// <summary>
 /// The collection: every card you've added from a session, kept between sessions (data folder\inventory.sqlite). The
@@ -127,9 +128,9 @@ public sealed partial class Inventory : IDisposable
     // ---------------------------------------------------------------- adding
     /// <summary>Adds the session's usable cards: not marked wrong or "printing not listed", not still waiting for
     /// review. Cards added before are skipped, so it is safe to run twice. Marks the added cards as committed; the
-    /// caller saves the session.</summary>
+    /// caller saves the session. A bin with a binder of its own (<paramref name="bins"/>) puts its cards there.</summary>
     public CommitResult Commit(IReadOnlyList<SessionCard> cards, string sessionId, string sessionName, string store = "",
-                               string location = "", string tags = "")
+                               string location = "", string tags = "", CardScanner.Core.Sorting.BinSetup? bins = null)
     {
         store = store.Trim();
         location = location.Trim();
@@ -142,7 +143,7 @@ public sealed partial class Inventory : IDisposable
             {
                 if (c.Committed || c.Card is null || c.LeftOut) continue;
                 if (c.WaitsForReview) { waiting++; continue; }
-                AddOne(c, store, location, tagList, sessionId, sessionName, tx);
+                AddOne(c, store, bins?.TargetOf(c.Bin)?.Name.Trim() ?? location, tagList, sessionId, sessionName, tx);
                 added.Add(c);
             }
             tx.Commit();
@@ -317,12 +318,13 @@ public sealed partial class Inventory : IDisposable
     public List<InventoryExportRow> ExportRows(InventoryFilter f)
     {
         var (where, args) = Where(f);
-        using var c = Command($"SELECT card_json, finish, condition, altered, misprint, qty FROM items WHERE {where} ORDER BY name COLLATE NOCASE, id", args);
+        var kinds = Binders().GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Kind, StringComparer.OrdinalIgnoreCase);
+        using var c = Command($"SELECT card_json, finish, condition, altered, misprint, qty, location FROM items WHERE {where} ORDER BY name COLLATE NOCASE, id", args);
         using var r = c.ExecuteReader();
         var rows = new List<InventoryExportRow>();
         while (r.Read())
             if (CardJson.Read(Str(r, 0)) is { } card)
-                rows.Add(new InventoryExportRow(card, Str(r, 1), Str(r, 2), r.GetInt64(3) != 0, r.GetInt64(4) != 0, r.GetInt32(5)));
+                rows.Add(new InventoryExportRow(card, Str(r, 1), Str(r, 2), r.GetInt64(3) != 0, r.GetInt64(4) != 0, r.GetInt32(5), Str(r, 6), kinds.GetValueOrDefault(Str(r, 6), "box")));
         return rows;
     }
 }

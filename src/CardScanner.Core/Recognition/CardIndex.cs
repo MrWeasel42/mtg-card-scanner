@@ -87,6 +87,7 @@ public sealed partial class CardIndex
         }
     }
 
+    public IEnumerable<PrintingKey> All => _byId.Values;
     public PrintingKey? ById(string id) => _byId.GetValueOrDefault(id);
 
     /// <summary>Every printing in a set (any case of the code).</summary>
