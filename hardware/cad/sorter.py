@@ -39,6 +39,13 @@ BINS = int(os.environ.get("SORTER_BINS", "9"))   # the machine is the 9-bin one;
 FIN_PITCHES = 2 * BINS + 4         # belt loop in fin pitches: 3 bins = 10 x 122 = 1220 mm (factory loop),
                                    # 9 bins = 22 x 122 = 2684 mm (welded loop). One fin every 122 mm (61 teeth).
 CARD_L, CARD_W = 88.0, 63.0
+# Belts: the 3-bin test build runs factory 1220 mm loops (fins every 122 mm, no take-up). The 9-bin machine runs
+# 3000 mm (1500T) loops with welded cleats every CLEAT_PITCH; the spare length hangs down in a loop round the
+# take-up idler in the take-up module bolted on after the end module (see takeup_side). The sorter software tracks
+# every card in mm, so the cleats don't have to match the 122 mm bin pitch. Both are parameters until HomeDIYer
+# confirms the belts: SORTER_BELT=3000 SORTER_CLEAT=120 python sorter.py
+BELT_LEN = float(os.environ.get("SORTER_BELT", "3000" if BINS == 9 else str(FIN_PITCHES * 122.0)))
+CLEAT_PITCH = float(os.environ.get("SORTER_CLEAT", "120" if BELT_LEN == 3000.0 else "122"))
 SCAN_X = 128.0 + PITCH + CARD_L / 2   # card centre when photographed (294): fin face lands at 128, one pitch on
 BIN_X = [SCAN_X + PITCH * (k + 1) for k in range(BINS)]   # bin centres (416, 538, ... 1392): the last is the end-of-line bin
 HUB_MODULE = 1                     # the bin hub (back panel with the servo board etc.) is on bin module 2
@@ -56,6 +63,7 @@ PILOT_M2, PILOT_M25 = 2.1, 2.5        # self-tapping pilots: print ~1.66 (M2 cor
 M2 = 2.2
 FIN_START_X = 131.0   # start idlers (stub shafts in the posts on the feeder base); fins land here, 5 mm behind the exit nip
 END_SHAFT_X = FIN_START_X + (FIN_PITCHES * PITCH - 2 * math.pi * PUL_R) / 2   # drive shaft in the end module (711)
+TAKEUP = BELT_LEN > FIN_PITCHES * PITCH + 1.0   # longer belt than the plain loop: take-up module + drive moves there
 NEMA = 42.3; NEMA_HOLES = 31.0; NEMA_BOSS = 22.5
 SLIDER_POCKET_X = (124.0, 139.0)   # start-idler slider pocket in each post top (the slider is 8 long: +-3.5 travel)
 SLIDER_Y = (50.0, 58.5)            # |Y| of the slider (post walls 1.3 mm either side)
@@ -1236,6 +1244,172 @@ def end_cap():
             c = c.cut(cyl_x(sg * yc, zc, M3 / 2, -1, 5))
     return c
 
+# ============================================================================ TAKE-UP MODULE (9 bins, 3000 mm belts)
+# The bottom run carries on past the end module's (now empty) drive-shaft hole into a short module bolted on after
+# it. There each belt goes down over a guide wheel, round the take-up idler and back up to the drive pulley, which
+# sends it back along the top run:
+#
+#      top run  <------------------------------------------ (E)  drive pulley (motor on the back wall)
+#      bottom run ---------------------------> (G)          |
+#                                    guide wheel |          |   right leg
+#                                       left leg |          |
+#                                                 \__(T)__/    take-up idler (slides up/down, screw pulls it down)
+#
+# Every pulley the teeth touch is a normal 30T printed pulley. The guide wheel touches the belt's BACK, where the fins
+# are, so it is a narrow smooth wheel on the belt's outer 3 mm only (|Y| 44.5-47.3, the same strip the track ledges
+# carry): the fins' legs stop at |Y| 43.75 and pass beside it. The take-up idler sets the tension (M3 x 35 under its
+# block, from below) and the start idlers' sliders still fine-tune it. Module coordinates: u = 0 at the end module's
+# end face; world x = TU_X0 + u.
+TU_X0 = END_X0 + END_L
+GUIDE_R = 12.0                         # guide wheel radius where the belt's back rides
+GUIDE_U = 14.0                         # guide wheel axle, module u
+GUIDE_Z = BELT_BACK_LOW - GUIDE_R      # its axle height: the belt's back sits on its top (bottom run stays straight)
+BELT_P_BACK = 0.45                     # belt back to pitch line (same allowance as BELT_BACK_LOW)
+LEG_U = GUIDE_U + GUIDE_R + BELT_P_BACK   # left leg (pitch line)
+TU_DRIVE_U = LEG_U + PUL_R             # drive pulley and take-up idler share this u (idler under the drive)
+RLEG_U = LEG_U + 2 * PUL_R             # right leg
+FIN_DEPTH = BELT_BACK_LOW - (PATH - GROOVE_D + 0.5)   # fins stick out 7.7 mm from the belt's back
+FIN_SWEEP = PUL_R + 0.45 + FIN_DEPTH   # finger tip radius round a 30T pulley (17.7)
+TU_L = RLEG_U + FIN_DEPTH + 0.45 + 1.6  # module length: right leg's fins + clearance to the end cap
+TU_TRAVEL = 10.0                       # take-up idler adjusts +-10 mm (+-20 mm of belt) about its nominal height
+TU_WALL_IN = 49.3                      # inner face of the take-up walls below the floor (idler flange at 48.5)
+DRIVE_X = TU_X0 + TU_DRIVE_U if TAKEUP else END_SHAFT_X   # world X of the track drive shaft (and motor)
+
+def loop_length(z_idler, slider=0.0):
+    """Belt pitch-line length of the take-up loop with the idler's axle at z_idler (slider: start idlers moved
+    toward -X, mm)."""
+    x_s = FIN_START_X - slider
+    xg, xe = TU_X0 + GUIDE_U, TU_X0 + TU_DRIVE_U
+    return ((xg - x_s) + math.pi / 2 * (GUIDE_R + BELT_P_BACK) + (GUIDE_Z - z_idler) + math.pi * PUL_R
+            + (PUL_Z - z_idler) + math.pi / 2 * PUL_R + (xe - x_s) + math.pi * PUL_R)
+
+def idler_z_for(belt=BELT_LEN, slider=0.0):
+    """Take-up idler axle height that takes up a belt this long."""
+    return (loop_length(0.0, slider) - belt) / 2.0
+
+TU_Z = idler_z_for() if TAKEUP else PATH - 80.0   # nominal idler height (mid travel)
+
+def guide_wheel():
+    """Smooth guide wheel on the belt's back (outer 3 mm of the belt only, so the fin legs pass beside it), on one
+    685ZZ pressed in. M5 x 16 button head from the track side with a DIN 433 washer (9 mm OD: touches only the
+    inner race), wheel, another DIN 433 washer, the wall, M5 nyloc in the hex pocket on the outer face.
+    Frame: axis along Y, inner face (track side, |Y| 44.5) at y = 0, outer face at y = 5 (the bearing's width).
+    Prints flat on the rim side, no supports."""
+    w = cyl_y(0, 0, GUIDE_R, 0, 2.8)                      # rim: the belt's outer 2.8 mm rides here
+    w = w.union(cyl_y(0, 0, GUIDE_R + 1.5, 2.8, 3.8))      # flange outside the belt edge
+    w = w.union(cyl_y(0, 0, 7.0, 3.8, 5.0))                # hub round the bearing
+    w = w.cut(cyl_y(0, 0, SEAT_685 / 2, -1, 6))            # 685ZZ press fit (11 x 5)
+    return w
+
+def guide_wheel_placed(side):
+    g = guide_wheel()
+    if side < 0:
+        g = g.mirror("XZ")
+    return g.translate((TU_X0 + GUIDE_U, side * 44.5, GUIDE_Z))
+
+def takeup_side(side):
+    """One wall of the take-up module (side = -1 front, +1 back), module coordinates (u 0..TU_L). Stands on the rails
+    like every other module (foot + 2 x M5 x 10 into T-nuts) and lines up with the end module on one M3 x 12 into
+    the end module's lower end-cap insert (from a pocket open to the outside face). Carries: the guide wheel (M5
+    through a boss, nyloc in a hex pocket), the take-up idler's vertical slot with the block's guide pocket and the
+    tension-screw boss under it, the drive shaft's 625 seat and (back wall) the track motor's inserts, the end cap's
+    inserts at the far end and two wall-top inserts for the card stop. Prints UPRIGHT (foot down), like the end walls:
+    every hole along Y is a teardrop, every boss on the outer face has a 45 degree underside."""
+    s = side
+    f = side_frame(0.0, TU_L, s, bin_opening=False, rails=False, tie_hole=False, top_inserts=(5.0,), bosses=())
+    # no floor edge or strip here: the fins come down over the guide wheel. Open everything inside |Y| 49.3 below
+    # the floor (strip, gusset, the wall's inner 2.3 mm: the idler's outer flange is at |Y| 48.5)
+    f = f.cut(box(-1, TU_L + 1, *sorted((s * 0.0, s * TU_WALL_IN)), RAIL_Z + 6, PATH))
+    f = f.cut(box(-1, TU_L + 1, *sorted((s * 0.0, s * WALL_IN_UP)), PATH - 0.01, WALL_TOP + 1))
+    # ledges stop before the guide wheel (bottom run) and the drive pulley (top run)
+    f = f.cut(box(GUIDE_U - 9.0, TU_L + 1, *sorted((s * 40.0, s * WALL_IN_UP)), BELT_BACK_LOW - 2 - 6, BELT_BACK_LOW + 0.01))
+    f = f.cut(box(TU_DRIVE_U - 13.5, TU_L + 1, *sorted((s * 40.0, s * WALL_IN_UP)), BELT_TEETH_HIGH - 2 - 6, BELT_TEETH_HIGH + 0.01))
+    hole = tear_y                      # every hole along Y is a teardrop: the walls print upright
+    # --- guide wheel: recess for its flange + washer, boss outside with a nyloc pocket
+    yo = s * WALL_OUT
+    f = f.union(cyl_y(GUIDE_U, GUIDE_Z, 8.0, *sorted((yo, s * (WALL_OUT + 4.0)))))
+    f = f.union(cq.Workplane("YZ").polyline([(yo, GUIDE_Z - 8.0), (s * (WALL_OUT + 4.0), GUIDE_Z - 4.0),
+                                            (s * (WALL_OUT + 4.0), GUIDE_Z), (yo, GUIDE_Z)]).close()
+                .extrude(16.0).translate((GUIDE_U - 8.0, 0, 0)))                 # 45 deg underside under the boss
+    f = f.cut(cyl_y(GUIDE_U, GUIDE_Z, GUIDE_R + 3.0, *sorted((s * 40.0, s * 50.5))))   # recess: flange + washer
+    f = f.cut(hole(GUIDE_U, GUIDE_Z, M5 / 2, -WALL_OUT - 6, WALL_OUT + 6))
+    nut = (cq.Workplane("XZ").center(GUIDE_U, GUIDE_Z).polygon(6, 8.4 / math.cos(math.pi / 6))
+           .extrude(-5.2).translate((0, s * (WALL_OUT + 4.0) - (5.2 if s > 0 else 0.0), 0)))
+    f = f.cut(nut.rotate((GUIDE_U, 0, GUIDE_Z), (GUIDE_U, 1, GUIDE_Z), 30))   # a vertex at the top: prints upright
+    # --- take-up idler: vertical slot for its 5 mm stub, a 1.5 mm guide pocket for the block, screw boss under it
+    z0, z1 = TU_Z - TU_TRAVEL, TU_Z + TU_TRAVEL
+    f = f.cut(box(TU_DRIVE_U - 2.8, TU_DRIVE_U + 2.8, -WALL_OUT - 6, WALL_OUT + 6, z0, z1))
+    f = f.cut(cyl_y(TU_DRIVE_U, z0, 2.8, -WALL_OUT - 6, WALL_OUT + 6)).cut(tear_y(TU_DRIVE_U, z1, 2.8, -WALL_OUT - 6, WALL_OUT + 6))
+    f = f.cut(box(TU_DRIVE_U - 7.2, TU_DRIVE_U + 7.2, *sorted((s * (WALL_OUT - 1.5), s * (WALL_OUT + 1))),
+                  z0 - TU_BLOCK_H / 2 - 0.2 - TU_GAP_MIN, z1 + TU_BLOCK_H / 2 + 0.5))
+    zb = z0 - TU_BLOCK_H / 2 - TU_GAP_MIN                                     # top of the screw boss
+    f = f.union(box(TU_DRIVE_U - 6.0, TU_DRIVE_U + 6.0, *sorted((yo, s * TU_SCREW_Y + s * 4.0)), zb - 6.0, zb))
+    f = f.union(cq.Workplane("YZ").polyline([(yo, zb - 6.0 - (TU_SCREW_Y + 4.0 - WALL_OUT)), (s * (TU_SCREW_Y + 4.0), zb - 6.0),
+                                            (yo, zb - 6.0)]).close().extrude(12.0).translate((TU_DRIVE_U - 6.0, 0, 0)))
+    f = f.cut(cyl_z(TU_DRIVE_U, s * TU_SCREW_Y, M3 / 2, zb - 30, zb + 1))
+    # --- drive shaft: 625 seat in the outer face, track motor inserts on the back wall (same as the end module)
+    f = f.cut(hole(TU_DRIVE_U, PUL_Z, 2.75, -WALL_OUT - 1, WALL_OUT + 1))
+    yb0, yb1 = sorted((s * (WALL_OUT - 5.2), s * (WALL_OUT + 0.1)))
+    f = f.cut(hole(TU_DRIVE_U, PUL_Z, TEAR_625 / 2, yb0, yb1))
+    if s > 0:
+        for dx in (-1, 1):
+            for dz in (-1, 1):
+                f = f.cut(cyl_y(TU_DRIVE_U + dx * NEMA_HOLES / 2, PUL_Z + dz * NEMA_HOLES / 2, M3_INSERT / 2,
+                                WALL_OUT - 6.5, WALL_OUT + 1))
+    # --- lines up with the end module: M3 x 12 into its lower end-cap insert, from a pocket open to the outer face
+    yc, zc = END_CAP_PTS[0]
+    f = f.cut(cyl_x(s * yc, zc, M3 / 2, -1, 6.0))
+    f = f.cut(box(5.0, 13.0, *sorted((s * (yc - 3.2), s * (WALL_OUT + 1))), zc - 3.5, zc + 3.5))
+    # --- end cap inserts in the far end face (the end cap moves here from the end module)
+    for (yc2, zc2) in END_CAP_PTS:
+        f = f.cut(cyl_x(s * yc2, zc2, M3_INSERT / 2, TU_L - 6.5, TU_L + 1))
+    return f
+
+def belt_pieces(side):
+    """For the assembly pictures: the belt on one side as simple slabs, and where its pulleys sit
+    [(x, z, kind)], kind = idler / drive / guide."""
+    y0, y1 = sorted((side * BELT_Y0, side * BELT_Y1))
+    t = 1.38
+    xe = TU_X0 + GUIDE_U if TAKEUP else END_SHAFT_X
+    belts = [box(FIN_START_X, xe, y0, y1, BELT_BACK_LOW, BELT_BACK_LOW + t),
+             box(FIN_START_X, DRIVE_X, y0, y1, PUL_Z + PUL_R - 0.9, PUL_Z + PUL_R + 0.45)]
+    pul = [(FIN_START_X, PUL_Z, "idler"), (DRIVE_X, PUL_Z, "drive")]
+    if TAKEUP:
+        xl, xr = TU_X0 + LEG_U, TU_X0 + RLEG_U
+        belts.append(box(xl - BELT_P_BACK, xl - BELT_P_BACK + t, y0, y1, TU_Z, GUIDE_Z))
+        belts.append(box(xr + BELT_P_BACK - t, xr + BELT_P_BACK, y0, y1, TU_Z, PUL_Z))
+        pul += [(DRIVE_X, TU_Z, "idler"), (TU_X0 + GUIDE_U, GUIDE_Z, "guide")]
+    return belts, pul
+
+TU_BLOCK_H = 16.0      # take-up block height
+TU_GAP_MIN = 2.0       # block bottom to screw boss at the lowest setting
+TU_SCREW_Y = 61.3      # tension screw axis |Y| (beside the stub, not through it)
+
+def takeup_block():
+    """Carries the take-up idler's 5 mm stub (23 mm of the 5 mm shaft, pressed 4.3 mm in) on the outside of the wall;
+    rides in the wall's 1.5 mm guide pocket. An M3 heat-set insert in its underside: the M3 x 35 from below the
+    boss under it pulls it (and the idler) down to tension the belt. World frame, back wall at the nominal height
+    (mirror for the front). Prints on its wall face, no supports."""
+    u = TU_X0 + TU_DRIVE_U
+    y0, y1 = WALL_OUT - 1.3, TU_SCREW_Y + 3.7
+    k = box(u - 7.0, u + 7.0, y0, y1, TU_Z - TU_BLOCK_H / 2, TU_Z + TU_BLOCK_H / 2)
+    k = k.cut(cyl_y(u, TU_Z, 2.45, y0 - 1, WALL_OUT + 3.0))                      # stub: press fit, blind
+    k = k.cut(cyl_z(u, TU_SCREW_Y, M3_INSERT / 2, TU_Z - TU_BLOCK_H / 2 - 1, TU_Z - TU_BLOCK_H / 2 + 6.0))
+    k = k.cut(cyl_z(u, TU_SCREW_Y, M3 / 2, TU_Z - TU_BLOCK_H / 2, TU_Z + TU_BLOCK_H / 2 + 1))   # screw runs on through
+    return k
+
+def takeup_stop():
+    """Card stop at the start of the take-up module: a plate inside |Y| 25 (clear of the fins, which never come
+    inside |Y| 27) hanging from a bar across the wall tops (2 x M3 x 10 into the wall-top inserts, above the top
+    run's fins). A card that somehow overshoots the end ramp stops against it and drops into the end bin.
+    Module coordinates. Prints bar down, no supports."""
+    b = box(0.5, 9.5, -WALL_OUT, WALL_OUT, WALL_TOP, WALL_TOP + 4.0)
+    b = b.union(box(1.0, 4.0, -25.0, 25.0, PATH - 6.0, WALL_TOP + 0.01))
+    b = b.union(box(1.0, 9.5, -12.0, 12.0, WALL_TOP - 8.0, WALL_TOP + 0.01))   # web: stiffens the plate
+    for sg in (-1, 1):
+        b = b.cut(cyl_z(5.0, sg * TOP_INSERT_Y, M3 / 2, WALL_TOP - 1, WALL_TOP + 5))
+    return b
+
 def joint_plate():
     """Ties two modules' walls together at the joint (outside face, Z PATH-25): 2 x M3 x 8 into the outer-face
     inserts 8 mm either side of the joint. Lines the walls up and carries the front walls' free ends (the front
@@ -1634,7 +1808,8 @@ def shell_parts(length=660.0):
 # ============================================================================ catalogue
 # name: (builder, material, note), and how many to print in each stage:
 #   A = first test machine: 3 bins, raw cards (feeder, scanner, bin modules 1-2, end module)
-#   B = the other 6 bins (bin modules 3-8 go in between module 2 and the end module; 2684 mm belts replace the 1220s)
+#   B = the other 6 bins (bin modules 3-8 go in between module 2 and the end module; the 3000 mm cleated belts replace
+#       the 1220s and the take-up module goes on after the end module: the drive shaft, pulleys and motor move to it)
 #   C = the sleeved towers
 PRINTED = {
     "fit_coupon":      (fit_coupon, "PETG", "PRINT FIRST (done). Hole sizes are tuned to it."),
@@ -1675,6 +1850,11 @@ PRINTED = {
     "end_side_back":   (lambda: end_side(1), "PETG", "UPRIGHT (foot down). Tree supports under the strip over the ramp flange. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half."),
     "end_cap":         (end_cap, "PETG", ""),
     "end_ramp":        (end_ramp, "PETG", "Ramp face DOWN on the smooth side, tree supports under the flange."),
+    "takeup_side_front": (lambda: takeup_side(-1), "PETG", "9-bin take-up module. UPRIGHT (foot down), 225 mm tall. No supports (teardrop holes, 45 deg undersides). 8 mm brim + glue stick, long edge front-to-back, outer walls at 80 mm/s or less for the top half."),
+    "takeup_side_back":  (lambda: takeup_side(1), "PETG", "9-bin take-up module, carries the track motor. UPRIGHT (foot down). No supports. 8 mm brim + glue stick, long edge front-to-back, outer walls at 80 mm/s or less for the top half."),
+    "takeup_block":    (takeup_block, "PETG", "Take-up idler block. On its wall face, 100% infill. One M3 insert from below; 23 mm of the 5 mm shaft pressed in. Print 2 (the same part both sides)."),
+    "guide_wheel":     (guide_wheel, "PETG", "Rim side down, 0.12 mm layers, 100% infill. One 685ZZ pressed in. Print 2."),
+    "takeup_stop":     (takeup_stop, "PETG", "Card stop for the take-up module. Bar down, no supports."),
     "electronics_tray":(electronics_tray, "PETG", "Flat, bosses up."),
     "bay_cover":       (bay_cover, "PLA matte black", "Flat, outside face down."),
     "psu_cradle":      (psu_cradle, "PETG", "On its side (X face down). Two M3 nuts drop into the slots."),
@@ -1687,7 +1867,8 @@ PRINTED = {
 STAGES = {   # name: (A, B, C)
     "fit_coupon": (1, 0, 0), "feeder_base": (1, 0, 0), "raw_tower": (1, 0, 0), "single_tower": (0, 0, 1), "double_tower": (0, 0, 1),
     "gate_plate": (1, 0, 0), "feed_roller": (1, 0, 0), "exit_roller": (2, 0, 0), "pressure_bridge": (1, 0, 0), "stack_weight": (1, 0, 0),
-    "fin": (24, 24, 0), "belt_drill_jig": (1, 0, 0), "fin_gauge": (1, 0, 0), "track_pulley_idler": (2, 0, 0), "track_pulley_drive": (2, 0, 0),
+    "fin": (24, 30, 0), "belt_drill_jig": (1, 0, 0), "fin_gauge": (1, 0, 0), "track_pulley_idler": (2, 2, 0), "track_pulley_drive": (2, 0, 0),
+    "takeup_side_front": (0, 1, 0), "takeup_side_back": (0, 1, 0), "takeup_block": (0, 2, 0), "guide_wheel": (0, 2, 0), "takeup_stop": (0, 1, 0),
     "motor_standoff": (2, 0, 0), "scan_side_front": (1, 0, 0), "scan_side_back": (1, 0, 0), "scan_floor": (1, 0, 0), "hood": (1, 0, 0),
     "hood_lid": (1, 0, 0), "sheen_cap": (1, 0, 0), "camera_plate": (1, 0, 0), "polarizer_cap": (1, 0, 0),
     "bin_side_back": (2, 6, 0), "bin_side_front": (2, 6, 0), "door": (2, 6, 0), "servo_link": (3, 6, 0), "tie_bar": (3, 6, 0),
@@ -1746,7 +1927,17 @@ def placed():
     xe = END_X0
     P["end_side_front"] = end_side(-1).translate((xe, 0, 0))
     P["end_side_back"] = end_side(1).translate((xe, 0, 0))
-    P["end_cap"] = end_cap().translate((xe + END_L, 0, 0))
+    if TAKEUP:   # 9 bins on the 3000 mm belts: the take-up module goes on after the end module; the end cap moves to it
+        P["takeup_side_front"] = takeup_side(-1).translate((TU_X0, 0, 0))
+        P["takeup_side_back"] = takeup_side(1).translate((TU_X0, 0, 0))
+        P["takeup_block_back"] = takeup_block()
+        P["takeup_block_front"] = takeup_block().mirror("XZ")
+        P["guide_wheel_back"] = guide_wheel_placed(1)
+        P["guide_wheel_front"] = guide_wheel_placed(-1)
+        P["takeup_stop"] = takeup_stop().translate((TU_X0, 0, 0))
+        P["end_cap"] = end_cap().translate((TU_X0 + TU_L, 0, 0))
+    else:
+        P["end_cap"] = end_cap().translate((xe + END_L, 0, 0))
     P["end_ramp"] = end_ramp().translate((xe, 0, 0))
     for k, xb in enumerate(BIN_X):
         P[f"tie_bar_{k}"] = tie_bar().translate((xb - PITCH / 2, 0, 0))   # start of every bin module + the end module
@@ -1756,7 +1947,7 @@ def placed():
         P[f"joint_plate_b{k}"] = joint_plate().translate((xj, WALL_OUT, JOINT_Z))
     return P
 
-LENGTH = END_X0 + END_L + 4.0
+LENGTH = (TU_X0 + TU_L if TAKEUP else END_X0 + END_L) + 4.0
 
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))

@@ -52,11 +52,13 @@ for k in TOWERS:
         checks.append(dict(label=f"{k} tower magnet {i + 1} to hall sensor (A3144 switches at ~5 mm with a 6x3 N35)", overlap=0, gap=round(PATH + 0.2 - (PATH - 3.2 + 1.6), 2),
                            need=0, ok=PATH + 0.2 - (PATH - 3.2 + 1.6) <= 4.0, note="sensor flat in its pocket, magnet flush in the skirt"))
 xe = END_X0
-endm = pr("end_side_back", "end_side_front", "end_cap", EB)
-trk_m = B.nema17().translate((END_SHAFT_X, WALL_OUT + 30, PUL_Z))
-so_t = motor_standoff().translate((END_SHAFT_X, WALL_OUT, PUL_Z))
-cpl_t = cyl_y(END_SHAFT_X, PUL_Z, 9.5, WALL_OUT + 2.5, WALL_OUT + 27.5)
-check("Track motor vs end module, end cap, end bin", trk_m, endm, 1.0, "on a 30 mm standoff on the end module's back wall")
+TUP = ("takeup_side_back", "takeup_side_front", "takeup_stop") if TAKEUP else ()
+endm = pr("end_side_back", "end_side_front", "end_cap", EB, *TUP)
+trk_m = B.nema17().translate((DRIVE_X, WALL_OUT + 30, PUL_Z))
+so_t = motor_standoff().translate((DRIVE_X, WALL_OUT, PUL_Z))
+cpl_t = cyl_y(DRIVE_X, PUL_Z, 9.5, WALL_OUT + 2.5, WALL_OUT + 27.5)
+check("Track motor vs end module, take-up module, end cap, end bin", trk_m, endm, 1.0,
+      "on a 30 mm standoff on the back wall of the " + ("take-up module" if TAKEUP else "end module"))
 check("Track coupler vs its standoff", cpl_t, so_t, 0.5)
 check("Track-motor standoff vs end cap", so_t, P["end_cap"], 0.5)
 # --- belt pulleys (printed 30T, flanges D24) at both ends of the loop
@@ -66,12 +68,12 @@ for sgn in (-1, 1):
     st = cyl_y(FIN_START_X, PUL_Z, 12.0, y0, y1)
     check(f"Start idler ({nm}) vs feeder base posts, tower, gate, pressure roller + bridge", st,
           pr("feeder_base", "raw_tower", "gate_plate", "exit_roller_top", "pressure_bridge"), 0.3, "flange to post wall")
-    dr = cyl_y(END_SHAFT_X, PUL_Z, 12.0, y0, y1)
-    check(f"Drive pulley ({nm}) vs end module", dr, pr("end_side_back", "end_side_front", "end_cap"), 0.3)
+    dr = cyl_y(DRIVE_X, PUL_Z, 12.0, y0, y1)
+    check(f"Drive pulley ({nm}) vs end module" + (" + take-up module" if TAKEUP else ""), dr, pr("end_side_back", "end_side_front", "end_cap", *TUP), 0.3)
     hy0, hy1 = sorted((sgn * 28.5, sgn * 35.5))
-    hub = cyl_y(END_SHAFT_X, PUL_Z, 8.0, hy0, hy1)
+    hub = cyl_y(DRIVE_X, PUL_Z, 8.0, hy0, hy1)
     check(f"Drive pulley hub ({nm}, inner side) vs end module, end ramp, bins", hub,
-          pr("end_side_back", "end_side_front", "end_cap", "end_ramp", EB), 1.0, "hub faces the track; was hitting the 625 seat")
+          pr("end_side_back", "end_side_front", "end_cap", "end_ramp", EB, *TUP), 1.0, "hub faces the track; was hitting the 625 seat")
 bridge_r = PUL_Z - (PATH + RAIL_H + 0.5)
 checks.append(dict(label="Drive hub (r 8) inside the fin bridge's radius round the pulley", overlap=0, gap=round(bridge_r - 8.0, 2), need=2.0,
                    ok=bridge_r - 8.0 >= 2.0, note="fins ride round with the pulley; grub screw sits below the hub surface"))
@@ -90,17 +92,51 @@ def fin_path(sgn):
         a = cyl_y(xc, PUL_Z, RF, *yf).union(cyl_y(xc, PUL_Z, RB, *yb)).cut(cyl_y(xc, PUL_Z, PUL_R + 0.4, -99, 99))
         arcs = a if arcs is None else arcs.union(a)
     return low.union(high).union(arcs.cut(box(FIN_START_X, END_SHAFT_X, -99, 99, PUL_Z - PUL_R, PUL_Z + PUL_R)))
+
+def fin_path_takeup(sgn):
+    """9 bins, 3000 mm belt: bottom run to the guide wheel, round it (fins point at its axle), down the left leg (fins
+    point back at the end module), round the take-up idler (anywhere in its travel), up the right leg, round the
+    drive pulley, back along the top run, round the start idler."""
+    yf = sorted((sgn * FIN_REACH_Y, sgn * FIN_OUT_Y)); yb = sorted((sgn * FIN_OUT_Y, sgn * 43.75))
+    zf = PATH - GROOVE_D + 0.5; zb = PATH + RAIL_H + 0.5
+    dF, dB = BELT_BACK_LOW - zf, BELT_BACK_LOW - zb          # finger and bridge depth from the belt's back
+    xg, xd = TU_X0 + GUIDE_U, DRIVE_X
+    xl, xr = TU_X0 + LEG_U - BELT_P_BACK, TU_X0 + RLEG_U + BELT_P_BACK   # belt backs on the legs
+    zt0, zt1 = TU_Z - TU_TRAVEL, TU_Z + TU_TRAVEL
+    out = None
+    for (yy, d) in ((yf, dF), (yb, dB)):
+        r = box(FIN_START_X, xg, *yy, BELT_BACK_LOW - d, BELT_BACK_LOW)                        # bottom run
+        r = r.union(box(FIN_START_X, xd, *yy, PUL_Z + PUL_R + BELT_P_BACK, PUL_Z + PUL_R + BELT_P_BACK + d))   # top run
+        q = cyl_y(xg, GUIDE_Z, GUIDE_R, *yy).cut(cyl_y(xg, GUIDE_Z, GUIDE_R - d, *yy))       # inside the guide wheel
+        r = r.union(q.intersect(box(xg, xg + 99, -99, 99, GUIDE_Z, GUIDE_Z + 99)))
+        r = r.union(box(xl - d, xl, *yy, zt0, GUIDE_Z))                                           # left leg
+        r = r.union(box(xr, xr + d, *yy, zt0, PUL_Z))                                             # right leg
+        ro = PUL_R + BELT_P_BACK
+        for zt in (zt0, zt1):
+            a = cyl_y(xd, zt, ro + d, *yy).cut(cyl_y(xd, zt, ro, *yy)).intersect(box(xd - 99, xd + 99, -99, 99, zt - 99, zt))
+            r = r.union(a)
+        r = r.union(box(xl - d, xr + d, *yy, zt0 - ro - d, zt1 - ro))    # the bottom of the arc, swept over the travel
+        e = cyl_y(xd, PUL_Z, ro + d, *yy).cut(cyl_y(xd, PUL_Z, ro, *yy)).intersect(box(xd, xd + 99, -99, 99, PUL_Z, PUL_Z + 99))
+        s = cyl_y(FIN_START_X, PUL_Z, ro + d, *yy).cut(cyl_y(FIN_START_X, PUL_Z, ro, *yy)).intersect(box(FIN_START_X - 99, FIN_START_X, -99, 99, -999, 999))
+        r = r.union(e).union(s)
+        out = r if out is None else out.union(r)
+    return out
+
 fixed = None
 for k, v in P.items():
     if k.startswith("door_") or k.startswith("servo_link_") or k in ("screen_cradle",):
         continue
     fixed = v if fixed is None else fixed.union(v)
 for sgn in (-1, 1):
-    check(f"Fin path ({'back' if sgn>0 else 'front'} belt, whole loop) vs every fixed part", fin_path(sgn), fixed, 0.2,
-          "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap")
+    check(f"Fin path ({'back' if sgn>0 else 'front'} belt, whole loop) vs every fixed part", (fin_path_takeup if TAKEUP else fin_path)(sgn), fixed, 0.2,
+          "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap"
+          + ("; round the guide wheel and the take-up idler at both ends of its travel" if TAKEUP else ""))
     y0, y1 = sorted((sgn * BELT_Y0, sgn * BELT_Y1))
-    lowb = box(FIN_START_X, END_SHAFT_X, y0, y1, BELT_BACK_LOW + 0.05, BELT_BACK_LOW + 1.38)
+    lowb = box(FIN_START_X, TU_X0 + GUIDE_U if TAKEUP else END_SHAFT_X, y0, y1, BELT_BACK_LOW + 0.05, BELT_BACK_LOW + 1.38)
     check(f"Belt bottom run ({'back' if sgn>0 else 'front'}) vs walls (rests on the ledge)", lowb, fixed, 0.0)
+if TAKEUP:
+    import takeup_checks
+    checks.extend(takeup_checks.run(P, check))
 # card-clear sensor under the floor at the feeder exit
 tcrt = box(CARD_CLEAR_X - 5.0, CARD_CLEAR_X + 5.0, -24.9, -19.1, PATH - 11.0, PATH - 4.0)
 check("Card-clear sensor (TCRT5000 head) vs exit roller, shafts (shaft slid 2 mm back), 122 mm loop", tcrt,
@@ -128,10 +164,20 @@ checks.append(dict(label="Fin finger below the card floor (no card can get under
                    ok=GROOVE_D - 0.5 >= 0.5, note="finger runs 0.5 mm above the lane bottom, never on the card floor"))
 checks.append(dict(label="Fin lands behind the exit-roller nip", overlap=0, gap=round(EXIT_X - FIN_START_X, 2), need=4.0,
                    ok=EXIT_X - FIN_START_X >= 4.0, note="the card's tail leaves the nip at X 136; fins touch down at X 131"))
-loop = 2 * (END_SHAFT_X - FIN_START_X) + 2 * math.pi * PUL_R
-want = {3: 1220.0, 9: 2684.0}.get(BINS, FIN_PITCHES * PITCH)
-checks.append(dict(label=f"Belt loop ({BINS} bins) = {want:.0f} mm = whole number of fin pitches", overlap=0, gap=round(loop, 2), need=want,
-                   ok=abs(loop - want) < 0.01 and abs(loop - FIN_PITCHES * PITCH) < 0.01, note=f"{loop:.1f} mm = {FIN_PITCHES} x {PITCH:.0f} (61 teeth per fin); 3 bins: factory 1220 loop, 9 bins: welded 2684 loop"))
+if TAKEUP:
+    loop = loop_length(TU_Z)
+    checks.append(dict(label=f"Belt loop ({BINS} bins) through the take-up = belt length {BELT_LEN:.0f} mm", overlap=0, gap=round(loop, 2), need=BELT_LEN,
+                       ok=abs(loop - BELT_LEN) < 0.01, note=f"idler axle at Z {TU_Z:.1f} ({TU_Z / 25.4:.2f} in), mid travel"))
+else:
+    loop = 2 * (END_SHAFT_X - FIN_START_X) + 2 * math.pi * PUL_R
+    checks.append(dict(label=f"Belt loop ({BINS} bins) = belt length {BELT_LEN:.0f} mm", overlap=0, gap=round(loop, 2), need=BELT_LEN,
+                       ok=abs(loop - BELT_LEN) < 0.01, note=f"{loop:.1f} mm = {FIN_PITCHES} x {PITCH:.0f}"))
+n_fins = BELT_LEN / CLEAT_PITCH
+checks.append(dict(label=f"Fins evenly spaced: {BELT_LEN:.0f} mm belt / {CLEAT_PITCH:.0f} mm = {n_fins:.2f} fins, whole teeth", overlap=0, gap=round(n_fins, 2),
+                   need=round(n_fins), ok=abs(n_fins - round(n_fins)) < 1e-6 and abs(CLEAT_PITCH / 2 - round(CLEAT_PITCH / 2)) < 1e-6,
+                   note="sorter config: track.fin_pitch_mm / belt_loop_mm must match"))
+checks.append(dict(label="Fin pitch leaves room for a card + the landing gap (sorter needs 102 mm)", overlap=0, gap=round(CLEAT_PITCH - 102.0, 1), need=0,
+                   ok=CLEAT_PITCH >= 102.0, note="88 mm card + 8 mm landing gap + 6"))
 # --- a card all the way down the track: from the hopper, under the gate, through the nip, under the camera, over every
 # closed door, onto the end ramp. Raw and sleeved, lying on the floor. Nothing may stand in its way.
 fixed_nodoor = pr(*[k for k in P if not (k.startswith("door_") or k.startswith("servo_link_") or k in ("exit_roller", "exit_roller_top", "feed_roller", "screen_cradle", "pod_cover", "pod_standoff", "mount_wall_gap", "gate_plate"))])

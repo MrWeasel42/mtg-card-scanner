@@ -2,7 +2,7 @@
  {
   "label": "Feed motor vs feeder base",
   "overlap": 0.0,
-  "gap": 8.24,
+  "gap": 8.17,
   "need": 1.0,
   "ok": true,
   "note": ""
@@ -168,12 +168,12 @@
   "note": "sensor flat in its pocket, magnet flush in the skirt"
  },
  {
-  "label": "Track motor vs end module, end cap, end bin",
+  "label": "Track motor vs end module, take-up module, end cap, end bin",
   "overlap": 0.0,
-  "gap": 8.24,
+  "gap": 8.17,
   "need": 1.0,
   "ok": true,
-  "note": "on a 30 mm standoff on the end module's back wall"
+  "note": "on a 30 mm standoff on the back wall of the take-up module"
  },
  {
   "label": "Track coupler vs its standoff",
@@ -186,7 +186,7 @@
  {
   "label": "Track-motor standoff vs end cap",
   "overlap": 0.0,
-  "gap": 1.06,
+  "gap": 1.0,
   "need": 0.5,
   "ok": true,
   "note": ""
@@ -200,7 +200,7 @@
   "note": "flange to post wall"
  },
  {
-  "label": "Drive pulley (front) vs end module",
+  "label": "Drive pulley (front) vs end module + take-up module",
   "overlap": 0.0,
   "gap": 0.3,
   "need": 0.3,
@@ -210,7 +210,7 @@
  {
   "label": "Drive pulley hub (front, inner side) vs end module, end ramp, bins",
   "overlap": 0.0,
-  "gap": 9.0,
+  "gap": 11.3,
   "need": 1.0,
   "ok": true,
   "note": "hub faces the track; was hitting the 625 seat"
@@ -224,7 +224,7 @@
   "note": "flange to post wall"
  },
  {
-  "label": "Drive pulley (back) vs end module",
+  "label": "Drive pulley (back) vs end module + take-up module",
   "overlap": 0.0,
   "gap": 0.3,
   "need": 0.3,
@@ -234,7 +234,7 @@
  {
   "label": "Drive pulley hub (back, inner side) vs end module, end ramp, bins",
   "overlap": 0.0,
-  "gap": 9.0,
+  "gap": 11.3,
   "need": 1.0,
   "ok": true,
   "note": "hub faces the track; was hitting the 625 seat"
@@ -253,7 +253,7 @@
   "gap": 0.25,
   "need": 0.2,
   "ok": true,
-  "note": "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap"
+  "note": "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap; round the guide wheel and the take-up idler at both ends of its travel"
  },
  {
   "label": "Belt bottom run (front) vs walls (rests on the ledge)",
@@ -269,7 +269,7 @@
   "gap": 0.25,
   "need": 0.2,
   "ok": true,
-  "note": "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap"
+  "note": "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap; round the guide wheel and the take-up idler at both ends of its travel"
  },
  {
   "label": "Belt bottom run (back) vs walls (rests on the ledge)",
@@ -278,6 +278,230 @@
   "need": 0.0,
   "ok": true,
   "note": ""
+ },
+ {
+  "label": "Take-up idler (front, lowest setting) vs take-up walls, card stop, end cap, guide wheels",
+  "overlap": 0.0,
+  "gap": 0.8,
+  "need": 0.3,
+  "ok": true,
+  "note": "flanges D24 on the 30T idler"
+ },
+ {
+  "label": "Take-up stub (front, lowest) vs its wall slot",
+  "overlap": 0.0,
+  "gap": 0.3,
+  "need": 0.2,
+  "ok": true,
+  "note": "5 mm stub in a 5.6 mm slot"
+ },
+ {
+  "label": "Take-up block (front, lowest) vs its wall (rides in the guide pocket)",
+  "overlap": 0.0,
+  "gap": 0.2,
+  "need": 0.1,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Take-up idler (front, highest setting) vs take-up walls, card stop, end cap, guide wheels",
+  "overlap": 0.0,
+  "gap": 0.8,
+  "need": 0.3,
+  "ok": true,
+  "note": "flanges D24 on the 30T idler"
+ },
+ {
+  "label": "Take-up stub (front, highest) vs its wall slot",
+  "overlap": 0.0,
+  "gap": 0.3,
+  "need": 0.2,
+  "ok": true,
+  "note": "5 mm stub in a 5.6 mm slot"
+ },
+ {
+  "label": "Take-up block (front, highest) vs its wall (rides in the guide pocket)",
+  "overlap": 0.0,
+  "gap": 0.2,
+  "need": 0.1,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Guide wheel (front) vs take-up wall (turns in its recess)",
+  "overlap": 0.0,
+  "gap": 1.0,
+  "need": 0.3,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Guide wheel (front) vs end module, card stop",
+  "overlap": 0.0,
+  "gap": 0.5,
+  "need": 0.5,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Guide wheel bolt head (front) vs the fin legs going round the wheel",
+  "overlap": 0.0,
+  "gap": 3.25,
+  "need": 1.0,
+  "ok": true,
+  "note": "fins point at the axle there"
+ },
+ {
+  "label": "Drive pulley (front) vs guide wheel",
+  "overlap": 0.0,
+  "gap": 5.61,
+  "need": 2.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Take-up idler (back, lowest setting) vs take-up walls, card stop, end cap, guide wheels",
+  "overlap": 0.0,
+  "gap": 0.8,
+  "need": 0.3,
+  "ok": true,
+  "note": "flanges D24 on the 30T idler"
+ },
+ {
+  "label": "Take-up stub (back, lowest) vs its wall slot",
+  "overlap": 0.0,
+  "gap": 0.3,
+  "need": 0.2,
+  "ok": true,
+  "note": "5 mm stub in a 5.6 mm slot"
+ },
+ {
+  "label": "Take-up block (back, lowest) vs its wall (rides in the guide pocket)",
+  "overlap": 0.0,
+  "gap": 0.2,
+  "need": 0.1,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Take-up idler (back, highest setting) vs take-up walls, card stop, end cap, guide wheels",
+  "overlap": 0.0,
+  "gap": 0.8,
+  "need": 0.3,
+  "ok": true,
+  "note": "flanges D24 on the 30T idler"
+ },
+ {
+  "label": "Take-up stub (back, highest) vs its wall slot",
+  "overlap": 0.0,
+  "gap": 0.3,
+  "need": 0.2,
+  "ok": true,
+  "note": "5 mm stub in a 5.6 mm slot"
+ },
+ {
+  "label": "Take-up block (back, highest) vs its wall (rides in the guide pocket)",
+  "overlap": 0.0,
+  "gap": 0.2,
+  "need": 0.1,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Guide wheel (back) vs take-up wall (turns in its recess)",
+  "overlap": 0.0,
+  "gap": 1.0,
+  "need": 0.3,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Guide wheel (back) vs end module, card stop",
+  "overlap": 0.0,
+  "gap": 0.5,
+  "need": 0.5,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Guide wheel bolt head (back) vs the fin legs going round the wheel",
+  "overlap": 0.0,
+  "gap": 3.25,
+  "need": 1.0,
+  "ok": true,
+  "note": "fins point at the axle there"
+ },
+ {
+  "label": "Drive pulley (back) vs guide wheel",
+  "overlap": 0.0,
+  "gap": 5.61,
+  "need": 2.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Take-up walls vs end module walls (butt joint)",
+  "overlap": 0.0,
+  "gap": 0.0,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Card stop vs end bin, end ramp",
+  "overlap": 0.0,
+  "gap": 17.65,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Track motor vs take-up blocks",
+  "overlap": 0.0,
+  "gap": 78.66,
+  "need": 2.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Belt + M2 fin-screw heads round the guide wheel vs the drive pulley's flange",
+  "overlap": 0,
+  "gap": 4.13,
+  "need": 2.0,
+  "ok": true,
+  "note": "teeth side faces out on the guide wheel"
+ },
+ {
+  "label": "Take-up idler at its highest vs the drive pulley above it (flange to flange)",
+  "overlap": 0,
+  "gap": 71.22,
+  "need": 10.0,
+  "ok": true,
+  "note": "drive at Z 222.0, idler 106.8-126.8 (4.2-5.0 in)"
+ },
+ {
+  "label": "Belt lengths the take-up can tension: 2980-3027 mm (belt 3000)",
+  "overlap": 0,
+  "gap": 20.0,
+  "need": 15.0,
+  "ok": true,
+  "note": "idler +-10 mm, start-idler sliders 0-3.5 mm on top"
+ },
+ {
+  "label": "Tension screw M3 x 35: thread left in the block's insert at the highest setting",
+  "overlap": 0,
+  "gap": 7.0,
+  "need": 4.0,
+  "ok": true,
+  "note": "screw from under the boss, into the insert in the block's underside"
+ },
+ {
+  "label": "Take-up walls fit the Neptune 4 Pro upright (225 x 225 x 265)",
+  "overlap": 0,
+  "gap": 40.0,
+  "need": 0.0,
+  "ok": true,
+  "note": "55 x 25 x 225 mm"
  },
  {
   "label": "Card-clear sensor (TCRT5000 head) vs exit roller, shafts (shaft slid 2 mm back), 122 mm loop",
@@ -352,12 +576,28 @@
   "note": "the card's tail leaves the nip at X 136; fins touch down at X 131"
  },
  {
-  "label": "Belt loop (9 bins) = 2684 mm = whole number of fin pitches",
+  "label": "Belt loop (9 bins) through the take-up = belt length 3000 mm",
   "overlap": 0,
-  "gap": 2684.0,
-  "need": 2684.0,
+  "gap": 3000.0,
+  "need": 3000.0,
   "ok": true,
-  "note": "2684.0 mm = 22 x 122 (61 teeth per fin); 3 bins: factory 1220 loop, 9 bins: welded 2684 loop"
+  "note": "idler axle at Z 116.8 (4.60 in), mid travel"
+ },
+ {
+  "label": "Fins evenly spaced: 3000 mm belt / 120 mm = 25.00 fins, whole teeth",
+  "overlap": 0,
+  "gap": 25.0,
+  "need": 25,
+  "ok": true,
+  "note": "sorter config: track.fin_pitch_mm / belt_loop_mm must match"
+ },
+ {
+  "label": "Fin pitch leaves room for a card + the landing gap (sorter needs 102 mm)",
+  "overlap": 0,
+  "gap": 18.0,
+  "need": 0,
+  "ok": true,
+  "note": "88 mm card + 8 mm landing gap + 6"
  },
  {
   "label": "Gate foot (adjustable) lowest point above the floor, as drawn",
@@ -466,7 +706,7 @@
  {
   "label": "6 V servo step-down (left inner wall) vs feeder base",
   "overlap": 0.0,
-  "gap": 0.3,
+  "gap": 0.21,
   "need": 0.0,
   "ok": true,
   "note": "taped / tied against the wall it sits on"
@@ -602,7 +842,7 @@
  {
   "label": "Bin 1 door at 0 deg vs its servo",
   "overlap": 0.0,
-  "gap": 8.36,
+  "gap": 8.23,
   "need": 1.0,
   "ok": true,
   "note": ""
@@ -746,7 +986,7 @@
  {
   "label": "Bin 2 door at 0 deg vs its servo",
   "overlap": 0.0,
-  "gap": 8.36,
+  "gap": 8.23,
   "need": 1.0,
   "ok": true,
   "note": ""
@@ -890,7 +1130,7 @@
  {
   "label": "Bin 8 door at 0 deg vs its servo",
   "overlap": 0.0,
-  "gap": 8.36,
+  "gap": 8.23,
   "need": 1.0,
   "ok": true,
   "note": ""
@@ -1034,7 +1274,7 @@
  {
   "label": "End ramp vs end module walls and end cap",
   "overlap": 0.0,
-  "gap": 16.5,
+  "gap": 42.92,
   "need": 0.5,
   "ok": true,
   "note": "flange screws up under the back strip"
@@ -1304,17 +1544,17 @@
   "note": "the cables in the display box"
  },
  {
-  "label": "Cable: UART to the motor board (TX, RX, GND) (270 mm run +15%)",
+  "label": "Cable: USB to the motor board (261 mm run +15%)",
   "overlap": 0,
-  "gap": 89.1,
+  "gap": 200.2,
   "need": 0,
   "ok": true,
-  "note": "female-female jumpers, 40 cm (in one black braided sleeve with the I2C pair)"
+  "note": "USB-A to USB-C data cable, 50 cm (in the black braided sleeve with the I2C wires)"
  },
  {
-  "label": "Cable: I2C to the bay junction (SDA, SCL, GND) (312 mm run +15%)",
+  "label": "Cable: I2C to the bay junction (SDA, SCL, GND) (304 mm run +15%)",
   "overlap": 0,
-  "gap": 41.2,
+  "gap": 50.2,
   "need": 0,
   "ok": true,
   "note": "female-female jumpers, 40 cm"
@@ -1328,9 +1568,9 @@
   "note": "the motor's own 1 m cable (coil the spare)"
  },
  {
-  "label": "Cable: Track motor (1553 mm run +15%)",
+  "label": "Cable: Track motor (1633 mm run +15%)",
   "overlap": 0,
-  "gap": 213.5,
+  "gap": 122.1,
   "need": 0,
   "ok": true,
   "note": "its 1 m cable + a 1 m 4-pin stepper extension (BUY)"
@@ -1352,17 +1592,17 @@
   "note": "female-female jumpers, 50 cm"
  },
  {
-  "label": "Cable: Tower-ID hall sensor 1 (A3144) (167 mm run +15%)",
+  "label": "Cable: Tower-ID hall sensor 1 (A3144) (170 mm run +15%)",
   "overlap": 0,
-  "gap": 107.9,
+  "gap": 104.8,
   "need": 0,
   "ok": true,
   "note": "female-female jumpers, 30 cm (the A3144 legs plug straight in; heat-shrink each leg)"
  },
  {
-  "label": "Cable: Tower-ID hall sensor 2 (A3144) (172 mm run +15%)",
+  "label": "Cable: Tower-ID hall sensor 2 (A3144) (178 mm run +15%)",
   "overlap": 0,
-  "gap": 101.7,
+  "gap": 95.0,
   "need": 0,
   "ok": true,
   "note": "female-female jumpers, 30 cm (the A3144 legs plug straight in; heat-shrink each leg)"

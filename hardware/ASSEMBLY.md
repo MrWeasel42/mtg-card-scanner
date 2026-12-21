@@ -34,7 +34,7 @@ Let each part cool before you load it.
 
 ## 1. Frame
 
-1. Cut the 2020 rails (9-bin build): back rail 1462 mm (X 0 to the end cap), second back rail 976 mm (X 355 to 1331,
+1. Cut the 2020 rails (9-bin build): back rail 1522 mm (X 0 to the take-up module's end cap), second back rail 976 mm (X 355 to 1331,
    under the doors of bin modules 1-8), front rail 355 mm (under the feeder base and scan module only). Stage A uses
    the same back rail (it sticks out past the end module until modules 3-8 go in) or a shorter cut for now.
 2. Drop M5 T-nuts in the top slots: 2 per foot, for every foot you'll bolt down. Feet are counterbored, so the
@@ -154,8 +154,9 @@ Each module: back side, tie bar, front side, door, servo, link, sensors, looms, 
 
 ## 7. Belts and fins
 
-1. Drill the belts with the drill jig: a 2 mm hole on the belt's centre line every 61 teeth (122 mm): 10 per belt for
-   the 3-bin build (1220 mm loops), 22 per belt for 9 bins (2684 mm loops).
+1. 3-bin build (factory 1220 mm loops): drill the belts with the drill jig, a 2 mm hole on the belt's centre line every
+   61 teeth (122 mm), 10 per belt. 9 bins: 3000 mm (1500T) loops with a fin every 60 teeth (120 mm), 25 per belt (see
+   "Going from 3 bins to 9"). The fins don't have to line up with the bins any more: the sorter tracks each card in mm.
 2. Fins on: M2 x 6 from the tooth side into each fin (mirrored fins on the front belt), silicone square in each face.
 3. Belts round the start idlers and drive pulleys; tension with the two M3 x 20 screws in the post faces. Fin gauge:
    both fins of a pair must drop into its notches together; if not, loosen one drive pulley's grub, turn it, tighten.
@@ -178,8 +179,28 @@ Follow [machine/README.md](../machine/README.md) step 3 ("Set up and test, one p
 1. Unplug the end module's cables at the hub and the bay (track motor, end bin's level sensor), take the joint plates
    off and unbolt the end module.
 2. Bolt bin modules 3-8 on in order (each complete, as in section 5), then the end module back on.
-3. New belts: 2684 mm welded loops with 22 fins each. Longer rails if you cut them short for stage A.
-4. config.yaml: `bins: in_use: 9`. Tools → Test doors, Bin levels.
+3. **Take-up module** (the 3000 mm belts are 316 mm / 12.4 in longer than the plain loop; the spare hangs in a loop
+   here). See the picture `renders/takeup_side_view.png`:
+   1. Take the drive shaft, both drive pulleys, the track motor + standoff and the end cap off the end module (its
+      bearing hole just stays empty).
+   2. Guide wheels: press a 685ZZ into each. On each take-up wall: M5 x 16 button head from the track side + a DIN 433
+      washer (9 mm OD, so it only touches the inner race), wheel (flange toward the wall), another DIN 433 washer, the
+      wall, M5 nyloc in the hex pocket on the outside.
+   3. Take-up idlers: press 23 mm of the 5 mm shaft into each take-up block (4.3 mm deep), M3 insert in the block's
+      underside. Idler pulley (two 685ZZ, the same part as the start idlers) on the stub from inside the wall, stub
+      through the vertical slot, block in its pocket on the outside. M3 x 35 up through the boss under the block into
+      its insert, a few turns only for now.
+   4. Stand both take-up walls on the rails against the end module (2 x M5 x 10 each), M3 x 12 from the pocket on the
+      outside into the end module's lower end-cap insert. Drive shaft through both walls (625 bearings in the outer
+      faces), drive pulleys (hubs toward the track), motor + standoff on the back wall. End cap on the far end
+      (4 x M3 x 8), card stop across the wall tops (2 x M3 x 10).
+4. New belts: 3000 mm (1500T) loops, fins every 120 mm (25 a belt). Route each one: start idler, bottom run, over the
+   guide wheel (fins pointing at its axle), down, under the take-up idler, up, over the drive pulley, back along the
+   top. Tighten the two M3 x 35 under the blocks evenly until the belt twangs, then fine-tune with the start-idler
+   screws as before. Fin gauge on a pair of fins on the scan station. Back rail: the 1522 mm cut (60 mm / 2.4 in
+   longer than the end module).
+5. config.yaml: `bins: in_use: 9`, `track: fin_pitch_mm: 120`, `belt_loop_mm: 3000`. Run `--home-only` and set
+   `home_to_station_mm` with the fin gauge again. Tools → Test doors, Bin levels.
 
 ## Every screw
 
@@ -187,7 +208,9 @@ From the kit (M2 / M3 / M4 / M5, socket cap) unless noted. Stage A = the 3-bin m
 
 | Screw | Stage A | 9 bins | Where |
 |---|---|---|---|
-| M5 x 10 + 2020 T-nut | 18 | 42 | every foot (counterbored): base 4, scan 4, each bin module 4, end 2 |
+| M5 x 10 + 2020 T-nut | 18 | 46 | every foot (counterbored): base 4, scan 4, each bin module 4, end 2, take-up module 4 |
+| M5 x 16 button head + nyloc + 2 DIN 433 washers | 0 | 2 | guide wheels (take-up module) |
+| M3 x 35 | 0 | 2 | take-up tension (under the blocks) |
 | M3 x 20 | 2 | 2 | start-idler tension (post faces) |
 | M3 x 16 | 2 | 2 | tower to base |
 | M3 x 12 | 19 | 31 | tie bars 2 each (3 / 9 bars), PSU cradles 4 (+ 4 M3 nuts), bay fan 4 (+ 4 nuts), gate 1 (+ M3 jam nut), sheen cap 2, GoPro standoff 2 |
