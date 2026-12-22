@@ -26,6 +26,12 @@ def test_price_bins():
     assert rules.choose(s, {"name": "X", "price": 1}, flagged=True)["wanted"] == 0
 
 
+def test_a_back_face_isnt_the_card_with_that_name():
+    lore = "Naktamun Lorespinner // Wheel of Fortune"
+    assert not rules.same_card("Wheel of Fortune", lore) and not rules.same_card(lore, "Wheel of Fortune")
+    assert rules.same_card("Naktamun Lorespinner", lore) and rules.same_card(lore, lore)
+
+
 def test_a_body_sent_in_pieces_is_read_whole():
     import app
     f = io.BytesIO(b'7\r\n{"name"\r\n5;x=1\r\n: "a"\r\n1\r\n}\r\n0\r\n\r\nGET /next')

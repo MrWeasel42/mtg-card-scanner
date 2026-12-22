@@ -35,22 +35,24 @@ def _words(s: str) -> str:
 
 
 def name_rank(name: str, q: str) -> int:
-    """How well a card's name fits a search, best first: 0 the name (or one face), 1 starts with it as whole words,
-    2 starts with it, 3 whole words inside, 4 a word starts with it, 5 anywhere, 6 not in the name (found by its set, a
+    """How well a card's name fits a search, best first: 0 the name, 1 one face of it, 2 starts with it as whole words,
+    3 starts with it, 4 whole words inside, 5 a word starts with it, 6 anywhere, 7 not in the name (found by its set, a
     tag...). The same as Inventory.NameRank in the Windows app and rankByName in app/js/cards.js."""
     t = _words(q)
     if not t:
-        return 6
+        return 7
     faces, full = [_words(x) for x in (name or "").split(" // ")], _words(name)
-    if full == t or t in faces:
+    if full == t:
         return 0
-    if any(f.startswith(t + " ") for f in faces):
+    if t in faces:
         return 1
-    if any(f.startswith(t) for f in faces):
+    if any(f.startswith(t + " ") for f in faces):
         return 2
-    if f" {t} " in f" {full} ":
+    if any(f.startswith(t) for f in faces):
         return 3
-    return 4 if f" {t}" in f" {full}" else 5 if t in full else 6
+    if f" {t} " in f" {full} ":
+        return 4
+    return 5 if f" {t}" in f" {full}" else 6 if t in full else 7
 
 
 def _now() -> str:
@@ -147,7 +149,7 @@ class Inventory:
         sql, args = ["1=1"], []
         q = (f.get("q") or "").strip()
         if q:
-            sql.append("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ? OR name_rank(name, ?) < 6)")
+            sql.append("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ? OR name_rank(name, ?) < 7)")
             args += [f"%{q}%"] * 6 + [q]
         for key, col in TEXT_FILTERS.items():
             v = f.get(key)
