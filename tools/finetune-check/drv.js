@@ -11,6 +11,7 @@ async function __analyze(D){
   await bracketCheck(d,cs);
   await ftRun(d,cs);
   for(let i=0;i<80 && !FT.combos;i++) await sleep(500);
+  SW.sig=''; SW.plan=null; await swRun(d,cs);
   const G=ftGoal(d,cs), e=bracketEstimate(d,cs,BK.cache[d.id]), F=FT.read;
   const sh=n=>n.split(' // ')[0].split(',')[0];
   return { id:D.id, n:D.name.slice(0,28), cmd:D.cmd.map(sh).join('+'), ub:D.b, est:e.label, p:G.p, B:FT.bal?.B, size:cs.reduce((t,c)=>t+c.qty,0),
@@ -18,8 +19,7 @@ async function __analyze(D){
     wants:F.active.slice(0,4).map(I=>`${I.label.slice(0,22)}:${I.weight}/${I.n}`).join('; '),
     box:(FT.cands||[]).slice(0,3).map(x=>`${sh(x.c.name)}(${x.fed.length+x.pays.length})`).join(', '),
     fill:(FT.fill||[]).map(f=>f.row.k+':'+f.list.slice(0,2).map(x=>sh(x.c.name)).join('/')).join('; '),
-    swaps:(FT.swaps||[]).slice(0,3).map(x=>`${sh(x.out)}>${sh(x.c.name)}`).join(', '),
-    cuts:F.cuts.filter(r=>!FT.comboCards?.has(r.c.name)&&!gcCategory(r.c.name)&&(!((G.p??0)>=6.5)||(r.cd.edhrecRank??99999)>1500)).slice(0,4).map(r=>sh(r.c.name)).join(', '), trim:(FT.trim||[]).map(t=>t.row.k+':'+t.cut.map(sh).join('/')).join(';'),
+    swaps:(SW.plan?.list||[]).map(x=>`${x.kind}: ${x.out?sh(x.out.name):'-'}>${x.alts[0]?sh(x.alts[0].c.name):'-'}`).join(', '),
     cp:(()=>{const C=comboPlan(d,cs);return C?C.verdict+' | '+C.lines.slice(0,3).map(g=>g.text+' ['+g.size+'c,'+g.findAny+'t]').join(' ; ')+' | '+JSON.stringify(C.m)+' | need: '+C.need.join(', '):'none'})(), cedh:FT.cedh?('tut:'+FT.cedh.tut.slice(0,3).map(c=>c.name).join('/')+' prot:'+FT.cedh.prot.slice(0,3).map(c=>c.name).join('/')+' fast:'+FT.cedh.fast.slice(0,3).map(c=>c.name).join('/')):'', combos:`${FT.combos?.have??'?'} have; near: `+(FT.combos?.list||[]).slice(0,2).map(x=>sh(x.card.name)).join('/') + (FT.combos?.err?' ERR '+FT.combos.err:''), err:FT.err||'' };
   }catch(e){ return {id:D.id,n:D.name,err:String(e&&e.stack||e).slice(0,300)}; }
 }

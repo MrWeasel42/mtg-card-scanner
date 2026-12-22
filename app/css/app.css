@@ -658,3 +658,20 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .sprog { display: flex; align-items: center; gap: 12px; margin-top: 8px; color: var(--soft); font-size: 14px; } .sprog .pbar { flex: 1; margin: 0; } .sprog span { flex: none; }
 .sprog.full .pbar i { background: var(--gold); } .sprog.full span { color: var(--gold); }
 .setgray { margin: 10px 2px; font-size: 16px; }
+/* ---- Suggest → Swaps: one card out, one card in */
+.swcard { display: flex; gap: 18px; align-items: center; }
+.swpics { display: flex; align-items: center; gap: 8px; flex: none; }
+.swpic { background: none; border: 0; padding: 0; color: var(--text); width: 118px; cursor: pointer; font: inherit; align-self: flex-start; }
+.swart { display: block; position: relative; width: 100%; aspect-ratio: 488/680; border-radius: 7px; background: var(--s3) center/cover no-repeat; }
+.swart .badge { position: absolute; bottom: 4px; right: 4px; height: 24px; font-size: 14px; }
+.swtag { display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; } .swpic.out .swtag { color: var(--red); } .swpic.in .swtag { color: var(--teal); }
+.swpic.out .swart { filter: saturate(.45) brightness(.8); }
+.swn { display: block; font-size: 13.5px; font-weight: 600; margin-top: 5px; line-height: 1.25; }
+.swarrow { font-size: 24px; color: var(--teal); }
+.swinfo { flex: 1; min-width: 0; } .swbtns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
+.swbal { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
+.swb { background: var(--s3); border-radius: 10px; padding: 8px 6px; text-align: center; border: 1px solid var(--line); }
+.swb b { display: block; font-size: 20px; } .swb span { display: block; font-size: 13px; } .swb small { color: var(--muted); font-size: 12px; }
+.swb.low, .swb.high { border-color: var(--gold); } .swb.low small, .swb.high small { color: var(--gold); }
+@media (max-width: 620px) { .swcard { flex-direction: column; align-items: stretch; gap: 12px; } .swpics { justify-content: center; gap: 14px; } .swpic { width: 128px; }
+  .swcard.one { flex-direction: row; align-items: center; gap: 16px; } .swcard.one .swpic { width: 92px; } .swcard.one .swtag { display: none; } }

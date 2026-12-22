@@ -304,8 +304,9 @@ function deckSuggestTab(d, cs) {
   if (typeof cpEnsure === "function") cpEnsure(d, cs);
   const CPv = typeof comboPlan === "function" ? comboPlan(d, cs) : null;
   if (!SYN.mode) SYN.mode = CPv?.verdict === "cedh" ? "fine" : cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0) < 80 ? "rough" : "fine";
-  const bar = `<div class="seg" style="display:flex;gap:6px;margin-bottom:10px">${[["rough", "Rough draft"], ["fine", "Fine tune"]].map(([m, l]) => `<button class="chip ${SYN.mode === m ? "on" : ""}" style="flex:1;justify-content:center" onclick="SYN.mode='${m}';${m === "fine" ? "FT.theme=null;FT.cands=null;" : ""}redraw()">${l}</button>`).join("")}</div>`;
+  const bar = `<div class="seg" style="display:flex;gap:6px;margin-bottom:10px">${[["rough", "Rough draft"], ["fine", "Fine tune"], ["swap", "Swaps"]].map(([m, l]) => `<button class="chip ${SYN.mode === m ? "on" : ""}" style="flex:1;justify-content:center" onclick="SYN.mode='${m}';${m === "fine" ? "FT.theme=null;FT.cands=null;" : ""}redraw()">${l}</button>`).join("")}</div>`;
   if (SYN.mode === "fine") return bar + ftTab(d, cs);
+  if (SYN.mode === "swap") return bar + swTab(d, cs);
   return bar + synRough(d, cs);
 }
 function synRough(d, cs) {

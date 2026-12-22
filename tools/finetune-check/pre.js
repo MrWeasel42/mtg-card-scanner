@@ -5,3 +5,7 @@ var Cards={ api: async(path,opts)=>{const o=Object.assign({},opts||{}); o.header
  fromScryfall(c){const f0=(c.card_faces||[])[0]||{},f1=(c.card_faces||[])[1]||{};const p=c.prices||{};const num=v=>v==null?null:Number(v);
   return {id:c.id,name:c.name,typeLine:c.type_line||f0.type_line||'',manaCost:c.mana_cost??(c.card_faces||[]).map(f=>f.mana_cost).join(' // '),manaValue:c.cmc,colors:(c.colors||f0.colors||[]).join(''),colorIdentity:(c.color_identity||[]).join(''),oracleText:c.oracle_text??(c.card_faces||[]).map(f=>f.oracle_text).join('\n//\n'),power:c.power??f0.power,toughness:c.toughness??f0.toughness,prices:{usd:num(p.usd)},edhrecRank:c.edhrec_rank??null,gameChanger:!!c.game_changer}},
  price:()=>null };
+// Swaps reads the collection too: here nobody owns anything
+var Store={rows:()=>[],get:()=>null,byName:()=>[],cacheGetMany:async()=>new Map()},IBC=new Map(),ibKeep=()=>{},isWant=()=>false,isToken=()=>false,ownedCount=()=>0,whereIs=()=>[],lsGet=(k,d)=>d,navigator={onLine:true},$=()=>null,deckTarget=()=>100;
+var typeOf=tl=>["Creature","Planeswalker","Battle","Instant","Sorcery","Artifact","Enchantment","Land"].find(t=>(tl||"").split(" // ")[0].includes(t))||"Other";
+Cards.offline=()=>false; Cards.getMany=async()=>new Map();

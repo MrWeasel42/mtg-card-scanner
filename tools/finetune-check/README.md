@@ -1,6 +1,6 @@
 # Fine tune check
 
-Runs the app's synergy / Fine tune analysis (app/js/bracket.js, power.js, synergy.js, finetune.js) on deck lists
+Runs the app's synergy / Fine tune analysis (app/js/bracket.js, power.js, synergy.js, finetune.js, swaps.js) on deck lists
 outside the app, to check results across many decks.
 
 - `pre.js`: stand-ins for the app globals the analysis needs (Scryfall lookups, the combo check, color identity).

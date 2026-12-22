@@ -195,7 +195,7 @@ async function ibLoadCards(items) {
   finally { ibLoadCards.busy = false; IB.loading = 0; show(); }
 }
 /** Keep what the filters look at, in memory and on the device, so filtering the collection is instant next time. */
-const IB_KEEP = ["name", "typeLine", "oracleText", "manaCost", "manaValue", "power", "toughness", "loyalty", "prices", "setCode", "rarity", "colors", "colorIdentity", "legal", "banned", "lang", "layout", "gameChanger", "reserved", "imageBack", "finishes", "released", "artist", "promo"];
+const IB_KEEP = ["name", "typeLine", "oracleText", "manaCost", "manaValue", "power", "toughness", "loyalty", "prices", "setCode", "rarity", "colors", "colorIdentity", "legal", "banned", "lang", "layout", "gameChanger", "reserved", "imageBack", "finishes", "released", "artist", "promo", "edhrecRank"];
 function ibKeep(m) {
   const out = [];
   for (const [id, c] of m) { const s = {}; for (const k of IB_KEEP) s[k] = c[k]; IBC.set(id, s); out.push(["cd:" + id, { t: Date.now(), c: s }]); }

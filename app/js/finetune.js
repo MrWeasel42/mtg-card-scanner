@@ -4,9 +4,9 @@
       leaving without dying, any player discarding, a Dwarf attacking…
    2. Every card in the deck is checked against every want, so each payoff shows how many cards feed it.
    3. Suggestions are ranked by how many of the deck's payoffs they feed at once ("checks 4 boxes: Meren · Azlask…").
-   4. Cards that feed nothing and aren't ramp/draw/removal are the weakest links (cut first).
-   5. Combos one card away (Commander Spellbook), filtered to the deck's power level.
-   Rough draft (synergy.js) stays the broad view; tapping a theme there opens this one filtered to it. */
+   4. Combos one card away (Commander Spellbook), filtered to the deck's power level.
+   Rough draft (synergy.js) stays the broad view; tapping a theme there opens this one filtered to it.
+   What to take out, and card-for-card swaps, are in swaps.js. */
 "use strict";
 
 const ftNum = s => { const m = String(s ?? "").match(/^\d+/); return m ? +m[0] : null; };
@@ -274,23 +274,6 @@ const FT_BAL = {
   5: { lands: [28, 26, 30], ramp: [21, 17, 25], draw: [9, 6, 11], removal: [4, 2, 6], wipe: [1, 0, 2], counter: [8, 2, 11], tutor: [9, 6, 12] },
 };
 const BAL_LABEL = { lands: "Lands", ramp: "Ramp", draw: "Card draw", removal: "Spot removal", wipe: "Board wipes", counter: "Counterspells", tutor: "Tutors" };
-/** Same-job searches for swaps (wider than the gap-fillers) and a check that a found card really does the job. */
-const SWAP = {
-  removal: { q: `(o:"destroy target creature" or o:"exile target creature" or o:"target creature gets -" or (o:"-1/-1 counter" o:"target creature") or o:"fights target creature" or o:"damage to target creature" or o:"gain control of target creature" or o:"destroy target nonland permanent" or o:"exile target nonland permanent" or o:"target opponent sacrifices" or o:"each opponent sacrifices") -t:land mv<=5`,
-    re: /(destroy|exile) target (non\w+ )?(creature|nonland permanent|permanent|artifact|enchantment)|target creature gets -|-1\/-1 counters? on target creature|fights? target creature|damage to (target creature|any target)|gain control of target creature|(target|each) (player|opponent) sacrifices/ },
-  counter: { q: `(o:"counter target" or o:"copy target instant or sorcery" or o:"copy target spell" or o:"change the target") (t:instant or keyword:flash) mv<=4`,
-    re: /counter target|copy target (instant or sorcery |instant |sorcery )?spell|change the target/ },
-  draw: { q: `(o:"draw two cards" or o:"draw three cards" or o:"draw cards equal" or (o:"draw a card" (o:whenever or o:"at the beginning")) or (o:"exile the top" o:"you may play")) -t:land mv<=4`,
-    re: /draws? (two|three|four|x|cards equal|that many|a card for each)|whenever[^.]*draw a card|at the beginning[^.]*draw|exile the top[^.]*you may (play|cast)/ },
-  ramp: { q: `((t:artifact o:"{T}: Add" mv<=3 -t:land) or (o:"search your library for a basic land" (t:sorcery or t:instant)) or (t:creature o:"{T}: Add" mv<=2) or (o:create o:"treasure token" mv<=3))`,
-    re: /\{t\}(, [^:]*)?: add \{|add (one|two) mana|search your library for [^.]*land|create[^.]*treasure/ },
-  wipe: { q: `(o:"destroy all creatures" or o:"destroy all nonland" or o:"exile all creatures" or o:"return all nonland permanents" or o:"each creature gets -" or o:"-1/-1 counter on each creature" or (o:"damage to each creature"))`,
-    re: /(destroy|exile) all (creatures|nonland)|return all nonland|each creature gets -|-1\/-1 counters? on each creature|damage to each creature|each player sacrifices all/ },
-};
-/** What a removal card can hit, so a swap answers the same things (Vandalblast isn't swapped for creature removal). */
-const ftHits = t => { const m = t.match(/(destroy|exile|return|gain control of|sacrifices?|damage to|gets -|counters? on) (up to \w+ )?(target|all|each|another target)? ?(non\w+ )?([a-z ,/]+?)(\.|,| you| an opponent| with| that| until|$)/g) || [];
-  const k = new Set(); for (const x of m) for (const w of ["creature", "artifact", "enchantment", "planeswalker", "land", "spell", "permanent"]) if (x.includes(w)) k.add(w === "permanent" ? "any" : w); return k; };
-const ftSameHits = (a, b) => { if (a.has("any") || b.has("any")) return true; for (const x of a) if (b.has(x)) return true; return !a.size && !b.size; };
 const BAL_Q = {
   ramp: `((t:artifact o:"{T}: Add" mv<=3 -t:land) or (o:"search your library for a basic land" (t:sorcery or t:instant)) or (t:creature o:"{T}: Add" mv<=2))`,
   draw: `(o:"draw two cards" or o:"draw three cards" or (o:"draw a card" (o:whenever or o:"at the beginning"))) -t:land`,
@@ -304,13 +287,24 @@ function ftBracket(d, cs, G) {
   const e = typeof bracketEstimate === "function" ? bracketEstimate(d, cs, sb) : { b: 2 };
   return G.p != null && G.p >= 8.5 ? 5 : Math.min(4, Math.max(2, e.b));
 }
-function ftBalance(d, cs, G) {
-  const B = ftBracket(d, cs, G), T = FT_BAL[B], n = { lands: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, tutor: 0 }, who = {};
+/** Rules text without the parts that look like a job but aren't one: blinking or bouncing your own creature isn't removal,
+    "exile all creatures you control" isn't a board wipe, a Treasure for an opponent isn't ramp, graveyard hate isn't removal. */
+const jobText = t => t.replace(/(exile|destroy|return) (up to \w+ |any number of |another )*(other )?target [^.,]*you (control|own)\b[^.]*/g, "").replace(/(exile|destroy|return) all [^.,]*you (control|own)\b[^.]*/g, "")
+  .replace(/(its controller|that player|they|target opponent|each opponent) creates?[^.]*treasure[^.]*(\. ?\([^)]*\))?/g, "").replace(/exile (up to \w+ )?(other )?target [^.]*cards? from [^.]*graveyards?/g, "");
+/** The jobs a nonland card counts toward (the same reading for the balance table and for swaps). */
+function balJobs(cd) {
+  if (isType(cd, /Land/)) return [];
+  const t = jobText((cd.oracleText || "").toLowerCase()), r = cardRoles({ ...cd, oracleText: t });
+  if (/spells you cast cost \{[12]\} less/.test(t)) r.ramp = true;                                                  // Medallions, Baral
+  if (/return all (attacking|tapped|nontoken) creatures/.test(t) || (r.removal && /\boverload\b/.test(t))) r.wipe = true;     // Aetherize, Cyclonic Rift
+  r.draw = /draws? (two|three|four|five|six|seven|x|that many|\d+) cards|draw cards equal|draws? a card for each|(whenever|at the beginning of)[^.]*draws? a card|\{t\}[^.]*: draw a card|exile the top [^.]*you may (play|cast)/.test(t);
+  return ["ramp", "draw", "removal", "wipe", "counter", "tutor"].filter(k => r[k] || (k === "ramp" && r.fast));
+}
+function ftBalance(d, cs, G, B = ftBracket(d, cs, G)) {
+  const T = FT_BAL[B], n = { lands: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, tutor: 0 }, who = {};
   for (const c of cs) { if (c.board !== "main" && c.board !== "commander") continue; const cd = DV.cards?.get(c.card_id); if (!cd) continue; const q = c.qty || 1;
     if (/Land/.test((cd.typeLine || "").split(" // ")[0])) { n.lands += q; continue; }
-    const r = cardRoles(cd), t = (cd.oracleText || "").toLowerCase();
-    r.draw = /draws? (two|three|four|five|six|seven|x|that many|\d+) cards|draw cards equal|draws? a card for each|(whenever|at the beginning of)[^.]*draws? a card|\{t\}[^.]*: draw a card|exile the top [^.]*you may (play|cast)/.test(t);
-    for (const k of ["ramp", "draw", "removal", "wipe", "counter", "tutor"]) if (r[k] || (k === "ramp" && r.fast)) { n[k] += q; (who[k] = who[k] || []).push(c.name); } }
+    for (const k of balJobs(cd)) { n[k] += q; (who[k] = who[k] || []).push(c.name); } }
   const blue = /U/.test(deckIdent(d.id) || "");
   const size = cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0), part = size < 95;
   const rows = Object.keys(T).filter(k => !(part && k === "lands")).map(k => { const [med, lo, hi] = T[k]; const v = n[k], sv = part ? Math.round(v * 100 / Math.max(size, 30)) : v;  // unfinished deck: judge it as if it were 100 cards
@@ -322,6 +316,21 @@ function ftBalance(d, cs, G) {
   return { B, rows, n, who, size, part };
 }
 
+/** Card searches, remembered until the app closes: Fine tune and Swaps ask many of the same questions, and Scryfall
+    only takes two a second. null = the search failed (as opposed to finding nothing). */
+const FTQ = new Map();
+async function ftSearch(q, base) {
+  const full = `(${q}) ${base}`; if (FTQ.has(full)) return FTQ.get(full);
+  const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(full)}`).catch(() => false);
+  if (r === false) return null;
+  const out = { cards: (r?.data || []).map(x => Cards.fromScryfall(x)), total: r?.total_cards || 0 }; FTQ.set(full, out); return out;
+}
+/** What every suggestion search is limited to: the commander's colors, the format, paper cards, the budget. */
+function ftBase(d) { const ci = deckIdent(d.id);
+  return `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${NO_GIMMICK_Q} ${SYN.budget ? `usd<=${SYN.budget}` : ""}`; }
+/** Which wants a card feeds, as chips: the payoffs' names when there are a few, the want itself when there are many. */
+const ftWho = fed => [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => cpShort(r.c.name)).join(" & ") : `${I.label} (${I.payoffs.length})`))];
+
 const FT = { sig: "", busy: false, deck: null, read: null, cands: null, combos: null, err: "", theme: null, open: {} };
 function ftSig(d, cs) { return d.id + "|" + cs.filter(c => c.board === "main" || c.board === "commander").map(c => c.name).sort().join(",") + "|" + SYN.budget + "|" + (FT.theme || ""); }
 
@@ -330,8 +339,7 @@ async function ftRun(d, cs) {
   FT.busy = true; FT.err = ""; FT.sig = sig; FT.deck = d.id;
   try {
     const R = deckRead(cs), F = ftRead(R); FT.read = F;
-    const ci = deckIdent(d.id), have = new Set(cs.map(c => c.name));
-    const base = `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${NO_GIMMICK_Q} ${SYN.budget ? `usd<=${SYN.budget}` : ""}`;
+    const have = new Set(cs.map(c => c.name)), base = ftBase(d);
     const poisonDeck = F.active.some(I => I.w.id === "poison");
     const inTheme = I => !FT.theme || I.w.th.includes(FT.theme);
     const act = F.active.filter(inTheme);
@@ -339,18 +347,16 @@ async function ftRun(d, cs) {
     const order = act.slice().sort((a, b) => b.weight * (a.weak ? 1 : 1.4) - a.weight * (b.weak ? 1 : 1.4)).slice(0, 9);
     const pool = new Map();
     for (const I of order) {
-      const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${I.w.q(I.p)}) ${base}`)}`).catch(() => null);
-      await new Promise(res => setTimeout(res, 110));
-      const got = (r?.data || []).map(x => x.name); I.maxed = got.length > 0 && r.total_cards <= 175 && got.every(n => have.has(n) || have.has(n.split(" // ")[0]));
-      for (const x of (r?.data || []).slice(0, 60)) { const c = Cards.fromScryfall(x); if (!have.has(c.name) && !pool.has(c.name) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase()))) pool.set(c.name, c); }
+      const r = await ftSearch(I.w.q(I.p), base);
+      const got = (r?.cards || []).map(x => x.name); I.maxed = got.length > 0 && r.total <= 175 && got.every(n => have.has(n) || have.has(n.split(" // ")[0]));
+      for (const c of (r?.cards || []).slice(0, 60)) { if (!have.has(c.name) && !pool.has(c.name) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase()))) pool.set(c.name, c); }
     }
     const cands = [];
     for (const c of pool.values()) {
       const t = cardT(c), fed = act.filter(I => I.w.feed(t, c, I.p));
       const pays = F.active.filter(I => { if (I.n < 6) return false; const v = I.w.pay(t, c, F.types); return I.p == null ? !!v : v === I.p; });     // it's a payoff for something the deck already does a lot
       if (!fed.length) continue;
-      // a chip per want it feeds: the payoffs' names when there are a few, the want itself when there are many
-      const who = [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => r.c.name.split(",")[0].split(" // ")[0]).join(" & ") : `${I.label} (${I.payoffs.length})`))];
+      const who = ftWho(fed);
       const score = fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1) * (I.weak ? 1.3 : 1), 0) + pays.reduce((s, I) => s + Math.min(3, I.n / 4), 0) - Math.log10((c.edhrecRank ?? 30000) + 10) * 0.6;
       cands.push({ c, fed, pays, who, score });
     }
@@ -358,49 +364,17 @@ async function ftRun(d, cs) {
     // deck balance: for each job the deck is short on, cards that do that job AND feed its payoffs
     const G = ftGoal(d, cs), BAL = ftBalance(d, cs, G); FT.bal = BAL; FT.fill = [];
     for (const row of BAL.rows.filter(r => r.st === "low" && BAL_Q[r.k])) {
-      const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${BAL_Q[row.k]}) ${base}`)}`).catch(() => null);
-      await new Promise(res => setTimeout(res, 110));
-      const list = (r?.data || []).slice(0, 80).map(x => Cards.fromScryfall(x)).filter(c => !have.has(c.name) && (row.k !== "ramp" || !G.p || G.p >= 6.5 || !gcCategory(c.name)) && (G.p >= 6.5 || !gcCategory(c.name)))
-        .map((c, k) => { const t = cardT(c), fed = act.filter(I => I.w.feed(t, c, I.p)); return { c, fed, who: [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => r.c.name.split(",")[0]).join(" & ") : I.label))], s: fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1), 0) * 1.5 - k * 0.08 }; })
+      const r = await ftSearch(BAL_Q[row.k], base);
+      const list = (r?.cards || []).slice(0, 80).filter(c => !have.has(c.name) && (row.k !== "ramp" || !G.p || G.p >= 6.5 || !gcCategory(c.name)) && (G.p >= 6.5 || !gcCategory(c.name)))
+        .map((c, k) => { const t = cardT(c), fed = act.filter(I => I.w.feed(t, c, I.p)); return { c, fed, who: ftWho(fed), s: fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1), 0) * 1.5 - k * 0.08 }; })
         .sort((a, b) => b.s - a.s).slice(0, 8);
       if (list.length) FT.fill.push({ row, list });
     }
-    // trims: a job the deck is over-stuffed on gives up its card that feeds the fewest payoffs
-    // only ramp or draw that's far past the usual range; never interaction, payoffs, feeders, finishers or win cards
-    FT.trim = BAL.part ? [] : BAL.rows.filter(r => (r.k === "ramp" || r.k === "draw") && r.v > r.hi + 4).map(row => {
-      const names = new Set(BAL.who[row.k] || []);
-      const pool = R.main.filter(x => names.has(x.c.name) && !F.fedBy.has(x) && !F.isPay.has(x) && !DO.win(x.t) && !F.keep(x) && !(row.k === "ramp" && cardRoles(x.cd).fast));
-      const by = pool.sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
-      return { row, cut: by.slice(0, Math.min(3, row.v - row.hi)).map(x => x.c.name) }; }).filter(t => t.cut.length);
-    // synergy swaps: a card that does a job (removal, counter, draw, ramp, wipe) but feeds nothing, for one that does
-    // the same job AND feeds payoffs (Counterspell → Narset's Reversal in a steal deck)
-    FT.swaps = []; const strong = (G.p ?? 0) >= 6.5, rare = x => !gcCategory(x.c.name) && (!strong || (x.cd.edhrecRank ?? 99999) > 1500);
-    let sb = BK.cache[d.id]; if (!sb || sb.sig !== deckSig(cs)) sb = await bracketCheck(d, cs).catch(() => null);
-    const comboCards = new Set((sb && !sb.error ? sb.combos || [] : []).flatMap(c => c.cards)); FT.comboCards = comboCards;
-    const MAIN_JOB = cd => { const r = cardRoles(cd); return r.fast || r.ramp ? "ramp" : r.wipe ? "wipe" : r.removal ? "removal" : r.counter ? "counter" : r.draw ? "draw" : null; };
-    const used = new Set(cands.slice(0, 16).map(x => x.c.name));
-    for (const k of Object.keys(SWAP)) {
-      const mine = R.main.filter(x => !F.fedBy.has(x) && !F.isPay.has(x) && !F.keepHard(x) && !cardRoles(x.cd).fast && !isType(x.cd, /Planeswalker|Battle/) && !comboCards.has(x.c.name) && rare(x) && (k === "counter" ? SWAP.counter.re.test(x.t) && MAIN_JOB(x.cd) !== "ramp" : MAIN_JOB(x.cd) === k))
-        .sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
-      if (!mine.length) continue;
-      const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${SWAP[k].q}) ${base}`)}`).catch(() => null);
-      await new Promise(res => setTimeout(res, 110));
-      const opts = (r?.data || []).map(x => Cards.fromScryfall(x)).filter(c => !have.has(c.name) && !used.has(c.name) && (G.p >= 6.5 || !gcCategory(c.name)) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase())))
-        .map((c, i) => { const t = cardT(c); if (!SWAP[k].re.test(t.replace(/exile (up to \w+ )?target [^.]*cards? from (a|your|an opponent's|target player's) graveyard/g, "")) || isType(c, /Planeswalker|Battle/) || (k !== "counter" && MAIN_JOB(c) !== k) || (k === "ramp" && (isType(c, /Equipment|Aura/) || (c.manaValue || 0) > 4))) return null; const fed = act.filter(I => I.w.feed(t, c, I.p));
-          const s = fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1), 0); return s >= 2.5 ? { c, t, fed, s: s - i * 0.02, who: [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => r.c.name.split(",")[0]).join(" & ") : I.label))] } : null; })
-        .filter(Boolean).sort((a, b) => b.s - a.s);
-      // pair each weak deck card with the best unused option, closest in mana value
-      for (const x of mine.slice(0, 3)) { const hx = ftHits(x.t), mv = x.cd.manaValue || 0, spell = isType(x.cd, /Instant|Sorcery/);
-        const pick = opts.filter(o => !used.has(o.c.name) && ((x.cd.edhrecRank ?? 99999) > 300 || o.s >= 3.5) && Math.abs((o.c.manaValue || 0) - mv) <= 2 && (k !== "removal" && k !== "wipe" || ftSameHits(hx, ftHits(o.t)))
-          && (k !== "ramp" || isType(o.c, /Artifact|Creature|Land/) === isType(x.cd, /Artifact|Creature|Land/) || spell === isType(o.c, /Instant|Sorcery/))).sort((a, b) => (b.s - a.s) - 0.4 * (Math.abs((a.c.manaValue || 0) - (x.cd.manaValue || 0)) - Math.abs((b.c.manaValue || 0) - (x.cd.manaValue || 0))))[0];
-        if (pick) { used.add(pick.c.name); FT.swaps.push({ k, out: x.c.name, ...pick }); } }
-    }
-    FT.swaps.sort((a, b) => b.s - a.s); FT.swaps = FT.swaps.slice(0, 10);
     // combo decks: more ways to find the win, ways to protect it, faster mana
     FT.cedh = null; const CPn = comboPlan(d, cs);
     if (CPn && (CPn.verdict === "cedh" || CPn.verdict === "combo")) {
       const pieces = CPn.lines.slice(0, 2).flatMap(g => g.pieces), types = new Set(pieces.flatMap(n => { const r = R.cmdRows.concat(R.main).find(x => x.c.name === n || x.c.name.split(" // ")[0] === n.split(" // ")[0]); return r ? cpType(r.cd) : []; }));
-      const look = async q => { const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${q}) ${base}`)}`).catch(() => null); await new Promise(res => setTimeout(res, 110)); return (r?.data || []).map(x => Cards.fromScryfall(x)).filter(c => !have.has(c.name) && !isGimmick(c)); };
+      const look = async q => { const r = await ftSearch(q, base); return (r?.cards || []).filter(c => !have.has(c.name) && !isGimmick(c)); };
       const tut = (await look(`o:"search your library for" -o:land -t:land mv<=3`)).filter(c => { const re = cpReach(c); return re && (re.has("any") || [...types].some(t => re.has(t))); }).slice(0, 8);
       const prot = (await look(`t:instant (o:"counter target" or o:"change the target" or o:"phase out" or o:"can't be countered" or o:"hexproof") (mv<=1 or o:"rather than pay this spell's mana cost" or o:"without paying its mana cost" or o:"exile a" o:"from your hand")`)).slice(0, 8);
       const fastM = (await look(`((t:artifact mv<=1 o:"add {") or ((t:instant or t:sorcery) (o:"add {b}{b}{b}" or o:"add {r}{r}{r}" or o:"add {u}{u}{u}" or o:"add {g}{g}{g}")) or o:"rather than pay this spell's mana cost" o:add) -t:land`)).slice(0, 8);
@@ -491,7 +465,7 @@ function ftTab(d, cs) {
   }
   if (G.combo) out.push(comboBlock());
   if (G.cedh) {   // synergy picks matter less here; keep them one tap away
-    if (!FT.open.syn) { out.push(`<button class="btn text small" style="margin-top:18px" onclick="FT.open.syn=true;redraw()">Show synergy picks (themes, swaps, weakest links) →</button>`); DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card), FT.cedh ? [...FT.cedh.tut, ...FT.cedh.prot, ...FT.cedh.fast] : []); return out.join(""); }
+    if (!FT.open.syn) { out.push(`<button class="btn text small" style="margin-top:18px" onclick="FT.open.syn=true;redraw()">Show synergy picks →</button>`); DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card), FT.cedh ? [...FT.cedh.tut, ...FT.cedh.prot, ...FT.cedh.fast] : []); return out.join(""); }
     out.push(map);
   }
   const multi = FT.cands.filter(x => x.fed.filter(I => !I.w.gen || I.w.gen >= 0.7).length + x.pays.length >= 2);
@@ -499,11 +473,6 @@ function ftTab(d, cs) {
   const nb = FT.open.box ? 16 : 6;
   out.push(sec("teal", "Checks the most boxes", multi.length >= 4 ? "each one feeds several of your payoffs at once" : "few cards feed more than one payoff here, so these are the best single fits"));
   out.push(list.slice(0, nb).map(x => ftLine(x.c, d, `<div class="small" style="margin-top:5px"><b>${x.who.length + x.pays.length} box${x.who.length + x.pays.length === 1 ? "" : "es"}:</b> ${esc(x.who.slice(0, 5).join(" · "))}</div>${x.pays.length ? `<div class="muted small" style="margin-top:2px">also pays off your ${esc(x.pays[0].label)}</div>` : ""}`)).join("") + ftMore("box", 6, Math.min(16, list.length)));
-  if (FT.swaps?.length) {
-    const JOB = { removal: "removal", counter: "a counterspell", draw: "card draw", ramp: "ramp", wipe: "a board wipe" }, n = FT.open.swap ? 10 : 4;
-    out.push(sec("teal", "Synergy swaps", "same job, but these also feed your payoffs")
-      + FT.swaps.slice(0, n).map(x => ftLine(x.c, d, `<div class="small" style="margin-top:5px">Swap for <b>${esc(x.out)}</b>: both are ${JOB[x.k]}, this one also feeds ${esc(x.who.slice(0, 3).join(" · "))}</div>`)).join("") + ftMore("swap", 4, FT.swaps.length));
-  }
   // the weakest payoff gets its own short list if nothing above covers it
   const weak = shown.filter(I => I.weak && I.weight >= 2).slice(0, 2);
   for (const I of weak) {
@@ -517,16 +486,7 @@ function ftTab(d, cs) {
     out.push(sec("blue", `${f.row.label}: you have ${f.row.v}${FT.bal.part ? ` (≈${f.row.sv} at 100)` : ""}, most Bracket ${FT.bal.B === 5 ? "5 (cEDH)" : FT.bal.B} decks run ${f.row.lo}–${f.row.hi}`, "these do the job and feed your payoffs at the same time")
       + f.list.slice(0, n).map(x => ftLine(x.c, d, x.who.length ? `<div class="small" style="margin-top:5px"><b>also feeds:</b> ${esc(x.who.slice(0, 4).join(" · "))}</div>` : "")).join("") + ftMore("fill" + f.row.k, 3, f.list.length));
   }
-  const lands = FT.bal?.rows.find(r => r.k === "lands");
-  const strongDeck = (G.p ?? 0) >= 6.5;
-  const cutList = F.cuts.filter(r => !FT.comboCards?.has(r.c.name) && !gcCategory(r.c.name) && (!strongDeck || (r.cd.edhrecRank ?? 99999) > 1500));
-  if (cutList.length || FT.trim?.length || lands?.st === "high") {
-    const n = FT.open.cut ? 12 : 5;
-    out.push(sec("gray", "Weakest links", "swap these out first: they don't feed your payoffs, aren't finishers or protection, and aren't a job you're short on")
-      + `<div class="card-s"><div class="divs">${cutList.slice(0, n).map(r => `<div style="padding:6px 0">${esc(r.c.name)}</div>`).join("")}</div>${ftMore("cut", 5, Math.min(12, cutList.length))}
-      ${(FT.trim || []).map(t => `<div class="small" style="margin-top:8px"><b>Too much ${esc(t.row.label.toLowerCase())}</b> (${t.row.v}; most run ${t.row.lo}–${t.row.hi}): ${esc(t.cut.join(", "))}</div>`).join("")}
-      ${lands?.st === "high" ? `<div class="small" style="margin-top:8px"><b>${lands.v} lands</b> (most run ${lands.lo}–${lands.hi}): you could cut ${lands.v - lands.hi - 1} for spells</div>` : ""}</div>`);
-  }
+  out.push(`<button class="btn text small" style="margin-top:18px" onclick="swOpen()">What to take out for these: see Swaps →</button>`);
   DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card), FT.cedh ? [...FT.cedh.tut, ...FT.cedh.prot, ...FT.cedh.fast] : []);
   return out.join("");
 }
