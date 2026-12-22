@@ -322,9 +322,14 @@ public partial class ResultItemViewModel : ObservableObject
     [ObservableProperty] private string _condition = "Near Mint";
     [ObservableProperty] private bool _altered;
     [ObservableProperty] private bool _misprint;
+    [ObservableProperty] private bool _signed;
+    /// <summary>Who signed it: the artist or anyone else. Only counts while Signed is ticked.</summary>
+    [ObservableProperty] private string _signedBy = "";
     partial void OnConditionChanged(string value) { RecordIfVerified(); OnPropertyChanged(nameof(HasWearSuggestion)); }
     partial void OnAlteredChanged(bool value) => RecordIfVerified();
     partial void OnMisprintChanged(bool value) => RecordIfVerified();
+    partial void OnSignedChanged(bool value) => _owner.SessionCardsChanged();
+    partial void OnSignedByChanged(string value) => _owner.SessionCardsChanged();
     private void RecordIfVerified()
     {
         _owner.SessionCardsChanged();

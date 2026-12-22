@@ -23,6 +23,7 @@ public sealed partial class CollectionRow(InventoryItem item, Action changed, Th
     public string Extras => string.Join(" · ", new[]
     {
         Item.Finish == "nonfoil" ? "" : Item.Finish, Item.Altered ? "altered" : "", Item.Misprint ? "misprint" : "",
+        Item.Signed ? Item.SignedBy.Length > 0 ? "signed by " + Item.SignedBy : "signed" : "",
     }.Where(x => x.Length > 0));
     public string Line => $"{Item.SetCode.ToUpperInvariant()} #{Item.Number} · {Item.Condition} · {(Item.Store.Length > 0 ? Item.Store : "no store")} / " +
                           (Item.Location.Length > 0 ? Item.Location : "no location") + (Item.Tags.Count > 0 ? " · " + string.Join(", ", Item.Tags) : "");
@@ -49,6 +50,8 @@ public partial class CollectionViewModel : ObservableObject
     public static readonly string[] SortList = [.. SortKeys.Select(k => k.Text)];
     public static readonly string[] ColorList = [.. ColorKeys.Select(k => k.Text)];
     public static readonly string[] RarityList = [Any, "common", "uncommon", "rare", "mythic", "special"];
+    public static readonly string[] SpecialList = [Any, "signed", "altered", "misprint"];
+    public static readonly string[] EditSignedList = [Leave, "Signed", "Not signed"];
     public static readonly string[] EditConditions = [Leave, .. RunOptions.Conditions];
     public static readonly string[] EditFinishes = [Leave, "nonfoil", "foil", "etched"];
 
@@ -72,6 +75,7 @@ public partial class CollectionViewModel : ObservableObject
     [ObservableProperty] private string? _set = Any;
     [ObservableProperty] private string? _rarity = Any;
     [ObservableProperty] private string? _color = Any;
+    [ObservableProperty] private string? _special = Any;
     [ObservableProperty] private string _type = "";
     [ObservableProperty] private string _minPrice = "";
     [ObservableProperty] private string _maxPrice = "";
@@ -86,7 +90,7 @@ public partial class CollectionViewModel : ObservableObject
     private static readonly HashSet<string> FilterProperties =
     [
         nameof(Search), nameof(Sort), nameof(Descending), nameof(Store), nameof(Location), nameof(Finish), nameof(Condition), nameof(Tag),
-        nameof(Language), nameof(Set), nameof(Rarity), nameof(Color), nameof(Type), nameof(MinPrice), nameof(MaxPrice),
+        nameof(Language), nameof(Set), nameof(Rarity), nameof(Color), nameof(Special), nameof(Type), nameof(MinPrice), nameof(MaxPrice),
     ];
 
     /// <summary>A list instead of card pictures; remembered.</summary>
@@ -105,6 +109,8 @@ public partial class CollectionViewModel : ObservableObject
     [ObservableProperty] private string _editFactor = "";
     [ObservableProperty] private string _editAddTags = "";
     [ObservableProperty] private string _editRemoveTags = "";
+    [ObservableProperty] private string _editSigned = Leave;
+    [ObservableProperty] private string _editSignedBy = "";
     [ObservableProperty] private bool _confirmDelete;
     /// <summary>What the open panel was opened for: later clicks in the list don't change it.</summary>
     private InventoryFilter? _editing;
@@ -164,7 +170,7 @@ public partial class CollectionViewModel : ObservableObject
     private InventoryFilter Filter() => new()
     {
         Text = Search, Store = Pick(Store), Location = Pick(Location), Finish = Pick(Finish), Condition = Pick(Condition), Tag = Pick(Tag),
-        Lang = Pick(Language), Set = Pick(Set)?.Split(' ')[0], Rarity = Pick(Rarity),
+        Lang = Pick(Language), Set = Pick(Set)?.Split(' ')[0], Rarity = Pick(Rarity), Special = Pick(Special),
         Color = Pick(Color) is { } c ? ColorKeys.First(k => k.Text == c).Key : null,
         Type = Type.Trim().Length > 0 ? Type.Trim() : null, MinPrice = Numbers.Money(MinPrice), MaxPrice = Numbers.Money(MaxPrice),
     };
@@ -236,7 +242,7 @@ public partial class CollectionViewModel : ObservableObject
     {
         _quiet = true;
         Search = Type = MinPrice = MaxPrice = "";
-        Store = Location = Finish = Condition = Tag = Language = Set = Rarity = Color = Any;
+        Store = Location = Finish = Condition = Tag = Language = Set = Rarity = Color = Special = Any;
         _quiet = false;
         Load();
     }
@@ -251,8 +257,8 @@ public partial class CollectionViewModel : ObservableObject
         int lines = 0;
         Try("read the collection", inv => lines = inv.Query(_editing, limit: 1).Lines);
         EditTitle = _editing.Ids is null ? $"Edit all {lines:N0} matching lines" : $"Edit {lines:N0} selected line{(lines == 1 ? "" : "s")}";
-        EditCondition = EditFinish = Leave;
-        EditStore = EditLocation = EditQty = EditPrice = EditFactor = EditAddTags = EditRemoveTags = "";
+        EditCondition = EditFinish = EditSigned = Leave;
+        EditStore = EditLocation = EditQty = EditPrice = EditFactor = EditAddTags = EditRemoveTags = EditSignedBy = "";
         ConfirmDelete = false;
         Note = "";
         EditOpen = true;
@@ -277,6 +283,9 @@ public partial class CollectionViewModel : ObservableObject
             Condition = EditCondition == Leave ? null : EditCondition, Finish = EditFinish == Leave ? null : EditFinish,
             Store = Text(EditStore), Location = Text(EditLocation), Qty = qty, PriceSet = price, PriceFactor = factor,
             AddTags = EditAddTags.Trim(), RemoveTags = EditRemoveTags.Trim(),
+            // a name alone means signed
+            Signed = EditSigned == "Not signed" ? false : EditSigned == "Signed" || EditSignedBy.Trim().Length > 0 ? true : null,
+            SignedBy = EditSigned == "Not signed" ? "" : EditSignedBy.Trim(),
         };
         if (ch.IsNothing) { Note = "Nothing to change: every box is blank."; return; }
         Try("change them", inv => { int n = inv.Edit(scope, ch); Done($"{n:N0} line{(n == 1 ? "" : "s")} changed."); });

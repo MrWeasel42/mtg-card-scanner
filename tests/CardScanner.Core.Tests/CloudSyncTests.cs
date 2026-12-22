@@ -125,6 +125,12 @@ public class CloudSyncTests : IDisposable
         Assert.Equal(3, (await _sync.RunAsync()).Sent);
         Assert.Equal((3, "Damaged", "phone"), ((int)_cloud.Item("Lightning Bolt")["qty"]!, (string)_cloud.Item("Sol Ring")["condition"]!, (string)_cloud.Item("Sol Ring")["source"]!));
 
+        Change("Shock", new() { Signed = true, SignedBy = "Christopher Rush" });      // signed goes both ways too
+        _cloud.Put("items", new JsonObject { ["id"] = "p1", ["signed"] = true, ["signed_by"] = "Mark Tedin" });
+        await _sync.RunAsync();
+        Assert.Equal((true, "Christopher Rush"), ((bool)_cloud.Item("Shock")["signed"]!, (string)_cloud.Item("Shock")["signed_by"]!));
+        Assert.Equal((true, "Mark Tedin"), (Line("Sol Ring")!.Signed, Line("Sol Ring")!.SignedBy));
+
         _inv.Delete(new InventoryFilter { Ids = [Line("Sol Ring")!.Id] });
         Assert.Equal(1, (await _sync.RunAsync()).Deleted);
         Assert.True((bool)_cloud.Tables["items"]["p1"]["deleted"]!);

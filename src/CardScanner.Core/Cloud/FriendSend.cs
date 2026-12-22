@@ -35,7 +35,8 @@ public static class FriendSend
         var user = friend.Login?.UserId ?? throw new CloudException(401, "Your friend has to sign in again to send more.");
         var usable = cards.Where(c => c.Card is not null && !c.LeftOut).ToList();
         var rows = usable.Where(c => !c.WaitsForReview)
-            .GroupBy(c => (c.Card!.Id, c.Finish, c.Condition, c.Altered, c.Misprint, Binder: bins.TargetOf(c.Bin)?.Name ?? ""))
+            .GroupBy(c => (c.Card!.Id, c.Finish, c.Condition, c.Altered, c.Misprint, Binder: bins.TargetOf(c.Bin)?.Name ?? "",
+                           Signed: c.Signed ? "signed " + c.SignedBy.Trim() : ""))
             .OrderBy(g => g.First().Card!.Name, StringComparer.Ordinal).ThenBy(g => g.Key.ToString(), StringComparer.Ordinal).ToList();
         var folders = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var f in await FoldersAsync(friend, ct)) folders.TryAdd(f.Name.Trim(), f.Id);
@@ -60,6 +61,7 @@ public static class FriendSend
                     ["type_line"] = c.TypeLine, ["mana_value"] = c.ManaValue, ["colors"] = c.Colors, ["finish"] = g.Key.Finish, ["condition"] = g.Key.Condition,
                     ["lang"] = c.Lang, ["qty"] = g.Count(), ["price"] = g.First().Price, ["tags"] = new JsonArray(), ["note"] = "", ["location"] = g.Key.Binder,
                     ["folder_id"] = g.Key.Binder.Length > 0 ? folders[g.Key.Binder] : null, ["altered"] = g.Key.Altered, ["misprint"] = g.Key.Misprint,
+                    ["signed"] = g.First().Signed, ["signed_by"] = g.First().Signed ? g.First().SignedBy.Trim() : "",
                     ["source"] = "windows", ["source_ref"] = "friend:" + sessionId, ["deleted"] = false,
                 };
             })]), "resolution=merge-duplicates,return=minimal", ct);

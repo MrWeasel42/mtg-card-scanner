@@ -160,7 +160,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         var (from, newest, changed) = (Uri.EscapeDataString(From(since)), since, 0);
         var live = full ? "&deleted=is.false" : "";              // everything from scratch: old deletes don't matter
         const string columns = "id,card_id,name,set_code,set_name,number,rarity,type_line,mana_value,colors,finish,condition,lang,qty,price,tags,note," +
-                               "location,folder_id,altered,misprint,added_at,updated_at,deleted";
+                               "location,folder_id,altered,misprint,signed,signed_by,added_at,updated_at,deleted";
         for (int off = 0; ; off += Page)
         {
             var rows = await GetAsync($"items?select={columns}&updated_at=gt.{from}{live}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);

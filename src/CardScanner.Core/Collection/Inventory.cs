@@ -8,7 +8,8 @@ namespace CardScanner.Core.Collection;
 /// <summary>One line of the collection: a printing in one finish, condition, store and location, with a quantity.</summary>
 public sealed record InventoryItem(long Id, string CardId, string Name, string SetCode, string SetName, string Number, string Rarity,
     string Finish, string Condition, string Lang, int Qty, decimal? Price, string Store, string Location, IReadOnlyList<string> Tags,
-    string AddedAt, string SessionName, string Note, bool Altered, bool Misprint, string ImageUrl);
+    string AddedAt, string SessionName, string Note, bool Altered, bool Misprint, string ImageUrl,
+    bool Signed = false, string SignedBy = "");
 
 /// <summary>Which lines: blank / null = any. The same filters as the machine app's collection page.</summary>
 public sealed record InventoryFilter
@@ -23,6 +24,8 @@ public sealed record InventoryFilter
     public string? Lang { get; init; }
     public string? Tag { get; init; }
     public string? Type { get; init; }
+    /// <summary>signed, altered or misprint.</summary>
+    public string? Special { get; init; }
     /// <summary>W, U, B, R, G (several = all of them), C (colorless, not a land) or L (lands).</summary>
     public string? Color { get; init; }
     public decimal? MinPrice { get; init; }
@@ -31,7 +34,7 @@ public sealed record InventoryFilter
 
     /// <summary>Nothing narrowed down: it would pick the whole collection.</summary>
     public bool IsEverything => string.IsNullOrWhiteSpace(Text) && MinPrice is null && MaxPrice is null && Ids is null
-        && new[] { Set, Rarity, Finish, Condition, Store, Location, Lang, Tag, Type, Color }.All(string.IsNullOrEmpty);
+        && new[] { Set, Rarity, Finish, Condition, Store, Location, Lang, Tag, Type, Color, Special }.All(string.IsNullOrEmpty);
 }
 
 /// <summary>What a bulk edit does. Null = leave as is.</summary>
@@ -46,6 +49,9 @@ public sealed record InventoryChanges
     public decimal? PriceFactor { get; init; }
     public string AddTags { get; init; } = "";
     public string RemoveTags { get; init; } = "";
+    public bool? Signed { get; init; }
+    /// <summary>Who signed it; goes with Signed.</summary>
+    public string SignedBy { get; init; } = "";
     public bool IsNothing => this == new InventoryChanges();
 }
 
@@ -55,7 +61,7 @@ public sealed record InventoryFacets(List<string> Stores, List<string> Locations
 public sealed record CommitResult(int Added, int NeedsReview);
 /// <summary>A collection line ready for the export formats.</summary>
 public sealed record InventoryExportRow(CardInfo Card, string Finish, string Condition, bool Altered, bool Misprint, int Qty,
-    string Location = "", string LocationKind = "box");
+    string Location = "", string LocationKind = "box", bool Signed = false, string SignedBy = "");
 
 /// <summary>
 /// The collection: every card you've added from a session, kept between sessions (data folder\inventory.sqlite). The
@@ -157,8 +163,9 @@ public sealed partial class Inventory : IDisposable
     {
         var card = c.Card!;
         using (var find = Command("SELECT id, tags FROM items WHERE card_id = $1 AND finish = $2 AND condition = $3 AND lang = $4 " +
-                                  "AND store = $5 AND location = $6 AND altered = $7 AND misprint = $8",
-                   [card.Id, c.Finish, c.Condition, card.Lang, store, location, c.Altered ? 1 : 0, c.Misprint ? 1 : 0], tx))
+                                  "AND store = $5 AND location = $6 AND altered = $7 AND misprint = $8 " +
+                                  "AND COALESCE(signed, 0) = $9 AND COALESCE(signed_by, '') = $10 COLLATE NOCASE",
+                   [card.Id, c.Finish, c.Condition, card.Lang, store, location, c.Altered ? 1 : 0, c.Misprint ? 1 : 0, c.Signed ? 1 : 0, c.Signed ? c.SignedBy.Trim() : ""], tx))
         using (var r = find.ExecuteReader())
             if (r.Read())
             {
@@ -170,11 +177,11 @@ public sealed partial class Inventory : IDisposable
                 return;
             }
         Run("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, " +
-            "lang, qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, card_json) " +
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13,$14,$15,$16,$17,$17,$18,$19,'',$20,$21,$22)",
+            "lang, qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, card_json, signed, signed_by) " +
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13,$14,$15,$16,$17,$17,$18,$19,'',$20,$21,$22,$23,$24)",
             [card.Id, card.Name, card.SetCode.ToLowerInvariant(), card.SetName, card.CollectorNumber, card.Rarity, card.Colors, card.TypeLine,
              card.ManaValue, c.Finish, c.Condition, card.Lang, c.Price, store, location, string.Join(",", tags), Now(), sid, sname,
-             c.Altered ? 1 : 0, c.Misprint ? 1 : 0, CardJson.Write(card)], tx);
+             c.Altered ? 1 : 0, c.Misprint ? 1 : 0, CardJson.Write(card), c.Signed ? 1 : 0, c.Signed ? c.SignedBy.Trim() : ""], tx);
     }
 
     // ---------------------------------------------------------------- reading
@@ -186,11 +193,12 @@ public sealed partial class Inventory : IDisposable
         if (f.Text.Trim() is { Length: > 0 } q)
         {
             var p = P($"%{q}%");
-            sql.Add($"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p})");
+            sql.Add($"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p})");
         }
         foreach (var (v, col) in new[] { (f.Set, "set_code"), (f.Rarity, "rarity"), (f.Finish, "finish"), (f.Condition, "condition"),
                                          (f.Store, "store"), (f.Location, "location"), (f.Lang, "lang") })
             if (!string.IsNullOrEmpty(v)) sql.Add($"{col} = {P(v)} COLLATE NOCASE");
+        if (f.Special is "signed" or "altered" or "misprint") sql.Add($"{f.Special} = 1");
         if (!string.IsNullOrEmpty(f.Tag)) sql.Add($"(',' || LOWER(tags) || ',') LIKE {P($"%,{f.Tag.ToLowerInvariant()},%")}");
         if (!string.IsNullOrWhiteSpace(f.Type)) sql.Add($"type_line LIKE {P($"%{f.Type.Trim()}%")}");
         if (f.Color?.ToUpperInvariant() is { Length: > 0 } color)
@@ -220,13 +228,14 @@ public sealed partial class Inventory : IDisposable
         var order = Sorts.GetValueOrDefault(sort, Sorts["name"]) + (descending ? " DESC" : " ASC");
         var items = new List<InventoryItem>();
         using (var c = Command("SELECT id, card_id, name, set_code, set_name, number, rarity, finish, condition, lang, qty, price, store, " +
-                               "location, tags, added_at, session_name, note, altered, misprint, card_json " +
+                               "location, tags, added_at, session_name, note, altered, misprint, card_json, signed, signed_by " +
                                $"FROM items WHERE {where} ORDER BY {order}, id LIMIT {Math.Clamp(limit, 1, 1000)} OFFSET {Math.Max(0, offset)}", args))
         using (var r = c.ExecuteReader())
             while (r.Read())
                 items.Add(new InventoryItem(r.GetInt64(0), Str(r, 1), Str(r, 2), Str(r, 3), Str(r, 4), Str(r, 5), Str(r, 6), Str(r, 7),
                     Str(r, 8), Str(r, 9), r.GetInt32(10), Dec(r, 11), Str(r, 12), Str(r, 13), SplitTags(Str(r, 14)), Str(r, 15), Str(r, 16),
-                    Str(r, 17), r.GetInt64(18) != 0, r.GetInt64(19) != 0, CardJson.Read(Str(r, 20))?.ImageUrl ?? ""));
+                    Str(r, 17), r.GetInt64(18) != 0, r.GetInt64(19) != 0, CardJson.Read(Str(r, 20))?.ImageUrl ?? "",
+                    !r.IsDBNull(21) && r.GetInt64(21) != 0, Str(r, 22)));
         return new InventoryPage(items, lines, cards, value);
     }
 
@@ -274,6 +283,11 @@ public sealed partial class Inventory : IDisposable
         if (ch.Qty is { } qty) Set("qty = $1", Math.Max(0, qty));
         if (ch.PriceSet is { } price) Set("price = $1", price);
         if (ch.PriceFactor is { } factor) Set("price = ROUND(price * $1, 2)", factor);
+        if (ch.Signed is { } signed)
+        {
+            Set("signed = $1", signed ? 1 : 0);
+            Set("signed_by = $1", signed ? ch.SignedBy.Trim() : "");
+        }
         var add = SplitTags(ch.AddTags);
         var remove = SplitTags(ch.RemoveTags);
         if (add.Count + remove.Count > 0)
@@ -319,12 +333,13 @@ public sealed partial class Inventory : IDisposable
     {
         var (where, args) = Where(f);
         var kinds = Binders().GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Kind, StringComparer.OrdinalIgnoreCase);
-        using var c = Command($"SELECT card_json, finish, condition, altered, misprint, qty, location FROM items WHERE {where} ORDER BY name COLLATE NOCASE, id", args);
+        using var c = Command($"SELECT card_json, finish, condition, altered, misprint, qty, location, signed, signed_by FROM items WHERE {where} ORDER BY name COLLATE NOCASE, id", args);
         using var r = c.ExecuteReader();
         var rows = new List<InventoryExportRow>();
         while (r.Read())
             if (CardJson.Read(Str(r, 0)) is { } card)
-                rows.Add(new InventoryExportRow(card, Str(r, 1), Str(r, 2), r.GetInt64(3) != 0, r.GetInt64(4) != 0, r.GetInt32(5), Str(r, 6), kinds.GetValueOrDefault(Str(r, 6), "box")));
+                rows.Add(new InventoryExportRow(card, Str(r, 1), Str(r, 2), r.GetInt64(3) != 0, r.GetInt64(4) != 0, r.GetInt32(5), Str(r, 6), kinds.GetValueOrDefault(Str(r, 6), "box"),
+                    !r.IsDBNull(7) && r.GetInt64(7) != 0, Str(r, 8)));
         return rows;
     }
 }

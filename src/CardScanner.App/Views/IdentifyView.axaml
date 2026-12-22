@@ -415,7 +415,9 @@
                 <StackPanel Orientation="Horizontal" Spacing="14">
                   <CheckBox Content="Altered" IsChecked="{Binding Altered}" />
                   <CheckBox Content="Misprint" IsChecked="{Binding Misprint}" />
+                  <CheckBox Content="Signed" IsChecked="{Binding Signed}" />
                 </StackPanel>
+                <TextBox Text="{Binding SignedBy}" IsVisible="{Binding Signed}" Watermark="Signed by: the artist, an actor…" MaxWidth="290" HorizontalAlignment="Stretch" />
               </StackPanel>
       </StackPanel>
       <StackPanel Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Top">
@@ -501,7 +503,9 @@
                 <StackPanel Orientation="Horizontal" Spacing="14">
                   <CheckBox Content="Altered" IsChecked="{Binding Altered}" />
                   <CheckBox Content="Misprint" IsChecked="{Binding Misprint}" />
+                  <CheckBox Content="Signed" IsChecked="{Binding Signed}" />
                 </StackPanel>
+                <TextBox Text="{Binding SignedBy}" IsVisible="{Binding Signed}" Watermark="Signed by: the artist, an actor…" MaxWidth="290" HorizontalAlignment="Stretch" />
               </StackPanel>
               <Border Height="1" Background="{DynamicResource PanelEdgeBrush}" />
             <WrapPanel DataContext="{Binding Item}" HorizontalAlignment="Left">

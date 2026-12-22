@@ -95,6 +95,10 @@
               <ComboBox ItemsSource="{x:Static vm:CollectionViewModel.ColorList}" SelectedItem="{Binding Color}" Width="130" />
             </StackPanel>
             <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Special" />
+              <ComboBox ItemsSource="{x:Static vm:CollectionViewModel.SpecialList}" SelectedItem="{Binding Special}" Width="130" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
               <TextBlock Classes="muted" FontSize="12" Text="Type contains" />
               <views:SuggestBox Text="{Binding Type}" Source="Types" Mode="Single" Width="170" Watermark="Creature, Dwarf…" />
             </StackPanel>
@@ -172,6 +176,14 @@
             <StackPanel Spacing="3" Margin="0,0,12,8">
               <TextBlock Classes="muted" FontSize="12" Text="Remove tags" />
               <TextBox Text="{Binding EditRemoveTags}" Width="180" Watermark="bulk" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Signed" />
+              <ComboBox ItemsSource="{x:Static vm:CollectionViewModel.EditSignedList}" SelectedItem="{Binding EditSigned}" Width="140" />
+            </StackPanel>
+            <StackPanel Spacing="3" Margin="0,0,12,8">
+              <TextBlock Classes="muted" FontSize="12" Text="Signed by" />
+              <TextBox Text="{Binding EditSignedBy}" Width="200" Watermark="the artist, an actor…" />
             </StackPanel>
         </WrapPanel>
         <StackPanel Orientation="Horizontal" Spacing="8">

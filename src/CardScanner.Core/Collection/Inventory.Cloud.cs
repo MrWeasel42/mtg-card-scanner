@@ -24,6 +24,11 @@ public sealed partial class Inventory
         using (var c = Command("SELECT name FROM pragma_table_info('items')", []))
         using (var r = c.ExecuteReader())
             while (r.Read()) have.Add(r.GetString(0));
+        if (!have.Contains("signed"))
+        {
+            Run("ALTER TABLE items ADD COLUMN signed INTEGER DEFAULT 0", []);
+            Run("ALTER TABLE items ADD COLUMN signed_by TEXT DEFAULT ''", []);
+        }
         if (!have.Contains("cloud_id")) Run("ALTER TABLE items ADD COLUMN cloud_id TEXT", []);
         if (!have.Contains("cloud_at")) Run("ALTER TABLE items ADD COLUMN cloud_at TEXT", []);
         if (!have.Contains("dirty")) Run("ALTER TABLE items ADD COLUMN dirty INTEGER DEFAULT 1", []);
@@ -110,7 +115,7 @@ public sealed partial class Inventory
         foreach (var id in fresh) Run("UPDATE items SET cloud_id = $1, dirty = 1 WHERE id = $2", [Guid.NewGuid().ToString(), id], tx);
         var rows = new List<Outgoing>();
         using (var c = Command("SELECT id, cloud_id, cloud_at, card_id, name, set_code, set_name, number, rarity, type_line, mana_value, colors, " +
-                               "finish, condition, lang, qty, price, tags, note, location, altered, misprint FROM items WHERE dirty = 1", [], tx))
+                               "finish, condition, lang, qty, price, tags, note, location, altered, misprint, signed, signed_by FROM items WHERE dirty = 1", [], tx))
         using (var r = c.ExecuteReader())
             while (r.Read())
             {
@@ -123,7 +128,8 @@ public sealed partial class Inventory
                     ["mana_value"] = r.IsDBNull(10) ? null : r.GetDouble(10), ["colors"] = Str(r, 11), ["finish"] = Or(Str(r, 12), "nonfoil"),
                     ["condition"] = Or(Str(r, 13), "Near Mint"), ["lang"] = Or(Str(r, 14), "en"), ["qty"] = r.GetInt32(15), ["price"] = Dec(r, 16),
                     ["tags"] = new JsonArray([.. SplitTags(Str(r, 17)).Select(t => (JsonNode?)t)]), ["note"] = Str(r, 18), ["location"] = location,
-                    ["altered"] = r.GetInt64(20) != 0, ["misprint"] = r.GetInt64(21) != 0, ["deleted"] = false,
+                    ["altered"] = r.GetInt64(20) != 0, ["misprint"] = r.GetInt64(21) != 0,
+                    ["signed"] = !r.IsDBNull(22) && r.GetInt64(22) != 0, ["signed_by"] = Str(r, 23), ["deleted"] = false,
                 }));
             }
         Run("UPDATE items SET dirty = 2 WHERE dirty = 1", [], tx);
@@ -221,18 +227,18 @@ public sealed partial class Inventory
                    lang = S(o, "lang") is { Length: > 0 } l ? l : "en";
             object?[] values = [S(o, "card_id"), S(o, "name"), S(o, "set_code").ToLowerInvariant(), S(o, "set_name"), S(o, "number"), S(o, "rarity"),
                 S(o, "colors"), S(o, "type_line"), N(o, "mana_value"), finish, condition, lang, qty, N(o, "price"), location, tags, S(o, "note"),
-                B(o, "altered") ? 1 : 0, B(o, "misprint") ? 1 : 0, Now(), at];
+                B(o, "altered") ? 1 : 0, B(o, "misprint") ? 1 : 0, B(o, "signed") ? 1 : 0, S(o, "signed_by"), Now(), at];
             // dirty = 0 in the WHERE: a change made on this PC a moment ago (another connection) isn't overwritten
             if (have)
                 changed += Run("UPDATE items SET card_id=$1, name=$2, set_code=$3, set_name=$4, number=$5, rarity=$6, colors=$7, type_line=$8, " +
                     "mana_value=$9, finish=$10, condition=$11, lang=$12, qty=$13, price=$14, location=$15, tags=$16, note=$17, altered=$18, " +
-                    "misprint=$19, updated_at=$20, cloud_at=$21, dirty=-1 WHERE id=$22 AND dirty=0", [.. values, mine.Id], tx);
+                    "misprint=$19, signed=$20, signed_by=$21, updated_at=$22, cloud_at=$23, dirty=-1 WHERE id=$24 AND dirty=0", [.. values, mine.Id], tx);
             else
             {
                 var card = cards.GetValueOrDefault(S(o, "card_id")) ?? CardFrom(o);
                 Run("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, " +
-                    "qty, price, location, tags, note, altered, misprint, updated_at, cloud_at, added_at, session_id, session_name, store, card_json, " +
-                    "cloud_id, dirty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,'','','',$23,$24,-1)",
+                    "qty, price, location, tags, note, altered, misprint, signed, signed_by, updated_at, cloud_at, added_at, session_id, session_name, store, card_json, " +
+                    "cloud_id, dirty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'','','',$25,$26,-1)",
                     [.. values, S(o, "added_at") is { Length: > 18 } a ? a[..19] : Now(), CardJson.Write(card), id], tx);
                 changed++;
             }

@@ -175,4 +175,26 @@ public class CollectionTests
         }
         Directory.Delete(dir, true);
     }
+
+    /// <summary>A signed copy keeps its own line; the signer's name doesn't split it by upper or lower case.</summary>
+    [Fact]
+    public void Signed_copies_have_their_own_line()
+    {
+        var dir = TempDir();
+        using (var inv = new Inventory(Path.Combine(dir, "inventory.sqlite")))
+        {
+            var card = Session()[0].Card;
+            SessionCard Copy(bool signed = false, string by = "") => new() { Card = card, Price = 2, Verdict = "ok", Signed = signed, SignedBy = by };
+            inv.Commit([Copy(), Copy(true, "Elijah Wood"), Copy(), Copy(true, " elijah wood "), Copy(true)], "s", "n");
+            Assert.Equal([(1, true, ""), (2, false, ""), (2, true, "Elijah Wood")],
+                inv.Query(new()).Items.Select(i => (i.Qty, i.Signed, i.SignedBy)).OrderBy(x => x));
+            Assert.Equal(3, inv.Query(new() { Special = "signed" }).Cards);
+            Assert.Equal(2, inv.Query(new() { Text = "elijah" }).Cards);
+            Assert.Equal("Elijah Wood", inv.ExportRows(new() { Text = "elijah" })[0].SignedBy);
+            inv.Edit(new() { Text = "elijah" }, new() { Signed = false });
+            Assert.Equal(1, inv.Query(new() { Special = "signed" }).Cards);
+            Assert.False(new InventoryFilter { Special = "signed" }.IsEverything);
+        }
+        Directory.Delete(dir, true);
+    }
 }

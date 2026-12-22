@@ -463,9 +463,9 @@ def test_bin_targets_go_to_binders():
              {"n": 5, "card": card, "finish": "nonfoil", "bin": 2, "dropped": 3}]
     text = dict(exports.write(cards, ["ManaBox", "General"], setup))
     lines = [l for l in text["ManaBox.csv"].splitlines()[1:]]
-    assert any(l.endswith(",Green box,box") and ",2," in l for l in lines)
-    assert any(l.endswith(",Trade binder,trade") and ",2," in l for l in lines)     # bin 3 + the card that dropped into bin 3
-    assert any(l.endswith(",,") and ",1," in l for l in lines)                      # bin 2: no binder
+    assert any(l.endswith(",Green box,box,") and ",2," in l for l in lines)
+    assert any(l.endswith(",Trade binder,trade,") and ",2," in l for l in lines)     # bin 3 + the card that dropped into bin 3
+    assert any(l.endswith(",,,") and ",1," in l for l in lines)                      # bin 2: no binder
     assert "Binder Name" in text["ManaBox.csv"].splitlines()[0] and "Green box" in text["All details.csv"]
     assert rules.bin_target(setup, cards[4])["name"] == "Trade binder"
 

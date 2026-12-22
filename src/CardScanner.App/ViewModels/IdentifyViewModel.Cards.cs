@@ -29,7 +29,7 @@ public partial class IdentifyViewModel
     private List<SessionCard> LiveCards() => [.. _sessionItems.Select(i => new SessionCard
     {
         Scan = i.ScanNumber, Card = i.HasResult ? i.ShownCard : null, Finish = i.SelectedFinish?.Key ?? "nonfoil", Condition = i.Condition,
-        Altered = i.Altered, Misprint = i.Misprint, Price = i.Price, Bin = i.Bin?.Bin ?? 0, Committed = i.Committed,
+        Altered = i.Altered, Misprint = i.Misprint, Signed = i.Signed, SignedBy = i.Signed ? i.SignedBy.Trim() : "", Price = i.Price, Bin = i.Bin?.Bin ?? 0, Committed = i.Committed,
         Flagged = !i.HasResult || FlagWhy(i, _session?.Catalog ?? _lastCatalog) is not null,
         Verdict = i.Verdict switch { Verdict.TopCorrect => "ok", Verdict.LowerCorrect => "picked", Verdict.NameOnly => "notlisted",
                                      Verdict.NotListed => "wrong", _ => "" },
@@ -94,6 +94,8 @@ public partial class IdentifyViewModel
         now.Condition = old.Condition;
         now.Altered = old.Altered;
         now.Misprint = old.Misprint;
+        now.Signed = old.Signed;
+        now.SignedBy = old.SignedBy;
         now.Bin = old.Bin;
         now.BinText = old.BinText;
         now.SessionId = old.SessionId;

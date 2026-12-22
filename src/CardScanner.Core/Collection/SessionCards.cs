@@ -15,6 +15,9 @@ public sealed class SessionCard
     public string Condition { get; set; } = "Near Mint";
     public bool Altered { get; set; }
     public bool Misprint { get; set; }
+    public bool Signed { get; set; }
+    /// <summary>Who signed it: the artist or anyone else. Empty = not known.</summary>
+    public string SignedBy { get; set; } = "";
     public decimal? Price { get; set; }
     /// <summary>Your answer: "" (none yet), ok, picked, notlisted (right card, printing not listed) or wrong. The
     /// machine app's words.</summary>

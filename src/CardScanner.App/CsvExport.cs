@@ -29,7 +29,7 @@ public static class CsvExport
     ];
 
     private sealed record Row(CardScanner.Core.Catalog.CardInfo Card, string Finish, string Condition, bool Altered, bool Misprint,
-                              bool Unchecked, int Qty, BinTarget? Binder = null);
+                              bool Unchecked, int Qty, BinTarget? Binder = null, bool Signed = false, string SignedBy = "");
 
     /// <summary>Asking prices: market price × Factor, never under Floor (Settings → Selling).</summary>
     public sealed record Selling(decimal Floor = 0.25m, decimal Factor = 1m);
@@ -44,8 +44,9 @@ public static class CsvExport
         var rows = usable
             .GroupBy(r => (r.ShownCard!.Id, Finish: r.SelectedFinish?.Key ?? "nonfoil", r.Condition, r.Altered, r.Misprint,
                            Unchecked: r.Verdict == Verdict.None && (r.Bin?.WantedBin == 0 || r.IsFlagged),
-                           Binder: r.Bin is { } b ? bins?.TargetOf(b.Bin) : null))
-            .Select(g => new Row(g.First().ShownCard!, g.Key.Finish, g.Key.Condition, g.Key.Altered, g.Key.Misprint, g.Key.Unchecked, g.Count(), g.Key.Binder))
+                           Binder: r.Bin is { } b ? bins?.TargetOf(b.Bin) : null,
+                           r.Signed, SignedBy: r.Signed ? r.SignedBy.Trim() : ""))
+            .Select(g => new Row(g.First().ShownCard!, g.Key.Finish, g.Key.Condition, g.Key.Altered, g.Key.Misprint, g.Key.Unchecked, g.Count(), g.Key.Binder, g.Key.Signed, g.Key.SignedBy))
             .OrderBy(r => r.Card.Name).ToList();
         var files = new List<string>();
         if (rows.Count == 0) return (files, 0, 0);
@@ -60,7 +61,7 @@ public static class CsvExport
     /// <summary>Writes lines of the collection. Returns the file.</summary>
     public static string WriteCollection(IEnumerable<CardScanner.Core.Collection.InventoryExportRow> lines, string dir, string format, Selling? selling = null, string baseName = "Collection") =>
         Save(dir, baseName, Formats.First(f => f.Key == format),
-             Grouped(format, [.. lines.Select(l => new Row(l.Card, l.Finish, l.Condition, l.Altered, l.Misprint, false, l.Qty, l.Location.Length > 0 ? new BinTarget(l.Location, l.LocationKind) : null))], selling ?? new()));
+             Grouped(format, [.. lines.Select(l => new Row(l.Card, l.Finish, l.Condition, l.Altered, l.Misprint, false, l.Qty, l.Location.Length > 0 ? new BinTarget(l.Location, l.LocationKind) : null, l.Signed, l.SignedBy))], selling ?? new()));
 
     /// <summary>The pick list of Packs &amp; lots: same columns as the machine's.</summary>
     public static string WritePacks(CardScanner.Core.Collection.PackResult packs, string dir)
@@ -103,9 +104,9 @@ public static class CsvExport
     // Same columns, order and values as a ManaBox export (checked against one).
     private static string ManaBox(List<Row> rows)
     {
-        var sb = new StringBuilder("Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall ID,Purchase price,Misprint,Altered,Signed,Condition,Language,Proxy,Purchase price currency,Binder Name,Binder Type\n");
+        var sb = new StringBuilder("Name,Set code,Set name,Collector number,Foil,Rarity,Quantity,ManaBox ID,Scryfall ID,Purchase price,Misprint,Altered,Signed,Condition,Language,Proxy,Purchase price currency,Binder Name,Binder Type,Signed By\n");
         foreach (var r in rows)
-            sb.Append($"{Q(r.Card.Name)},{r.Card.SetCode.ToUpperInvariant()},{Q(r.Card.SetName)},{r.Card.CollectorNumber},{(r.Finish == "nonfoil" ? "normal" : r.Finish)},{r.Card.Rarity},{r.Qty},,{r.Card.Id},,{TF(r.Misprint)},{TF(r.Altered)},false,{ManaCond(r.Condition)},{r.Card.Lang},false,,{(r.Binder is { } b ? $"{Q(b.Name)},{b.Kind}" : ",")}\n");
+            sb.Append($"{Q(r.Card.Name)},{r.Card.SetCode.ToUpperInvariant()},{Q(r.Card.SetName)},{r.Card.CollectorNumber},{(r.Finish == "nonfoil" ? "normal" : r.Finish)},{r.Card.Rarity},{r.Qty},,{r.Card.Id},,{TF(r.Misprint)},{TF(r.Altered)},{TF(r.Signed)},{ManaCond(r.Condition)},{r.Card.Lang},false,,{(r.Binder is { } b ? $"{Q(b.Name)},{b.Kind}" : ",")},{(r.SignedBy.Length > 0 ? Q(r.SignedBy) : "")}\n");
         return sb.ToString();
     }
 
@@ -125,7 +126,7 @@ public static class CsvExport
     {
         var sb = new StringBuilder("Count,Tradelist Count,Name,Edition,Card Number,Condition,Language,Foil,Signed,Artist Proof,Altered Art,Misprint,Promo,Textless,My Price\n");
         foreach (var r in rows)
-            sb.Append($"{r.Qty},0,{Q(r.Card.Name)},{Q(r.Card.SetName)},{r.Card.CollectorNumber},{Cond(r.Condition)},{r.Card.LanguageName},{(r.Finish == "nonfoil" ? "" : "foil")},,,{(r.Altered ? "altered" : "")},{(r.Misprint ? "misprint" : "")},,,\n");
+            sb.Append($"{r.Qty},0,{Q(r.Card.Name)},{Q(r.Card.SetName)},{r.Card.CollectorNumber},{Cond(r.Condition)},{r.Card.LanguageName},{(r.Finish == "nonfoil" ? "" : "foil")},{(r.Signed ? "signed" : "")},,{(r.Altered ? "altered" : "")},{(r.Misprint ? "misprint" : "")},,,\n");
         return sb.ToString();
     }
 
@@ -216,7 +217,7 @@ public static class CsvExport
 
     private static string General(List<ResultItemViewModel> items, BinSetup? bins)
     {
-        var sb = new StringBuilder("Scan,Name,Set code,Set name,Collector number,Finish,Rarity,Language,Condition,Altered,Misprint,Price USD,Price source,Average USD,TCGplayer USD,Card Kingdom USD,Cardmarket USD,Mana Pool USD,Price time,Colors,Type,Bin,Bin label,Bin reason,Binder,Pinned by,Flagged,Reviewed,Scryfall ID,Photo\n");
+        var sb = new StringBuilder("Scan,Name,Set code,Set name,Collector number,Finish,Rarity,Language,Condition,Altered,Misprint,Signed,Signed by,Price USD,Price source,Average USD,TCGplayer USD,Card Kingdom USD,Cardmarket USD,Mana Pool USD,Price time,Colors,Type,Bin,Bin label,Bin reason,Binder,Pinned by,Flagged,Reviewed,Scryfall ID,Photo\n");
         foreach (var r in items.OrderBy(i => i.ScanNumber))
         {
             var c = r.ShownCard!;
@@ -225,7 +226,7 @@ public static class CsvExport
             sb.Append(string.Join(",", new[]
             {
                 Q(r.ScanLabel), Q(c.Name), c.SetCode.ToUpperInvariant(), Q(c.SetName), Q(c.CollectorNumber), r.SelectedFinish?.Key ?? "nonfoil",
-                c.Rarity, c.LanguageName, Q(Cond(r.Condition)), TF(r.Altered), TF(r.Misprint),
+                c.Rarity, c.LanguageName, Q(Cond(r.Condition)), TF(r.Altered), TF(r.Misprint), TF(r.Signed), Q(r.Signed ? r.SignedBy.Trim() : ""),
                 r.Price?.ToString("0.00", CultureInfo.InvariantCulture) ?? "",
                 p is null ? "" : PriceBook.NameOf(p.Source), p?.Average(fin)?.ToString("0.00", CultureInfo.InvariantCulture) ?? "",
                 Usd("tcgplayer"), Usd("cardkingdom"), Usd("cardmarket"), Usd("manapool"), p?.Time.ToString("yyyy-MM-ddTHH:mm:ss") ?? "", c.Colors, Q(c.TypeLine),
