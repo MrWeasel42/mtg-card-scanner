@@ -156,8 +156,8 @@ public partial class IdentifyViewModel : ObservableObject
     private static bool Matches(ResultItemViewModel r, ReviewFilter f) => f switch
     {
         // Anything the scanner couldn't pin down (flagged, unpinned, or failed), not yet marked.
-        ReviewFilter.Queue => r.Verdict == Verdict.None && !r.IsPinned,
-        ReviewFilter.Good => r.Verdict == Verdict.None && r.IsPinned && !r.FinishUnsure,
+        ReviewFilter.Queue => r.Verdict == Verdict.None && (!r.IsPinned || r.LooksSigned),
+        ReviewFilter.Good => r.Verdict == Verdict.None && r.IsPinned && !r.FinishUnsure && !r.LooksSigned,
         // Printing pinned, but foil / non-foil couldn't be read: just check the finish.
         ReviewFilter.Finish => r.Verdict == Verdict.None && r.IsPinned && r.FinishUnsure,
         ReviewFilter.Done => r.Verdict != Verdict.None,

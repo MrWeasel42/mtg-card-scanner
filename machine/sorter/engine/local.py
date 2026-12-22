@@ -384,6 +384,15 @@ class LocalIdentifier:
         p = (self.pictures.back_path(c) if back else self.pictures.path(c)) if c else None
         return open(p, "rb").read() if p else None
 
+    def looks_signed(self, jpeg: bytes, card_id: str) -> bool:
+        """Pen marks that the clean print doesn't have (engine/signature.py)? A hint for the review, never an answer."""
+        c = self.rec.catalog.get(card_id) if self.rec else None
+        p = self.pictures.path(c) if c else None
+        if not p:
+            return False
+        from engine.signature import signature_hint_photo
+        return signature_hint_photo(jpeg, p)["signed"]
+
     def setup(self):
         return None
 

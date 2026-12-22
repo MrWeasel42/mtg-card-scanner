@@ -1,0 +1,273 @@
+using OpenCvSharp;
+
+namespace CardScanner.Core.Vision;
+
+/// <summary>Judged = the photo could be lined up with the clean print; Box is on a 488 x 680 card.</summary>
+public sealed record SignatureHintResult(bool Judged, bool Signed, double? Score, Rect? Box);
+
+/// <summary>
+/// Signature hint: does the photo show pen marks that the clean print doesn't have? The straightened photo is lined up
+/// with the catalog picture of the same printing and both are brought to the same light. Whatever is clearly darker,
+/// lighter or a different color than anything the print has nearby is a candidate; glare, foil shine, frame lines,
+/// fingers and the card's edge are sorted out by shape, and what's left is scored by how much it looks like one
+/// hand-written mark. It's a hint ("looks signed?"), never an answer: the person confirms it.
+///
+/// Same as engine/signature.py in the machine app: change both together. Tried on 13 signed cards (all found) and 176
+/// of Eric's normal photos (1 false alarm, a blown-out glare spot). Thin or small ink over dark art is often missed.
+/// </summary>
+public static class SignatureHint
+{
+    private const int W = 488, H = 680;
+    /// <summary>Normal cards: nearly all below 40; signed cards: 85 and up.</summary>
+    public const double LooksSigned = 55;
+    /// <summary>Fewer matching spots: not lined up well enough to compare.</summary>
+    private const int MinMatches = 50;
+    private static readonly SignatureHintResult NotJudged = new(false, false, null, null);
+
+    public static SignatureHintResult Of(byte[] cardJpeg, string referencePath)
+    {
+        using var card = Cv2.ImDecode(cardJpeg, ImreadModes.Color);
+        using var reference = Cv2.ImRead(referencePath, ImreadModes.Color);
+        return card.Empty() || reference.Empty() ? NotJudged : Of(card, reference);
+    }
+
+    /// <summary>card: the straightened photo; reference: the catalog picture of the same printing.</summary>
+    public static SignatureHintResult Of(Mat cardBgr, Mat referenceBgr)
+    {
+        using var small = new Mat();
+        using var reference = new Mat();
+        Cv2.Resize(cardBgr, small, new Size(W, H), 0, 0, InterpolationFlags.Area);
+        Cv2.Resize(referenceBgr, reference, new Size(W, H), 0, 0, InterpolationFlags.Area);
+        if (Align(small, reference) is not { } aligned) return NotJudged;
+        using var card = aligned.Card;
+        using var whole = aligned.Valid;
+        int m0 = (int)(W * .045);
+        using var frame = new Mat(H, W, MatType.CV_8UC1, Scalar.Black);
+        Cv2.Rectangle(frame, new Rect(m0, m0, W - 2 * m0, H - 2 * m0), Scalar.White, -1);
+        using var valid = new Mat();
+        using (var k = Round(11)) Cv2.Erode(whole, valid, k);
+        Cv2.BitwiseAnd(valid, frame, valid);
+        if (Cv2.CountNonZero(valid) < W * H / 4) return NotJudged;
+        var (photo, s) = Difference(card, reference, valid);
+        using var keep = Strokes(s, valid);
+        var (score, box) = Score(photo, s, keep);
+        return new(true, score >= LooksSigned, Math.Round(score, 1), box);
+    }
+
+    private static Mat Round(int n) => Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(n, n));
+
+    /// <summary>The card laid exactly over the clean picture, and which of its pixels are real.</summary>
+    private static (Mat Card, Mat Valid)? Align(Mat card, Mat reference)
+    {
+        using var sift = OpenCvSharp.Features2D.SIFT.Create(1500);
+        using Mat ga = new(), gb = new(), da = new(), db = new();
+        Cv2.CvtColor(card, ga, ColorConversionCodes.BGR2GRAY);
+        Cv2.CvtColor(reference, gb, ColorConversionCodes.BGR2GRAY);
+        sift.DetectAndCompute(ga, null, out var ka, da);
+        sift.DetectAndCompute(gb, null, out var kb, db);
+        if (ka.Length < 8 || kb.Length < 8) return null;
+        using var matcher = new BFMatcher(NormTypes.L2);
+        var good = matcher.KnnMatch(da, db, 2).Where(p => p.Length == 2 && p[0].Distance < 0.75 * p[1].Distance).Select(p => p[0]).ToList();
+        if (good.Count < MinMatches) return null;
+        using var inliers = new Mat();
+        using var m = Cv2.FindHomography(good.Select(g => new Point2d(ka[g.QueryIdx].Pt.X, ka[g.QueryIdx].Pt.Y)),
+            good.Select(g => new Point2d(kb[g.TrainIdx].Pt.X, kb[g.TrainIdx].Pt.Y)), HomographyMethods.Ransac, 3, inliers);
+        if (m.Empty() || Cv2.CountNonZero(inliers) < MinMatches) return null;
+        using var whole = new Mat(H, W, MatType.CV_8UC1, Scalar.White);
+        Mat laid = new(), valid = new();
+        Cv2.WarpPerspective(card, laid, m, new Size(W, H));
+        Cv2.WarpPerspective(whole, valid, m, new Size(W, H));
+        return (laid, valid);
+    }
+
+    /// <summary>The photo's Lab channels, and how far each pixel is outside what the clean print has nearby
+    /// (1 = just noticeable).</summary>
+    private static (float[][] Photo, float[] S) Difference(Mat card, Mat reference, Mat valid)
+    {
+        valid.GetArray(out byte[] v);
+        byte[][] p = Lab(card), r0 = Lab(reference);
+        var s = new float[W * H];
+        using Mat near = Round(9), thin = Round(5);             // "nearby" allows for a small misfit; the 5 px steps
+        for (int c = 0; c < 3; c++)                              // take thin printed letters out
+        {
+            // the print in the photo's light: overall first, then slowly varying over the card
+            double[] from = Percentiles(r0[c], v), to = Percentiles(p[c], v);
+            for (int i = 0; i < from.Length; i++) from[i] += i * 1e-3;
+            var lut = Enumerable.Range(0, 256).Select(x => (float)Interpolate(x, from, to)).ToArray();
+            var r = new float[W * H];
+            var d = new byte[W * H];
+            for (int i = 0; i < r.Length; i++)
+            {
+                r[i] = lut[r0[c][i]];
+                d[i] = v[i] == 0 ? (byte)128 : U8(p[c][i] - r[i] + 128);
+            }
+            using (var drift = ToMat(d))
+            {
+                Cv2.MedianBlur(drift, drift, 61);
+                Cv2.Blur(drift, drift, new Size(31, 31));
+                drift.GetArray(out d);
+            }
+            for (int i = 0; i < r.Length; i++) r[i] += d[i] - 128f;
+            var pf = Array.ConvertAll(p[c], x => (float)x);
+            if (c == 0)
+            {
+                using Mat pm = ToMat(pf), rm = ToMat(r), a = new(), b = new();
+                Cv2.MorphologyEx(rm, b, MorphTypes.Close, thin);
+                Cv2.Erode(b, b, near);
+                Cv2.MorphologyEx(pm, a, MorphTypes.Close, thin);
+                Raise(s, b, a, 22);                              // dark ink
+                Cv2.MorphologyEx(rm, b, MorphTypes.Open, thin);
+                Cv2.Dilate(b, b, near);
+                Cv2.MorphologyEx(pm, a, MorphTypes.Open, thin);
+                Raise(s, a, b, 30);                              // light ink
+            }
+            else
+            {
+                using Mat pm = ToMat(p[c]), rm = ToMat(Array.ConvertAll(r, U8)), edge = new();
+                Cv2.MedianBlur(pm, pm, 5);
+                Cv2.MedianBlur(rm, rm, 5);
+                using Mat a = new(), b = new();
+                pm.ConvertTo(a, MatType.CV_32F);
+                rm.ConvertTo(b, MatType.CV_32F);
+                Cv2.Dilate(b, edge, near);
+                Raise(s, a, edge, 13);                           // colored ink
+                Cv2.Erode(b, edge, near);
+                Raise(s, edge, a, 13);
+            }
+        }
+        for (int i = 0; i < s.Length; i++) if (v[i] == 0) s[i] = 0;
+        return (Array.ConvertAll(p, x => Array.ConvertAll(x, y => (float)y)), s);
+    }
+
+    /// <summary>s = max(s, (a - b) / per)</summary>
+    private static void Raise(float[] s, Mat a, Mat b, float per)
+    {
+        a.GetArray(out float[] x);
+        b.GetArray(out float[] y);
+        for (int i = 0; i < s.Length; i++) s[i] = Math.Max(s[i], (x[i] - y[i]) / per);
+    }
+
+    private static byte[][] Lab(Mat bgr)
+    {
+        using var lab = new Mat();
+        Cv2.CvtColor(bgr, lab, ColorConversionCodes.BGR2Lab);
+        var planes = Cv2.Split(lab);
+        try { return planes.Select(x => { x.GetArray(out byte[] d); return d; }).ToArray(); }
+        finally { foreach (var x in planes) x.Dispose(); }
+    }
+
+    private static byte U8(float x) => (byte)Math.Clamp(x, 0f, 255f);
+
+    private static Mat ToMat(byte[] d) { var m = new Mat(H, W, MatType.CV_8UC1); m.SetArray(d); return m; }
+    private static Mat ToMat(float[] d) { var m = new Mat(H, W, MatType.CV_32FC1); m.SetArray(d); return m; }
+
+    /// <summary>25 even steps from the 1st to the 99th percentile of the real pixels.</summary>
+    private static double[] Percentiles(byte[] x, byte[] valid)
+    {
+        var count = new int[256];
+        int n = 0;
+        for (int i = 0; i < x.Length; i++) if (valid[i] != 0) { count[x[i]]++; n++; }
+        int At(int k) { int c = 0; for (int i = 0; i < 256; i++) if ((c += count[i]) > k) return i; return 255; }
+        return Enumerable.Range(0, 25).Select(i =>
+        {
+            double at = (1 + i * 98 / 24.0) / 100 * (n - 1);
+            int k = (int)at, lo = At(k);
+            return lo + (at - k) * (At(Math.Min(k + 1, n - 1)) - lo);
+        }).ToArray();
+    }
+
+    private static double Interpolate(double x, double[] from, double[] to)
+    {
+        if (x <= from[0]) return to[0];
+        if (x >= from[^1]) return to[^1];
+        int i = 1;
+        while (from[i] < x) i++;
+        return to[i - 1] + (to[i] - to[i - 1]) * (x - from[i - 1]) / (from[i] - from[i - 1]);
+    }
+
+    /// <summary>The marks that could be pen strokes.</summary>
+    private static Mat Strokes(float[] s, Mat valid)
+    {
+        int m0 = (int)(W * .045), ex = (int)(W * .13), ey = (int)(H * .09);
+        var hi = Array.ConvertAll(s, x => (byte)(x > 1 ? 1 : 0));
+        using (var all = ToMat(hi))
+        {
+            // thin lines running straight along the card: a frame that's a hair off
+            using Mat across = new(), down = new(), thick = new(), row = Mat.Ones(1, 61, MatType.CV_8UC1).ToMat(), column = Mat.Ones(61, 1, MatType.CV_8UC1).ToMat();
+            using Mat k15 = Round(15), k5 = Round(5);
+            Cv2.MorphologyEx(all, across, MorphTypes.Open, row);
+            Cv2.MorphologyEx(all, down, MorphTypes.Open, column);
+            Cv2.MorphologyEx(all, thick, MorphTypes.Open, k15);
+            Cv2.Dilate(thick, thick, k5);
+            across.GetArray(out byte[] a); down.GetArray(out byte[] b); thick.GetArray(out byte[] t);
+            for (int i = 0; i < hi.Length; i++) if ((a[i] | b[i]) != 0 && t[i] == 0) hi[i] = 0;
+        }
+        byte[] edge;
+        using (Mat gone = new(), k15 = Round(15))
+        {
+            Cv2.Compare(valid, 0, gone, CmpTypes.EQ);
+            Cv2.Dilate(gone, gone, k15);
+            gone.GetArray(out edge);
+        }
+        using Mat marks = ToMat(hi), distance = new(), labels = new(), stats = new(), centers = new();
+        Cv2.DistanceTransform(marks, distance, DistanceTypes.L2, DistanceTransformMasks.Mask3);
+        distance.GetArray(out float[] dist);
+        int n = Cv2.ConnectedComponentsWithStats(marks, labels, stats, centers, PixelConnectivity.Connectivity8, MatType.CV_32S);
+        labels.GetArray(out int[] lab);
+        var keep = new byte[W * H];
+        for (int i = 1; i < n; i++)
+        {
+            int x = stats.At<int>(i, 0), y = stats.At<int>(i, 1), w = stats.At<int>(i, 2), h = stats.At<int>(i, 3), area = stats.At<int>(i, 4);
+            if (area < 40 || Math.Max(w, h) < 14) continue;
+            var pixels = new List<int>(area);
+            for (int yy = y; yy < y + h; yy++)
+                for (int xx = x; xx < x + w; xx++) if (lab[yy * W + xx] == i) pixels.Add(yy * W + xx);
+            double wide = pixels.Max(q => dist[q]) * 2.0;
+            if (wide > 60 || wide > 14 && area < 1.5 * wide * wide) continue;                             // a patch of light, not a stroke
+            if (x + w <= ex || x >= W - ex || y + h <= ey || y >= H - ey) continue;                        // all in the card's border
+            if (x <= m0 + 3 && x + w < W * .2 || x + w >= W - m0 - 3 && x > W * .8) continue;              // a finger holding the card
+            if (Math.Min(w, h) < 14 && Math.Max(w, h) > 5 * Math.Min(w, h)) continue;                      // a straight line
+            if (pixels.Count(q => edge[q] != 0) > .2 * area) continue;                                     // runs along the edge of the photo
+            foreach (int q in pixels) keep[q] = 1;
+        }
+        return ToMat(keep);
+    }
+
+    /// <summary>The mark that looks most like handwriting: its score and box.</summary>
+    private static (double Score, Rect? Box) Score(float[][] photo, float[] s, Mat keep)
+    {
+        using Mat groups = new(), labels = new();
+        using (var k = Round(25)) Cv2.Dilate(keep, groups, k);
+        int n = Cv2.ConnectedComponents(groups, labels);
+        labels.GetArray(out int[] lab);
+        keep.GetArray(out byte[] ink);
+        var members = Enumerable.Range(0, n).Select(_ => new List<int>()).ToArray();
+        for (int i = 0; i < ink.Length; i++) if (ink[i] != 0) members[lab[i]].Add(i);
+        double best = 0;
+        Rect? where = null;
+        foreach (var m in members.Skip(1))
+        {
+            if (m.Count < 60) continue;
+            int x0 = m.Min(q => q % W), x1 = m.Max(q => q % W), y0 = m[0] / W, y1 = m[^1] / W, w = x1 - x0 + 1, h = y1 - y0 + 1;
+            if (m.Count < .1 * w * h) continue;
+            double strength = Median(m.Select(q => s[q]));
+            double[] mid = photo.Select(c => Median(m.Select(q => c[q]))).ToArray();
+            double same = m.Count(q =>
+            {
+                double l = (photo[0][q] - mid[0]) * .6, a = photo[1][q] - mid[1], b = photo[2][q] - mid[2];
+                return Math.Sqrt(l * l + a * a + b * b) < 16;
+            }) / (double)m.Count;
+            if (strength >= 2.5) same = Math.Max(same, .5);                                                // ink in two colors, or with an outline
+            double score = Math.Sqrt(m.Count) * Math.Min(strength, 2.5) * same * Math.Min(1, Math.Max(w, h) / 140.0);
+            if (score > best) (best, where) = (score, new Rect(x0, y0, w, h));
+        }
+        return (best, where);
+    }
+
+    private static double Median(IEnumerable<float> values)
+    {
+        var v = values.ToArray();
+        Array.Sort(v);
+        return (v[(v.Length - 1) / 2] + (double)v[v.Length / 2]) / 2;
+    }
+}

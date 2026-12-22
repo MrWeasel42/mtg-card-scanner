@@ -291,6 +291,14 @@ class Session:
             self.save()
             return {**res, **counts}
 
+    def mark_looks_signed(self, n: int, card_id: str) -> None:
+        """The photo seems to show a signature: the card waits in the review (its bin stays what it was)."""
+        with self.lock:
+            c = self.cards[n - 1]
+            if (c.get("card") or {}).get("id") == card_id:
+                c["looksSigned"] = True
+                self.save()
+
     def mark_dropped(self, n: int, bin_no: int) -> None:
         with self.lock:
             c = self.cards[n - 1]
@@ -338,23 +346,23 @@ class Session:
                       "noCard": bool(ident.get("noCard")), "offline": bool(ident.get("offline")),
                       "pinned": bool(ident.get("pinned")), "candidates": ident.get("candidates") or [],
                       "finishes": ident.get("finishes") or [], "finish": ident.get("finish") or "nonfoil",
-                      "finishUnsure": bool(ident.get("finishUnsure")), "card": ident.get("card")})
+                      "finishUnsure": bool(ident.get("finishUnsure")), "card": ident.get("card"), "looksSigned": False})
             self._decide(c, ident.get("flagReason"))
             self.save()
             return c
 
     # ------------------------------------------------------------ summary
     def to_review(self) -> list[dict]:
-        return [c for c in self.cards if c["flagged"] and not c["verdict"]]
+        return [c for c in self.cards if (c["flagged"] or c.get("looksSigned")) and not c["verdict"]]
 
     def cards_for(self, show: str) -> list[dict]:
-        """The review tabs (the same as the Windows app's): review = flagged and not answered yet, pinned = sure
+        """The review tabs (the same as the Windows app's): review = flagged or looks signed, not answered yet; pinned = sure
         cards nobody has checked, reviewed = answered (change an answer here), all = everything, newest first."""
         cs = self.cards
         if show == "review":
             return self.to_review()
         if show == "pinned":
-            return [c for c in cs if not c["flagged"] and not c["verdict"] and c.get("card") and not c["noCard"]]
+            return [c for c in cs if not c["flagged"] and not c.get("looksSigned") and not c["verdict"] and c.get("card") and not c["noCard"]]
         if show == "reviewed":
             return [c for c in cs if c["verdict"]][::-1]
         if show == "flagged":
@@ -392,7 +400,7 @@ class Session:
                 "total": round(sum(prices), 2), "top": card_brief(top) if top else None,
                 "binLabels": rules.bin_labels(self.setup), "binsInUse": self.setup["binsInUse"],
                 "exports": self.d.get("exports", []), "folder": os.path.basename(self.folder),
-                "pinned": sum(1 for c in cards if not c["flagged"] and not c["verdict"] and c.get("card") and not c["noCard"]),
+                "pinned": len(self.cards_for("pinned")),
                 "reviewed": sum(1 for c in cards if c["verdict"]), "setLock": self.d.get("setLock", []),
                 "source": self.d.get("source", "machine"), "binNow": self.bin_now(), "guest": guest.info(self),
                 "lots": {i + 1: r["limit"] for i, r in enumerate(rules.effective_rules(self.setup)) if r and r.get("limit")},

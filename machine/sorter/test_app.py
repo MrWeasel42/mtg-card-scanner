@@ -155,6 +155,48 @@ def test_signed_collection():
         inv.con.close()
 
 
+def test_looks_signed_waits_in_review():
+    """The signature hint puts a sure card in the review without touching its bin or its Signed mark."""
+    with tempfile.TemporaryDirectory() as d:
+        sess = Store(d).new("S", "Catalog", rules.apply_preset(rules.normalize({"by": "Price", "priceBreaks": [1]}, 3), "Price"))
+        for _ in range(2):
+            sess.add_card(b"\xff\xd8jpeg", ident(card()))
+        before = sess.cards[0]["bin"]
+        sess.mark_looks_signed(1, "another card")                  # identified as something else meanwhile
+        assert not sess.to_review()
+        sess.mark_looks_signed(1, sess.cards[0]["card"]["id"])
+        assert [c["n"] for c in sess.to_review()] == [1] and [c["n"] for c in sess.cards_for("pinned")] == [2]
+        assert (sess.cards[0]["bin"], sess.cards[0]["signed"], sess.cards[0]["flagged"]) == (before, False, False)
+        assert sess.confirm_pinned() == 1 and sess.summary()["toReview"] == 1
+        sess.review(1, "ok", signed=True, signed_by="Brian Snoddy")
+        assert not sess.to_review()
+
+
+def test_signature_check_runs_in_the_background():
+    import queue
+    import threading
+    from types import SimpleNamespace
+    from app import Machine
+    with tempfile.TemporaryDirectory() as d:
+        sess = Store(d).new("S", "Catalog", rules.apply_preset(rules.normalize({"by": "Price", "priceBreaks": [1]}, 3), "Price"))
+        for _ in range(3):
+            sess.add_card(b"\xff\xd8jpeg", ident(card()))
+        asked = []
+
+        def looks_signed(jpeg, card_id):
+            asked.append(card_id)
+            if len(asked) == 2:
+                raise ValueError("bad photo")                       # the others are still checked
+            return len(asked) == 3
+        m = SimpleNamespace(_signed_lock=threading.Lock(), _signed_queue=None, local=SimpleNamespace(looks_signed=looks_signed))
+        m._signed_loop = lambda: Machine._signed_loop(m)
+        for c in sess.cards:
+            Machine.check_signed(m, sess, c)
+        assert isinstance(m._signed_queue, queue.Queue)
+        m._signed_queue.join()
+        assert [bool(c.get("looksSigned")) for c in sess.cards] == [False, False, True]
+
+
 if __name__ == "__main__":
     for k, f in list(globals().items()):
         if k.startswith("test_"):

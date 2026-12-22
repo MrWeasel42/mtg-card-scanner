@@ -488,7 +488,8 @@ function reviewView() {
   const img = x => x.id ? `/api/card-image/${encodeURIComponent(x.id)}` : "";
   const chosen = c.verdict && c.card ? c.card.id : null;
   const status = c.verdict ? `<span class="tag ok">✓ ${esc({ ok: "correct", picked: "other printing picked", notlisted: "printing not listed", wrong: "wrong card" }[c.verdict] || c.verdict)}</span>`
-    : c.flagged ? `<span class="tag warn">⚑ ${esc(c.flagReason || "flagged")}</span>` : `<span class="tag ok">📌 ${esc((c.ident || {}).pinReason || "pinned")}</span>`;
+    : (c.flagged ? `<span class="tag warn">⚑ ${esc(c.flagReason || "flagged")}</span>` : `<span class="tag ok">📌 ${esc((c.ident || {}).pinReason || "pinned")}</span>`)
+      + (c.looksSigned && !RV.signed ? `<span class="tag warn" title="The photo shows marks the clean print doesn't have. A hint: only you can say.">✍ Looks signed?</span><button class="btn small" data-act="rv-tag" data-arg="signed">Yes, signed</button>` : "");
   return tabs + `<div class="review">
     <div class="panel" style="display:flex;flex-direction:column;gap:10px">
       <div class="photo" style="background-image:url('/api/sessions/${RV.sid}/photo/${c.n}');cursor:zoom-in" data-act="rv-compare" title="Compare side by side"></div>

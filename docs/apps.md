@@ -16,7 +16,7 @@ fingers on the 7″ touchscreen.
 | Review tabs: to check / pinned / reviewed, search | ✓ | ✓ |
 | ✓ Correct · ≈ printing not listed · ✗ wrong · pick another printing | ✓ | ✓ |
 | Every printing of the card, search a name | ✓ | ✓ |
-| Finish, condition, Altered, Misprint, note | ✓ | ✓ |
+| Finish, condition, Altered, Misprint, Signed (+ who signed it), note | ✓ | ✓ |
 | Identify again / turned around (F) | ✓ | ✓ |
 | Big side-by-side compare, bottoms only (Z) | ✓ | ✓ (tap the photo) |
 | Last card (Backspace), Skip (S), Enter = correct | ✓ | ✓ (keyboard on the web page) |
@@ -24,6 +24,7 @@ fingers on the 7″ touchscreen.
 | Undo the last answer (U), shortcut list (?) | ✓ | ✓ |
 | Rules text and rulings (R on the PC) | ✓ | ✓ |
 | Condition hint (worn edges, a hint and not a grade) | ✓ | ✓ |
+| "Looks signed?" hint: pen marks the clean print doesn't have; the card waits in the review and only you tick Signed (SignatureHint.cs = engine/signature.py) | ✓ | ✓ |
 | Card names and card types suggested while typing | ✓ | ✓ |
 | Export: ManaBox, Moxfield, Deckbox, TCGplayer, ROCA, General | ✓ | ✓ (exports.py, same columns) |
 | Export formats picked in Settings | ✓ | ✓ |

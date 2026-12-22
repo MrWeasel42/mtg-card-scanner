@@ -151,6 +151,24 @@ public class ReviewToolsTests
     }
 
     [AvaloniaFact]
+    public void Signature_hint_sends_the_card_to_verify_but_never_ticks_signed()
+    {
+        var scan = NewScan();
+        ResultItemViewModel a = Scanned(scan, "A"), b = Scanned(scan, "B");
+        scan.Results.Add(a);
+        scan.Results.Add(b);
+        a.ShowLooksSigned();
+        Assert.Equal((false, true), (a.Signed, a.AskSigned));
+        Assert.Equal(("To verify (1)", "📌 Pinned (1)"), (scan.QueueLabel, scan.GoodLabel));
+        scan.AcceptGoodCommand.Execute(null);                                 // "mark all pinned correct" leaves it to you
+        Assert.Equal((Verdict.None, Verdict.TopCorrect), (a.Verdict, b.Verdict));
+        a.MarkSignedCommand.Execute(null);
+        Assert.Equal((true, false), (a.Signed, a.AskSigned));
+        a.Choose(a.Top);
+        Assert.Equal("To verify (0)", scan.QueueLabel);
+    }
+
+    [AvaloniaFact]
     public void Suggestions_while_typing()
     {
         CardWords.Use(["Lightning Bolt", "Bolt of Keranos", "Chain Lightning", "Lightning Helix"], ["Dwarf", "Dragon", "Equipment"]);

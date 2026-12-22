@@ -286,6 +286,9 @@
                               ToolTip.Tip="Pinned without a printed set code (older and retro frames, Japanese printings). Worth a glance when spot-checking.">
                         <TextBlock Text="worth a glance" FontSize="12" Foreground="{DynamicResource TealTextBrush}" />
                       </Border>
+                      <Border Classes="pill" Background="#1AF59E0B" BorderBrush="#F59E0B" IsVisible="{Binding AskSigned}">
+                        <TextBlock Text="✍ Looks signed?" FontSize="12" Foreground="{DynamicResource WarnTextBrush}" />
+                      </Border>
                       <Border Classes="pill" Background="#1AF59E0B" BorderBrush="#F59E0B" IsVisible="{Binding IsFlagged}">
                         <TextBlock Text="{Binding FlagReason, StringFormat='⚠ Needs a look: {0}'}" FontSize="12" Foreground="{DynamicResource WarnTextBrush}" TextWrapping="Wrap" />
                       </Border>
@@ -417,6 +420,13 @@
                   <CheckBox Content="Misprint" IsChecked="{Binding Misprint}" />
                   <CheckBox Content="Signed" IsChecked="{Binding Signed}" />
                 </StackPanel>
+                <WrapPanel IsVisible="{Binding AskSigned}">
+                  <Border Classes="pill" Background="#1AF59E0B" BorderBrush="#F59E0B" Margin="0,0,8,6"
+                          ToolTip.Tip="The photo shows marks the clean print doesn't have. A hint: only you can say.">
+                    <TextBlock Text="✍ Looks signed?" FontSize="12" Foreground="{DynamicResource WarnTextBrush}" />
+                  </Border>
+                  <Button Content="Yes, signed" Command="{Binding MarkSignedCommand}" FontSize="12" />
+                </WrapPanel>
                 <TextBox Text="{Binding SignedBy}" IsVisible="{Binding Signed}" Watermark="Signed by: the artist, an actor…" MaxWidth="290" HorizontalAlignment="Stretch" />
               </StackPanel>
       </StackPanel>
@@ -505,6 +515,13 @@
                   <CheckBox Content="Misprint" IsChecked="{Binding Misprint}" />
                   <CheckBox Content="Signed" IsChecked="{Binding Signed}" />
                 </StackPanel>
+                <WrapPanel IsVisible="{Binding AskSigned}">
+                  <Border Classes="pill" Background="#1AF59E0B" BorderBrush="#F59E0B" Margin="0,0,8,6"
+                          ToolTip.Tip="The photo shows marks the clean print doesn't have. A hint: only you can say.">
+                    <TextBlock Text="✍ Looks signed?" FontSize="12" Foreground="{DynamicResource WarnTextBrush}" />
+                  </Border>
+                  <Button Content="Yes, signed" Command="{Binding MarkSignedCommand}" FontSize="12" />
+                </WrapPanel>
                 <TextBox Text="{Binding SignedBy}" IsVisible="{Binding Signed}" Watermark="Signed by: the artist, an actor…" MaxWidth="290" HorizontalAlignment="Stretch" />
               </StackPanel>
               <Border Height="1" Background="{DynamicResource PanelEdgeBrush}" />

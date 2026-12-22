@@ -20,6 +20,7 @@ import datetime as dt
 import io
 import json
 import os
+import queue
 import subprocess
 import sys
 import threading
@@ -137,6 +138,8 @@ class Machine:
         self.last_card: dict | None = None
         self.started_at = 0.0
         self.hw_status = {"motors": "unknown", "servos": "unknown", "camera": "unknown", "levels": "unknown", "tower": "unknown"}
+        self._signed_queue: queue.Queue | None = None      # photos waiting for the signature check
+        self._signed_lock = threading.Lock()
         self._cam = None
         self._cam_lock = threading.Lock()
         self._sim_machine = None
@@ -207,6 +210,34 @@ class Machine:
         r = loc.identify(jpeg, sets=sets, turn=turn) if sets or turn else loc.identify(jpeg)
         r.setdefault("source", loc.label)
         return r
+
+    def check_signed(self, session, c: dict) -> None:
+        """Looks for a signature in the card's photo, in the background so sorting never waits for it."""
+        if (c.get("card") or {}).get("id") and not c["noCard"]:
+            with self._signed_lock:
+                if self._signed_queue is None:
+                    self._signed_queue = queue.Queue()
+                    threading.Thread(target=self._signed_loop, daemon=True).start()
+            self._signed_queue.put((session, c["n"], c["card"]["id"]))
+
+    def _signed_loop(self) -> None:
+        try:                                            # the card reader and the motors go first (Linux: per thread)
+            os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+        except (AttributeError, OSError):
+            pass
+        while True:
+            session, n, card_id = self._signed_queue.get()
+            try:
+                look = getattr(self.local, "looks_signed", None)
+                if look:
+                    with open(session.photo_path(n), "rb") as f:
+                        jpeg = f.read()
+                    if look(jpeg, card_id):
+                        session.mark_looks_signed(n, card_id)
+            except Exception as e:                      # noqa: BLE001  (only a hint: a photo that can't be checked is skipped)
+                print(f"Signature check, scan {n}: {e}")
+            finally:
+                self._signed_queue.task_done()
 
     def price_snapshot(self, card: dict | None) -> dict | None:
         """Every source's price for this card right now, marked with the selected source (stored on the scan)."""
@@ -876,6 +907,7 @@ class Brain:
         ident = m.identify_card(jpeg, m.session.d.get("setLock"))
         c = m.session.add_card(jpeg, ident, m.price_snapshot)
         m.last_card = c
+        m.check_signed(m.session, c)
         for a in c.get("alerts") or []:
             m.notice(a["kind"], a["text"], n=c["n"])
         return {"ok": bool(c.get("card")) and not c["noCard"], "n": c["n"],
@@ -1212,6 +1244,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"ok": False, "error": m.identifier_label()})
                 jpeg = open(s.photo_path(n), "rb").read()
                 c = s.replace_ident(n, m.identify_card(jpeg, s.d.get("setLock"), bool(b.get("turn"))))
+                m.check_signed(s, c)
                 return self.json({"ok": True, "card": c, "session": s.summary()})
             if method == "POST" and rest == ["confirm-pinned"]:
                 mp = self.body().get("maxPrice")
@@ -1233,6 +1266,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"ok": False, "error": "No photo in the request."})
                 jpeg = to_jpeg(jpeg)
                 c = s.add_card(jpeg, m.identify_card(jpeg, s.d.get("setLock")), m.price_snapshot)
+                m.check_signed(s, c)
                 return self.json({"ok": True, "card": sessions.card_brief(c), "session": s.summary()})
             if method == "POST" and rest == ["finish"]:
                 return self.json(m.finish(s.id))

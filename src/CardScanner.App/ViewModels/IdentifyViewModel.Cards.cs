@@ -76,7 +76,7 @@ public partial class IdentifyViewModel
         if (IsLive(folder))
         {
             var live = LiveCards();
-            int n = MarkCorrect(_sessionItems.Where((x, i) => live[i].IsUncheckedPin && SessionCards.Within(x.Price, maxPrice)));
+            int n = MarkCorrect(_sessionItems.Where((x, i) => live[i].IsUncheckedPin && !x.LooksSigned && SessionCards.Within(x.Price, maxPrice)));
             FlushSessionCards();
             return n;
         }

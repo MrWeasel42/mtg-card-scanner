@@ -328,7 +328,7 @@ public partial class ResultItemViewModel : ObservableObject
     partial void OnConditionChanged(string value) { RecordIfVerified(); OnPropertyChanged(nameof(HasWearSuggestion)); }
     partial void OnAlteredChanged(bool value) => RecordIfVerified();
     partial void OnMisprintChanged(bool value) => RecordIfVerified();
-    partial void OnSignedChanged(bool value) => _owner.SessionCardsChanged();
+    partial void OnSignedChanged(bool value) { _owner.SessionCardsChanged(); OnPropertyChanged(nameof(AskSigned)); }
     partial void OnSignedByChanged(string value) => _owner.SessionCardsChanged();
     private void RecordIfVerified()
     {
@@ -399,6 +399,7 @@ public partial class ResultItemViewModel : ObservableObject
         catch (Exception ex) { Log.Error($"Star check {Photo}", ex); }
         try { await RunDetailCheckAsync(); }
         catch (Exception ex) { Log.Error($"Detail check {Photo}", ex); }
+        _ = CheckSignedAsync();                                               // only a hint: sorting doesn't wait for it
     }
 
     /// <summary>The text reader missed the ★ / • : look for the mark itself in the straightened photo.</summary>
@@ -467,6 +468,29 @@ public partial class ResultItemViewModel : ObservableObject
         }
         OnPropertyChanged(nameof(VerdictText));
     }
+
+    // ---- Signature hint: pen marks the clean print doesn't have? The card then waits in "To verify", and only you can
+    // tick Signed. One photo at a time, so a big batch doesn't slow the card reader down.
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AskSigned))]
+    private bool _looksSigned;
+    public bool AskSigned => LooksSigned && !Signed;
+    private static readonly SemaphoreSlim SignedGate = new(1);
+
+    [RelayCommand] private void MarkSigned() => Signed = true;
+
+    private async Task CheckSignedAsync()
+    {
+        if (Result is not { } r || Top?.ImagePath is not { } print) return;
+        var jpeg = _cardJpeg ?? r.CardImageJpeg;
+        if (jpeg.Length == 0) return;
+        await SignedGate.WaitAsync();
+        try { if ((await Task.Run(() => SignatureHint.Of(jpeg, print))).Signed) ShowLooksSigned(); }
+        catch (Exception ex) { Log.Error($"Signature hint {Photo}", ex); }
+        finally { SignedGate.Release(); }
+    }
+
+    internal void ShowLooksSigned() { LooksSigned = true; _owner.ApplyFilter(); }
 
     // ---- Condition hint: does the photo show worn edges? (a hint, not a grade)
     [ObservableProperty]
