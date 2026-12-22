@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
+using CardScanner.Core.Collection;
 using CardScanner.Core.Sorting;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -67,8 +68,19 @@ public partial class ConditionEditor : ObservableObject
     public ObservableCollection<RuleOption> Languages { get; } = [];
     public ObservableCollection<RuleOption> Treatments { get; } = [];
 
-    public ConditionEditor(bool isMain, Action changed, Action<ConditionEditor>? remove = null, RuleKind? kind = null)
+    /// <summary>The list is one of the decks instead of typed.</summary>
+    public DeckLink Deck { get; }
+    public bool HasDeck => HasCardList && Deck.IsOn;
+    public bool HasTypedList => HasCardList && !Deck.IsOn;
+
+    public ConditionEditor(bool isMain, Action changed, Action<ConditionEditor>? remove = null, RuleKind? kind = null, Func<string, bool, (string, string)?>? deckNow = null)
     {
+        Deck = new DeckLink(deckNow ?? ((_, _) => null), list =>
+        {
+            if (list is not null) DeckText = list;
+            DeckChanged();
+            Changed();
+        });
         IsMain = isMain;
         _changed = changed;
         _remove = remove;
@@ -159,7 +171,7 @@ public partial class ConditionEditor : ObservableObject
     partial void OnKindChanged(string value)
     {
         foreach (var p in new[] { nameof(KindValue), nameof(IsEmpty), nameof(IsColor), nameof(IsLetters), nameof(IsSet), nameof(IsType),
-                                  nameof(IsCopies), nameof(IsDeck), nameof(HasCardList), nameof(HasRange), nameof(Toggles), nameof(HasToggles),
+                                  nameof(IsCopies), nameof(IsDeck), nameof(HasCardList), nameof(HasDeck), nameof(HasTypedList), nameof(HasRange), nameof(Toggles), nameof(HasToggles),
                                   nameof(CanNot), nameof(MinLabel), nameof(MaxLabel), nameof(Presets), nameof(HasPresets), nameof(Help) })
             OnPropertyChanged(p);
         Changed();
@@ -177,6 +189,8 @@ public partial class ConditionEditor : ObservableObject
         DeckInfo = d.Count == 0 ? "No cards read yet." : $"{DeckList.TotalCards(d)} cards, {d.Count} different lines.";
         Changed();
     }
+
+    private void DeckChanged() { OnPropertyChanged(nameof(HasDeck)); OnPropertyChanged(nameof(HasTypedList)); }
 
     private void Changed()
     {
@@ -210,6 +224,8 @@ public partial class ConditionEditor : ObservableObject
         SetsText = c is null ? "" : string.Join(", ", c.Sets);
         SubtypesText = c is null ? "" : string.Join(", ", c.Types.Where(t => !BinCondition.TypeNames.Contains(t)));
         DeckText = c?.DeckList ?? "";
+        Deck.Load(c?.DeckId ?? "", c?.DeckName ?? "", c?.DeckMissing ?? false);
+        DeckChanged();
         ByName = c?.DupeBy == "name";
         void Set(ObservableCollection<RuleOption> opts, List<string>? on) { foreach (var o in opts) o.IsOn = on?.Contains(o.Code) == true; }
         Set(Colors, c?.Colors); Set(Rarities, c?.Rarities); Set(Types, c?.Types); Set(Finishes, c?.Finishes);
@@ -245,7 +261,9 @@ public partial class ConditionEditor : ObservableObject
         c.Languages = On(Languages);
         c.Treatments = On(Treatments);
         c.DupeBy = ByName ? "name" : "exact";
-        c.DeckList = kind is RuleKind.Deck or RuleKind.List ? DeckText : "";
+        bool list = kind is RuleKind.Deck or RuleKind.List;
+        c.DeckList = list ? DeckText : "";
+        (c.DeckId, c.DeckName, c.DeckMissing) = list ? (Deck.Id, Deck.Name, Deck.Missing) : ("", "", false);
         return true;
     }
 
@@ -261,7 +279,7 @@ public partial class OrGroupEditor : ObservableObject
 
     internal ConditionEditor NewCondition(BinCondition? c = null)
     {
-        var e = new ConditionEditor(false, _slot.ConditionChanged, x => { Conditions.Remove(x); if (Conditions.Count == 0) _slot.RemoveGroup(this); else _slot.ConditionChanged(); });
+        var e = new ConditionEditor(false, _slot.ConditionChanged, x => { Conditions.Remove(x); if (Conditions.Count == 0) _slot.RemoveGroup(this); else _slot.ConditionChanged(); }, deckNow: _slot.DeckNow);
         e.Load(c);
         return e;
     }
@@ -324,8 +342,10 @@ public partial class BinSlot : ObservableObject
     {
         _owner = owner;
         Bin = bin;
-        Main = new ConditionEditor(true, MainChanged);
+        Main = new ConditionEditor(true, MainChanged, deckNow: DeckNow);
     }
+
+    internal (string, string)? DeckNow(string id, bool missing) => _owner.DeckNow?.Invoke(id, missing);
 
     private void MainChanged()
     {
@@ -349,7 +369,7 @@ public partial class BinSlot : ObservableObject
 
     private ConditionEditor NewAnd(BinCondition? c = null)
     {
-        var e = new ConditionEditor(false, ConditionChanged, x => { Also.Remove(x); ConditionChanged(); });
+        var e = new ConditionEditor(false, ConditionChanged, x => { Also.Remove(x); ConditionChanged(); }, deckNow: DeckNow);
         e.Load(c);
         return e;
     }
@@ -498,26 +518,49 @@ public partial class BinEditorViewModel : ObservableObject
             if (Numbers.Money(AlertAboveText) is { } a) on.Add($"beep from ${Numbers.Text(a)}");
             if (DefaultCondition != RunOptions.Conditions[0]) on.Add($"cards are {ResultItemViewModel.ConditionCode(DefaultCondition)}");
             if (ConditionPricing) on.Add("price by condition");
-            if (DeckList.Parse(WatchText).Count is > 0 and var w) on.Add($"watching for {w} card{(w == 1 ? "" : "s")}");
+            if (WatchDeck.IsOn) on.Add($"watching for {WatchDeck.Name}");
+            else if (DeckList.Parse(WatchText).Count is > 0 and var w) on.Add($"watching for {w} card{(w == 1 ? "" : "s")}");
             return on.Count == 0 ? "Run options: scan only, prices, condition, beeps, watch list" : "Run options: " + string.Join(" · ", on);
         }
     }
 
-    // ---- saved card lists (Settings), to fill the watch list or a Card list bin
-    public IReadOnlyList<string> CardListNames => [.. (_store?.CardLists.Keys ?? Enumerable.Empty<string>()).Order(StringComparer.OrdinalIgnoreCase)];
-    public bool HasCardLists => CardListNames.Count > 0;
-    [ObservableProperty] private string? _watchPick;
-    [ObservableProperty] private string? _rulePick;
-    partial void OnWatchPickChanged(string? value) { if (SavedList(value) is { } text) WatchText = text; }
-    partial void OnRulePickChanged(string? value) { if (SavedList(value) is { } text && Selected is { } s) s.Main.DeckText = text; }
-    private string? SavedList(string? name) => name is not null && _store?.CardLists.TryGetValue(name, out var t) == true ? t : null;
+    // ---- the decks and the saved card lists (Settings), for the watch list or a Deck list / Card list bin. A saved list
+    // is copied in; a deck stays linked, so the next sort uses it as it is then.
+    internal IReadOnlyList<SavedDeck> Decks { get; private set; } = [];
+    /// <summary>A deck's name and list as they are now (the app's collection).</summary>
+    internal Func<string, bool, (string Name, string List)?>? DeckNow { get; set; }
+    public IReadOnlyList<ListChoice> ListChoices { get; private set; } = [];
+    public bool HasListChoices => ListChoices.Count > 0;
+    public DeckLink WatchDeck { get; }
+    [ObservableProperty] private ListChoice? _watchPick;
+    [ObservableProperty] private ListChoice? _rulePick;
+    partial void OnWatchPickChanged(ListChoice? value) => Fill(value, WatchDeck, text => WatchText = text);
+    partial void OnRulePickChanged(ListChoice? value) { if (Selected is { } s) Fill(value, s.Main.Deck, text => s.Main.DeckText = text); }
 
-    /// <summary>The saved lists may have changed (Settings).</summary>
+    private void Fill(ListChoice? pick, DeckLink link, Action<string> typed)
+    {
+        if (pick?.Deck is { } deck) link.Use(deck);
+        else if (pick?.SavedList is { } name && _store?.CardLists.GetValueOrDefault(name) is { } text)
+        {
+            if (link.IsOn) link.RemoveCommand.Execute(null);
+            typed(text);
+        }
+    }
+
+    internal void SetDecks(IReadOnlyList<SavedDeck> decks)
+    {
+        Decks = decks;
+        RefreshCardLists();
+    }
+
+    /// <summary>The saved lists or the decks may have changed.</summary>
     internal void RefreshCardLists()
     {
         WatchPick = RulePick = null;
-        OnPropertyChanged(nameof(CardListNames));
-        OnPropertyChanged(nameof(HasCardLists));
+        ListChoices = [.. Decks.Select(d => new ListChoice($"{d.Name} (deck: {d.Cards} cards, {d.Missing} missing)", Deck: d)),
+                       .. (_store?.CardLists.Keys ?? Enumerable.Empty<string>()).Order(StringComparer.OrdinalIgnoreCase).Select(n => new ListChoice($"{n} (saved list)", n))];
+        OnPropertyChanged(nameof(ListChoices));
+        OnPropertyChanged(nameof(HasListChoices));
     }
 
     // ---- saved setups ("★ Save these bins as…"), the same as on the machine's touchscreen
@@ -585,6 +628,7 @@ public partial class BinEditorViewModel : ObservableObject
 
     public BinEditorViewModel()
     {
+        WatchDeck = new DeckLink((id, missing) => DeckNow?.Invoke(id, missing), list => { if (list is not null) WatchText = list; OptionChanged(); });
         foreach (var c in RunOptions.Conditions) Factors.Add(new ConditionFactor(c, OptionChanged));
         for (int b = 1; b <= BinSetup.MaxBins; b++) Slots.Add(new BinSlot(this, b));
         Load(new BinSetup());
@@ -758,6 +802,7 @@ public partial class BinEditorViewModel : ObservableObject
         ConditionPricing = setup.ConditionPricing;
         DefaultCondition = RunOptions.DefaultCondition(setup);
         WatchText = setup.Watch;
+        WatchDeck.Load(setup.WatchDeckId, setup.WatchDeckName, setup.WatchDeckMissing);
         foreach (var f in Factors) f.Text = Numbers.Text(RunOptions.Multiplier(setup, f.Condition));
         WatchPick = null;
         var rules = setup.EffectiveRules();
@@ -782,6 +827,7 @@ public partial class BinEditorViewModel : ObservableObject
         s.ConditionPricing = ConditionPricing;
         s.DefaultCondition = DefaultCondition ?? RunOptions.Conditions[0];
         s.Watch = WatchText.Trim();
+        (s.WatchDeckId, s.WatchDeckName, s.WatchDeckMissing) = (WatchDeck.Id, WatchDeck.Name, WatchDeck.Missing);
         foreach (var f in Factors)
             if (Numbers.Money(f.Text) is > 0 and var m) s.ConditionMultipliers[f.Condition] = m;
         s.Rules = [.. Slots.Where(x => x.CanHaveRule).Select(x => x.ToRule())];

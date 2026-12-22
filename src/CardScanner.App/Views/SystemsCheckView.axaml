@@ -5,7 +5,7 @@
              x:Class="CardScanner.App.Views.SystemsCheckView">
   <UserControl.Resources>
     <DataTemplate x:Key="CheckLine">
-      <Grid ColumnDefinitions="38,*" Margin="0,0,0,12">
+      <Grid ColumnDefinitions="38,*" Margin="0,9">
         <TextBlock Text="{Binding Icon}" FontSize="20" VerticalAlignment="Center" />
         <StackPanel Grid.Column="1" Spacing="1">
           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
@@ -24,14 +24,14 @@
       <Border Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Text="This PC" FontSize="16" FontWeight="SemiBold" />
-          <ItemsControl ItemsSource="{Binding Pc}" ItemTemplate="{StaticResource CheckLine}" />
+          <ItemsControl Classes="divs" ItemsSource="{Binding Pc}" ItemTemplate="{StaticResource CheckLine}" />
         </StackPanel>
       </Border>
       <Border Classes="card" IsVisible="{Binding HasMachine}">
         <StackPanel Spacing="12">
           <TextBlock Text="The card sorter" FontSize="16" FontWeight="SemiBold" />
           <TextBlock Classes="muted" FontSize="12" Text="Its hardware is only tested while nothing is sorting." />
-          <ItemsControl ItemsSource="{Binding Machine}" ItemTemplate="{StaticResource CheckLine}" />
+          <ItemsControl Classes="divs" ItemsSource="{Binding Machine}" ItemTemplate="{StaticResource CheckLine}" />
         </StackPanel>
       </Border>
     </StackPanel>

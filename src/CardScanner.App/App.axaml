@@ -193,6 +193,32 @@
       <Setter Property="Height" Value="21" />
       <Setter Property="Foreground" Value="{DynamicResource TealBrush}" />
     </Style>
+    <!-- Lists: a faint line between neighbors, none above the first or below the last (the web app's "divs") -->
+    <Style Selector="ItemsControl.divs > ContentPresenter:nth-child(n+2)">
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="ListBox.divs ListBoxItem:nth-child(n+2)">
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="ComboBoxItem:nth-child(n+2)">
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
+      <Setter Property="BorderThickness" Value="0,1,0,0" />
+    </Style>
+    <Style Selector="FlyoutPresenter">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelEdgeBrush}" />
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <!-- A line in a menu that drops down from a button -->
+    <Style Selector="Button.menuline">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="10,9" />
+    </Style>
     <!-- Counts and prices on a card's picture -->
     <Style Selector="Border.badge">
       <Setter Property="Background" Value="#CC000000" />

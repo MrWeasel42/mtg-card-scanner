@@ -7,7 +7,7 @@ fingers on the 7″ touchscreen.
 
 | Feature | Windows app | Machine screen / its web page |
 |---|---|---|
-| Start a session: name, Catalog or Sort, bins | Start a session | Start sorting |
+| Start a session: name, Catalog or Sort, bins | Card sorter page for the machine (tokens and set lock too), Start a session for photos. One bin setup for both, also in Settings | Start sorting |
 | Set lock (only these sets; with The List locked, List reprints of other sets count) | ✓ | ✓ (one per mode: Catalog, Sort only, Tokens) |
 | Continue an unfinished session | Continue session | Start sorting → Or continue a session; Sessions → ⏯ Keep scanning |
 | Bin editor: 7 rule kinds, presets | ✓ | ✓ |
@@ -32,7 +32,8 @@ fingers on the 7″ touchscreen.
 | Run options (scan only, missing price, price by condition, default condition, beep above $, watch list) | Start a session / Settings → Run options | Start sorting → Run options |
 | Alerts: beeps, phone push (ntfy), email | Settings → Alerts | Settings → Alerts |
 | Saved card lists | Settings → Saved card lists | Settings → Saved card lists |
-| Collection (search, filter, bulk edit, export) | Collection | Collection |
+| A deck from the Decks page as a bin's list or the watch list, whole or only what's missing; stays up to date (`Inventory.Decks.cs` = `deck_list` in `inventory.py`) | Bin editor, Run options | Bin editor, Run options |
+| Collection (search with the closest name first, filter, bulk edit, export) | Collection (hidden until switched on in Settings; the Library has the same cards) | Collection |
 | Cloud sync of the collection (Schmidt TCG account) | Settings → Account and sync (`CloudSync.cs`) | Settings → Account (`cloud.py`) |
 | A binder or box per bin | Its cards go to (bin editor) | Start sorting → a bin |
 | Tokens (two passes, front and back paired) | Home → Tokens (`Tokens.cs`) | Tokens mode (`tokens.py`) |
@@ -46,7 +47,8 @@ fingers on the 7″ touchscreen.
 | Systems check | Systems check (this PC, plus the machine's own check) | Systems check |
 | Assume non-foil when the photo can't tell | ✓ | ✓ |
 | Look: Dark / Light / System | ✓ | ✓ |
-| The machine's run, pause / stop / emergency stop | Card sorter page | ✓ |
+| The machine's run, pause / stop / emergency stop, empty a bin, scan more, finish later | Card sorter page | ✓ |
+| Reviewing a machine session, token pairs | Card sorter page: the machine's own screens inside the app (`MachinePages.cs`, needs WebView2) | ✓ |
 | Machine tools (home, doors, levels, tower, feed, motors off, lights) | Card sorter page | Tools |
 | Identify on (PC / machine), price while sorting, updates, shut down | Card sorter page | Settings |
 

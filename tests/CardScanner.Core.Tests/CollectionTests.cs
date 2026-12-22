@@ -28,6 +28,25 @@ public class CollectionTests
 
     // ---------------------------------------------------------------- run options
     [Fact]
+    public void Search_puts_the_closest_name_first()
+    {
+        Assert.Equal([0, 0, 1, 2, 3, 4, 5, 6], new[] { "Fear", "Fire // Fear", "Fear of the Dark", "Fearless Skald", "Primal Fear", "Akiri, Fearless Voyager", "Unfeared", "Opt" }
+            .Select(n => Inventory.NameRank(n, "fear")));
+        Assert.Equal((1, 0, 6), (Inventory.NameRank("Witch-king, Sky Scourge", "witch king"), Inventory.NameRank("Lim-Dûl", "lim dul"), Inventory.NameRank("Opt", "!")));
+        var dir = Directory.CreateTempSubdirectory("mtg-rank-test-").FullName;
+        using (var inv = new Inventory(Path.Combine(dir, "i.sqlite")))
+        {
+            inv.Commit([.. new[] { ("Akiri, Fearless Voyager", 9m), ("Fearless Skald", 8m), ("Fear", 1m), ("Opt", 5m) }
+                .Select(x => new SessionCard { Card = Card(x.Item1, x.Item2), Price = x.Item2 })], "s", "S", "", "");
+            List<string> Find(string q, string sort = "price") => [.. inv.Query(new InventoryFilter { Text = q }, sort, descending: true).Items.Select(x => x.Name)];
+            Assert.Equal(["Fear", "Fearless Skald", "Akiri, Fearless Voyager"], Find("fear"));
+            Assert.Equal(["Akiri, Fearless Voyager"], Find("akiri fearless"));       // punctuation doesn't matter
+            Assert.Equal(["Akiri, Fearless Voyager", "Fearless Skald", "Opt", "Fear"], Find("m10"));   // found by its set: the chosen sort
+        }
+        Directory.Delete(dir, true);
+    }
+
+    [Fact]
     public void Scan_only_sends_everything_to_the_end_bin()
     {
         var s = new BinSetup { BinsInUse = 3, ScanOnly = true, Rules = [new BinRule { Kind = RuleKind.Price, Max = 1 }, new BinRule { Kind = RuleKind.Anything }] };

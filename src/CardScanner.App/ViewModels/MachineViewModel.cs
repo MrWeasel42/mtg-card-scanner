@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Text.Json;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -11,8 +10,10 @@ using CommunityToolkit.Mvvm.Input;
 namespace CardScanner.App.ViewModels;
 
 /// <summary>A bin on the machine page: its label, how many cards went in, how full it is.</summary>
-public sealed record MachineBin(int Bin, string Label, int Count, double Level, bool IsEnd, bool IsHit)
+public sealed record MachineBin(int Bin, string Label, int Count, double Level, bool IsEnd, bool IsHit, string Lot = "")
 {
+    public bool HasLot => Lot.Length > 0;
+    public string EmptyTip => $"I emptied bin {Bin}: count it from 0 again";
     public string Title => IsEnd ? $"BIN {Bin} · END" : $"BIN {Bin}";
     public bool HasLevel => Level >= 0;
 }
@@ -25,21 +26,22 @@ public static class MachineBrushes
 }
 
 /// <summary>A session kept on the machine.</summary>
-public sealed record MachineSession(string Id, string Name, string Summary, string State, int ToReview)
+public sealed record MachineSession(string Id, string Name, string Summary, string State, int ToReview, bool CanKeep = false, bool IsTokens = false)
 {
+    public bool ShowReview => ToReview > 0 && !IsTokens;
     public string Tag => State == "finished" ? "finished" : State == "running" ? "running" : "not finished";
     public string ReviewText => ToReview > 0 ? $"⚑ {ToReview} to review" : "";
 }
 
 /// <summary>
 /// The card sorter, from the PC: the same controls as its touchscreen (status, the run, pause / stop / emergency
-/// stop, the setup tools, identify-on, updates) through the machine's own API (machine/sorter/app.py). Reviewing a
-/// machine session opens the machine's page in the browser (the same review screen as on the touchscreen); finished
-/// sessions are also copied to this PC automatically.
+/// stop, the setup tools, identify-on, updates) through the machine's own API (machine/sorter/app.py). A sort is
+/// set up and run from here too (MachineViewModel.Sort.cs). Finished sessions are also copied to this PC automatically.
 /// </summary>
 public partial class MachineViewModel : ObservableObject
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private readonly HttpClient _http;
     private readonly MainViewModel _main;
     private readonly DispatcherTimer _timer;
     private bool _polling;
@@ -89,21 +91,28 @@ public partial class MachineViewModel : ObservableObject
     public bool HasAlert => AlertText.Length > 0;
     public bool IsJam => AlertKind == "jam";
     public bool IsEStop => AlertKind == "estop";
-    public bool CanStart => Online && !IsRunning && !IsStopped;
+    public bool CanStart => Online && !IsRunning && !IsStopped && !IsEStop;
     public string WebAddress => $"http://{Host}:8080";
     partial void OnAlertTextChanged(string value) => OnPropertyChanged(nameof(HasAlert));
-    partial void OnAlertKindChanged(string value) { OnPropertyChanged(nameof(IsJam)); OnPropertyChanged(nameof(IsEStop)); }
-    partial void OnOnlineChanged(bool value) => OnPropertyChanged(nameof(CanStart));
-    partial void OnIsRunningChanged(bool value) => OnPropertyChanged(nameof(CanStart));
-    partial void OnIsStoppedChanged(bool value) => OnPropertyChanged(nameof(CanStart));
+    partial void OnAlertKindChanged(string value) { OnPropertyChanged(nameof(IsJam)); OnPropertyChanged(nameof(IsEStop)); StartChanged(); }
+    partial void OnOnlineChanged(bool value)
+    {
+        StartChanged();
+        if (value) { _ = LoadSetupOptionsAsync(); _ = LoadSessionsAsync(); }
+    }
+    partial void OnIsRunningChanged(bool value) => StartChanged();
+    partial void OnIsStoppedChanged(bool value) { StartChanged(); RunChanged(); }
+    partial void OnTokenPassChanged(int value) => RunChanged();
+    private void RunChanged() { foreach (var p in new[] { nameof(CanFlip), nameof(CanScanMore), nameof(ShowPairs), nameof(ShowReview) }) OnPropertyChanged(p); }
     partial void OnHostChanged(string value) => OnPropertyChanged(nameof(WebAddress));
 
-    public MachineViewModel(MainViewModel main, IdentifyViewModel scan)
+    public MachineViewModel(MainViewModel main, IdentifyViewModel scan, HttpClient? http = null)
     {
+        _http = http ?? Http;
         _main = main;
         Scan = scan;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
-        _timer.Tick += async (_, _) => await PollAsync();
+        _timer.Tick += async (_, _) => { SaveSetup(); await PollAsync(); };
     }
 
     public string IdentifyOn
@@ -137,12 +146,20 @@ public partial class MachineViewModel : ObservableObject
     {
         Host = Scan.MachineHost;
         _lastNotice = null;
+        StartNote = "";
+        OpenSetup();
         _timer.Start();
         _ = PollAsync();
         _ = LoadSessionsAsync();
+        _ = LoadSetupOptionsAsync();
     }
 
-    public void Hide() => _timer.Stop();
+    public void Hide()
+    {
+        _timer.Stop();
+        PageRoute = "";
+        CloseSetup();
+    }
 
     private string Url(string path) => $"http://{Host}:8080/api/{path}";
 
@@ -150,7 +167,7 @@ public partial class MachineViewModel : ObservableObject
     {
         try
         {
-            using var doc = JsonDocument.Parse(await Http.GetStringAsync(Url(path)));
+            using var doc = JsonDocument.Parse(await _http.GetStringAsync(Url(path)));
             return doc.RootElement.Clone();
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException) { return null; }
@@ -160,7 +177,10 @@ public partial class MachineViewModel : ObservableObject
     {
         try
         {
-            using var r = await Http.PostAsJsonAsync(Url(path), body ?? new { });
+            // with its length: sent in pieces (PostAsJsonAsync), sorters up to 0.9.0 read it as empty
+            using var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body ?? new { }, JsonSerializerOptions.Web));
+            content.Headers.ContentType = new("application/json");
+            using var r = await _http.PostAsync(Url(path), content);
             using var doc = JsonDocument.Parse(await r.Content.ReadAsStringAsync());
             var e = doc.RootElement.Clone();
             if (e.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.False && e.TryGetProperty("error", out var err))
@@ -197,6 +217,8 @@ public partial class MachineViewModel : ObservableObject
             if (st is not { } s)
             {
                 Online = false;
+                IsRunning = IsStopped = HasSession = false;
+                AlertKind = AlertText = "";
                 StatusText = $"Can't reach the machine at {Host}. Is it on, and on the same network as this PC?";
                 ChipsText = "";
                 return;
@@ -254,6 +276,7 @@ public partial class MachineViewModel : ObservableObject
             _sessionId = S(ss, "id");
             SessionName = S(ss, "name");
             ToReview = I(ss, "toReview");
+            TokenPass = S(ss, "mode") == "Tokens" ? Math.Max(1, I(ss, "pass")) : 0;
             int cards = I(ss, "cards");
             SessionLine = $"{S(ss, "mode")} · {StatusText.ToLowerInvariant()} · identifying on {S(s, "identifier")}";
             var top = O(ss, "top");
@@ -274,6 +297,8 @@ public partial class MachineViewModel : ObservableObject
             var labels = O(ss, "binLabels");
             var counts = O(ss, "binCounts");
             var levels = O(s, "levels");
+            var now = O(ss, "binNow");
+            var lots = O(ss, "lots");
             int inUse = I(ss, "binsInUse");
             var list = new List<MachineBin>();
             if (labels.ValueKind == JsonValueKind.Array)
@@ -284,7 +309,10 @@ public partial class MachineViewModel : ObservableObject
                     i++;
                     int count = counts.ValueKind == JsonValueKind.Object && counts.TryGetProperty(i.ToString(CultureInfo.InvariantCulture), out var c) && c.ValueKind == JsonValueKind.Number ? c.GetInt32() : 0;
                     double level = levels.ValueKind == JsonValueKind.Array && levels.GetArrayLength() >= i && levels[i - 1].ValueKind == JsonValueKind.Number ? levels[i - 1].GetDouble() : -1;
-                    list.Add(new MachineBin(i, l.GetString() ?? "", count, level, i == inUse, i == hitBin));
+                    string key = i.ToString(CultureInfo.InvariantCulture);
+                    int lot = I(lots, key), inBin = I(now, key);
+                    list.Add(new MachineBin(i, l.GetString() ?? "", count, level, i == inUse, i == hitBin,
+                        lot > 0 ? $"{inBin} / {lot} in the bin{(inBin >= lot ? " · FULL" : "")}" : inBin != count ? $"{inBin} in the bin" : ""));
                 }
             }
             if (!list.SequenceEqual(Bins)) { Bins.Clear(); foreach (var b in list) Bins.Add(b); }
@@ -312,7 +340,7 @@ public partial class MachineViewModel : ObservableObject
     {
         try
         {
-            var bytes = await Http.GetByteArrayAsync(Url($"sessions/{sid}/photo/{n}"));
+            var bytes = await _http.GetByteArrayAsync(Url($"sessions/{sid}/photo/{n}"));
             using var ms = new MemoryStream(bytes);
             LastPhoto = Bitmap.DecodeToWidth(ms, 480);
             _lastPhotoN = n;
@@ -324,13 +352,14 @@ public partial class MachineViewModel : ObservableObject
     private async Task LoadSessionsAsync()
     {
         var r = await GetAsync("sessions");
-        Sessions.Clear();
-        if (r is not { } e || !e.TryGetProperty("sessions", out var arr)) return;
+        if (r is not { } e || !e.TryGetProperty("sessions", out var arr)) { Sessions.Clear(); return; }
+        Sessions.Clear();                                   // (two loads can overlap)
         foreach (var s in arr.EnumerateArray().Take(12))
         {
             string when = DateTime.TryParse(S(s, "started"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t.ToString("ddd MMM d, h:mm tt") : "";
             Sessions.Add(new MachineSession(S(s, "id"), S(s, "name"),
-                $"{when} · {S(s, "mode")} · {I(s, "cards")} cards · {Money(D(s, "total"))}", S(s, "state"), I(s, "toReview")));
+                $"{when} · {S(s, "mode")} · {I(s, "cards")} cards · {Money(D(s, "total"))}", S(s, "state"), I(s, "toReview"),
+                S(s, "state") == "stopped" && S(s, "source") != "photos", S(s, "mode") == "Tokens"));
         }
     }
 
@@ -357,14 +386,6 @@ public partial class MachineViewModel : ObservableObject
     {
         var r = await PostAsync("session/finish");
         if (r is { } e && B(e, "ok")) { ToolOutput = "Session finished and saved. It's copied to this PC within a minute."; await LoadSessionsAsync(); }
-    }
-
-    /// <summary>Starts a session on the machine with this PC's default setup (Settings → Default session setup).</summary>
-    [RelayCommand]
-    private async Task StartWithMySetup()
-    {
-        var r = await PostAsync("session/start", new { name = "", mode = Scan.Settings.CatalogMode ? "Catalog" : "Sort", setup = Scan.Settings.Bins });
-        if (r is { } e && B(e, "ok")) ToolOutput = "Started with this PC's default bins.";
     }
 
     [RelayCommand]

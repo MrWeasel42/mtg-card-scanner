@@ -48,6 +48,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             int sent = await PushAsync(inv, user, ct);
             int deleted = await PushDeletesAsync(inv, ct);
             int received = await PullItemsAsync(inv, full, ct);
+            await PullDecksAsync(inv, ct);
             inv.SetCloudState("last_pull", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
             return new SyncResult(sent, deleted, received);
         }
@@ -72,6 +73,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         }
         inv.DropPurged(live, KeepDays);
         inv.SaveCloudFolders([], replaceAll: true);              // purged binders must not be used again
+        inv.ForgetDecks();
         inv.SetCloudState("folders_since", "");
         inv.SetCloudState("items_since", "");
     }
@@ -95,6 +97,25 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             if (rows.Count < Page) break;
         }
         inv.SetCloudState("folders_since", newest);
+    }
+
+    /// <summary>The decks from the Decks page, to sort with. They only come in: decks are edited in the web app's pages.</summary>
+    private async Task PullDecksAsync(Inventory inv, CancellationToken ct)
+    {
+        foreach (var (table, columns) in new[] { ("decks", "id,name,format"), ("deck_cards", "id,deck_id,card_id,name,qty,board") })
+        {
+            var since = inv.CloudState(table + "_since");
+            var (from, newest) = (Uri.EscapeDataString(From(since)), since);
+            var live = since.Length == 0 ? "&deleted=is.false" : "";
+            for (int off = 0; ; off += Page)
+            {
+                var rows = await GetAsync($"{table}?select={columns},deleted,updated_at&updated_at=gt.{from}{live}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
+                if (table == "decks") inv.SaveDecks(rows); else inv.SaveDeckCards(rows);
+                foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
+                if (rows.Count < Page) break;
+            }
+            inv.SetCloudState(table + "_since", newest.Length > 0 ? newest : Epoch);
+        }
     }
 
     private async Task<int> PushAsync(Inventory inv, string user, CancellationToken ct)

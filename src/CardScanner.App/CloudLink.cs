@@ -47,6 +47,8 @@ public sealed partial class CloudLink : ObservableObject
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(NotBusy))] private bool _busy;
     public bool NotBusy => !Busy;
 
+    /// <summary>After every sync that worked. On the UI thread.</summary>
+    public event Action? Synced;
     /// <summary>Lines came in from the other apps. On the UI thread.</summary>
     public event Action? Received;
     /// <summary>Lines went out: the open pages should look. On the UI thread.</summary>
@@ -211,6 +213,7 @@ public sealed partial class CloudLink : ObservableObject
             var r = await Task.Run(() => _sync.RunAsync());
             var what = string.Join(", ", new[] { (r.Sent, "sent"), (r.Deleted, "deleted"), (r.Received, "received") }.Where(x => x.Item1 > 0).Select(x => $"{x.Item1:N0} {x.Item2}"));
             Status = $"✓ Synced {DateTime.Now:h:mm tt}" + (what.Length > 0 ? $" ({what})" : "");
+            Synced?.Invoke();
             if (r.Received > 0) Received?.Invoke();
             if (r.Sent + r.Deleted > 0) Sent?.Invoke();
         }

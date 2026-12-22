@@ -3,6 +3,9 @@
 "use strict";
 const KIOSK = new URLSearchParams(location.search).has("kiosk");
 if (!KIOSK) document.body.classList.add("web");
+// inside the Windows app (Card sorter page): that page has its own way back, so no Home here
+const WIN = new URLSearchParams(location.search).has("win");
+if (WIN) document.body.classList.add("win");
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = v => v == null ? "—" : "$" + Number(v).toFixed(2);
@@ -114,6 +117,7 @@ function navFor() {
 }
 function drawNav() {
   const n = navFor();
+  if (n && WIN) { n.home = false; if (n.back === "home") n.back = null; }
   document.body.classList.toggle("sub", !!n);
   if (!n) return;
   const back = n.back === "home" ? `<button class="btn" data-act="nav-home">${n.backLabel || "‹ Back"}</button>`
@@ -860,6 +864,11 @@ setInterval(() => {
   if (!asleep && Date.now() - lastTouch > mins * 60000) { asleep = true; $("#sleep").hidden = false; api("screen", { on: false }); }
 }, 5000);
 
+// a link straight to a page: #review/<session>, #tokens/<session>, #session/<session>, #start
+addEventListener("DOMContentLoaded", () => {
+  const [v, arg] = location.hash.slice(1).split("/");
+  if (["review", "tokens", "session", "start", "sessions", "photos"].includes(v)) go(v, arg ? decodeURIComponent(arg) : null);
+});
 poll();
 render(true);
 

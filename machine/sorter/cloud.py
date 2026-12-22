@@ -6,6 +6,7 @@ Settings -> Account: sign in once with the same email and password as the apps; 
     account and the machine's line id, so pushing again updates it instead of adding a copy;
   - each location ("Box 3") becomes a Box in Binders & lists, and its cards are put in it;
   - lines deleted on the machine are deleted in the cloud too.
+The decks from the Decks page come in too (one way), to sort with.
 It syncs both ways: cards added or changed in the phone or web app come into the machine's collection (their
 binder or box name becomes the machine's location; wishlist cards stay out), and deletes go both ways. Each run
 sends the machine's changes first, then takes the apps' changes; the newest change to a line wins.
@@ -68,19 +69,22 @@ class Cloud:
         self.s["cloudEmail"] = email
         self.s["cloudLastPush"] = ""          # a new link: send everything once, take everything once
         self.s["cloudPullSince"] = ""
+        self.s["cloudDecksSince"] = {}
         self.s["cloudLastPull"] = ""
         self.save()
         return {"ok": True, "email": email}
 
     def relink(self, inv) -> None:
-        """After signing in: send every line once."""
+        """After signing in: send every line once, and start over with the decks (it may be another account)."""
         self.ensure(inv)
         with inv.lock:
+            inv.con.execute("DELETE FROM cloud_decks")
+            inv.con.execute("DELETE FROM cloud_deck_cards")
             inv.con.execute("UPDATE items SET dirty = 1")
             inv.con.commit()
 
     def sign_out(self) -> None:
-        for k in ("cloudRefresh", "cloudEmail", "cloudUser", "cloudLastPush", "cloudPullSince", "cloudLastPull"):
+        for k in ("cloudRefresh", "cloudEmail", "cloudUser", "cloudLastPush", "cloudPullSince", "cloudLastPull", "cloudDecksSince"):
             self.s.pop(k, None)
         self.access = None
         self.save()
@@ -136,6 +140,9 @@ class Cloud:
             con.execute("CREATE TRIGGER IF NOT EXISTS items_dirty AFTER UPDATE ON items WHEN NEW.dirty = OLD.dirty AND OLD.dirty = 0 "
                         "BEGIN UPDATE items SET dirty = 1 WHERE id = NEW.id; END")
             con.execute("CREATE TABLE IF NOT EXISTS cloud_folders (id TEXT PRIMARY KEY, name TEXT, kind TEXT, deleted INTEGER)")
+            con.execute("CREATE TABLE IF NOT EXISTS cloud_decks (id TEXT PRIMARY KEY, name TEXT, format TEXT)")
+            con.execute("CREATE TABLE IF NOT EXISTS cloud_deck_cards (id TEXT PRIMARY KEY, deck_id TEXT, card_id TEXT, name TEXT, qty INTEGER, board TEXT)")
+            con.execute("CREATE INDEX IF NOT EXISTS idx_deck_cards ON cloud_deck_cards(deck_id)")
             con.commit()
 
     def _push(self, inv) -> dict:
@@ -196,6 +203,7 @@ class Cloud:
                 inv.con.execute("DELETE FROM tomb2")
                 inv.con.commit()
         pulled = self._pull(inv, tok)
+        self._pull_decks(inv, tok)
         self.s["cloudLastPush"] = dt.datetime.now().isoformat(timespec="seconds")
         self.save()
         self.last_error = ""
@@ -233,6 +241,8 @@ class Cloud:
         cutoff = (dt.datetime.now() - dt.timedelta(days=KEEP_DAYS)).isoformat(timespec="seconds")
         with inv.lock:
             con = inv.con
+            con.execute("DELETE FROM cloud_decks")
+            con.execute("DELETE FROM cloud_deck_cards")
             con.execute("DELETE FROM cloud_folders")             # purged folders must not be used as folder_id again
             con.executemany("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, ?, ?)",
                             [(f["id"], f["name"], f["kind"], int(bool(f["deleted"]))) for f in folders])
@@ -244,6 +254,7 @@ class Cloud:
                 con.execute(f"DELETE FROM items WHERE id IN ({marks})", part)
                 con.execute(f"DELETE FROM tomb2 WHERE id IN ({marks})", part)   # deleted in the cloud already: don't send
             con.commit()
+        self.s["cloudDecksSince"] = {}
         self.s["cloudPullSince"] = ""                            # this run's pull takes everything again
         self.save()
         if gone:
@@ -271,6 +282,43 @@ class Cloud:
                     con.execute("UPDATE items SET dirty = 0 WHERE dirty = -1")
                 con.execute("INSERT OR REPLACE INTO cloud_folders VALUES (?, ?, ?, ?)", (f["id"], f["name"], f["kind"], int(bool(f["deleted"]))))
             con.commit()
+
+    def refresh_decks(self, inv) -> None:
+        """Just the decks, right before a sort that uses one. Without a connection the last known ones do."""
+        if not self.linked or not self.lock.acquire(timeout=5):
+            return
+        try:
+            self.ensure(inv)
+            self._pull_decks(inv, self.token(), timeout=5)
+            self.save()
+        except Exception as e:                                                 # noqa: BLE001
+            self.log(f"Couldn't check the decks for changes: {e}")
+        finally:
+            self.lock.release()
+
+    def _pull_decks(self, inv, tok, timeout: int = 30) -> None:
+        """The decks from the Decks page. They only come in: the machine never changes a deck."""
+        marks = dict(self.s.get("cloudDecksSince") or {})
+        for table, cols in (("decks", ("id", "name", "format")), ("deck_cards", ("id", "deck_id", "card_id", "name", "qty", "board"))):
+            since = newest = marks.get(table) or "1970-01-01T00:00:00+00:00"
+            live = "" if marks.get(table) else "&deleted=is.false"
+            off = 0
+            while True:
+                rows = _call("GET", f"/rest/v1/{table}?select={','.join(cols)},deleted,updated_at&updated_at=gt.{urllib.request.quote(since, safe='')}{live}"
+                                    f"&order=updated_at.asc,id.asc&offset={off}&limit=1000", None, tok, timeout=timeout) or []
+                with inv.lock:
+                    for r in rows:
+                        newest = max(newest, r["updated_at"])
+                        if r.get("deleted"):
+                            inv.con.execute(f"DELETE FROM cloud_{table} WHERE id = ?", (r["id"],))
+                        else:
+                            inv.con.execute(f"INSERT OR REPLACE INTO cloud_{table} VALUES ({','.join('?' * len(cols))})", [r.get(c) for c in cols])
+                    inv.con.commit()
+                if len(rows) < 1000:
+                    break
+                off += 1000
+            marks[table] = newest
+        self.s["cloudDecksSince"] = marks
 
     def _pull(self, inv, tok) -> dict:
         since = self._since()

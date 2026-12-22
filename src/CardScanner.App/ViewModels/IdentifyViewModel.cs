@@ -41,6 +41,7 @@ public partial class IdentifyViewModel : ObservableObject
         _logPath = Path.Combine(paths.LogsDir, "identify_results_v7.csv");
         _settings = UiSettings.Load(paths);
         BinEditor.AttachStore(_settings);
+        BinEditor.DeckNow = DeckNow;
         Prices = new CardScanner.Core.Prices.PriceBook(Path.Combine(paths.Root, "prices.sqlite"), Http);
         PhoneLink.Instance.StatusChanged += t => Avalonia.Threading.Dispatcher.UIThread.Post(() => PhoneLinkStatus = t);
         PhoneLinkStatus = PhoneLink.Instance.Status;

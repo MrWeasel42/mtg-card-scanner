@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import sqlite3
 import threading
+import unicodedata
 
 import exports
 import rules
@@ -24,6 +26,31 @@ SORTS = {"name": "name COLLATE NOCASE", "price": "price", "added": "added_at", "
 EDITABLE = ("condition", "finish", "store", "location", "note", "lang")
 TEXT_FILTERS = {"set": "set_code", "rarity": "rarity", "finish": "finish", "condition": "condition", "store": "store",
                 "location": "location", "lang": "lang"}
+
+
+def _words(s: str) -> str:
+    """Lower case, accents off, punctuation as spaces: "Witch-king" -> "witch king"."""
+    s = unicodedata.normalize("NFKD", (s or "").lower().replace("æ", "ae"))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", "".join(c for c in s if not unicodedata.combining(c))).split())
+
+
+def name_rank(name: str, q: str) -> int:
+    """How well a card's name fits a search, best first: 0 the name (or one face), 1 starts with it as whole words,
+    2 starts with it, 3 whole words inside, 4 a word starts with it, 5 anywhere, 6 not in the name (found by its set, a
+    tag...). The same as Inventory.NameRank in the Windows app and rankByName in app/js/cards.js."""
+    t = _words(q)
+    if not t:
+        return 6
+    faces, full = [_words(x) for x in (name or "").split(" // ")], _words(name)
+    if full == t or t in faces:
+        return 0
+    if any(f.startswith(t + " ") for f in faces):
+        return 1
+    if any(f.startswith(t) for f in faces):
+        return 2
+    if f" {t} " in f" {full} ":
+        return 3
+    return 4 if f" {t}" in f" {full}" else 5 if t in full else 6
 
 
 def _now() -> str:
@@ -47,6 +74,7 @@ class Inventory:
         self.lock = threading.RLock()
         self.con = sqlite3.connect(path, check_same_thread=False)
         self.con.row_factory = sqlite3.Row
+        self.con.create_function("name_rank", 2, name_rank, deterministic=True)
         self.con.executescript("""
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
@@ -119,8 +147,8 @@ class Inventory:
         sql, args = ["1=1"], []
         q = (f.get("q") or "").strip()
         if q:
-            sql.append("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ?)")
-            args += [f"%{q}%"] * 6
+            sql.append("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ? OR name_rank(name, ?) < 6)")
+            args += [f"%{q}%"] * 6 + [q]
         for key, col in TEXT_FILTERS.items():
             v = f.get(key)
             if v not in (None, "", []):
@@ -159,13 +187,16 @@ class Inventory:
         f = f or {}
         where, args = self._where(f)
         order = SORTS.get(f.get("sort") or "name", SORTS["name"]) + (" DESC" if f.get("dir") == "desc" else " ASC")
+        q = (f.get("q") or "").strip()
+        if q:                            # the closest name first; the chosen sort within that
+            order = "name_rank(name, ?), " + order
         limit = max(1, min(int(f.get("limit") or 100), 1000))
         off = max(0, int(f.get("offset") or 0))
         with self.lock:
             total = self.con.execute(f"SELECT COUNT(*) n, COALESCE(SUM(qty),0) cards, COALESCE(SUM(price*qty),0) value "
                                      f"FROM items WHERE {where}", args).fetchone()
             rows = self.con.execute(f"SELECT {COLUMNS} FROM items WHERE {where} ORDER BY {order}, id LIMIT ? OFFSET ?",
-                                    args + [limit, off]).fetchall()
+                                    args + ([q] if q else []) + [limit, off]).fetchall()
         return {"items": [self._out(r) for r in rows], "lines": total["n"], "cards": total["cards"],
                 "value": round(total["value"], 2), "limit": limit, "offset": off}
 
@@ -197,6 +228,60 @@ class Inventory:
         return {"stores": sorted(set(col("store")) | set(named["store"]), key=str.lower),
                 "locations": sorted(locs, key=str.lower), "binders": binders,
                 "sets": col("set_code"), "tags": tags, "conditions": col("condition"), "finishes": col("finish"), "langs": col("lang")}
+
+    # ---- the decks from the Decks page (cloud sync): the same as src/CardScanner.Core/Collection/Inventory.Decks.cs
+    @staticmethod
+    def _deck_key(name: str) -> str:
+        """The front face's name, so a two-faced card is the same card with or without its back."""
+        return rules._norm((name or "").split(" // ")[0])
+
+    def _owned(self) -> dict:
+        out: dict = {}
+        for name, qty in self.con.execute("SELECT name, SUM(qty) FROM items GROUP BY name"):
+            out[self._deck_key(name)] = out.get(self._deck_key(name), 0) + (qty or 0)
+        return out
+
+    def _deck_lines(self, did: str, owned: dict | None) -> list[tuple]:
+        """[(card id, name, copies)]: commander, main deck, sideboard, not the maybeboard. owned given: less what is owned."""
+        left, out = dict(owned or {}), []
+        for cid, name, qty in self.con.execute(
+                "SELECT card_id, name, qty FROM cloud_deck_cards WHERE deck_id = ? AND board <> 'maybe' AND qty > 0 "
+                "ORDER BY CASE board WHEN 'commander' THEN 0 WHEN 'main' THEN 1 ELSE 2 END, name, id", (did,)):
+            k = self._deck_key(name)
+            have = min(qty, left.get(k, 0))
+            left[k] = left.get(k, 0) - have
+            if qty > have:
+                out.append((cid, name, qty - have))
+        return out
+
+    def decks(self) -> list[dict]:
+        """[{id, name, format, cards, missing}]; empty until the machine is signed in and has synced."""
+        with self.lock:
+            try:
+                rows = list(self.con.execute("SELECT id, name, format FROM cloud_decks ORDER BY name COLLATE NOCASE"))
+            except sqlite3.Error:
+                return []
+            owned = self._owned() if rows else {}
+            return [{"id": r[0], "name": r[1], "format": r[2] or "", "cards": sum(x[2] for x in self._deck_lines(r[0], None)),
+                     "missing": sum(x[2] for x in self._deck_lines(r[0], owned))} for r in rows]
+
+    def deck_list(self, did: str, missing: bool, lookup=None) -> tuple[str, str] | None:
+        """(name, "1 Sol Ring (CMM) 400\n...") or None. lookup: card ids -> {id: card}, for each line's printing."""
+        with self.lock:
+            try:
+                d = self.con.execute("SELECT name FROM cloud_decks WHERE id = ?", (did,)).fetchone()
+            except sqlite3.Error:
+                return None
+            if not d:
+                return None
+            lines = self._deck_lines(did, self._owned() if missing else None)
+        cards = lookup({x[0] for x in lines}) if lookup and lines else {}
+
+        def printing(c) -> str:
+            if not c or not re.fullmatch(r"[A-Za-z0-9]{2,6}", c.set_code or ""):
+                return ""
+            return f" ({c.set_code.upper()})" + (f" {c.collector_number}" if re.fullmatch(r"[A-Za-z0-9\-★]+", c.collector_number or "") else "")
+        return d["name"], "\n".join(f"{q} {n}{printing(cards.get(cid))}" for cid, n, q in lines)
 
     def add_name(self, kind: str, name: str) -> None:
         """A store or location name to pick from before any card uses it."""

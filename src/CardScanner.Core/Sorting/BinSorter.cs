@@ -74,6 +74,12 @@ public class BinCondition
     public string DupeBy { get; set; } = "exact";
     /// <summary>Deck / List: the pasted list (any common text format).</summary>
     public string DeckList { get; set; } = "";
+    /// <summary>Deck / List: the list is this deck from the Decks page; blank = typed or pasted. <see cref="DeckList"/> then
+    /// holds the deck as it last was, and is filled in again when a sort starts (<see cref="BinSetup.UseDecks"/>).</summary>
+    public string DeckId { get; set; } = "";
+    public string DeckName { get; set; } = "";
+    /// <summary>Only the copies of the deck's cards that aren't in the collection yet.</summary>
+    public bool DeckMissing { get; set; }
     /// <summary>The condition fits when the card does NOT match it. A card missing the fact (an old catalog with no
     /// mana value) never fits, turned around or not.</summary>
     public bool Not { get; set; }
@@ -101,6 +107,7 @@ public class BinCondition
         o.Kind = Kind; o.Min = Min; o.Max = Max; o.Colors = [.. Colors]; o.Letters = Letters; o.Rarities = [.. Rarities];
         o.Sets = [.. Sets]; o.Types = [.. Types]; o.Finishes = [.. Finishes]; o.SetTypes = [.. SetTypes]; o.Formats = [.. Formats];
         o.Languages = [.. Languages]; o.Treatments = [.. Treatments]; o.DupeBy = DupeBy; o.DeckList = DeckList; o.Not = Not;
+        o.DeckId = DeckId; o.DeckName = DeckName; o.DeckMissing = DeckMissing;
         return o;
     }
 
@@ -180,6 +187,7 @@ public class BinCondition
             case RuleKind.List:
             {
                 var d = Sorting.DeckList.Parse(DeckList);
+                if (DeckId.Length > 0) return DeckLabel(d);
                 return d.Count == 0 ? "Empty card list" : $"On list ({d.Count} cards)";
             }
             case RuleKind.Overflow:
@@ -187,12 +195,15 @@ public class BinCondition
             case RuleKind.Deck:
             {
                 var d = Sorting.DeckList.Parse(DeckList);
+                if (DeckId.Length > 0) return DeckLabel(d);
                 return d.Count == 0 ? "Empty deck list" : $"Deck ({Sorting.DeckList.TotalCards(d)} cards)";
             }
             default:
                 return "Everything else";
         }
     }
+
+    private string DeckLabel(List<DeckEntry> d) => $"{DeckName} ({Sorting.DeckList.TotalCards(d)} {(DeckMissing ? "missing" : "cards")})";
 
     /// <summary>"A-F, Q, #" → ["A-F", "Q", "#"].</summary>
     public List<string> LetterRanges() =>
@@ -391,6 +402,10 @@ public sealed class BinSetup
     public decimal? AlertAbove { get; set; }
     /// <summary>Alert when one of these cards is scanned (a card list, one per line).</summary>
     public string Watch { get; set; } = "";
+    /// <summary>The watch list is this deck from the Decks page (see <see cref="BinCondition.DeckId"/>); blank = typed.</summary>
+    public string WatchDeckId { get; set; } = "";
+    public string WatchDeckName { get; set; } = "";
+    public bool WatchDeckMissing { get; set; }
     /// <summary>The condition scanned cards start with.</summary>
     public string DefaultCondition { get; set; } = "Near Mint";
     /// <summary>Where each bin's cards go in the collection, by bin number. A bin without one goes where the session goes.</summary>
@@ -403,10 +418,28 @@ public sealed class BinSetup
     {
         ScanOnly = ScanOnly, MissingPrice = MissingPrice, ConditionPricing = ConditionPricing, AlertAbove = AlertAbove,
         ConditionMultipliers = new(ConditionMultipliers ?? []), Watch = Watch, DefaultCondition = DefaultCondition,
+        WatchDeckId = WatchDeckId, WatchDeckName = WatchDeckName, WatchDeckMissing = WatchDeckMissing,
         BinTargets = new(BinTargets ?? []),
         BinsInUse = BinsInUse, By = By, PriceBreaks = [.. PriceBreaks], AlphaRanges = [.. AlphaRanges], SetGroups = [.. SetGroups],
         SiftMin = SiftMin, ThenBy = ThenBy, Rules = [.. Rules.Select(r => r?.Clone())],
     };
+
+    /// <summary>Fills every list that comes from a deck with the deck as it is now. A deck that can't be found (deleted, or
+    /// signed out) keeps the list it had.</summary>
+    /// <param name="deck">deck id, only the missing cards → its name and list, or null</param>
+    public void UseDecks(Func<string, bool, (string Name, string List)?> deck)
+    {
+        foreach (var c in DeckConditions())
+            if (deck(c.DeckId, c.DeckMissing) is { } d) (c.DeckName, c.DeckList) = d;
+        if (WatchDeckId.Length > 0 && deck(WatchDeckId, WatchDeckMissing) is { } w) (WatchDeckName, Watch) = w;
+    }
+
+    /// <summary>A bin or the watch list uses one of the decks.</summary>
+    public bool UsesDecks() => WatchDeckId.Length > 0 || DeckConditions().Any();
+
+    private IEnumerable<BinCondition> DeckConditions() =>
+        Rules.OfType<BinRule>().SelectMany(r => new BinCondition[] { r }.Concat(r.Also).Concat(r.OrGroups.SelectMany(g => g)))
+             .Where(c => c is { DeckId.Length: > 0, Kind: RuleKind.Deck or RuleKind.List });
 
     public int FlaggedBin => Math.Clamp(BinsInUse, 1, MaxBins);
 

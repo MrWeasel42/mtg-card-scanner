@@ -44,6 +44,19 @@
   </UserControl.Styles>
 
   <UserControl.Resources>
+    <!-- a list that is one of the decks -->
+    <DataTemplate x:Key="DeckBody">
+      <StackPanel Spacing="6">
+        <TextBlock Text="{Binding Name, StringFormat='Deck: {0}'}" FontWeight="SemiBold" />
+        <WrapPanel>
+          <RadioButton Content="The whole deck" IsChecked="{Binding Whole}" Margin="0,0,14,0" />
+          <RadioButton Content="Only the cards I'm missing" IsChecked="{Binding Missing}" Margin="0,0,14,0" />
+          <Button Content="✕ Use a typed list" FontSize="12" Command="{Binding RemoveCommand}" />
+        </WrapPanel>
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Uses the deck as it is when the sort starts, so edits on the Decks page count." />
+      </StackPanel>
+    </DataTemplate>
+
     <!-- the settings of one condition (a bin's own rule, an AND condition, or one in an OR group) -->
     <DataTemplate x:Key="CondBody">
       <StackPanel Spacing="8">
@@ -76,7 +89,9 @@
                  Watermark="Or a subtype / supertype: Dwarf, Equipment, Legendary, Treasure…" />
         <TextBox Text="{Binding Letters}" IsVisible="{Binding IsLetters}" Watermark="A-F   (or several: A-C, Q, #)" Width="260" HorizontalAlignment="Left" />
         <views:SetPicker Codes="{Binding SetsText}" IsVisible="{Binding IsSet}" />
-        <StackPanel Spacing="4" IsVisible="{Binding HasCardList}">
+        <ContentControl Content="{Binding Deck}" ContentTemplate="{StaticResource DeckBody}" IsVisible="{Binding HasDeck}" />
+        <TextBlock Classes="muted" FontSize="12" Text="{Binding DeckInfo}" IsVisible="{Binding HasDeck}" />
+        <StackPanel Spacing="4" IsVisible="{Binding HasTypedList}">
           <views:SuggestBox Text="{Binding DeckText}" Source="Names" Mode="AddLine" Width="460" HorizontalAlignment="Left" Watermark="＋ Add a card: type its name" />
           <TextBox Text="{Binding DeckText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="180" Width="460" HorizontalAlignment="Left"
                    Watermark="Paste a list (Moxfield, Arena, ManaBox, MTGO, plain text):&#10;4 Lightning Bolt&#10;1 Sol Ring (CMM) 400" />
@@ -207,6 +222,14 @@
             <TextBox Grid.Column="6" Text="{Binding Name}" Watermark="{Binding Summary}" />
           </Grid>
 
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Main.HasCardList}">
+            <TextBlock Text="Use a deck or a saved list" VerticalAlignment="Center" />
+            <ComboBox ItemsSource="{Binding $parent[UserControl].DataContext.ListChoices}" Width="340" PlaceholderText="Pick one"
+                      IsEnabled="{Binding $parent[UserControl].DataContext.HasListChoices}" ToolTip.ShowOnDisabled="True"
+                      ToolTip.Tip="Your decks from the Decks page (sign in under Settings, Account) and the lists saved in Settings, under Saved card lists."
+                      SelectedItem="{Binding $parent[UserControl].DataContext.RulePick}" />
+          </StackPanel>
+
           <ContentControl Content="{Binding Main}" ContentTemplate="{StaticResource CondBody}" />
 
           <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding $parent[UserControl].DataContext.CanCopy}">
@@ -215,13 +238,6 @@
                       SelectedItem="{Binding $parent[UserControl].DataContext.CopyThru}" Width="130" />
             <Button Content="Copy" Command="{Binding $parent[UserControl].DataContext.CopyRuleCommand}"
                     ToolTip.Tip="Gives those bins this same rule. Bins with the same rule fill in order: the first until it is full, then the next. E.g. Everything else in bins 4–8, so the end bin only gets Flagged cards." />
-          </StackPanel>
-
-          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Main.HasCardList}">
-            <TextBlock Text="Fill from a saved list" VerticalAlignment="Center" />
-            <ComboBox ItemsSource="{Binding $parent[UserControl].DataContext.CardListNames}" Width="220" PlaceholderText="Pick one"
-                      IsEnabled="{Binding $parent[UserControl].DataContext.HasCardLists}" ToolTip.Tip="Lists are saved in Settings, under Saved card lists."
-                      SelectedItem="{Binding $parent[UserControl].DataContext.RulePick}" />
           </StackPanel>
 
           <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding Main.IsDeck}">
@@ -313,10 +329,11 @@
         </ItemsControl>
         <StackPanel Spacing="6">
           <TextBlock Text="Watch list: beep when one of these cards is scanned" />
-          <ComboBox ItemsSource="{Binding CardListNames}" SelectedItem="{Binding WatchPick}" IsVisible="{Binding HasCardLists}" Width="260"
-                    PlaceholderText="Fill from a saved list" />
-          <views:SuggestBox Text="{Binding WatchText}" Source="Names" Mode="AddLine" Width="460" HorizontalAlignment="Left" Watermark="＋ Add a card: type its name" />
-          <TextBox Text="{Binding WatchText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="90" Width="460" HorizontalAlignment="Left"
+          <ComboBox ItemsSource="{Binding ListChoices}" SelectedItem="{Binding WatchPick}" IsVisible="{Binding HasListChoices}" Width="340"
+                    PlaceholderText="Use a deck or a saved list" />
+          <ContentControl Content="{Binding WatchDeck}" ContentTemplate="{StaticResource DeckBody}" IsVisible="{Binding WatchDeck.IsOn}" />
+          <views:SuggestBox Text="{Binding WatchText}" Source="Names" Mode="AddLine" Width="460" IsVisible="{Binding !WatchDeck.IsOn}" HorizontalAlignment="Left" Watermark="＋ Add a card: type its name" />
+          <TextBox Text="{Binding WatchText}" AcceptsReturn="True" TextWrapping="NoWrap" Height="90" Width="460" HorizontalAlignment="Left" IsVisible="{Binding !WatchDeck.IsOn}"
                    Watermark="One card per line:&#10;Black Lotus&#10;Mana Crypt" />
         </StackPanel>
       </StackPanel>

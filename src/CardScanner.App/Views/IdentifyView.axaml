@@ -209,8 +209,8 @@
     </StackPanel>
 
     <!-- Results -->
-    <ScrollViewer Grid.Row="4" Padding="0,0,6,16">
-      <ItemsControl ItemsSource="{Binding Shown}">
+    <ScrollViewer Grid.Row="4">
+      <ItemsControl ItemsSource="{Binding Shown}" Margin="0,0,6,16">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate>
             <StackPanel />
@@ -607,10 +607,10 @@
             <TextBlock Classes="muted" Text="{Binding Line}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Rules}" TextWrapping="Wrap" />
             <TextBlock Text="{Binding RulingsTitle}" FontWeight="SemiBold" Margin="0,6,0,0" />
-            <ItemsControl ItemsSource="{Binding Rulings}">
+            <ItemsControl Classes="divs" ItemsSource="{Binding Rulings}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                  <StackPanel Margin="0,0,0,8">
+                  <StackPanel Margin="0,8">
                     <TextBlock Classes="muted" FontSize="11" Text="{Binding Date}" />
                     <TextBlock Text="{Binding Text}" FontSize="12" TextWrapping="Wrap" />
                   </StackPanel>
@@ -626,10 +626,10 @@
               HorizontalAlignment="Center" VerticalAlignment="Center" BoxShadow="0 6 18 0 #90000000">
         <StackPanel Spacing="10">
           <TextBlock Text="Review shortcuts" FontSize="18" FontWeight="Bold" />
-          <ItemsControl ItemsSource="{Binding Source={x:Static vm:CompareViewModel.Shortcuts}}">
+          <ItemsControl Classes="divs" ItemsSource="{Binding Source={x:Static vm:CompareViewModel.Shortcuts}}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Grid ColumnDefinitions="110,*" Margin="0,3">
+                <Grid ColumnDefinitions="110,*" Margin="0,6">
                   <TextBlock Text="{Binding Key}" FontWeight="SemiBold" />
                   <TextBlock Grid.Column="1" Text="{Binding Does}" TextWrapping="Wrap" />
                 </Grid>
@@ -721,10 +721,10 @@
       <StackPanel Spacing="12">
         <TextBlock Classes="h1" Text="Export CSV" />
         <TextBlock Classes="muted" Text="{Binding ExportScopeText}" TextWrapping="Wrap" />
-        <ItemsControl ItemsSource="{Binding ExportChoices}">
+        <ItemsControl Classes="divs" ItemsSource="{Binding ExportChoices}">
           <ItemsControl.ItemTemplate>
             <DataTemplate>
-              <StackPanel Margin="0,0,0,10" Spacing="2">
+              <StackPanel Margin="0,4,0,10" Spacing="2">
                 <CheckBox IsChecked="{Binding IsOn}" Content="{Binding Format.Title}" FontWeight="SemiBold" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="28,0,0,0" Text="{Binding Format.Description}" />
               </StackPanel>

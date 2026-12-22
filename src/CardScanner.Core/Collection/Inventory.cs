@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using CardScanner.Core.Catalog;
 using Microsoft.Data.Sqlite;
@@ -85,6 +86,7 @@ public sealed partial class Inventory : IDisposable
     {
         _con = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         _con.Open();
+        _con.CreateFunction("name_rank", (string? name, string? q) => NameRank(name ?? "", q ?? ""), isDeterministic: true);
         Run("""
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
@@ -193,7 +195,7 @@ public sealed partial class Inventory : IDisposable
         if (f.Text.Trim() is { Length: > 0 } q)
         {
             var p = P($"%{q}%");
-            sql.Add($"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p})");
+            sql.Add($"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p} OR name_rank(name, {P(q)}) < {NotInName})");
         }
         foreach (var (v, col) in new[] { (f.Set, "set_code"), (f.Rarity, "rarity"), (f.Finish, "finish"), (f.Condition, "condition"),
                                          (f.Store, "store"), (f.Location, "location"), (f.Lang, "lang") })
@@ -214,6 +216,38 @@ public sealed partial class Inventory : IDisposable
         return (string.Join(" AND ", sql), args);
     }
 
+    private const int NotInName = 6;
+
+    /// <summary>How well a card's name fits a search, best first: 0 the name (or one face), 1 starts with it as whole
+    /// words, 2 starts with it, 3 whole words inside, 4 a word starts with it, 5 anywhere, 6 not in the name (found by its
+    /// set, a tag...). The same as name_rank in machine/sorter/inventory.py and rankByName in app/js/cards.js.</summary>
+    internal static int NameRank(string name, string q)
+    {
+        var t = Words(q);
+        if (t.Length == 0) return NotInName;
+        var full = Words(name);
+        var faces = name.Split(" // ").Select(Words).ToList();
+        return full == t || faces.Contains(t) ? 0
+            : faces.Any(f => f.StartsWith(t + " ", StringComparison.Ordinal)) ? 1
+            : faces.Any(f => f.StartsWith(t, StringComparison.Ordinal)) ? 2
+            : $" {full} ".Contains($" {t} ", StringComparison.Ordinal) ? 3
+            : $" {full}".Contains($" {t}", StringComparison.Ordinal) ? 4
+            : full.Contains(t, StringComparison.Ordinal) ? 5 : NotInName;
+    }
+
+    /// <summary>Lower case, accents off, punctuation as spaces: "Witch-king" → "witch king".</summary>
+    private static string Words(string s)
+    {
+        var sb = new StringBuilder();
+        foreach (var ch in s.ToLowerInvariant().Replace("æ", "ae").Normalize(NormalizationForm.FormKD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
+            if (ch is >= 'a' and <= 'z' or >= '0' and <= '9') sb.Append(ch);
+            else if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
+        }
+        return sb.ToString().Trim();
+    }
+
     public InventoryPage Query(InventoryFilter f, string sort = "name", bool descending = false, int limit = 100, int offset = 0)
     {
         var (where, args) = Where(f);
@@ -226,6 +260,11 @@ public sealed partial class Inventory : IDisposable
             (lines, cards, value) = (r.GetInt32(0), r.GetInt32(1), Math.Round((decimal)r.GetDouble(2), 2));
         }
         var order = Sorts.GetValueOrDefault(sort, Sorts["name"]) + (descending ? " DESC" : " ASC");
+        if (f.Text.Trim() is { Length: > 0 } q)                      // the closest name first; the chosen sort within that
+        {
+            args.Add(q);
+            order = $"name_rank(name, ${args.Count}), {order}";
+        }
         var items = new List<InventoryItem>();
         using (var c = Command("SELECT id, card_id, name, set_code, set_name, number, rarity, finish, condition, lang, qty, price, store, " +
                                "location, tags, added_at, session_name, note, altered, misprint, card_json, signed, signed_by " +

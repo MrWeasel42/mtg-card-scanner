@@ -6,7 +6,7 @@ from test_features import _session_with_cards
 
 class FakeServer:
     def __init__(self):
-        self.t = 0; self.tables = {"items": {}, "folders": {}}
+        self.t = 0; self.tables = {"items": {}, "folders": {}, "decks": {}, "deck_cards": {}}
     def stamp(self):
         self.t += 1; return f"2026-12-15T00:00:{self.t:02d}+00:00"
     def __call__(self, method, path, body=None, token=None, headers=None, timeout=30):
@@ -118,3 +118,42 @@ def test_existing_binder_is_used_renames_come_in_and_mixed_edits_go_up():
         r = c.push(inv)
         assert r["ok"] and r["sent"] == 3, r
         assert srv.tables["items"]["p1"]["source"] == "phone" and len(srv.tables["folders"]) == 1
+
+
+def test_decks_come_in_and_fill_the_bins_as_they_are_now():
+    """The same story as Decks_come_in_and_fill_the_bins_as_they_are_now in CloudSyncTests.cs."""
+    import rules
+    srv = FakeServer(); cloud._call = srv
+    put = lambda table, id, **row: srv.tables[table].update({id: {**srv.tables[table].get(id, {}), "id": id, "deleted": False, **row, "updated_at": srv.stamp()}})
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        inv.commit_session(_session_with_cards(d), "Home", "Box 1", [])                    # has a Lightning Bolt
+        owned = inv.query({"q": "Lightning Bolt"})["items"][0]["qty"]
+        put("decks", "d1", name="Burn", format="modern")
+        put("deck_cards", "c1", deck_id="d1", card_id="bolt", name="Lightning Bolt", qty=owned + 3, board="main")
+        put("deck_cards", "c2", deck_id="d1", card_id="fable", name="Fable of the Mirror-Breaker // Reflection of Kiki-Jiki", qty=1, board="commander")
+        put("deck_cards", "c3", deck_id="d1", card_id="x", name="Black Lotus", qty=1, board="maybe")
+        c = cloud.Cloud({}, lambda: None, log=lambda t: None)
+        assert inv.decks() == [] and inv.deck_list("d1", False) is None                    # never signed in
+        c.sign_in("e@x", "pw"); c.relink(inv)
+        assert c.push(inv)["ok"]
+        assert inv.decks() == [{"id": "d1", "name": "Burn", "format": "modern", "cards": owned + 4, "missing": 4}]
+
+        class Printing: set_code, collector_number = "m10", "146"
+        look = lambda ids: {"bolt": Printing}
+        assert inv.deck_list("d1", True, look) == ("Burn", "1 Fable of the Mirror-Breaker // Reflection of Kiki-Jiki\n3 Lightning Bolt (M10) 146")
+
+        s = rules.normalize({"binsInUse": 3, "WatchDeckId": "d1", "Rules": [{"Kind": "Deck", "DeckId": "d1", "DeckMissing": True},
+                             {"Kind": "Price", "OrGroups": [[{"Kind": "List", "DeckId": "gone", "DeckName": "Old", "DeckList": "1 Opt"}]]}]})
+        assert rules.uses_decks(s) and not rules.uses_decks(rules.default_setup())
+        fill = lambda: rules.use_decks(s, lambda did, missing: inv.deck_list(did, missing))
+        fill()
+        assert rules.describe(s["rules"][0]) == "Burn (4 missing)" and len(rules.parse_deck(s["watch"])) == 2
+        assert s["rules"][1]["orGroups"][0][0]["deckList"] == "1 Opt"                      # a deck that's gone keeps its list
+        # edited in the app: the next sort uses the new deck, even between two full syncs
+        put("deck_cards", "c1", qty=owned + 1); put("deck_cards", "c2", deleted=True)
+        c.refresh_decks(inv); fill()
+        assert s["rules"][0]["deckList"] == "1 Lightning Bolt"
+        put("decks", "d1", deleted=True)
+        c.push(inv)
+        assert inv.decks() == []

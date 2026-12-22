@@ -425,6 +425,15 @@ class Machine:
         except Exception:
             pass
 
+    def use_decks(self, setup: dict) -> dict:
+        """Lists that come from a deck on the Decks page: the deck as it is now."""
+        def look(ids):
+            try:
+                return self.local.rec.catalog.get_many(ids)
+            except Exception:                                          # noqa: BLE001  (no catalog yet: any printing)
+                return {}
+        return rules.use_decks(setup, lambda did, missing: self.collection.deck_list(did, missing, look))
+
     def cloud_soon(self) -> None:
         """Push collection changes to the phone/web library in the background (if an account is linked)."""
         if self.cloud.linked:
@@ -532,6 +541,11 @@ class Machine:
     def start(self, name: str, mode: str, setup: dict, sets=None, keep_going: str = "", next_pass: bool = False) -> dict:
         """A new session, or keep_going = an unfinished session's id: carry on scanning into it (Windows: Continue
         session). sets = the set lock: only those printings are considered, anything else is flagged."""
+        if not keep_going:
+            setup = rules.normalize(setup, self.bins_in_use)
+            if rules.uses_decks(setup):
+                self.cloud.refresh_decks(self.collection)
+                self.use_decks(setup)
         with self.lock:
             if self.state in ("starting", "running", "stopping"):
                 return {"ok": False, "error": "A session is already running."}
@@ -550,7 +564,6 @@ class Machine:
                 self.session = old
                 name, mode = old.name, old.d["mode"]
             else:
-                setup = rules.normalize(setup, self.bins_in_use)
                 name = (name or "").strip() or f"Scan {dt.datetime.now():%b %-d, %-I:%M %p}"
                 sets = rules.parse_sets(sets)
                 self.settings.update({"lastMode": mode, "lastSetup": setup, "lastName": name, "lastSetLock": sets,
@@ -935,6 +948,17 @@ def _placeholder_jpeg() -> bytes:
 
 
 # ================================================================================================= HTTP
+def read_chunked(f) -> bytes:
+    """A request body sent in pieces, each after its length in hex ("Transfer-Encoding: chunked")."""
+    out = b""
+    while n := int(f.readline().split(b";")[0].strip() or b"0", 16):
+        out += f.read(n)
+        f.readline()
+    while f.readline().strip():        # anything after the last piece, up to the blank line
+        pass
+    return out
+
+
 class Handler(BaseHTTPRequestHandler):
     machine: Machine = None  # set in main
     protocol_version = "HTTP/1.1"
@@ -987,8 +1011,11 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"ok": False, "error": str(e)}, 500)
 
     def do_POST(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        self._raw = self.rfile.read(n) if n else b""      # always read it, or keep-alive breaks
+        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():     # the Windows app up to 0.9.0
+            self._raw = read_chunked(self.rfile)
+        else:
+            n = int(self.headers.get("Content-Length") or 0)
+            self._raw = self.rfile.read(n) if n else b""      # always read it, or keep-alive breaks
         try:
             self.route("POST")
         except Exception as e:
@@ -1100,14 +1127,14 @@ class Handler(BaseHTTPRequestHandler):
                     "presets": {by: rules.apply_preset(last, by, m.letter_counts()) for by in rules.SORT_BY},
                     "kinds": rules.KINDS, "colors": list(zip(rules.COLOR_CODES, rules.COLOR_NAMES)),
                     "finishes": rules.FINISH_NAMES, "languages": rules.LANGUAGES, "treatments": rules.TREATMENTS, "formats": rules.FORMAT_NAMES, "setTypes": rules.SET_TYPE_NAMES,
-                    "conditions": rules.CONDITIONS, "lists": m.settings.get("cardLists", {}),
+                    "conditions": rules.CONDITIONS, "lists": m.settings.get("cardLists", {}), "decks": m.collection.decks(),
                     "rarities": rules.RARITY_CODES, "types": rules.TYPE_NAMES,
                     "setLocks": m.set_locks(),
                     "unfinished": [x.summary() for x in m.store.all() if x.d["state"] == "stopped"][:6],
                     "defaultName": f"Scan {dt.datetime.now():%b %-d, %-I:%M %p}"}
             return self.json(opts)
         if method == "POST" and a == ["labels"]:          # live preview while editing bins
-            s = rules.normalize(self.body().get("setup"), m.bins_in_use)
+            s = m.use_decks(rules.normalize(self.body().get("setup"), m.bins_in_use))
             return self.json({"ok": True, "labels": rules.bin_labels(s), "setup": s})
         if method == "POST" and a == ["preset"]:
             b = self.body()
