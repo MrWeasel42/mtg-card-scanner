@@ -72,15 +72,16 @@ public static class DeckList
         return sb.ToString().Replace("æ", "ae");
     }
 
-    /// <summary>Same card by name; a two-faced card matches its full name or either face.</summary>
+    /// <summary>Same card by name; a two-faced card matches its full name or its front. Not its back: that can be
+    /// another card's whole name (Naktamun Lorespinner // Wheel of Fortune isn't a Wheel of Fortune).</summary>
     public static bool SameCard(string deckName, string cardName)
     {
         var d = Norm(deckName); var c = Norm(cardName);
         if (d == c) return true;
         var dFaces = d.Split("//", StringSplitOptions.RemoveEmptyEntries);
         var cFaces = c.Split("//", StringSplitOptions.RemoveEmptyEntries);
-        if (dFaces.Length == 1 && cFaces.Length > 1) return cFaces.Contains(d);
-        if (cFaces.Length == 1 && dFaces.Length > 1) return dFaces.Contains(c);
+        if (dFaces.Length == 1 && cFaces.Length > 1) return cFaces[0] == d;
+        if (cFaces.Length == 1 && dFaces.Length > 1) return dFaces[0] == c;
         return false;
     }
 

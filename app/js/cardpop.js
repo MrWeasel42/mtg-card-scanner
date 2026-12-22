@@ -283,7 +283,7 @@ function tradePop(side, k) {
       else if (a === "move") { TR.sides[s].splice(j, 1); TR.sides[1 - s].push(x); tradeSave(); toast(`Moved to ${TR.names[1 - s]}`); return cardPopClose(); }
       else if (a === "fin") x.finish = x.finish === "nonfoil" ? "foil" : "nonfoil";
       else if (a === "card") { cardPopClose(true); return go("card", x.c.id); }
-      else if (a === "print") { const ps = await Cards.printings(x.c.name).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ c: p, finish: x.finish }))); const c2 = id && ps.find(p => p.id === id); if (c2) { x.c = c2; cardPopImg(key, c2.image || cardImg(c2.id), c2.imageBack || null); } }
+      else if (a === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ c: p, finish: x.finish }))); const c2 = id && ps.find(p => p.id === id); if (c2) { x.c = c2; cardPopImg(key, c2.image || cardImg(c2.id), c2.imageBack || null); } }
       tradeSave(); cardPopPanel(); },
     onClose: () => { if (route.v === "trade") redraw(); } });
 }

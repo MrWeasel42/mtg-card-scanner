@@ -55,3 +55,45 @@ test("Phone's offline search understands 'names starting with'", () => {
   const { run, ctx } = app(); run(`Cards.sql = (q, a) => { globalThis.SQL = [q, a]; return []; }; Cards.searchOffline("name:/^witch[^a-z0-9]+king/", true, 10)`);
   assert.ok(ctx.SQL[1].includes("witch%king%"));
 });
+
+const PRINTS = [["TRK", "Star Trek", "562"], ["TRK", "Star Trek", "56"], ["LTR", "The Lord of the Rings: Tales of Middle-earth", "262"], ["10E", "Tenth Edition", "364"], ["ELD", "Throne of Eldraine", "254"], ["EMN", "Eldritch Moon", "56"]]
+  .map(([setCode, setName, number]) => ({ id: setCode + number, setCode, setName, number, name: "Island" }));
+const SETS = PRINTS.map(p => ({ code: p.setCode, name: p.setName })).concat({ code: "M10", name: "Magic 2010" }).filter((s, i, a) => a.findIndex(x => x.code === s.code) === i);
+test("Choose a printing: narrows by set name, code or number", () => {
+  const { run, ctx } = app(); ctx.PS = PRINTS; const f = q => { ctx.Q = q; return plain(run("filterPrints(Q, PS).map(p => p.id)")); };
+  assert.deepEqual(f("ltr"), ["LTR262"]); assert.deepEqual(f("lord of the"), ["LTR262"]); assert.deepEqual(f("star tr"), ["TRK562", "TRK56"]);
+  assert.deepEqual(f("trk 562"), ["TRK562"]); assert.deepEqual(f("#56"), ["TRK56", "EMN56", "TRK562"]);
+  assert.deepEqual(f("eld"), ["ELD254", "EMN56"]); assert.deepEqual(f("zzz"), []); assert.equal(f("").length, PRINTS.length);
+});
+test("Add-card search: a set or number after the name finds that printing", async () => {
+  const { run, ctx } = app(); ctx.SETS = SETS; const asked = [];
+  ctx.FIND = q => { asked.push(q); return q === "island (set:trk) cn:562" ? [PRINTS[0]] : q === "island (set:ltr)" ? [PRINTS[2]] : []; };
+  run("Cards.sets = async () => SETS; Cards.search = async q => FIND(q); Cards.named = async () => null; Cards.standard = async () => ({ id: 'standard' });");
+  for (const [q, id] of [["island trk 562", "TRK562"], ["island ltr", "LTR262"], ["island lord of the rings", "LTR262"]]) {
+    ctx.Q = q; assert.equal((await run("cardNameSearch(Q).then(r => pickPrint(r[0], Q))")).id, id, q);
+  }
+  ctx.Q = "island magic 2010"; assert.equal(plain(run("setReadings(Q, SETS)"))[0].sets[0], "M10");
+});
+test("Add-card search: a real card name is never read as a set", async () => {
+  const { run, ctx } = app(); ctx.SETS = [{ code: "DRK", name: "The Dark" }]; const asked = [];
+  ctx.FIND = q => { asked.push(q); return [{ id: "x", name: "Fear of the Dark" }]; };
+  run("Cards.sets = async () => SETS; Cards.search = async q => FIND(q);");
+  assert.equal((await run(`cardNameSearch("fear of the dark")`)).length, 1); assert.deepEqual(asked, ["fear of the dark"]);
+});
+test("Choose a printing: a land's printings past the first page are loaded too", async () => {
+  const { run } = app();
+  run(`let page = 0; Cards.fromScryfall = c => c; Cards.api = async () => (++page, { data: [{ id: page, name: "Island" }], has_more: page < 5, next_page: SCRY + "/p" + page });`);
+  assert.equal(await run(`Cards.printings("Island").then(async ps => { await Cards.morePrintings(ps); return ps.length; })`), 5);
+});
+
+test("A card that shares its name with half of a two-part card (Wheel of Fortune)", async () => {
+  const { run, ctx } = app(); const asked = [];
+  const wheel = (set, usd, id = "w") => ({ id: set, oracle_id: id, name: id === "w" ? "Wheel of Fortune" : "Naktamun Lorespinner // Wheel of Fortune", set, collector_number: "1", prices: { usd } });
+  ctx.NET = p => { const q = new URLSearchParams(p.split("?")[1]).get("q"); asked.push(q); const all = [wheel("soc", "1.85", "n"), wheel("3ed", "400.01"), wheel("lea", "3850")];
+    return { data: q.startsWith("oracleid:w") ? all.slice(1) : q.startsWith('!"') ? all : [] }; };
+  run("Cards.api = async p => NET(p); W = { id: 'vma', oracleId: 'w', name: 'Wheel of Fortune' };");
+  assert.equal((await run("Cards.standard(W)")).id, "3ed");
+  assert.deepEqual(plain(await run("Cards.printings(W)")).map(c => c.id), ["3ed", "lea"]);
+  assert.deepEqual(plain(await run("Cards.printings('Wheel of Fortune')")).map(c => c.id), ["3ed", "lea"]);      // only a name to go by
+  assert.equal(run(`rankByName("wheel of fortune", [{ name: "Naktamun Lorespinner // Wheel of Fortune" }, { name: "Wheel of Fortune" }])[0].name`), "Wheel of Fortune");
+});

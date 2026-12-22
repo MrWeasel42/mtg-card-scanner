@@ -257,7 +257,7 @@ async function deckLineMenu(id) {
   else if (k === "cover") Store.save("decks", { ...Store.get("decks", c.deck_id), cover_card_id: c.card_id });
   else if (k === "own" || k === "wish") { const cd = await Cards.get(c.card_id); if (cd) addSheet(cd, { dest: k === "wish" ? "wishlist" : "collection" }); return; }
   else if (k === "print") {
-    const ps = await Cards.printings(c.name);
+    const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name);
     const v = await pickPrinting(ps, c.card_id);
     if (v) Store.save("deck_cards", { ...c, card_id: v });
   }
@@ -466,7 +466,7 @@ async function importResolve(lines) {
     const byName = await ask(names.map(name => ({ name })));
     let k = 0;
     for (const l of rest) {
-      const c = byName.find(c => same(c, l)); if (!c) continue;
+      const c = byName.find(c => c.name.toLowerCase() === l.name.toLowerCase()) || byName.find(c => same(c, l)); if (!c) continue;
       if (++k % 8 === 0) toast(`Picking printings… ${k}/${rest.length}`);
       l.c = await Cards.standard(c).catch(() => c) || c; await wait(90);
     }

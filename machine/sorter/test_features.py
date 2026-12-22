@@ -262,8 +262,8 @@ def test_collection_commit_filter_edit_export():
         assert inv.query({"minPrice": 10})["lines"] == 1 and inv.query({"tag": "box1"})["lines"] == 2
         assert inv.query({"sort": "price", "dir": "desc"})["items"][0]["name"] == "Sol Ring"
         assert [inventory.name_rank(n, "fear") for n in ("Fear", "Fire // Fear", "Fear of the Dark", "Fearless Skald", "Primal Fear",
-                "Akiri, Fearless Voyager", "Unfeared", "Opt")] == [0, 0, 1, 2, 3, 4, 5, 6]
-        assert inventory.name_rank("Witch-king, Sky Scourge", "witch king") == 1 and inventory.name_rank("Opt", "!") == 6
+                "Akiri, Fearless Voyager", "Unfeared", "Opt")] == [0, 1, 2, 3, 4, 5, 6, 7]
+        assert inventory.name_rank("Witch-king, Sky Scourge", "witch king") == 2 and inventory.name_rank("Opt", "!") == 7
         # closest name first, before the chosen sort; punctuation doesn't matter
         for i, n in enumerate(("Akiri, Fearless Voyager", "Fearless Skald", "Fear")):
             inv.con.execute("INSERT INTO items (name, set_code, set_name, tags, note, signed_by, qty, price, altered, misprint, signed, location) VALUES (?,'x','X','','','',1,?,0,0,0,'rank')", (n, 9 - i))

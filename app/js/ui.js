@@ -153,8 +153,35 @@ function pick(title, items, current, { back = false, dock = false } = {}) {
 }
 /** "Choose a printing" with a card thumbnail, set and number, and price for each printing (add screen, decks, trade). */
 function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = false } = {}) {
-  return pick("Choose a printing", ps.map(p => [p.id, `<span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span></span><span class="ppr">${price(p)}</span>`,
-    `<span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span>`]), current, { back: true, dock });
+  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span></span><span class="ppr">${price(p)}</span></span></div>`;
+  return new Promise(ok => {
+    let shown = 60, loading = Cards._more.has(ps), failed = false;
+    const done = v => { closeSheet(); ok(v); };
+    const d = sheet(`<div class="pphead"><div class="shead">${backBtn()}Choose a printing</div>
+      ${ps.length > 5 ? `<div class="searchbar">${icon("search")}<input id="ppq" placeholder="Set name, code or number" autocomplete="off" enterkeyhint="search"><button class="ib" id="ppx" hidden>${icon("close")}</button></div>` : ""}</div>
+      <div class="pick" id="ppr"></div>`, e => {
+      if (e.target.closest("#ppx")) { inp.value = ""; typed(); return inp.focus(); }
+      if (e.target.closest("#ppagain")) { load(); return draw(); }
+      const m = e.target.closest("[data-v]"); if (m) done(m.dataset.v);
+    }, { dock, back: () => done(null) });
+    const box = d.querySelector(".box"), list = d.querySelector("#ppr"), inp = d.querySelector("#ppq");
+    box.classList.add("list0", "prints");
+    const draw = () => {
+      const q = inp?.value.trim() || "", hits = filterPrints(q, ps);
+      list.innerHTML = hits.slice(0, shown).map(row).join("")
+        + (loading ? `<div class="empty"><span class="spinner"></span> ${hits.length ? "Loading more printings" : "Checking every printing"}…</div>`
+          : failed ? `<div class="empty">Couldn't load every printing. <button class="btn tonal small" id="ppagain">Try again</button></div>`
+          : hits.length ? "" : `<div class="empty">No printing matches "${esc(q)}".</div>`);
+      list._n = hits.length;
+    };
+    const typed = () => { d.querySelector("#ppx").hidden = !inp.value; shown = 60; draw(); box.scrollTop = 0; };
+    const load = () => { loading = true; failed = false;
+      Cards.morePrintings(ps, () => { if (!d.isConnected) return false; draw(); }).catch(() => { failed = true; }).then(() => { loading = false; if (d.isConnected) draw(); }); };
+    if (inp) { inp.oninput = typed; inp.onkeydown = e => { if (e.key === "Enter" && inp.value.trim()) { e.preventDefault(); list.querySelector("[data-v]")?.click(); } };
+      if (window.matchMedia?.("(hover: hover)").matches) setTimeout(() => inp.focus(), 60); }
+    box.addEventListener("scroll", () => { if (shown < list._n && box.scrollTop + box.clientHeight > box.scrollHeight - 1200) { shown += 60; draw(); } });
+    draw(); if (loading) load();
+  });
 }
 const dropBtn = (label, onclick, { icon: ic = "", cls = "" } = {}) => `<button class="drop-btn ${cls}" onclick="${onclick}">${ic}<span>${label}</span><span class="caret"></span></button>`;
 const sw = (on, onclick) => `<button class="sw ${on ? "on" : ""}" onclick="${onclick}" aria-pressed="${!!on}"></button>`;
@@ -288,7 +315,7 @@ function wishFolder() { return folders("wishlist")[0]?.id || Store.save("folders
 function addSheet(c, preset = {}) {
   const fs = folders().filter(f => f.kind !== "deckfolder"), decks = Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name));
   const st = { c, qty: 1, finish: c.finishes?.includes("nonfoil") || !c.finishes?.length ? "nonfoil" : c.finishes[0], condition: "Near Mint", dest: preset.dest || "collection", folder: preset.folder || "", deck: preset.deck || "", prints: null };
-  Cards.printings(c.name).then(p => { st.prints = p; }).catch(() => {});
+  Cards.printings(c).then(p => { st.prints = p; }).catch(() => {});
   const body = () => { const c = st.c, fins = FINISHES.filter(([k]) => !c.finishes?.length || c.finishes.includes(k));
     return `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}
     <div style="width:min(62vw,250px);margin:0 auto" class="gc"><div class="img" style="background-image:url('${esc(c.image)}')"></div></div>
@@ -311,7 +338,7 @@ function addSheet(c, preset = {}) {
     else if (t.dataset.mark) { sel(); await marksTap(t.dataset.mark, st, st.c.id); if (!document.body.contains(d)) return; }
     else if (t.dataset.a === "fin") { sel(); const fins = FINISHES.filter(([k]) => !st.c.finishes?.length || st.c.finishes.includes(k)); const i = fins.findIndex(f => f[0] === st.finish); st.finish = fins[(i + 1) % fins.length][0]; }
     else if (t.dataset.a === "print") {
-      sel(); const ps = st.prints || await Cards.printings(st.c.name).catch(() => []);
+      sel(); const ps = st.prints || await Cards.printings(st.c).catch(() => []);
       const v = await pickPrinting(ps, st.c.id, undefined, { dock: preset.dock });
       if (v) { st.c = ps.find(p => p.id === v) || st.c; if (st.c.finishes?.length && !st.c.finishes.includes(st.finish)) st.finish = st.c.finishes[0]; }
       return addSheet._reopen(st, body, d, preset);
@@ -430,7 +457,7 @@ function parseCsv(text) {
    price(c) (price text, default market), dock (keep the page visible beside the search while cards are added to it). */
 function cardFind(opts = {}) {
   const { title = "Add a card", onPick, keepOpen = false, more = null, price = c => money(Cards.price(c)), placeholder = "Card name", value = "", dock = false, was = null } = opts;
-  const hint = `<div class="muted small" style="padding:16px 4px">Type at least 2 letters of a card name.</div>`;
+  const hint = `<div class="muted small" style="padding:16px 4px">Type at least 2 letters of a card name. Add a set or number for one printing, like <b>island ltr</b> or <b>island trk 562</b>.</div>`;
   const d = sheet(`<div class="shead" style="margin:-14px -18px 12px">${esc(title)}</div>
     <div class="searchbar">${icon("search")}<input id="cfq" placeholder="${esc(placeholder)}" autocomplete="off" enterkeyhint="search" value="${esc(value)}"><button class="ib" id="cfx" ${value ? "" : "hidden"}>${icon("close")}</button></div>
     <div id="cfr" class="divs" style="margin-top:8px;min-height:220px">${hint}</div>
@@ -451,20 +478,21 @@ function cardFind(opts = {}) {
   d.querySelector(".box").classList.add("find");
   const inp = d.querySelector("#cfq"); let t, seq = 0;
   const row = c => `<div class="li" data-id="${c.id}"><div class="thumb" style="background-image:url('${esc(c.image || cardImg(c.id))}')"></div>
-    <div class="grow"><div class="t1">${esc(c.name)}</div><div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())} · ${price(c)} ${mana(c.manaCost)}</div></div>
+    <div class="grow"><div class="t1">${esc(c.name)}</div><div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())}${c.number ? ` #${esc(c.number)}` : ""} · ${price(c)} ${mana(c.manaCost)}</div></div>
     ${more ? `<button class="ib" data-more="1" title="Printing, finish and quantity">${icon("more")}</button>` : ""}<div class="end ad">${icon("add")}</div></div>`;
+  const first = () => { if (d._enter && d._for === inp.value.trim()) { d._enter = false; if (d._res?.[0]) d.querySelector(`[data-id="${d._res[0].id}"]`)?.click(); } };   // Enter waits for the results of what was typed
   function run() {
-    clearTimeout(t); d.querySelector("#cfx").hidden = !inp.value;
+    clearTimeout(t); d._enter = false; d.querySelector("#cfx").hidden = !inp.value;
     t = setTimeout(async () => {
       const q = inp.value.trim(), my = ++seq, box = d.querySelector("#cfr"); if (!box) return;
       if (q.length < 2) { d._res = []; box.innerHTML = hint; return; }
       if (!d._res?.length) box.innerHTML = `<div class="empty"><span class="spinner"></span></div>`;
       const res = await cardNameSearch(q, 40); if (my !== seq || !box.isConnected) return;
-      d._res = res; box.innerHTML = res.map(row).join("") || `<div class="empty">No cards found.</div>`;
+      d._res = res; box.innerHTML = res.map(row).join("") || `<div class="empty">No cards found.</div>`; d._for = q; first();
     }, 220);
   }
-  inp.oninput = run; inp.onkeydown = e => { if (e.key === "Enter" && d._res?.[0]) { e.preventDefault(); d.querySelector(`[data-id="${d._res[0].id}"]`)?.click(); } };
-  if (was) { d._res = was.res; d.querySelector("#cfr").innerHTML = (was.res || []).map(row).join("") || hint; d.querySelector(".box").scrollTop = was.top; return d; }
+  inp.oninput = run; inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); d._enter = true; first(); } };
+  if (was) { d._res = was.res; d._for = value.trim(); d.querySelector("#cfr").innerHTML = (was.res || []).map(row).join("") || hint; d.querySelector(".box").scrollTop = was.top; return d; }
   if (value) run(); setTimeout(() => inp.focus(), 60);
   return d;
 }

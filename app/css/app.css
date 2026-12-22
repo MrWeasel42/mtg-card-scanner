@@ -10,6 +10,8 @@
   --r: 14px; --sat: 0px; --sab: 0px; --nav: 76px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { scrollbar-color: var(--s4) transparent; }                      /* no white scrollbars; inherited by popups and lists */
+#sheet .box { scrollbar-width: thin; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.35 Roboto, "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
 body { padding-top: var(--sat); padding-bottom: calc(var(--nav) + var(--sab)); overscroll-behavior-y: none; }
 a { color: var(--teal); text-decoration: none; }
@@ -28,6 +30,7 @@ body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 
 .appbar .end { display: flex; justify-content: flex-end; align-items: center; }
 .appbar .sync { position: absolute; right: 52px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .ib { width: 46px; height: 46px; border-radius: 23px; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--text); flex: none; }
+.ib[hidden] { display: none; }
 .ib:active { background: var(--s3); } .ib.on { color: var(--teal); }
 .ib.sq { border-radius: 8px; background: var(--s3); width: 48px; height: 48px; }
 main { padding: 0 12px 16px; max-width: 1100px; margin: 0 auto; }
@@ -637,6 +640,9 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
   #cfr .thumb { width: 124px; } .pthumb { width: 116px; height: 162px; } .pick .pi:has(.pthumb) { min-height: 176px; }
   #cfr .li .t1, .pp .pt { font-size: 18px; } #cfr .li .t2, .pp .ps { font-size: 15px; } .ppr { font-size: 17px; }
 }
+/* choose a printing: the title and search stay put while the list scrolls */
+.pphead { position: sticky; top: 0; z-index: 2; background: var(--sheet); } .pphead .searchbar { margin: 10px 14px; }
+#sheet .box.prints .pick { padding: 0 0 8px; min-height: 60vh; } #sheet.dock .box.prints .pick { min-height: 30vh; }
 /* docked: the page stays in view beside the popup (above it on a phone) and changes as cards are added */
 #sheet.dock { --dock: clamp(400px, 38vw, 640px); background: #0003; }
 #sheet.dock .box { max-height: 58vh; box-shadow: 0 0 0 1px var(--line2), 0 10px 40px #000a; }
