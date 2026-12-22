@@ -1,5 +1,6 @@
-/* The one card popup used everywhere (ManaBox style): the card big, swipe left/right through the list it came from,
-   and a panel underneath. Every screen uses it; only what's in the panel and the buttons change.
+/* The one card popup used everywhere: one card at a time, turned like the pages of a book (the buttons on each side, the
+   left / right arrow keys, or a swipe on the phone) through the list it came from, and a panel underneath. Every screen
+   uses it; only what's in the panel and the buttons change.
    Decks: deckPeek · collection/binders/wishlists: itemPop · scan list: scanPop · any other card: viewCard. */
 "use strict";
 
@@ -8,29 +9,62 @@ let CPOP = null;
 function cardPop(o) {
   cardPopClose(true);
   const list = o.list.filter(x => x && x.key); if (!list.length) return;
-  CPOP = { ...o, list, i: Math.max(0, Math.min(o.index || 0, list.length - 1)), t: null, flipped: false };
+  CPOP = { ...o, list, i: Math.max(0, Math.min(o.index || 0, list.length - 1)), t: null };
   const el = document.createElement("div"); el.className = "peek"; el.setAttribute("data-noswipe", "");
-  el.innerHTML = `<div class="pk-strip">${list.map(x => `<div class="pk-c" data-k="${esc(x.key)}"><img src="${esc(x.img || "")}" alt="" loading="lazy">${x.back ? `<button class="pk-flip" data-flip="1">${icon("flip")}</button>` : ""}</div>`).join("")}</div><div class="pk-panel"></div>`;
+  el.innerHTML = `<div class="pk-stage"><div class="pk-strip">${list.map(x => `<div class="pk-c" data-k="${esc(x.key)}"><div class="pk-card"><img src="${esc(x.img || "")}" alt="" loading="lazy">${x.back ? `<button class="pk-flip" data-flip="1" title="Other side">${icon("flip")}</button>` : ""}</div></div>`).join("")}</div>
+      <button class="pk-turn prev" data-turn="-1" title="Previous card (←)" aria-label="Previous card">${icon("chev")}</button><button class="pk-turn next" data-turn="1" title="Next card (→)" aria-label="Next card">${icon("chev")}</button>
+      <div class="pk-count"></div></div><div class="pk-panel"></div>`;
   document.body.appendChild(el);
   const strip = el.querySelector(".pk-strip");
-  requestAnimationFrame(() => { cardPopCenter(false); cardPopPanel(); });
-  strip.addEventListener("scroll", () => { clearTimeout(CPOP?.t); if (!CPOP) return; CPOP.t = setTimeout(() => {
-    const mid = strip.scrollLeft + strip.clientWidth / 2; let best = 0, bd = 1e9;
-    [...strip.children].forEach((n, k) => { const dd = Math.abs(n.offsetLeft + n.clientWidth / 2 - mid); if (dd < bd) { bd = dd; best = k; } });
-    if (CPOP && best !== CPOP.i) { CPOP.i = best; cardPopPanel(); } }, 70); }, { passive: true });
+  requestAnimationFrame(() => { if (!CPOP) return; cardPopPanel(); cardPopCenter(); });
+  strip.addEventListener("scroll", () => { clearTimeout(CPOP?.t); if (!CPOP) return; CPOP.t = setTimeout(() => {   // a swipe settled on another page
+    if (!CPOP || !strip.clientWidth) return;
+    const k = Math.max(0, Math.min(CPOP.list.length - 1, Math.round(strip.scrollLeft / strip.clientWidth)));
+    if (k !== CPOP.i) { CPOP.i = k; cardPopPanel(); } }, 70); }, { passive: true });
   el.addEventListener("click", e => {
     if (!CPOP) return;
-    if (e.target === el || e.target === strip) return cardPopClose();
+    const turn = e.target.closest("[data-turn]"); if (turn) return cardPopTurn(+turn.dataset.turn);
     const fl = e.target.closest("[data-flip]");
     if (fl) { const c = fl.closest(".pk-c"), x = CPOP.list.find(y => y.key === c.dataset.k), img = c.querySelector("img"); c.classList.toggle("back"); img.src = c.classList.contains("back") ? x.back : x.img; return; }
-    const c = e.target.closest(".pk-c"); const k = c ? [...strip.children].indexOf(c) : -1;
-    if (c && k !== CPOP.i) { CPOP.i = k; cardPopCenter(true); cardPopPanel(); return; }
+    if (e.target.closest(".pk-stage") && !e.target.closest(".pk-card")) return cardPopClose();
     const a = e.target.closest("[data-a]"); if (a) CPOP.act?.(a.dataset.a, a.dataset.v, CPOP.list[CPOP.i].key);
   });
 }
-function cardPopCenter(smooth) { const s = $(".peek .pk-strip"), n = s?.children[CPOP.i]; if (n) s.scrollTo({ left: n.offsetLeft - (s.clientWidth - n.clientWidth) / 2, behavior: smooth ? "smooth" : "auto" }); }
+/** Turn one page: +1 next, -1 previous. The leaving (or returning) card swings on its spine edge. */
+function cardPopTurn(d) {
+  const strip = $(".peek .pk-strip"); if (!CPOP || !strip) return;
+  const k = CPOP.i + d; if (k < 0 || k >= CPOP.list.length) return;
+  $$(".peek .pk-leaf").forEach(n => n.remove());
+  const leaf = strip.children[d > 0 ? CPOP.i : k].querySelector(".pk-card").cloneNode(true);
+  leaf.classList.add("pk-leaf", d > 0 ? "out" : "in"); leaf.querySelector("img").loading = "eager";
+  leaf.addEventListener("animationend", () => leaf.remove());
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (d < 0 && !still) {                                   // going back: the old card stays put until the page lands on it
+    const under = strip.children[CPOP.i].querySelector(".pk-card").cloneNode(true); under.classList.add("pk-leaf", "stay");
+    leaf.addEventListener("animationend", () => under.remove()); strip.parentElement.append(under);
+  }
+  CPOP.i = k; cardPopCenter(); cardPopPanel();
+  if (!still) strip.parentElement.append(leaf);
+}
+document.addEventListener("keydown", e => {
+  if (!CPOP || !$(".peek") || $("#sheet") || e.target.closest?.("input,textarea,select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); cardPopTurn(e.key === "ArrowRight" ? 1 : -1); }
+  else if (e.key === "Escape") { e.preventDefault(); cardPopClose(); }
+});
+window.addEventListener("resize", () => { if (!CPOP || !$(".peek")) return; CPOP.ph = 0; $(".peek .pk-panel").style.minHeight = ""; cardPopPanel(); cardPopCenter(); });
+function cardPopCenter() { const s = $(".peek .pk-strip"); if (s && CPOP) s.scrollTo({ left: CPOP.i * s.clientWidth, behavior: "instant" }); }
 const cardPopKey = () => CPOP?.list[CPOP.i]?.key;
-function cardPopPanel() { const p = $(".peek .pk-panel"); if (p && CPOP) p.innerHTML = CPOP.panel(cardPopKey()) || ""; }
+function cardPopPanel() {
+  const p = $(".peek .pk-panel"); if (!p || !CPOP) return;
+  p.innerHTML = CPOP.panel(cardPopKey()) || "";
+  // the panel only ever grows, so the card and the side buttons stay put from page to page; the card fits what's left
+  CPOP.ph = Math.max(CPOP.ph || 0, p.offsetHeight); p.style.minHeight = CPOP.ph + "px";
+  $(".peek").style.setProperty("--stage", $(".peek .pk-stage").clientHeight + "px");
+  const n = CPOP.list.length, i = CPOP.i;
+  $(".peek .prev").hidden = $(".peek .next").hidden = $(".peek .pk-count").hidden = n < 2;
+  $(".peek .prev").disabled = i <= 0; $(".peek .next").disabled = i >= n - 1; $(".peek .pk-count").textContent = `${i + 1} of ${n}`;
+  for (const k of [i - 1, i + 1]) if (CPOP.list[k]?.img) new Image().src = CPOP.list[k].img;      // so the next page is ready
+}
 /** Close; onClose lets the screen behind refresh (redrawing while it's open would wipe it). */
 function cardPopClose(silent = false) { const had = !!$(".peek"); $(".peek")?.remove(); const o = CPOP; CPOP = null; if (had && !silent) o?.onClose?.(); }
 /** Drop the current card (deleted): moves to the next one, or closes when none are left. */
@@ -38,7 +72,7 @@ function cardPopDrop(key) {
   if (!CPOP) return; const k = CPOP.list.findIndex(x => x.key === key); if (k < 0) return;
   CPOP.list.splice(k, 1); $(".peek .pk-strip")?.children[k]?.remove();
   if (!CPOP.list.length) return cardPopClose();
-  CPOP.i = Math.min(CPOP.i, CPOP.list.length - 1); cardPopCenter(false); cardPopPanel();
+  CPOP.i = Math.min(CPOP.i, CPOP.list.length - 1); cardPopCenter(); cardPopPanel();
 }
 function cardPopImg(key, img, back = null) { const x = CPOP?.list.find(y => y.key === key); if (!x) return; x.img = img; x.back = back; const n = $(`.peek .pk-c[data-k="${CSS.escape(key)}"] img`); if (n) n.src = img; }
 /** Shared pieces so every panel looks the same. */
@@ -68,6 +102,50 @@ function viewCard(c, finish = "nonfoil", list = null) {
       else { cardPopClose(true); addSheet(x, { dest: a === "deck" ? "deck" : a === "wish" ? "wishlist" : "collection" }); } } });
 }
 function closeViewer() { $("#viewer")?.remove(); if (CPOP) cardPopClose(true); }
+
+// ------------------------------------------------------------------------------------------------ quick add (card page and each version line)
+/** One tap adds one copy of exactly this printing: [key, icon, label, folder kinds, kind of a new one]. */
+const QUICK = [["deck", "decks", "Deck"], ["list", "list", "List", ["list"], "list"], ["binder", "collection", "Binder", ["binder", "trade"], "binder"], ["box", "box", "Box", ["box"], "box"], ["wish", "wish", "Wishlist", ["wishlist"], "wishlist"]];
+const quickFinish = c => !c.finishes?.length || c.finishes.includes("nonfoil") ? "nonfoil" : c.finishes[0];
+async function quickAdd(c, to) {
+  if (!c) return;
+  const [, ic, label, kinds, newKind] = QUICK.find(q => q[0] === to);
+  if (to === "deck") {
+    const ds = Store.rows("decks").sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
+    let id = await pick("Add to a deck", [...ds.map(d => [d.id, `${esc(d.name)} <small class="muted">· ${fmtLabel(d.format)}</small>`, icon("decks")]), ["new", "New deck…", icon("add")]], ""); if (!id) return;
+    if (id === "new") { const n = await ask("New deck name"); if (!n) return; id = Store.save("decks", { name: n, format: "commander" }).id; }
+    await quickDeck(c, id);
+  } else {
+    const fs = folders().filter(f => kinds.includes(f.kind));
+    let id = to === "wish" && fs.length < 2 ? wishFolder() : await pick(to === "wish" ? "Add to a wishlist" : `Add to a ${label.toLowerCase()}`, [...fs.map(f => [f.id, esc(f.name), icon(KIND_ICON[f.kind] || ic)]), ["new", `New ${label.toLowerCase()}…`, icon("add")]], ""); if (!id) return;
+    if (id === "new") { const n = await ask(`New ${label.toLowerCase()} name`); if (!n) return; id = Store.save("folders", { name: n, kind: newKind }).id; }
+    const fin = quickFinish(c); addCopies(c, { finish: fin, folder_id: id });
+    toast(`Added ${c.name} (${c.setCode} #${c.number}${fin === "nonfoil" ? "" : ", " + fin}) to ${folderName(id)}`);
+  }
+  if (route.v === "card") redraw();
+}
+/** Add this exact printing to a deck. If the deck already runs the card, offer to switch it to this printing. */
+async function quickDeck(c, id) {
+  const d = Store.get("decks", id), rows = deckCards(id).filter(x => x.name === c.name && x.board !== "maybe"), other = rows.find(x => x.card_id !== c.id), same = rows.find(x => x.card_id === c.id);
+  const one = CMD_FMTS.includes(d.format) && copyLimit({ name: c.name, type_line: c.typeLine }, c) === 1;
+  if (same && one) return toast(`${c.name} is already in ${d.name}.`);
+  if (other && !same) {
+    const v = await pick(`${c.name} is already in ${d.name}`, [["swap", "Use this printing instead", icon("swap")], ["add", "Add another copy", icon("add")]], ""); if (!v) return;
+    if (v === "swap") { Store.save("deck_cards", { ...other, card_id: c.id }); return toast(`${d.name} now uses ${c.setCode} #${c.number}`); }
+  }
+  if (same) Store.save("deck_cards", { ...same, qty: same.qty + 1 });
+  else Store.save("deck_cards", { deck_id: id, card_id: c.id, name: c.name, qty: 1, board: "main", mana_value: c.manaValue ?? null, type_line: c.typeLine || "", colors: c.colorIdentity || c.colors || "" });
+  toast(`Added ${c.name} (${c.setCode} #${c.number}) to ${d.name}`);
+}
+/** The "..." on a version line: the same choices for that exact printing. */
+async function quickMenu(c) {
+  if (!c) return;
+  const k = await menu(`${c.setName || c.setCode} #${c.number}`, [...QUICK.map(([k, ic, l]) => [k, ic, `Add to a ${l.toLowerCase()}`]), ["more", "tune", "Pick finish, quantity, condition…"], ["trade", "swap", "Add to trade"], ["view", "flip", "View card"]]);
+  if (k === "more") addSheet(c); else if (k === "view") viewCard(c, "nonfoil", CP.prints);
+  else if (k === "trade") { TR.sides[TR.side].push({ c, qty: 1, finish: quickFinish(c) }); toast("Added to the trade"); }
+  else if (k) quickAdd(c, k);
+}
+const quickBar = () => `<div class="qadd"><span class="muted small">Add to</span>${QUICK.map(([k, ic, l]) => `<button class="chip" onclick="quickAdd(CP.c,'${k}')">${icon(ic, "s")} ${l}</button>`).join("")}</div>`;
 
 // ------------------------------------------------------------------------------------------------ collection lines
 let IB_ORDER = [];

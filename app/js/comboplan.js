@@ -90,8 +90,8 @@ function cpCard(d, cs) {
   const head = C.verdict === "cedh" ? `<b>cEDH combo deck.</b> It's built to assemble a win on the spot: everything else finds the combo, speeds it up, or stops other players.`
     : C.verdict === "combo" ? `<b>High-power combo deck.</b> It has a compact win, but isn't fully built to assemble it every game yet: ${esc(C.need.slice(0, 3).join(", "))}.`
     : `<b>Has ${C.have === 1 ? "a combo" : "combos"}, but isn't a combo deck.</b> ${esc(C.need.slice(0, 3).join(", "))}. That's fine: it's a backup win, not the plan.`;
-  const line = (g, i) => `<div style="margin-top:8px"><b>${i === 0 ? "Main win" : "Backup"}:</b> ${esc(g.text)} <span class="muted small">· ${g.size} cards · ${g.findAny} tutor${g.findAny === 1 ? "" : "s"} can find a piece · ${esc(g.results.slice(0, 2).join(", "))}</span></div>`;
+  const line = (g, i) => `<div style="padding:7px 0"><b>${i === 0 ? "Main win" : "Backup"}:</b> ${esc(g.text)} <span class="muted small">· ${g.size} cards · ${g.findAny} tutor${g.findAny === 1 ? "" : "s"} can find a piece · ${esc(g.results.slice(0, 2).join(", "))}</span></div>`;
   const show = C.verdict === "has" ? C.lines.slice(0, 1) : C.lines.slice(0, 3);
-  return `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">How it wins</div><div class="small">${head}</div>${show.map(line).join("")}
+  return `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">How it wins</div><div class="small">${head}</div><div class="divs">${show.map(line).join("")}</div>
     <div class="muted small" style="margin-top:8px">${C.m.tutors} tutors · ${C.m.fast} fast mana · ${C.m.cheapInt} cheap/free interaction · average mana value ${C.m.avgMV}${C.m.power != null ? ` · power ${C.m.power.toFixed(1)}` : ""}</div></div>`;
 }

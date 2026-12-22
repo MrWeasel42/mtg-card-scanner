@@ -65,13 +65,30 @@ function probBadge(dcId) {
   return `<span class="badge tl warnb" onclick="event.stopPropagation();toast(${esc(JSON.stringify(p.join(" · ")))},4000)">${icon("warn", "s")}</span>`;
 }
 const probLine = dcId => { const p = DV.probs?.cards.get(dcId); return p ? `<div class="probl">${icon("warn", "s")} ${esc(p.join(" · "))}</div>` : ""; };
+/** Everything wrong with the deck, one line each: [[card name or "", what's wrong]]. */
+function legalityLines(d) {
+  const p = DV.probs, seen = new Set(), out = (p?.general || []).map(g => ["", g]);
+  for (const c of deckCards(d.id)) { const r = p?.cards.get(c.id); if (!r) continue; const k = c.name + r.join(); if (!seen.has(k)) { seen.add(k); out.push([c.name, r.join(" · ")]); } }
+  return out;
+}
+/** Top of the Info tab: the problems when there are any, otherwise one small line. */
 function legalityCard(d) {
-  const p = DV.probs; if (!p) return "";
-  const main = deckCards(d.id).filter(c => c.board === "main" || c.board === "commander");
-  if (!p.any) return main.length ? `<div class="card-s good" style="text-align:center">✓ No legality problems for ${fmtLabel(d.format)}</div>` : "";
-  const seen = new Set(), lines = [];
-  for (const c of main) { const r = p.cards.get(c.id); if (!r) continue; const k = c.name + r.join(); if (seen.has(k)) continue; seen.add(k); lines.push(`<div class="bad" style="padding:3px 0">✗ <b>${esc(c.name)}</b>: ${esc(r.join(" · "))}</div>`); }
-  return `<div class="card-s"><div class="t bad">Legality</div>${p.general.map(g => `<div class="bad" style="padding:3px 0">✗ ${esc(g)}</div>`).join("")}${lines.join("")}</div>`;
+  if (!DV.probs) return "";
+  const lines = legalityLines(d), main = deckCards(d.id).filter(c => c.board === "main" || c.board === "commander");
+  if (lines.length) return `<div class="card-s legbad"><div class="t bad">${icon("warn")} Legality</div><div class="divs">${lines.map(([n, r]) => `<div class="bad" style="padding:6px 0">✗ ${n ? `<b>${esc(n)}</b>: ` : ""}${esc(r)}</div>`).join("")}</div></div>`;
+  if (!main.length || ["casual", "cube"].includes(d.format) || main.some(c => !DV.cards?.get(c.card_id))) return "";
+  const n = main.reduce((t, c) => t + c.qty, 0), of = deckTarget(d);
+  return `<div class="legok">${n < of ? `✓ No legality problems so far (${n} of ${of} cards)` : `✓ Legal in ${fmtLabel(d.format)}`}</div>`;
+}
+/** The other tabs: one warning line at the very top that opens the full list. */
+function legalityBar(d) {
+  const l = DV.probs ? legalityLines(d) : [];
+  return `<div id="dlegal">${l.length ? `<button class="legbar" onclick="DV.tab='info';redraw();window.scrollTo(0,0)">${icon("warn", "s")}<span class="grow">${l[0][0] ? `<b>${esc(l[0][0])}</b>: ` : ""}${esc(l[0][1])}${l.length > 1 ? ` <span class="more">+${l.length - 1} more</span>` : ""}</span>${icon("chev", "s")}</button>` : ""}</div>`;
+}
+/** After a change that only swaps part of the page (adding from the search box). */
+function legalityBarRefresh() {
+  const o = $("#dlegal"), d = Store.get("decks", DV.id); if (!o || !d) return;
+  DV.probs = deckProblems(d, deckCards(d.id)); o.outerHTML = legalityBar(d);
 }
 
 // ------------------------------------------------------------------------------------------------ deck card popup (shared cardPop)
@@ -179,6 +196,7 @@ async function resQty(cardId, d) {
     if (route.v === "dsearch") return back();
     const i = $("#dq"); if (i) i.placeholder = "Add cards";
   }
+  if (route.v === "deck") legalityBarRefresh();
   // update just this row's control, so the list and the keyboard stay put
   const el = document.querySelector(`[data-rq="${cardId}"]`);
   if (el) { const t = document.createElement("div"); t.innerHTML = resCtl(c, did); el.replaceWith(t.firstElementChild); }
@@ -238,8 +256,8 @@ function tokensCard(cs) {
   if (!ts.length) return "";
   const got = ts.filter(t => t.have > 0).length;
   return `<div class="card-s"><div class="t">Tokens <small>(you have ${got} of ${ts.length})</small></div>
-    ${ts.map(t => `<div class="row" style="padding:7px 0;border-top:1px solid #ffffff14;cursor:pointer" onclick="tokenView('${t.id}')"><span style="width:26px;text-align:center" class="${t.have ? "good" : "bad"}">${t.have ? "✓" : "✗"}</span>
-      <div class="grow"><b>${esc(t.name)}</b> <span class="small">${esc(t.desc)}</span><div class="muted small">made by ${esc(t.from.slice(0, 3).join(", "))}${t.from.length > 3 ? ` +${t.from.length - 3} more` : ""}</div></div>${t.have ? `<span class="muted">${t.have} owned</span>` : `<span class="bad small">missing</span>`}</div>`).join("")}
+    <div class="divs">${ts.map(t => `<div class="row" style="padding:7px 0;cursor:pointer" onclick="tokenView('${t.id}')"><span style="width:26px;text-align:center" class="${t.have ? "good" : "bad"}">${t.have ? "✓" : "✗"}</span>
+      <div class="grow"><b>${esc(t.name)}</b> <span class="small">${esc(t.desc)}</span><div class="muted small">made by ${esc(t.from.slice(0, 3).join(", "))}${t.from.length > 3 ? ` +${t.from.length - 3} more` : ""}</div></div>${t.have ? `<span class="muted">${t.have} owned</span>` : `<span class="bad small">missing</span>`}</div>`).join("")}</div>
     <div class="muted small" style="margin-top:8px">Matched exactly: name, power/toughness, colors and abilities (any printing). Scan tokens with the phone or the sorter's Tokens mode.</div></div>`;
 }
 async function tokenView(id) { const c = await Cards.get(id); if (c) viewCard(c); }

@@ -172,6 +172,7 @@ V.deck = id => {
   const tabs = [["list", "decks"], ["stats", "chart"], ["suggest", "bulb"], ["info", "info"]];
   DV.probs = deckProblems(d, cs);
   return `<div class="sticky" style="padding-top:0"><div class="tabbar icons" style="margin-top:0">${tabs.map(([k, i]) => `<button class="${DV.tab === k ? "on" : ""}" onclick="DV.tab='${k}';redraw()" style="position:relative">${icon(i)}${k === "info" && DV.probs.any ? `<span class="tdot">${icon("warn", "s")}</span>` : ""}</button>`).join("")}</div></div>
+    ${DV.tab === "info" ? "" : legalityBar(d)}
     ${DV.tab === "list" ? deckListTab(d, cs) : DV.tab === "stats" ? deckStatsTab(d, cs) : DV.tab === "suggest" ? deckSuggestTab(d, cs) : deckInfoTab(d, cs)}`;
 };
 V.deck.title = id => { const d = Store.get("decks", id); if (!d) return ""; const i = deckInfo(d);
@@ -193,7 +194,8 @@ async function deckSearch() {
 function deckRefresh() {
   if (route.v !== "deck") return;
   const tmp = document.createElement("div"); tmp.innerHTML = V.deck(route.arg);
-  const n = tmp.querySelector("#dres"), o = $("#dres"); if (n && o) o.replaceWith(n); else redraw();
+  const n = tmp.querySelector("#dres"), o = $("#dres"); if (n && o) o.replaceWith(n); else return redraw();
+  legalityBarRefresh();
 }
 function deckLine(c, cmdRow = false) {
   const cd = DV.cards.get(c.card_id), pr = Cards.price(cd);
@@ -373,6 +375,7 @@ function deckInfoTab(d, cs) {
   const isCmd = ["commander", "brawl", "oathbreaker"].includes(d.format);
   const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
   return `<div style="margin-top:12px">
+    ${legalityCard(d)}
     <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div></div>
     ${(r => r ? `<div class="card-s" onclick="go('games')" style="cursor:pointer"><div class="row"><div class="grow"><div class="t" style="margin:0">Record</div><div class="muted small">from the life counter</div></div><b style="font-size:22px">${r.w}–${r.g - r.w}</b><span class="muted" style="margin-left:10px">${pct(r)}</span></div></div>` : "")(deckRecord(d.id))}
     ${isCmd ? bracketCard(d, cs) + powerCard(d, cs) : ""}
@@ -381,9 +384,8 @@ function deckInfoTab(d, cs) {
       <div class="vtri"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${moneyK(market)}</div></div><div><div class="k warn">ALL FOIL</div><div class="v">${moneyK(foil)}</div></div><div><div class="k" style="color:var(--green)">CARDMARKET</div><div class="v">${eur ? "€" + Math.round(eur).toLocaleString() : "–"}</div></div></div>
       <div class="row center" style="margin-top:16px;gap:10px"><div style="text-align:center"><div class="muted small">You own</div><b style="font-size:20px">${rows.length - miss.length} / ${rows.length}</b></div><div style="text-align:center;margin-left:20px"><div class="muted small">To finish it</div><b style="font-size:20px">${moneyK(missCost)}</b></div></div>
       ${miss.length ? `<div class="row center" style="margin-top:14px;gap:10px"><button class="btn tonal" onclick="buyMissing('${d.id}')">${icon("cart")} Buy missing</button><button class="btn outline" onclick="wishAllMissing('${d.id}')">${icon("wish")} Wishlist missing</button></div>` : ""}</div>
-    ${legalityCard(d)}
     <div class="card-s"><div class="t" style="position:relative">Notes <button class="ib" style="position:absolute;right:-6px;top:-8px" onclick="deckNotes('${d.id}')">${icon("edit")}</button></div><div style="white-space:pre-wrap;font-size:16px">${d.description ? esc(d.description) : `<span class="muted">Strategy, win conditions, combos to remember…</span>`}</div></div>
-    ${miss.length ? `<div class="card-s"><div class="t">Missing</div>${miss.map(r => `<div class="row" style="padding:6px 0"><div class="grow">${r.c.qty - r.own}× ${esc(r.c.name)}</div><div class="muted">${money(Cards.price(get(r.c)))}</div><button class="ib" onclick="wishMissing('${r.c.id}',${r.c.qty - r.own})">${icon("wish", "s")}</button></div>`).join("")}</div>` : ""}
+    ${miss.length ? `<div class="card-s"><div class="t">Missing</div><div class="divs">${miss.map(r => `<div class="row" style="padding:6px 0"><div class="grow">${r.c.qty - r.own}× ${esc(r.c.name)}</div><div class="muted">${money(Cards.price(get(r.c)))}</div><button class="ib" onclick="wishMissing('${r.c.id}',${r.c.qty - r.own})">${icon("wish", "s")}</button></div>`).join("")}</div></div>` : ""}
     </div>`;
 }
 async function deckNotes(id) { const d = Store.get("decks", id); const t = await askLong("Notes", d.description || ""); if (t != null) { Store.save("decks", { ...d, description: t }); redraw(); } }
@@ -531,9 +533,9 @@ async function deckBuild(id) {
   const body = () => { const fromB = plan.filter(p => p.fromFree), inOther = plan.filter(p => p.short && p.s.otherN), miss = plan.filter(p => p.short && !p.s.otherN);
     return `<div class="shead" style="margin:-14px -18px 10px">Build ${esc(d.name)}</div>
     <p class="muted" style="margin-top:0">These cards get tagged as being in the <b>${esc(d.name)}</b> deck box. Basic lands aren't tracked.</p>
-    ${fromB.length ? `<div class="hd">From your binders (${fromB.reduce((t, p) => t + p.fromFree, 0)})</div>${fromB.map(p => `<div class="row small" style="padding:4px 0"><div class="grow">${p.fromFree}× ${esc(p.c.name)}</div><span class="muted">${p.s.free.map(x => esc(x.label)).join(", ")}</span></div>`).join("")}` : ""}
-    ${inOther.length ? `<div class="hd warn">Already in another deck</div><p class="muted small" style="margin:0 0 6px">Tick the ones you're taking out of that deck for this one.</p>${inOther.map((p, k) => `<label class="row" style="padding:6px 0"><button class="cb ${take.has(k) ? "on" : ""}" data-t="${k}"></button><div class="grow">${p.short}× ${esc(p.c.name)}</div><span class="muted small">in ${p.s.other.map(x => esc(x.deck.name)).join(", ")}</span></label>`).join("")}` : ""}
-    ${miss.length ? `<div class="hd bad">Missing (${miss.reduce((t, p) => t + p.short, 0)})</div>${miss.map(p => `<div class="small" style="padding:3px 0">${p.short}× ${esc(p.c.name)}</div>`).join("")}<button class="btn text small" data-w="1">${icon("wish", "s")} Add the missing ones to my wishlist</button>` : ""}
+    ${fromB.length ? `<div class="hd">From your binders (${fromB.reduce((t, p) => t + p.fromFree, 0)})</div><div class="divs">${fromB.map(p => `<div class="row small" style="padding:4px 0"><div class="grow">${p.fromFree}× ${esc(p.c.name)}</div><span class="muted">${p.s.free.map(x => esc(x.label)).join(", ")}</span></div>`).join("")}</div>` : ""}
+    ${inOther.length ? `<div class="hd warn">Already in another deck</div><p class="muted small" style="margin:0 0 6px">Tick the ones you're taking out of that deck for this one.</p><div class="divs">${inOther.map((p, k) => `<label class="row" style="padding:6px 0"><button class="cb ${take.has(k) ? "on" : ""}" data-t="${k}"></button><div class="grow">${p.short}× ${esc(p.c.name)}</div><span class="muted small">in ${p.s.other.map(x => esc(x.deck.name)).join(", ")}</span></label>`).join("")}</div>` : ""}
+    ${miss.length ? `<div class="hd bad">Missing (${miss.reduce((t, p) => t + p.short, 0)})</div><div class="divs">${miss.map(p => `<div class="small" style="padding:3px 0">${p.short}× ${esc(p.c.name)}</div>`).join("")}</div><button class="btn text small" data-w="1">${icon("wish", "s")} Add the missing ones to my wishlist</button>` : ""}
     ${!plan.length ? `<p class="muted">No cards to tag yet.</p>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1">${icon("check")} Mark as built</button></div>`; };
   const inOther = () => plan.filter(p => p.short && p.s.otherN);
@@ -568,9 +570,9 @@ async function deckUnbuild(id) {
   const opt = (v, cur) => `<option value="back" ${cur === "back" ? "selected" : ""}>Where it came from</option><option value="" ${cur === "" ? "selected" : ""}>Not in a binder</option>${dests.map(f => `<option value="${f.id}" ${cur === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}`;
   const body = () => { const moving = cards.filter(i => wants.has(i.id)), rest = cards.filter(i => !st.to[i.id]);
     return `<div class="shead" style="margin:-14px -18px 10px">Take apart ${esc(d.name)}</div>
-    ${moving.length ? `<div class="hd">Move to decks you're building?</div>${moving.map(i => `<div class="row" style="padding:5px 0;gap:8px"><div class="grow">${i.qty}× ${esc(i.name)}</div><select data-mv="${i.id}" style="width:auto;padding:8px;font-size:15px"><option value="">Don't move</option>${wants.get(i.id).map(w => `<option value="${w.deck.id}" ${st.to[i.id] === w.deck.id ? "selected" : ""}>→ ${esc(w.deck.name)} (needs ${w.need})</option>`).join("")}</select></div>`).join("")}` : ""}
+    ${moving.length ? `<div class="hd">Move to decks you're building?</div><div class="divs">${moving.map(i => `<div class="row" style="padding:5px 0;gap:8px"><div class="grow">${i.qty}× ${esc(i.name)}</div><select data-mv="${i.id}" style="width:auto;padding:8px;font-size:15px"><option value="">Don't move</option>${wants.get(i.id).map(w => `<option value="${w.deck.id}" ${st.to[i.id] === w.deck.id ? "selected" : ""}>→ ${esc(w.deck.name)} (needs ${w.need})</option>`).join("")}</select></div>`).join("")}</div>` : ""}
     <div class="hd">Where does the rest go?</div><select data-rest="1">${opt("", st.rest)}</select>
-    ${rest.length ? `<details style="margin-top:8px"><summary class="muted">Pick per card (${rest.length})</summary>${rest.map(i => `<div class="row" style="padding:4px 0;gap:8px"><div class="grow small">${i.qty}× ${esc(i.name)}${i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? ` <span class="muted">(from ${esc(folderName(i.prev_folder_id))})</span>` : ""}</div><select data-per="${i.id}" style="width:auto;padding:6px;font-size:14px">${opt("", st.per[i.id] ?? st.rest)}</select></div>`).join("")}</details>` : ""}
+    ${rest.length ? `<details style="margin-top:8px"><summary class="muted">Pick per card (${rest.length})</summary><div class="divs">${rest.map(i => `<div class="row" style="padding:4px 0;gap:8px"><div class="grow small">${i.qty}× ${esc(i.name)}${i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? ` <span class="muted">(from ${esc(folderName(i.prev_folder_id))})</span>` : ""}</div><select data-per="${i.id}" style="width:auto;padding:6px;font-size:14px">${opt("", st.per[i.id] ?? st.rest)}</select></div>`).join("")}</div></details>` : ""}
     ${basics.length ? `<p class="muted small">${basics.reduce((t, i) => t + i.qty, 0)} basic lands go back where they came from.</p>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1">${icon("check")} Take apart</button></div>`; };
   const sh = sheet(body(), e => {

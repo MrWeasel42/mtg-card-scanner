@@ -459,14 +459,14 @@ function ftTab(d, cs) {
   // payoff map
   const shown = F.active.filter(I => !FT.theme || I.w.th.includes(FT.theme));
   const mapOpen = FT.open.map, mapRows = mapOpen ? shown : shown.slice(0, 8);
-  const map = shown.length ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">What your payoffs want</div>
-    ${mapRows.map(I => `<div style="margin-top:9px"><b>${esc(I.label[0].toUpperCase() + I.label.slice(1))}</b> <span class="muted small">· ${I.w.noWeak ? `${I.payoffs.length} trigger on it` : `${I.n} card${I.n === 1 ? "" : "s"} feed it`}${I.maxed ? ` · <b>you already run every card in your colors that does this</b>` : I.weak ? ` · <b style="color:var(--warn,#d98b00)">needs more</b>` : ""}</span>
-      <div class="small">Wanted by ${esc(I.payoffs.slice(0, 4).map(short).join(", "))}${I.payoffs.length > 4 ? ` +${I.payoffs.length - 4}` : ""}${I.feeds.length ? `. Fed by ${esc(I.feeds.slice(0, 4).map(short).join(", "))}${I.feeds.length > 4 ? "…" : ""}` : ". Nothing in the deck feeds it yet"}.</div></div>`).join("")}
+  const map = shown.length ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">What your payoffs want</div><div class="divs">
+    ${mapRows.map(I => `<div style="padding:8px 0"><b>${esc(I.label[0].toUpperCase() + I.label.slice(1))}</b> <span class="muted small">· ${I.w.noWeak ? `${I.payoffs.length} trigger on it` : `${I.n} card${I.n === 1 ? "" : "s"} feed it`}${I.maxed ? ` · <b>you already run every card in your colors that does this</b>` : I.weak ? ` · <b style="color:var(--warn,#d98b00)">needs more</b>` : ""}</span>
+      <div class="small">Wanted by ${esc(I.payoffs.slice(0, 4).map(short).join(", "))}${I.payoffs.length > 4 ? ` +${I.payoffs.length - 4}` : ""}${I.feeds.length ? `. Fed by ${esc(I.feeds.slice(0, 4).map(short).join(", "))}${I.feeds.length > 4 ? "…" : ""}` : ". Nothing in the deck feeds it yet"}.</div></div>`).join("")}</div>
     ${shown.length > 8 ? `<button class="btn text small" onclick="FT.open.map=${!mapOpen};redraw()">${mapOpen ? "Show fewer" : `Show all ${shown.length}`}</button>` : ""}</div>`
     : `<div class="card-s" style="margin-top:10px"><div class="muted small">No payoffs with clear conditions${FT.theme ? " in this theme" : ""} yet. Rough draft has the broad suggestions.</div></div>`;
   const BAL = FT.bal && FT.deck === d.id ? FT.bal : null;
-  const balCard = BAL ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">Deck balance <span class="muted small">vs. Bracket ${BAL.B === 5 ? "5 (cEDH)" : BAL.B} decks</span></div>
-    ${BAL.rows.map(r => `<div class="small" style="display:flex;justify-content:space-between;margin-top:6px"><span>${esc(r.label)}</span><span><b>${r.v}</b>${BAL.part ? ` <span class="muted">(≈${r.sv} at 100)</span>` : ""} <span class="muted">· most run ${r.lo}–${r.hi}</span> ${r.st === "low" ? `<b style="color:var(--warn,#d98b00)">low</b>` : r.st === "high" ? `<b style="color:var(--warn,#d98b00)">high</b>` : "✓"}</span></div>`).join("")}
+  const balCard = BAL ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">Deck balance <span class="muted small">vs. Bracket ${BAL.B === 5 ? "5 (cEDH)" : BAL.B} decks</span></div><div class="divs">
+    ${BAL.rows.map(r => `<div class="small" style="display:flex;justify-content:space-between;gap:10px;padding:6px 0"><span>${esc(r.label)}</span><span><b>${r.v}</b>${BAL.part ? ` <span class="muted">(≈${r.sv} at 100)</span>` : ""} <span class="muted">· most run ${r.lo}–${r.hi}</span> ${r.st === "low" ? `<b style="color:var(--warn,#d98b00)">low</b>` : r.st === "high" ? `<b style="color:var(--warn,#d98b00)">high</b>` : "✓"}</span></div>`).join("")}</div>
     <div class="muted small" style="margin-top:8px">${BAL.part ? `Your deck has ${BAL.size} cards, so counts are scaled to 100 and lands aren't judged yet. ` : ""}From 6,532 real decks by bracket (ScrollVault). Interaction is never marked as too much: more is fine.</div></div>` : "";
   if (FT.busy || FT.cands == null) return head + map + `<div class="empty"><span class="spinner"></span> Checking cards against every payoff…</div>`;
   if (FT.err) return head + map + `<div class="empty">Couldn't search right now: ${esc(FT.err)}</div>`;
@@ -477,7 +477,7 @@ function ftTab(d, cs) {
     const C = FT.combos;
     if (!C) return sec("red", "Combos one card away", "") + `<div class="empty small"><span class="spinner"></span> Asking Commander Spellbook…</div>`;
     if (C.err) return sec("red", "Combos one card away", C.err === "old" ? "open the Info tab once to refresh the combo check" : `couldn't check: ${C.err}`);
-    const mine = C.mine?.length ? `<div class="card-s" style="margin-top:8px"><div class="small"><b>Combos you already run:</b></div>${C.mine.map(x => `<div class="small" style="margin-top:6px">${esc(x.cards.map(n => n.split(",")[0]).join(" + "))}: ${esc(x.results.slice(0, 2).join(", "))}${x.tag ? ` · <i>${esc(TAG_NAME[x.tag] || x.tag)}</i>` : ""}</div>`).join("")}<div class="muted small" style="margin-top:6px">Protect and find these pieces: they win games on their own.</div></div>` : "";
+    const mine = C.mine?.length ? `<div class="card-s" style="margin-top:8px"><div class="small"><b>Combos you already run:</b></div><div class="divs">${C.mine.map(x => `<div class="small" style="padding:6px 0">${esc(x.cards.map(n => n.split(",")[0]).join(" + "))}: ${esc(x.results.slice(0, 2).join(", "))}${x.tag ? ` · <i>${esc(TAG_NAME[x.tag] || x.tag)}</i>` : ""}</div>`).join("")}</div><div class="muted small" style="margin-top:6px">Protect and find these pieces: they win games on their own.</div></div>` : "";
     if (!C.list.length) return sec("red", "Combos", `none one card away that fit this deck's power level${C.hidden ? ` (${C.hidden} competitive ones hidden)` : ""}`) + mine;
     const n = FT.open.combo ? C.list.length : 4;
     return sec("red", "Combos one card away", `${C.hidden ? `${C.hidden} too competitive for this deck hidden` : "each needs just the card shown"}`) + mine
@@ -523,7 +523,7 @@ function ftTab(d, cs) {
   if (cutList.length || FT.trim?.length || lands?.st === "high") {
     const n = FT.open.cut ? 12 : 5;
     out.push(sec("gray", "Weakest links", "swap these out first: they don't feed your payoffs, aren't finishers or protection, and aren't a job you're short on")
-      + `<div class="card-s">${cutList.slice(0, n).map(r => `<div style="padding:4px 0">${esc(r.c.name)}</div>`).join("")}${ftMore("cut", 5, Math.min(12, cutList.length))}
+      + `<div class="card-s"><div class="divs">${cutList.slice(0, n).map(r => `<div style="padding:6px 0">${esc(r.c.name)}</div>`).join("")}</div>${ftMore("cut", 5, Math.min(12, cutList.length))}
       ${(FT.trim || []).map(t => `<div class="small" style="margin-top:8px"><b>Too much ${esc(t.row.label.toLowerCase())}</b> (${t.row.v}; most run ${t.row.lo}–${t.row.hi}): ${esc(t.cut.join(", "))}</div>`).join("")}
       ${lands?.st === "high" ? `<div class="small" style="margin-top:8px"><b>${lands.v} lands</b> (most run ${lands.lo}–${lands.hi}): you could cut ${lands.v - lands.hi - 1} for spells</div>` : ""}</div>`);
   }

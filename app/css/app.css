@@ -492,10 +492,6 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; } table.t td,
 .tdot .i { width: 20px; height: 20px; fill: var(--gold); }
 .peek { position: fixed; inset: 0 0 calc(var(--nav) + var(--sab)) 0; z-index: 60; background: #000b; display: flex; flex-direction: column; justify-content: flex-end; animation: pkin .15s ease-out; }
 @keyframes pkin { from { opacity: 0 } }
-.pk-strip { display: flex; gap: 3vw; overflow-x: auto; scroll-snap-type: x mandatory; padding: 12px calc(50vw - min(35vw, 210px)); flex: 1; align-items: center; scrollbar-width: none; }
-.pk-strip::-webkit-scrollbar { display: none; }
-.pk-c { flex: 0 0 min(70vw, 420px, calc((100dvh - var(--nav) - var(--sab) - 360px) * .717)); scroll-snap-align: center; position: relative; }
-.pk-c img { width: 100%; aspect-ratio: 488/680; border-radius: 4.8%; display: block; background: var(--s3); box-shadow: 0 8px 30px #000a; }
 .pk-panel { background: var(--s1); border-radius: 22px 22px 0 0; padding: 16px 20px 14px; }
 .pk-n { font-size: 21px; font-weight: 700; }
 .pk-s { font-size: 17px; margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -537,20 +533,17 @@ main [data-item] { -webkit-user-select: none; user-select: none; -webkit-touch-c
 .pst b { display: block; font-size: 18px; } .pst span { font-size: 12px; color: var(--muted); }
 
 /* deck info sections: faint divider + bold colored heading + count, so sections stand apart at a glance */
-.bsec { border-top: 1px solid #ffffff1f; margin: 16px -4px 6px; padding: 14px 4px 2px; font-size: 19px; font-weight: 700; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.bsec { border-top: 1px solid var(--line); margin: 16px -4px 6px; padding: 14px 4px 2px; font-size: 19px; font-weight: 700; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .bsec .bn { font-size: 13px; font-weight: 700; min-width: 24px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-grid; place-items: center; background: currentColor; }
 .bsec .bn { color: var(--bg) !important; } .bsec.red .bn { background: var(--red); } .bsec.gold .bn { background: var(--gold); } .bsec.teal .bn { background: var(--teal); } .bsec.blue .bn { background: var(--blue); } .bsec.gray .bn { background: var(--muted); }
 .bsec.red { color: var(--red); } .bsec.gold { color: var(--gold); } .bsec.teal { color: var(--teal); } .bsec.blue { color: var(--blue); } .bsec.gray { color: var(--soft); }
 .bsec .bsub { flex-basis: 100%; font-size: 13.5px; font-weight: 400; color: var(--muted); margin-top: -4px; }
-.bnote { border-top: 1px solid #ffffff1f; margin-top: 16px; padding-top: 12px; }
-.bfoot { border-top: 1px solid #ffffff1f; margin-top: 16px; padding-top: 12px; }
+.bnote { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
+.bfoot { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 /* no boxes: plain numbers */
-.pbig { background: none; padding: 4px 6px; } .prow { gap: 0; } .prow .pbig + .pbig { border-left: 1px solid #ffffff1f; }
+.pbig { background: none; padding: 4px 6px; } .prow { gap: 0; } .prow .pbig + .pbig { border-left: 1px solid var(--line); }
 .pstats { grid-template-columns: repeat(3, 1fr); gap: 4px 10px; } .pst { background: none; padding: 2px 0; text-align: left; display: flex; align-items: baseline; gap: 6px; }
 .pst b { display: inline; font-size: 18px; min-width: 30px; text-align: right; } .pst span { font-size: 14px; }
-/* card popup: card sits just above the panel, a bit bigger */
-.pk-strip { align-items: flex-end; padding: 10px 25vw 10px; }
-.pk-c { flex: 0 0 min(78vw, 460px, calc((100dvh - var(--nav) - var(--sab) - 330px) * .717)); }
 .pk-panel { padding-top: 14px; }
 
 /* ---- shared look with the Windows app: edged panels, softer corners than pills, gradient header */
@@ -569,3 +562,60 @@ nav.tabs { border-top: 1px solid var(--line); } nav.tabs button .pill { border-r
 nav.tabs button { min-width: 0; padding: 0; font-size: clamp(11px, 3vw, 13px); } nav.tabs button .pill { width: min(64px, 90%); }
 /* inside the Windows app its own side menu does this job */
 html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padding-bottom: 0; } html.winapp { --nav: 0px; }
+
+/* ---- dividers: one faint line between things in a list, the same everywhere. New lists: put class "divs" on the wrapper
+   (or use .list > .li). Pickers and menus draw theirs inset, clear of the rounded highlight. */
+.divs > * + * { border-top: 1px solid var(--line); }
+.dline { padding: 9px 0; } .dline + .dline { border-top: 1px solid var(--line); }
+.card-s .li { position: relative; } .card-s .li + .li, .part + .part, .hbar + .hbar, .tok + .tok, .togrow + .togrow { border-top: 1px solid var(--line); }
+.part { margin: 0; padding: 9px 0; } .hbar { margin: 0; padding: 11px 0 13px; } .tok { margin: 0; padding: 12px 0; } .togrow + .togrow { padding-top: 14px; }
+.small.divs > .row { padding: 6px 0; }
+.sbars { gap: 0; } .sbars .col { padding: 0 5px; } .sbars .col + .col { border-left: 1px solid var(--line); }
+.vtri > div + div { border-left: 1px solid var(--line); }
+.pst { padding: 6px 0; } .pst:nth-child(n+4) { border-top: 1px solid var(--line); }
+.legal { gap: 0 24px; } .legal div { padding: 8px 0; } .legal div:nth-child(n+3) { border-top: 1px solid var(--line); }
+.menu .mi, .pick .pi, .sug .drop div { position: relative; }
+.menu .mi + .mi::before, .pick .pi + .pi::before, .sug .drop div + div::before { content: ""; position: absolute; top: 0; left: 14px; right: 14px; border-top: 1px solid var(--line); }
+
+/* ---- card popup: one card per page */
+.peek { --pw: max(120px, min(74vw, 460px, calc((var(--stage, 60dvh) - var(--sat) - 54px) * .717))); }
+.pk-panel { display: flex; flex-direction: column; } .pk-acts { width: 100%; margin-top: auto; } .pk-panel > :nth-last-child(2) { margin-bottom: 14px; }
+.pk-stage { position: relative; flex: 1; min-height: 0; display: flex; perspective: 1600px; }
+.pk-strip { flex: 1; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.pk-strip::-webkit-scrollbar { display: none; }
+.pk-c { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; }
+.pk-card { position: relative; width: var(--pw); }
+.pk-card img { width: 100%; aspect-ratio: 488/680; border-radius: 4.8%; display: block; background: var(--s3); box-shadow: 0 8px 30px #000a; }
+.pk-turn { position: absolute; bottom: calc(12px + var(--pw) * .697 - 28px); width: 56px; height: 56px; border-radius: 16px; border: 1px solid var(--line2); background: #18213ae6; color: var(--text); display: grid; place-items: center; cursor: pointer; z-index: 3; }
+.pk-turn[hidden], .pk-count[hidden] { display: none; }
+.pk-turn:hover { background: var(--s3); } .pk-turn:disabled { opacity: .25; cursor: default; }
+.pk-turn .i { width: 34px; height: 34px; } .pk-turn.prev .i { transform: scaleX(-1); }
+.pk-turn.prev { left: max(2px, calc(50% - var(--pw) / 2 - 80px)); } .pk-turn.next { right: max(2px, calc(50% - var(--pw) / 2 - 80px)); }
+@media (max-width: 640px) { .pk-turn { width: 42px; } .pk-turn .i { width: 28px; height: 28px; } }
+.pk-count { position: absolute; left: 50%; bottom: calc(18px + var(--pw) * 1.394); transform: translateX(-50%); background: #000a; color: var(--soft); border-radius: 12px; padding: 3px 12px; font-size: 14px; white-space: nowrap; }
+.pk-leaf { position: absolute; left: calc(50% - var(--pw) / 2); bottom: 12px; z-index: 2; transform-origin: left center; backface-visibility: hidden; pointer-events: none; }
+.pk-leaf.stay { z-index: 1; }
+.pk-leaf.out { animation: pkout .3s ease-in forwards; } .pk-leaf.in { animation: pkin2 .3s ease-out forwards; }
+@keyframes pkout { to { transform: rotateY(-90deg); filter: brightness(.45); } }
+@keyframes pkin2 { from { transform: rotateY(-90deg); filter: brightness(.45); } }
+@media (min-width: 900px) { :root { --nav: 0px; } .peek { left: 96px; } html.winapp .peek { left: 0; } }
+
+/* ---- deck legality: problems first, a legal deck gets one quiet line */
+.legbad { border-color: var(--red); } .legbad .t { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.legok { color: var(--green); font-size: 14px; text-align: center; margin: 0 0 10px; }
+.legbar { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--red); background: #f871711a; color: var(--red); font-size: 15px; cursor: pointer; }
+.legbar .more { color: var(--soft); white-space: nowrap; }
+
+/* ---- quick add on the card page */
+.qadd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; } .qadd .muted { margin: 0 4px; }
+
+/* ---- card pictures in lists: bigger, and bigger again on a big screen (popups size their own) */
+.vers .thumb { width: 88px; } .vers .li .t1 { white-space: normal; } .vers .li { padding-right: 4px; }
+.rimg { flex: none; width: 104px; text-align: center; }
+@media (min-width: 900px) {
+  main .li .thumb { width: 104px; } main .vers .thumb { width: 136px; } main .li .thumb.lg { width: 150px; }
+  .vers .li .t1 { font-size: 18px; } .vers .li .t2, .vers .li .price { font-size: 16px; }
+  .dline .art { width: 150px; height: 110px; } .dline .art.cmd { width: 176px; height: 129px; } .dline .art.full { width: 136px; height: auto; }
+  .rimg { width: 150px; } .tok .thumb { width: 124px; } .trline .thumb { width: 72px; } .hscroll .gc { width: 150px; }
+  .hero .zoom { width: 124px; }
+}

@@ -59,7 +59,7 @@ function checkAlerts() {
 function alertsCard() {
   const hits = priceAlerts(); if (!hits.length) return "";
   return `<div class="card-s" onclick="go('folder','${hits[0].folder_id}')" style="cursor:pointer"><div class="row"><div class="t grow" style="margin:0">🔔 Price alerts</div>${icon("chev")}</div>
-    ${hits.slice(0, 4).map(i => `<div class="row" style="padding:5px 0"><div class="grow">${esc(i.name)}</div><b class="good">${money(i.price)}</b><span class="muted small" style="margin-left:6px">≤ ${money(i.alert_price)}</span></div>`).join("")}
+    <div class="divs">${hits.slice(0, 4).map(i => `<div class="row" style="padding:5px 0"><div class="grow">${esc(i.name)}</div><b class="good">${money(i.price)}</b><span class="muted small" style="margin-left:6px">≤ ${money(i.alert_price)}</span></div>`).join("")}</div>
     ${hits.length > 4 ? `<div class="muted small">+${hits.length - 4} more</div>` : ""}</div>`;
 }
 
@@ -205,7 +205,7 @@ V.packs = () => {
     ${PKR && !shown.length ? `<div class="empty">${icon("box")}No cards match. Pick another binder or other rarities.</div>` : ""}
     ${shown.length && Object.keys(PKR.short).length ? `<div class="card-s warn">Not enough cards for every pack: short ${Object.entries(PKR.short).map(([k, n]) => `${n} ${k === "any" ? "of any rarity" : k}`).join(", ")}.</div>` : ""}
     ${shown.map(p => `<div class="card-s"><b>Pack ${p.pack}</b> <span class="muted">· ${p.cards.length} cards · ${money(p.value)}</span>
-      ${p.cards.map(i => `<div class="row small" style="padding:3px 0"><div class="grow">${esc(i.name)} <span class="muted">${esc((i.set_code || "").toUpperCase())} #${esc(i.number)}${i.finish !== "nonfoil" ? ` · ${esc(i.finish)}` : ""}</span></div><div class="muted">${esc(folderName(i.folder_id) || "Not in a binder")}</div></div>`).join("")}</div>`).join("")}`;
+      <div class="divs">${p.cards.map(i => `<div class="row small" style="padding:3px 0"><div class="grow">${esc(i.name)} <span class="muted">${esc((i.set_code || "").toUpperCase())} #${esc(i.number)}${i.finish !== "nonfoil" ? ` · ${esc(i.finish)}` : ""}</span></div><div class="muted">${esc(folderName(i.folder_id) || "Not in a binder")}</div></div>`).join("")}</div></div>`).join("")}`;
 };
 V.packs.title = () => "Packs & lots";
 function packsGo() {
@@ -237,7 +237,7 @@ V.trades = () => {
 V.trades.title = () => "Trade history";
 function tradeShow(id) {
   const t = Store.get("logs", id); if (!t) return; const d = t.data, cur = d.src === "cm" ? "€" : "$";
-  const side = (xs, cash) => xs.map(x => `<div class="row" style="padding:4px 0"><div class="grow">${x.qty}× ${esc(x.name)} <span class="muted small">${esc(x.set || "")}${x.finish !== "nonfoil" ? " · foil" : ""}</span></div><div>${x.price == null ? "–" : cur + (x.price * x.qty).toFixed(2)}</div></div>`).join("") + (cash ? `<div class="row"><div class="grow">Cash</div><div>${cur}${cash.toFixed(2)}</div></div>` : "");
+  const side = (xs, cash) => `<div class="divs">` + xs.map(x => `<div class="row" style="padding:4px 0"><div class="grow">${x.qty}× ${esc(x.name)} <span class="muted small">${esc(x.set || "")}${x.finish !== "nonfoil" ? " · foil" : ""}</span></div><div>${x.price == null ? "–" : cur + (x.price * x.qty).toFixed(2)}</div></div>`).join("") + (cash ? `<div class="row"><div class="grow">Cash</div><div>${cur}${cash.toFixed(2)}</div></div>` : "") + `</div>`;
   sheet(`<div class="shead" style="margin:-14px -18px 10px">${new Date(d.at).toLocaleString()}</div>
     <div class="hd">${esc(d.names?.[0] || "You")} gave · ${cur}${(d.give_total || 0).toFixed(2)}</div>${side(d.give, d.cash?.[0])}
     <div class="hd">${esc(d.names?.[1] || "They")} gave · ${cur}${(d.get_total || 0).toFixed(2)}</div>${side(d.get, d.cash?.[1])}
@@ -280,7 +280,7 @@ const pct = s => s.g ? Math.round(s.w / s.g * 100) + "%" : "–";
 V.games = () => {
   const { gs, byP, byD } = gameStats();
   if (!gs.length) return `<div class="empty">${icon("heart")}No games yet. In the life counter, open the middle menu and tap "Game over: record the winner".</div>`;
-  const table = (m, label) => `<div class="card-s"><div class="t">${label}</div>${[...m.entries()].sort((a, b) => b[1].w / b[1].g - a[1].w / a[1].g || b[1].g - a[1].g).map(([k, s]) => `<div class="row" style="padding:6px 0;border-bottom:1px solid #2a2a2a"><div class="grow">${esc(s.name || k)}${s.mine ? ` <span class="muted small">· yours</span>` : ""}</div><span class="muted" style="margin-right:12px">${s.w}–${s.g - s.w}</span><b style="min-width:44px;text-align:right">${pct(s)}</b></div>`).join("")}</div>`;
+  const table = (m, label) => `<div class="card-s"><div class="t">${label}</div>${[...m.entries()].sort((a, b) => b[1].w / b[1].g - a[1].w / a[1].g || b[1].g - a[1].g).map(([k, s]) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="grow">${esc(s.name || k)}${s.mine ? ` <span class="muted small">· yours</span>` : ""}</div><span class="muted" style="margin-right:12px">${s.w}–${s.g - s.w}</span><b style="min-width:44px;text-align:right">${pct(s)}</b></div>`).join("")}</div>`;
   return `${table(byP, "Players")}${byD.size ? table(byD, "Decks") : ""}
     <div class="hd">Recent games</div><div class="list">${gs.sort((a, b) => (b.data.at || "").localeCompare(a.data.at || "")).slice(0, 60).map(g => { const w = g.data.players[g.data.winner];
       return `<div class="li" onclick="gameMenu('${g.id}')"><div class="grow"><div class="t1">${w ? `🏆 ${esc(w.name)}${w.deck_name ? ` <span class="muted">· ${esc(w.deck_name)}</span>` : ""}` : "Draw"}</div><div class="t2">${new Date(g.data.at).toLocaleDateString()} · ${g.data.players.length} players · ${g.data.turns} turns · ${g.data.players.map(p => esc(p.name)).join(", ")}</div></div></div>`; }).join("")}</div><div style="height:30px"></div>`;
