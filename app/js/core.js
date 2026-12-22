@@ -55,6 +55,15 @@ const Store = {
   setMeta(k, v) { this.meta[k] = v; this._put("meta", k, v); },
   async cacheGet(k) { return new Promise(ok => { const r = this._tx("cache", "readonly").get(k); r.onsuccess = () => ok(r.result); r.onerror = () => ok(undefined); }); },
   cacheSet(k, v) { this._put("cache", k, v); },
+  /** Many cache entries in one transaction: keys -> Map of the ones found. */
+  cacheGetMany(keys) {
+    return new Promise(ok => {
+      const out = new Map(); if (!keys.length) return ok(out);
+      try { const s = this._tx("cache", "readonly"); s.transaction.oncomplete = () => ok(out); s.transaction.onerror = s.transaction.onabort = () => ok(out);
+        for (const k of keys) { const r = s.get(k); r.onsuccess = () => { if (r.result !== undefined) out.set(k, r.result); }; } } catch (e) { console.warn(e); ok(out); }
+    });
+  },
+  cacheSetMany(entries) { try { const s = this._tx("cache", "readwrite"); for (const [k, v] of entries) s.put(v, k); } catch (e) { console.warn(e); } },
 
   rows(t) { return [...this.data[t].values()].filter(r => !r.deleted); },
   ver: 0,                                                              // bumps on every change; caches below key off it
@@ -86,7 +95,12 @@ const Store = {
   merge(t, row) {
     const mine = this.data[t].get(row.id);
     if (mine && mine._dirty && mine.updated_at > row.updated_at) return;
-    this._bump(t, mine, row); this.data[t].set(row.id, row); this._put(t, row.id, row);
+    this._bump(t, mine, row); this.data[t].set(row.id, row); return true;
+  },
+  /** A page of rows from the server, saved in one go (one transaction per row made the first sync crawl). */
+  mergeAll(t, rows) {
+    const keep = rows.filter(r => this.merge(t, r)); if (!keep.length) return;
+    try { const s = this._tx(t, "readwrite"); for (const r of keep) s.put(r, r.id); } catch (e) { console.warn(e); }
   },
   /** One row changed: bump the version, and patch the by-name index in place (a big import saves 10k rows). */
   _bump(t, old, r) {
@@ -104,13 +118,20 @@ const Store = {
 
 // ------------------------------------------------------------------------------------------------ sync
 const Sync = {
-  sb: null, user: null, busy: false, timer: null, last: null, error: "", listeners: [],
+  sb: null, user: null, busy: false, progress: null, timer: null, last: null, error: "", listeners: [],
   init() {
     this.sb = supabase.createClient(CONFIG.url, CONFIG.key, { auth: { persistSession: true, autoRefreshToken: true, storageKey: "schmidt-auth" } });
     this.sb.auth.onAuthStateChange((_e, s) => { const was = this.user?.id; this.user = s?.user || null; if (this.user && this.user.id !== was) this.run(); this.emit(); });
   },
   on(f) { this.listeners.push(f); },
   emit() { this.listeners.forEach(f => { try { f(); } catch (e) { console.warn(e); } }); },
+  /** The library on this device isn't all here yet (first download, or a big catch-up), so its totals would be wrong. */
+  partial() { return !!this.user && (!!this.progress || !Store.meta.since_items); },
+  partialText() {
+    const p = this.progress;
+    if (!this.busy) return navigator.onLine === false ? "Library not downloaded yet (no connection)" : "Library not fully downloaded yet";
+    return "Loading your library…" + (p?.total ? ` ${Math.min(99, Math.floor(p.got / p.total * 100))}%` : "");
+  },
   soon() { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), 1500); },
   async run() {
     if (!this.user || (navigator.onLine === false)) return;
@@ -124,7 +145,7 @@ const Sync = {
       else { await this.push(); await this.pull(Store.meta.pullV !== 2); Store.prune(); }
       this.last = new Date(); Store.setMeta("lastSync", this.last.toISOString());
     } catch (e) { this.error = String(e.message || e); console.warn("sync", e); }
-    this.busy = false; this.emit();
+    this.busy = false; this.progress = null; this.emit();
     if (this.again || (!this.error && CONFIG.tables.some(t => [...Store.data[t].values()].some(r => r._dirty)))) { this.again = false; this.soon(); }
   },
   /** Push: everything changed on this device (parents first so foreign keys exist). */
@@ -149,15 +170,21 @@ const Sync = {
       // Look back 2 minutes past the last pull (a row can commit a moment after its timestamp), and sort by id too:
       // a 500-row upload shares one timestamp, and paging on timestamp alone can skip rows at a page edge.
       const last = full ? null : Store.meta["since_" + t], since = last ? new Date(Date.parse(last) - 120e3).toISOString() : "1970-01-01T00:00:00Z";
+      // Nothing here yet: old deletes don't matter, and there can be several times more of them than live rows.
+      const fresh = !last && !Store.data[t].size;
       let newest = last || since, from = 0;
       for (;;) {
-        const { data, error } = await this.sb.from(t).select("*").gt("updated_at", since).order("updated_at").order("id").range(from, from + 999);
+        let q = this.sb.from(t).select("*", from ? undefined : { count: "exact" }).gt("updated_at", since);
+        if (fresh) q = q.eq("deleted", false);
+        const { data, error, count } = await q.order("updated_at").order("id").range(from, from + 999);
         if (error) throw new Error(`${t}: ${error.message}`);
-        for (const r of data) { Store.merge(t, r); if (r.updated_at > newest) newest = r.updated_at; }
+        if (t === "items" && !from && count > 1000) this.progress = { got: 0, total: count };
+        Store.mergeAll(t, data); for (const r of data) if (r.updated_at > newest) newest = r.updated_at;
+        if (t === "items" && this.progress) { this.progress.got += data.length; $$("[data-loading]").forEach(e => e.textContent = this.partialText()); }
         if (data.length < 1000) break;
         from += 1000;
       }
-      Store.setMeta("since_" + t, newest);
+      Store.setMeta("since_" + t, newest); if (t === "items") this.progress = null;
     }
     if (full) Store.setMeta("pullV", 2);
   },
@@ -167,6 +194,7 @@ const Sync = {
   async resync() {
     toast("Been a while! Re-downloading your library from the cloud…");
     const cutoff = new Date(Date.now() - KEEP_DAYS * 864e5).toISOString();
+    for (const t of CONFIG.tables) Store.setMeta("since_" + t, null);           // until it's all back, the library is partial
     for (const t of CONFIG.tables) for (const [id, r] of [...Store.data[t]]) if (!r._dirty || !(r.updated_at >= cutoff)) Store.drop(t, id);
     await this.pull(true);
     // a kept change can point at a folder or deck that was deleted (and purged) while this device was away

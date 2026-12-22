@@ -21,7 +21,7 @@ const Cards = {
       prices: { usd: r.price_usd, usd_foil: r.price_usd_foil, usd_etched: r.price_usd_etched, eur: r.price_eur ?? null, eur_foil: r.price_eur_foil ?? null, tix: r.price_tix ?? null }, image,
       imageBack: DFC.includes(r.layout) && image.includes("/front/") ? image.replace("/front/", "/back/") : null,
       legal: list(r.legal), banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
-      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id };
+      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: !!r.promo_types };
   },
   fromScryfall(c) {
     const f0 = (c.card_faces || [])[0] || {}, f1 = (c.card_faces || [])[1] || {};
@@ -37,11 +37,18 @@ const Cards = {
       legal: Object.entries(c.legalities || {}).filter(([, v]) => v === "legal" || v === "restricted").map(([k]) => k),
       banned: Object.entries(c.legalities || {}).filter(([, v]) => v === "banned").map(([k]) => k), gameChanger: !!c.game_changer,
       tokens: (c.all_parts || []).filter(x => x.component === "token").map(x => ({ id: x.id, name: x.name })), released: c.released_at,
-      finishes: c.finishes || [], lang: c.lang, reserved: !!c.reserved, tcgplayerId: c.tcgplayer_id, edhrecRank: c.edhrec_rank ?? null };
+      finishes: c.finishes || [], lang: c.lang, reserved: !!c.reserved, tcgplayerId: c.tcgplayer_id, edhrecRank: c.edhrec_rank ?? null, artist: c.artist || "", promo: !!c.promo };
   },
+  /** Scryfall allows 2 requests a second for searches and card lists, and shuts an app out for 30 seconds after a 429. */
+  _next: 0, _blocked: 0,
   async api(path, opts) {
+    if (/^\/cards\/(search|named|random|collection)\b/.test(path)) {
+      const at = Math.max(Date.now(), this._next); this._next = at + 500;
+      if (at > Date.now()) await new Promise(r => setTimeout(r, at - Date.now()));
+    }
     const r = await fetch(SCRY + path, opts);
     if (r.status === 404) return null;
+    if (r.status === 429) this._blocked = Date.now() + 31e3;
     if (!r.ok) throw new Error("Scryfall: " + r.status);
     return r.json();
   },
@@ -65,7 +72,6 @@ const Cards = {
       if (!d) break;
       out.push(...(d.data || []).map(c => this.fromScryfall(c)));
       url = d.has_more ? d.next_page : null;
-      if (url) await new Promise(r => setTimeout(r, 100));
     }
     return out.slice(0, limit);
   },
@@ -140,10 +146,11 @@ const Cards = {
     return c;
   },
   _mem: new Map(),
-  /** Many cards at once (deck stats, collection pricing): Scryfall's collection endpoint, 75 a call. */
+  /** Many cards at once (deck stats, collection pricing): Scryfall's collection endpoint, 75 a call. The map's .failed
+      lists ids that couldn't be looked up (no connection…), as opposed to ids Scryfall doesn't know. */
   async getMany(ids) {
     ids = [...new Set(ids.filter(Boolean))];
-    const out = new Map(), need = [];
+    const out = new Map(), need = []; out.failed = [];
     for (const id of ids) { const m = this._mem.get(id); if (m) out.set(id, m); else need.push(id); }
     if (this.offline() && need.length) {
       for (let i = 0; i < need.length; i += 400) {
@@ -152,10 +159,15 @@ const Cards = {
       }
     }
     const still = need.filter(id => !out.has(id));
-    for (let i = 0; i < still.length && navigator.onLine !== false; i += 75) {
-      const d = await this.api("/cards/collection", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifiers: still.slice(i, i + 75).map(id => ({ id })) }) }).catch(() => null);
-      for (const x of d?.data || []) { const c = this.fromScryfall(x); this._mem.set(c.id, c); out.set(c.id, c); }
-      if (i + 75 < still.length) await new Promise(r => setTimeout(r, 110));
+    for (let i = 0; i < still.length; i += 75) {
+      const part = still.slice(i, i + 75), body = JSON.stringify({ identifiers: part.map(id => ({ id })) });
+      let d = null;
+      for (let go = 0; go < 3 && !d && navigator.onLine !== false; go++) {
+        const wait = Math.max(this._blocked - Date.now(), go ? 1000 * go : 0); if (wait > 0) await new Promise(r => setTimeout(r, wait));
+        d = await this.api("/cards/collection", { method: "POST", headers: { "Content-Type": "application/json" }, body }).catch(() => null);
+      }
+      if (!d) { out.failed.push(...still.slice(i)); break; }
+      for (const x of d.data || []) { const c = this.fromScryfall(x); this._mem.set(c.id, c); out.set(c.id, c); }
     }
     return out;
   },
@@ -230,6 +242,8 @@ function setIcon(code, cls = "") {
   return `<i class="ss ss-${c} ${cls}"></i>`;
 }
 
+/** Set code -> names of the cards that appeared in it, for "Reprint" (in:) filters on the collection. */
+const INSET = new Map();
 /** Does a card (and optionally the collection line it's on) match a Scryfall-style query? Same syntax as search, so the
     collection can use the search filter page. Words without a key match the name. */
 function cardMatches(c, q, item = null) {
@@ -244,11 +258,13 @@ function cardMatches(c, q, item = null) {
     if (!m) ok = has(c.name, w.replace(/"/g, ""));
     else {
       let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
-      const num = { mv: c.manaValue, cmc: c.manaValue, pow: parseFloat(c.power), power: parseFloat(c.power), tou: parseFloat(c.toughness), toughness: parseFloat(c.toughness), loy: parseFloat(c.loyalty), usd: Cards.price(c, item?.finish || "nonfoil") }[k];
+      const num = { mv: c.manaValue, cmc: c.manaValue, pow: parseFloat(c.power), power: parseFloat(c.power), tou: parseFloat(c.toughness), toughness: parseFloat(c.toughness), loy: parseFloat(c.loyalty), usd: item?.price ?? Cards.price(c, item?.finish || "nonfoil") }[k];
       if (k === "t" || k === "type") ok = has(c.typeLine, v);
       else if (k === "o" || k === "oracle") ok = v.split("~").every(part => has((c.oracleText || "").replaceAll(c.name, "~"), part) || has(c.oracleText, part));
       else if (k === "m" || k === "mana") { const want = v.toUpperCase().replace(/(\d+|[WUBRGCXS])(?![^{]*\})/g, "{$1}"); ok = (c.manaCost || "").toUpperCase().includes(want) || (c.manaCost || "").toUpperCase().includes(v.toUpperCase()); }
-      else if (k === "s" || k === "set" || k === "e" || k === "in") ok = (c.setCode || "").toLowerCase() === v.toLowerCase();
+      else if (k === "s" || k === "set" || k === "e" || (k === "in" && !INSET.has(v.toLowerCase()))) ok = (c.setCode || "").toLowerCase() === v.toLowerCase();
+      else if (k === "in") ok = INSET.get(v.toLowerCase()).has(c.name);
+      else if ((k === "a" || k === "artist") && c.artist != null) ok = has(c.artist, v);
       else if (k === "r" || k === "rarity") { const want = RANK[{ c: "common", u: "uncommon", r: "rare", m: "mythic", s: "special", b: "bonus" }[v[0]] || v] ?? 9; ok = cmp(RANK[c.rarity] ?? 9, op, want); }
       else if (num !== undefined && ["mv", "cmc", "pow", "power", "tou", "toughness", "loy", "usd"].includes(k)) ok = cmp(num, op, Number(v));
       else if (["c", "color", "id", "ci", "identity"].includes(k)) {
@@ -265,7 +281,7 @@ function cardMatches(c, q, item = null) {
       else if (k === "layout") ok = c.layout === v;
       else if (k === "is") ok = { gamechanger: !!c.gameChanger, reserved: !!c.reserved, dfc: !!c.imageBack, commander: /Legendary.*Creature/.test(c.typeLine || "") || /can be your commander/.test(c.oracleText || ""),
         foil: item ? item.finish === "foil" : (c.finishes || []).includes("foil"), nonfoil: item ? item.finish === "nonfoil" : (c.finishes || []).includes("nonfoil"), etched: item ? item.finish === "etched" : (c.finishes || []).includes("etched"),
-        token: /Token/.test(c.typeLine || ""), promo: false, legal: (c.legal || []).length > 0, funny: false }[v] ?? true;
+        token: /Token/.test(c.typeLine || ""), promo: !!c.promo, legal: (c.legal || []).length > 0, funny: false }[v] ?? true;
       else ok = true;   // artist and anything else the card data here doesn't have
       if (neg) ok = !ok;
     }

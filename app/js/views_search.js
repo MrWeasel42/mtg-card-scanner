@@ -79,9 +79,25 @@ function resultRow(c, q) {
 }
 function ownedMap() {
   const m = new Map();
-  for (const i of Store.rows("items")) if (Store.get("folders", i.folder_id)?.kind !== "wishlist") m.set(i.name, (m.get(i.name) || 0) + i.qty);
+  for (const i of Store.rows("items")) if (!isWant(i)) m.set(i.name, (m.get(i.name) || 0) + i.qty);
   return m;
 }
+/** Copies owned of each exact printing, by set and number: "LTR|293" -> copies. Any language or finish counts. */
+const printKey = (set, num) => `${(set || "").toUpperCase()}|${String(num ?? "").toLowerCase()}`;
+function ownedPrints() {
+  const m = new Map();
+  for (const i of Store.rows("items")) if (!isWant(i)) { const k = printKey(i.set_code, i.number); m.set(k, (m.get(k) || 0) + i.qty); }
+  return m;
+}
+/** Set code -> how many different printings of it are owned. */
+function ownedBySet() {
+  const m = new Map();
+  for (const k of ownedPrints().keys()) { const s = k.slice(0, k.indexOf("|")); m.set(s, (m.get(s) || 0) + 1); }
+  return m;
+}
+/** Set completion: 100% only when it's really complete, and never 0% once there's a card. */
+const setPct = (n, of) => !of || !n ? 0 : n >= of ? 100 : Math.max(1, Math.min(99, Math.round(n / of * 100)));
+const pctText = (n, of) => (n && of && n / of < 0.01 ? "<1" : setPct(n, of)) + "%";
 async function runSearch() {
   const q = searchQuery(); if (!q && !(FS.ncol[0] > 0 || FS.ncol[1] < 5)) { SR.res = null; SR.showRes = false; redraw(); return; }
   const seq = ++SR.seq; SR.busy = true; if (!SR.res) redraw();
@@ -226,12 +242,14 @@ function manaPad(target) {
 
 // ------------------------------------------------------------------------------------------------ sets tab + set page
 const isSpoiler = s => s.released && s.released.slice(0, 10) > new Date().toISOString().slice(0, 10);
-function setRow(s, kids, kid = false) {
+function setRow(s, kids, kid = false, own = null) {
+  const n = own?.get(s.code) || 0;
   const open = SR.open[s.code];
   return `<div class="setrow" onclick="go('set','${esc(s.code)}')"><div class="si">${s.icon && navigator.onLine !== false ? `<img src="${esc(s.icon)}" alt="" onerror="this.outerHTML='${setIcon(s.code).replace(/"/g, "&quot;")}'">` : setIcon(s.code)}</div>
-      <div class="grow"><div class="nm">${esc(s.name)} <span>(${esc(s.code)})</span></div><div class="meta"><span>${s.n || 0} card${s.n === 1 ? "" : "s"}</span>${isSpoiler(s) ? `<span class="spoiler">SPOILER</span>` : ""}<span class="d">${usDate(s.released)}</span></div></div>
+      <div class="grow"><div class="nm">${esc(s.name)} <span>(${esc(s.code)})</span></div><div class="meta"><span>${s.n || 0} card${s.n === 1 ? "" : "s"}</span>${isSpoiler(s) ? `<span class="spoiler">SPOILER</span>` : ""}<span class="d">${usDate(s.released)}</span></div>
+        ${own ? `<div class="sprog ${n && n >= s.n ? "full" : ""}"><div class="pbar"><i style="width:${setPct(n, s.n)}%"></i></div><span>${n.toLocaleString()} of ${(s.n || 0).toLocaleString()} · ${pctText(n, s.n)}</span></div>` : ""}</div>
       <div class="ex">${!kid && kids.length ? `<button class="ib" onclick="event.stopPropagation();SR.open['${esc(s.code)}']=!SR.open['${esc(s.code)}'];redraw()">${icon(open ? "exless" : "exmore")}</button>` : ""}</div></div>
-    ${!kid && open && kids.length ? `<div class="setkids">${kids.map(k => setRow(k, [], true)).join("")}</div>` : ""}`;
+    ${!kid && open && kids.length ? `<div class="setkids">${kids.map(k => setRow(k, [], true, own)).join("")}</div>` : ""}`;
 }
 function setsTab() {
   if (!SETS_LIST) return `<div class="empty"><span class="spinner"></span></div>`;
@@ -239,27 +257,33 @@ function setsTab() {
   const byParent = new Map(); for (const s of SETS_LIST) if (s.parent) (byParent.get(s.parent) || byParent.set(s.parent, []).get(s.parent)).push(s);
   const codes = new Set(SETS_LIST.map(s => s.code));
   const tops = SETS_LIST.filter(s => !s.parent || !codes.has(s.parent)).filter(s => m(s) || (q && (byParent.get(s.code) || []).some(m))).slice(0, 250);
-  return tops.map(s => setRow(s, byParent.get(s.code) || [])).join("") || `<div class="empty">No sets match.</div>`;
+  const on = lsGet("setProg", "") === "1", own = on && !Sync.partial() ? ownedBySet() : null;
+  return `<div class="togrow"><span>Show my progress <small>(exact printings you own)</small></span>${sw(on, "setOpt('setProg')")}</div>${on && Sync.partial() ? partialNote() : ""}`
+    + (tops.map(s => setRow(s, byParent.get(s.code) || [], false, own)).join("") || `<div class="empty">No sets match.</div>`);
 }
+/** An on/off choice for the set pages, remembered on this device. */
+function setOpt(k) { try { localStorage.setItem(k, lsGet(k, "") === "1" ? "" : "1"); } catch { /* full */ } redraw(); }
 let SV = { code: null, res: null, q: "", owned: false, sort: "set" };
 V.set = code => {
-  if (SV.code !== code) { SV = { code, res: null, q: "", owned: false, sort: "set" }; Cards.search(`s:${code.toLowerCase()}`, { unique: false, sort: "set", limit: 1200 }).then(r => { SV.res = r; if (route.v === "set") redraw(); }); }
+  if (SV.code !== code) { SV = { code, res: null, q: "", owned: false, sort: "set" }; Cards.search(`s:${code.toLowerCase()}`, { unique: false, sort: "set", limit: 3000 }).then(r => { SV.res = r; if (route.v === "set") redraw(); }); }
   if (!SETS_LIST) Cards.sets().then(s => { SETS_LIST = s; if (route.v === "set") redraw(); });
   const kids = (SETS_LIST || []).filter(s => s.parent === code), me = (SETS_LIST || []).find(s => s.code === code);
   const pw = new Set((me?.name || "").toLowerCase().split(/\W+/));
   const short = n => n.split(/\s+/).filter(w => !pw.has(w.toLowerCase().replace(/\W/g, ""))).join(" ") || n;
-  const owned = ownedMap();
+  const owned = ownedPrints(), mine = c => owned.get(printKey(c.setCode, c.number)) || 0, gray = lsGet("setGray", "") === "1", part = Sync.partial();
   let list = SV.res || [];
   if (SV.q) { const q = SV.q.toLowerCase(); list = list.filter(c => c.name.toLowerCase().includes(q) || (c.typeLine || "").toLowerCase().includes(q)); }
-  if (SV.owned) list = list.filter(c => owned.has(c.name));
+  if (SV.owned) list = list.filter(mine);
   if (SV.sort === "usd") list = [...list].sort((a, b) => (Cards.price(b) || 0) - (Cards.price(a) || 0));
   if (SV.sort === "name") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
-  const have = (SV.res || []).filter(c => owned.has(c.name)).length;
+  const all = SV.res || [], have = all.filter(mine).length;
   return `${kids.length || me?.parent ? `<div class="chips center" style="margin:6px 0 12px">${me?.parent ? `<button class="chip" onclick="go('set','${esc(me.parent)}')">${setIcon(me.parent)} Main set</button>` : ""}${kids.map(k => `<button class="chip" onclick="go('set','${esc(k.code)}')">${esc(short(k.name))}</button>`).join("")}</div>` : ""}
     <div class="sbar"><div class="searchbar">${icon("search")}<input id="svq" placeholder="Search cards" value="${esc(SV.q)}" autocomplete="off">${SV.q ? `<button class="ib" onclick="SV.q='';redraw()">${icon("close")}</button>` : ""}
       <button class="ib f" onclick="setSort()">${icon("filter")}</button></div><button class="ib sq ${SV.owned ? "on" : ""}" onclick="SV.owned=!SV.owned;redraw()" title="Only cards I own">${icon("inbox")}</button></div>
-    <div class="count">${SV.res ? `${list.length} cards · you own ${have} (${SV.res.length ? Math.round(have / SV.res.length * 100) : 0}%)` : ""}</div>
-    ${SV.res ? `<div class="grid">${list.map(c => cardTile(c, owned.get(c.name))).join("")}</div>` : `<div class="empty"><span class="spinner"></span></div>`}`;
+    <div class="togrow setgray"><span>Gray out cards I don't own</span>${sw(gray, "setOpt('setGray')")}</div>
+    ${SV.res ? part ? `<div class="count">${partialNote()}</div>` : `<div class="sprog ${have && have >= all.length ? "full" : ""}"><div class="pbar"><i style="width:${setPct(have, all.length)}%"></i></div></div>
+      <div class="count">${list.length === all.length ? "" : `Showing ${list.length} · `}You own ${have.toLocaleString()} of ${all.length.toLocaleString()} (${pctText(have, all.length)})</div>` : ""}
+    ${SV.res ? `<div class="grid">${list.map(c => { const n = mine(c); return cardTile(c, n, { miss: gray && !part && !n }); }).join("")}</div>` : `<div class="empty"><span class="spinner"></span></div>`}`;
 };
 V.set.title = code => { const s = (SETS_LIST || []).find(x => x.code === code); return `${setIcon(code)} ${esc(s?.name || code)}<span class="sub">${s ? `${s.n} cards &nbsp; ${usDate(s.released)}` : ""}</span>`; };
 V.set.after = () => { const i = $("#svq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { SV.q = i.value; redraw(); }, 200); }; } };

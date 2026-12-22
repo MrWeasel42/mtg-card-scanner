@@ -79,6 +79,12 @@ function draw() {
 function redraw() { const a = document.activeElement, y = window.scrollY, f = a?.id, txt = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox" ? a.value : null;
   draw(); window.scrollTo(0, y);
   if (f && $("#" + f)) { const e = $("#" + f); if (txt != null && e.value !== txt) e.value = txt; e.focus(); try { e.setSelectionRange(e.value.length, e.value.length); } catch { /* not text */ } } }
+/** Refresh the page behind an open sheet, without touching the sheet (the box you're typing in, its scroll). */
+function redrawBehind(top = false) {
+  if (!$("#sheet")) return redraw();
+  const m = $("main"), y = window.scrollY; if (!m || !V[route.v]) return;
+  m.innerHTML = V[route.v](route.arg); V[route.v].after?.(route.arg); window.scrollTo(0, top ? 0 : y);
+}
 const NAV = () => PHONE
   ? [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["scan", "camera", "Scan"]]
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];
@@ -118,32 +124,37 @@ window.addEventListener("hashchange", () => {
 });
 
 // ------------------------------------------------------------------------------------------------ sheets
-function sheet(html, onclick) {
+/** back: what the back arrow, a tap outside and the phone's back button do instead of closing (a step inside another
+    sheet). dock: keep the page beside or above the sheet visible, for sheets that change it as you go. */
+function sheet(html, onclick, { back = null, dock = false } = {}) {
   closeSheet();
-  const d = document.createElement("div"); d.id = "sheet";
+  const d = document.createElement("div"); d.id = "sheet"; d._back = back; if (dock) d.classList.add("dock");
   d.innerHTML = `<div class="box">${html}</div>`;
-  d.addEventListener("click", e => { if (e.target === d) closeSheet(); else onclick?.(e); });
+  d.addEventListener("click", e => { if (e.target === d || e.target.closest("[data-back]")) sheetBack(); else onclick?.(e); });
   document.body.appendChild(d);
   return d;
 }
 function closeSheet() { $("#sheet")?.remove(); }
+function sheetBack() { const f = $("#sheet")?._back; if (f) f(); else closeSheet(); }
+const backBtn = () => `<span class="l"><button class="ib" data-back="1" aria-label="Back">${icon("back")}</button></span>`;
 /** A bottom-sheet menu: items [[key, iconKey, label, extraClass]]; resolves with the key picked. */
 function menu(title, items) {
   return new Promise(ok => sheet(`${title ? `<div class="shead" style="margin:-14px -18px 8px">${esc(title)}</div>` : ""}<div class="menu">${items.map(([k, i, l, c]) => `<div class="mi ${c || ""}" data-k="${k}">${icon(i)}<span>${l}</span></div>`).join("")}</div>`,
     e => { const m = e.target.closest("[data-k]"); if (m) { closeSheet(); ok(m.dataset.k); } }));
 }
-/** ManaBox-style picker: a titled list with the current choice highlighted. items [[value, label, iconHtml]]. */
-function pick(title, items, current) {
+/** ManaBox-style picker: a titled list with the current choice highlighted. items [[value, label, iconHtml]].
+    back: show a back arrow; going back resolves with null. */
+function pick(title, items, current, { back = false, dock = false } = {}) {
   return new Promise(ok => {
-    const d = sheet(`<div class="shead">${esc(title)}</div><div class="pick" style="padding:8px 0">${items.map(([v, l, ic]) => `<div class="pi ${String(v) === String(current) ? "on" : ""}" data-v="${esc(v)}">${ic || ""}<span>${l}</span></div>`).join("")}</div>`,
-      e => { const m = e.target.closest("[data-v]"); if (m) { closeSheet(); ok(m.dataset.v); } });
+    const d = sheet(`<div class="shead">${back ? backBtn() : ""}${esc(title)}</div><div class="pick" style="padding:8px 0">${items.map(([v, l, ic]) => `<div class="pi ${String(v) === String(current) ? "on" : ""}" data-v="${esc(v)}">${ic || ""}<span>${l}</span></div>`).join("")}</div>`,
+      e => { const m = e.target.closest("[data-v]"); if (m) { closeSheet(); ok(m.dataset.v); } }, { dock, back: back ? () => { closeSheet(); ok(null); } : null });
     d.querySelector(".box").classList.add("list0");
   });
 }
 /** "Choose a printing" with a card thumbnail, set and number, and price for each printing (add screen, decks, trade). */
-function pickPrinting(ps, current, price = p => money(Cards.price(p))) {
+function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = false } = {}) {
   return pick("Choose a printing", ps.map(p => [p.id, `<span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span></span><span class="ppr">${price(p)}</span>`,
-    `<span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id, "small"))}')"></span>`]), current);
+    `<span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span>`]), current, { back: true, dock });
 }
 const dropBtn = (label, onclick, { icon: ic = "", cls = "" } = {}) => `<button class="drop-btn ${cls}" onclick="${onclick}">${ic}<span>${label}</span><span class="caret"></span></button>`;
 const sw = (on, onclick) => `<button class="sw ${on ? "on" : ""}" onclick="${onclick}" aria-pressed="${!!on}"></button>`;
@@ -272,13 +283,14 @@ function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", fo
 }
 function wishFolder() { return folders("wishlist")[0]?.id || Store.save("folders", { name: "Wishlist", kind: "wishlist" }).id; }
 /** "Add to…" like ManaBox's add screen: the card big, its printing (set picker), finish, quantity, prices, and where it
-    goes: the collection (optionally a binder or box), a wishlist, or a deck. preset.done(c, st) replaces the default add. */
+    goes: the collection (optionally a binder or box), a wishlist, or a deck. preset.done(c, st) replaces the default add.
+    preset.back: opened from a card search; back returns there, and so does adding. preset.added(item): a line was added. */
 function addSheet(c, preset = {}) {
   const fs = folders().filter(f => f.kind !== "deckfolder"), decks = Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name));
   const st = { c, qty: 1, finish: c.finishes?.includes("nonfoil") || !c.finishes?.length ? "nonfoil" : c.finishes[0], condition: "Near Mint", dest: preset.dest || "collection", folder: preset.folder || "", deck: preset.deck || "", prints: null };
   Cards.printings(c.name).then(p => { st.prints = p; }).catch(() => {});
   const body = () => { const c = st.c, fins = FINISHES.filter(([k]) => !c.finishes?.length || c.finishes.includes(k));
-    return `${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}
+    return `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}
     <div style="width:min(62vw,250px);margin:0 auto" class="gc"><div class="img" style="background-image:url('${esc(c.image)}')"></div></div>
     <div class="center" style="text-align:center;font-size:18px;margin:8px 0 6px">#${esc(c.number)}</div>
     <div class="row center"><button class="drop-btn" style="max-width:100%" data-a="print">${setIcon(c.setCode)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.setName || c.setCode)}</span><span class="caret"></span></button></div>
@@ -300,13 +312,13 @@ function addSheet(c, preset = {}) {
     else if (t.dataset.a === "fin") { sel(); const fins = FINISHES.filter(([k]) => !st.c.finishes?.length || st.c.finishes.includes(k)); const i = fins.findIndex(f => f[0] === st.finish); st.finish = fins[(i + 1) % fins.length][0]; }
     else if (t.dataset.a === "print") {
       sel(); const ps = st.prints || await Cards.printings(st.c.name).catch(() => []);
-      const v = await pickPrinting(ps, st.c.id);
+      const v = await pickPrinting(ps, st.c.id, undefined, { dock: preset.dock });
       if (v) { st.c = ps.find(p => p.id === v) || st.c; if (st.c.finishes?.length && !st.c.finishes.includes(st.finish)) st.finish = st.c.finishes[0]; }
       return addSheet._reopen(st, body, d, preset);
     }
     else if (t.dataset.a === "add") {
       sel(); closeSheet(); const c = st.c;
-      if (preset.done) return preset.done(c, st);
+      if (preset.done) { preset.done(c, st); return preset.back?.(); }
       if (st.dest === "deck") {
         let id = st.deck;
         if (id === "new" || !id) { const n = await ask("New deck name"); if (!n) return; id = Store.save("decks", { name: n, format: "commander" }).id; }
@@ -315,14 +327,16 @@ function addSheet(c, preset = {}) {
         let fid = st.folder;
         if (fid === "new") { const n = await ask(st.dest === "wishlist" ? "New wishlist name" : "New binder name"); if (!n) return; fid = Store.save("folders", { name: n, kind: st.dest === "wishlist" ? "wishlist" : "binder" }).id; }
         else if (st.dest === "wishlist" && !fid) fid = wishFolder();
-        addCopies(c, { qty: st.qty, finish: st.finish, condition: st.condition, folder_id: fid || null, marks: st.dest === "collection" ? st : {} });
+        const line = addCopies(c, { qty: st.qty, finish: st.finish, condition: st.condition, folder_id: fid || null, marks: st.dest === "collection" ? st : {} });
         toast(`Added ${st.qty}× ${c.name}${fid ? " to " + folderName(fid) : ""}`);
+        preset.added?.(line);
       }
+      if (preset.back) { preset.back(); return redrawBehind(!!preset.dock); }
       if (["card", "collection", "folder", "deck"].includes(route.v)) redraw();
       return;
     } else return;
     d.querySelector(".box").innerHTML = body();
-  });
+  }, { back: preset.back, dock: preset.dock });
   addSheet._reopen = (st2, body2, d2) => { if (document.body.contains(d2)) d2.querySelector(".box").innerHTML = body2(); else { document.body.appendChild(d2); d2.querySelector(".box").innerHTML = body2(); } };
 }
 /** A card row: thumbnail, name + mana cost, type, set line, price. */
@@ -331,9 +345,9 @@ function cardRow(c, { qty = null, end = null, onclick = null, sub = null } = {})
     <div class="grow"><div class="t1">${esc(c.name)} ${mana(c.manaCost)}</div><div class="t2">${sub ?? esc(c.typeLine)}</div><div class="t2">${esc(c.setName || c.setCode)} · #${esc(c.number)}</div></div>
     <div class="end">${qty != null ? `<span class="qty">${qty}</span>` : ""}${end ?? `<div class="price">${money(c.prices.usd ?? c.prices.usd_foil)}</div>${c.prices.usd_foil && c.prices.usd ? `<div class="price f small">${money(c.prices.usd_foil)}</div>` : ""}`}</div></div>`;
 }
-function cardTile(c, q = null, { name = true, onclick = null } = {}) {
+function cardTile(c, q = null, { name = true, onclick = null, miss = false } = {}) {
   const pr = Cards.price(c), foilOnly = c.prices?.usd == null && c.prices?.usd_foil != null;
-  return `<div class="gc" onclick="${onclick || `go('card','${c.id}')`}"><div class="img" style="background-image:url('${esc(c.image)}')">
+  return `<div class="gc ${miss ? "miss" : ""}" onclick="${onclick || `go('card','${c.id}')`}"><div class="img" style="background-image:url('${esc(c.image)}')">
       ${q ? `<span class="badge q">${q}</span>` : ""}${pr != null ? `<span class="badge p">${foilOnly ? `<span class="fbadge">F</span>` : ""}${moneyK(pr)}</span>` : ""}</div>
     ${name ? `<div class="nm">${esc(c.name)}</div>` : ""}</div>`;
 }
@@ -412,23 +426,29 @@ function parseCsv(text) {
 /* ------------------------------------------------------------------------------------------------ the card picker
    The one card search used everywhere you pick a card: results with art as you type, best match first ("fear" puts
    Fear on top). opts: title, onPick(c) (tap a result), keepOpen (stay open to add several, e.g. trade),
-   more(c) (the "⋯" on a row: printing, finish and quantity), price(c) (price text, default market). */
-function cardFind({ title = "Add a card", onPick, keepOpen = false, more = null, price = c => money(Cards.price(c)), placeholder = "Card name", value = "" } = {}) {
+   more(c, back) (the "⋯" on a row: printing, finish and quantity; back() reopens this search as it was),
+   price(c) (price text, default market), dock (keep the page visible beside the search while cards are added to it). */
+function cardFind(opts = {}) {
+  const { title = "Add a card", onPick, keepOpen = false, more = null, price = c => money(Cards.price(c)), placeholder = "Card name", value = "", dock = false, was = null } = opts;
   const hint = `<div class="muted small" style="padding:16px 4px">Type at least 2 letters of a card name.</div>`;
   const d = sheet(`<div class="shead" style="margin:-14px -18px 12px">${esc(title)}</div>
     <div class="searchbar">${icon("search")}<input id="cfq" placeholder="${esc(placeholder)}" autocomplete="off" enterkeyhint="search" value="${esc(value)}"><button class="ib" id="cfx" ${value ? "" : "hidden"}>${icon("close")}</button></div>
-    <div id="cfr" style="margin-top:8px;min-height:220px">${hint}</div>
+    <div id="cfr" class="divs" style="margin-top:8px;min-height:220px">${hint}</div>
     ${keepOpen ? `<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-x="1">Done</button></div>` : ""}`, e => {
     if (e.target.closest("[data-x]")) { closeSheet(); return redraw(); }
     if (e.target.closest("#cfx")) { inp.value = ""; run(); return inp.focus(); }
     const r = e.target.closest("[data-id]"); if (!r) return;
     const c0 = (d._res || []).find(x => x.id === r.dataset.id); if (!c0) return;
+    const isMore = !!e.target.closest("[data-more]");
+    if (keepOpen && !isMore) r.querySelector(".ad").innerHTML = `<span class="spinner"></span>`;
     return pickPrint(c0, inp.value).then(c => {
-    if (more && e.target.closest("[data-more]")) { closeSheet(); return more(c); }
+    if (!d.isConnected) return;                                         // closed while the printing was being looked up
+    if (more && isMore) { const back = { ...opts, value: inp.value, was: { res: d._res, top: d.querySelector(".box").scrollTop } }; closeSheet(); return more(c, () => cardFind(back)); }
     if (!keepOpen) { closeSheet(); return onPick(c); }
     onPick(c); const end = r.querySelector(".ad"); end.innerHTML = `<span class="good">${icon("check")}</span>`;
-    setTimeout(() => { if (end.isConnected) end.innerHTML = icon("add"); }, 900); toast(`${c.name} added`);
-    }); });
+    setTimeout(() => { if (end.isConnected) end.innerHTML = icon("add"); }, 900); if (!dock) toast(`${c.name} added`);         // docked: the card itself shows up on the page
+    }); }, { dock });
+  d.querySelector(".box").classList.add("find");
   const inp = d.querySelector("#cfq"); let t, seq = 0;
   const row = c => `<div class="li" data-id="${c.id}"><div class="thumb" style="background-image:url('${esc(c.image || cardImg(c.id))}')"></div>
     <div class="grow"><div class="t1">${esc(c.name)}</div><div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())} · ${price(c)} ${mana(c.manaCost)}</div></div>
@@ -444,6 +464,7 @@ function cardFind({ title = "Add a card", onPick, keepOpen = false, more = null,
     }, 220);
   }
   inp.oninput = run; inp.onkeydown = e => { if (e.key === "Enter" && d._res?.[0]) { e.preventDefault(); d.querySelector(`[data-id="${d._res[0].id}"]`)?.click(); } };
+  if (was) { d._res = was.res; d.querySelector("#cfr").innerHTML = (was.res || []).map(row).join("") || hint; d.querySelector(".box").scrollTop = was.top; return d; }
   if (value) run(); setTimeout(() => inp.focus(), 60);
   return d;
 }

@@ -10,7 +10,8 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* full */
 // ------------------------------------------------------------------------------------------------ value history
 /** Once a day (and whenever it changes): the collection's total value, so the history chart has a point per day. */
 function snapValue() {
-  const coll = Store.rows("items").filter(i => !isWish(i));
+  if (Sync.partial()) return;                                       // a half-downloaded library would put a dip in the chart
+  const coll = Store.rows("items").filter(i => !isWant(i));
   const cards = coll.reduce((t, i) => t + i.qty, 0); if (!cards) return;
   const value = Math.round(coll.reduce((t, i) => t + (i.price || 0) * i.qty, 0) * 100) / 100;
   const day = localDay(), ex = logs("value").find(l => l.day === day);

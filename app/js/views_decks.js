@@ -11,7 +11,7 @@ const TYPE_PLURAL = { Creature: "Creatures", Planeswalker: "Planeswalkers", Batt
 const TYPE_COLOR = { Creature: "#ff6b63", Artifact: "#d0d0d0", Land: "#4a4a4c", Instant: "#6b8cff", Sorcery: "#7bd14f", Enchantment: "#ffd75e", Planeswalker: "#b07cff", Battle: "#ff9f43", Other: "#888" };
 const typeOf = tl => { const front = (tl || "").split(" // ")[0]; return TYPE_ORDER.find(t => front.includes(t)) || "Other"; };
 const deckCards = id => Store.rows("deck_cards").filter(c => c.deck_id === id);
-function ownedCount(name) { return Store.byName(name).filter(i => Store.get("folders", i.folder_id)?.kind !== "wishlist").reduce((t, i) => t + i.qty, 0); }
+function ownedCount(name) { return Store.byName(name).filter(i => !isWant(i)).reduce((t, i) => t + i.qty, 0); }
 const fmtLabel = f => f ? f[0].toUpperCase() + f.slice(1) : "";
 const deckTarget = d => ["commander", "oathbreaker"].includes(d.format) ? 100 : d.format === "brawl" ? 60 : 60;
 

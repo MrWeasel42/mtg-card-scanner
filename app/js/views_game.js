@@ -13,7 +13,7 @@ window.onNative = (ev, data) => {
   else if (ev === "update") onUpdateEvent(data);
   else if (ev === "ask") { RU.answer = data; RU.asking = false; redraw(); }
   else if (ev === "back") {
-    if ($("#sheet")) closeSheet();
+    if ($("#sheet")) sheetBack();
     else if ($(".peek")) cardPopClose();
     else if (route.v === "deck" && (DV.q || "").trim()) { DV.q = ""; DV.res = null; DV.board = DV.board === "commander" ? "main" : DV.board; redraw(); window.scrollTo(0, 0); }
     else if ($(".life")) { $(".life").remove(); LF.open = false; lifeSave(); go("life"); }
@@ -248,7 +248,7 @@ function tradeSearch(side) {
   TR.active = side;
   cardFind({ title: `Add to: ${TR.names[side]}`, keepOpen: true, price: c => trMoney(trPrice({ c, finish: "nonfoil" })),
     onPick: c => tradePush(side, c),
-    more: c => addSheet(c, { noDest: true, addLabel: "Add to trade", done: (c2, st) => { for (let k = 0; k < st.qty; k++) tradePush(side, c2, st.finish); redraw(); } }) });
+    more: (c, back) => addSheet(c, { back, noDest: true, addLabel: "Add to trade", done: (c2, st) => { for (let k = 0; k < st.qty; k++) tradePush(side, c2, st.finish); redraw(); } }) });
 }
 async function tradeEdit(side, k) {
   const x = TR.sides[side][k]; if (!x) return;
