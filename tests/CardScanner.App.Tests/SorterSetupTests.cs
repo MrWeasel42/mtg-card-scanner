@@ -203,6 +203,59 @@ public class SorterSetupTests
     }
 
     [AvaloniaFact]
+    public void Saved_setups_and_presets_load_from_one_dropdown_as_soon_as_they_are_picked()
+    {
+        var scan = NewScan();
+        var ed = scan.BinEditor;
+        var view = new BinEditorView { DataContext = ed };
+        var w = new Window { Width = 1280, Height = 900, Content = view };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        var box = view.GetVisualDescendants().OfType<ComboBox>().Single(b => ReferenceEquals(b.ItemsSource, ed.SetupChoices));
+        void Pick(string text) { box.SelectedItem = ed.SetupChoices.Single(c => c.Text == text); Dispatcher.UIThread.RunJobs(); }
+        int changed = 0;
+        ed.Changed += () => changed++;
+
+        ed.BinsInUse = 4;
+        ed.Slots[0].Main.Kind = "Rarity";
+        ed.Slots[0].Main.Rarities.First(o => o.Code == "mythic").IsOn = true;
+        Assert.Null(ed.SetupPick);                                             // made by hand
+        ed.SaveName = "Mythics";
+        ed.SaveAsCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("★ Mythics", box.SelectedItem?.ToString());
+
+        changed = 0;
+        Pick("Color");
+        Assert.True(changed > 0);                                              // (so the pages save it)
+        Assert.NotEqual("Mythic", ed.Slots[0].Summary);
+        ed.UndoPickCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(("Mythic", "★ Mythics", false), (ed.Slots[0].Summary, box.SelectedItem?.ToString(), ed.CanUndoPick));
+
+        ed.BinsInUse = 6;
+        ed.Slots[0].Main.Kind = "Everything else";                             // changed by hand: it can be loaded again
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(box.SelectedItem);
+        Pick("★ Mythics");
+        Assert.Equal(("Mythic", 4), (ed.Slots[0].Summary, ed.BinsInUse));
+
+        Pick("Sift, then sort");
+        ed.SiftMinText = "25";
+        Assert.Equal(("Sift: $25 and up", "25", true), (ed.Slots[0].Summary, ed.SiftMinText, ed.IsSift));
+        ed.UndoPickCommand.Execute(null);                                      // to before the pick, not the price before
+        Assert.Equal("Mythic", ed.Slots[0].Summary);
+
+        // the page opened again after a restart shows and loads it too
+        var again = NewScan(scan.AppPaths).BinEditor;
+        again.SetupPick = again.SetupChoices.Single(c => c.Saved == "Mythics");
+        Assert.Equal("Mythic", again.Slots[0].Summary);
+        again.DeleteSavedCommand.Execute(null);
+        Assert.Equal((false, "Mythic"), (again.SetupChoices.Any(c => c.Saved is not null), again.Slots[0].Summary));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Collection_page_is_hidden_until_it_is_switched_on_and_exports_are_one_menu()
     {
         var scan = NewScan();

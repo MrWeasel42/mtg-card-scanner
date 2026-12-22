@@ -11,7 +11,7 @@ fingers on the 7″ touchscreen.
 | Set lock (only these sets; with The List locked, List reprints of other sets count) | ✓ | ✓ (one per mode: Catalog, Sort only, Tokens) |
 | Continue an unfinished session | Continue session | Start sorting → Or continue a session; Sessions → ⏯ Keep scanning |
 | Bin editor: 7 rule kinds, presets | ✓ | ✓ |
-| Saved bin setups (★ Save these bins as…) | ✓ (also offered on the machine as "★ name (PC)") | ✓ |
+| Saved bin setups (★ Save these bins as…) | ✓ Bin setup dropdown, with the presets; picking one applies it, with an Undo (also offered on the machine as "★ name (PC)") | ✓ |
 | Identify photos (drop / pick photos, no machine) | Scan page | 🖼 Identify photos (web page) |
 | Review tabs: to check / pinned / reviewed, search | ✓ | ✓ |
 | ✓ Correct · ≈ printing not listed · ✗ wrong · pick another printing | ✓ | ✓ |

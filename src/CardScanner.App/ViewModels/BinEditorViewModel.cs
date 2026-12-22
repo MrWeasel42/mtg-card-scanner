@@ -18,6 +18,12 @@ public partial class RuleOption : ObservableObject
     partial void OnIsOnChanged(bool value) => _changed();
 }
 
+/// <summary>Something to fill the bins with: a saved setup, or a preset.</summary>
+public sealed record SetupChoice(string Text, string? Saved = null, SortBy? By = null)
+{
+    public override string ToString() => Text;
+}
+
 /// <summary>A one-click fill for a condition's range or letters ("$1 – $5", "2nd copy and later").</summary>
 public sealed record RangePreset(string Text, string Min, string Max);
 
@@ -469,18 +475,18 @@ public partial class BinEditorViewModel : ObservableObject
 {
     public static readonly int[] BinCountList = [2, 3, 4, 5, 6, 7, 8, 9];
     public static readonly string[] PresetList = ["Price brackets", "Color", "Card type", "Alphabetical", "Rarity", "Set (keeps your set lists)", "Mana value", "Finish (foil / etched)", "Sift, then sort"];
+    private static readonly SortBy[] PresetOf = [SortBy.Price, SortBy.Color, SortBy.Type, SortBy.Alphabet, SortBy.Rarity, SortBy.Set, SortBy.ManaValue, SortBy.Finish, SortBy.Sift];
     public static readonly string[] ThenByList = ["Color", "Alphabetical", "Rarity", "Set", "Card type", "Mana value", "Finish"];
     private static readonly SortBy[] ThenByOf = [SortBy.Color, SortBy.Alphabet, SortBy.Rarity, SortBy.Set, SortBy.Type, SortBy.ManaValue, SortBy.Finish];
 
     public ObservableCollection<BinSlot> Slots { get; } = [];
     [ObservableProperty] private int _binsInUse = 3;
     [ObservableProperty] private BinSlot? _selected;
-    [ObservableProperty] private string _preset = PresetList[0];
     /// <summary>"Sift, then sort": the price that comes out first, and what the rest are sorted by.</summary>
     [ObservableProperty] private string _siftMinText = "10";
     [ObservableProperty] private string _thenBy = ThenByList[0];
-    public bool IsSift => Preset == PresetList[8];
-    partial void OnPresetChanged(string value) => OnPropertyChanged(nameof(IsSift));
+    partial void OnSiftMinTextChanged(string value) => SiftChanged();
+    partial void OnThenByChanged(string value) => SiftChanged();
     private BinSetup _base = new();
     private bool _loading;
     private UiSettings? _store;
@@ -504,7 +510,7 @@ public partial class BinEditorViewModel : ObservableObject
     private void OptionChanged()
     {
         OnPropertyChanged(nameof(OptionsHeader));
-        if (!_loading) Changed?.Invoke();
+        if (!_loading) Edited();
     }
 
     /// <summary>What's switched on, so it shows with the panel closed.</summary>
@@ -563,12 +569,20 @@ public partial class BinEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(HasListChoices));
     }
 
-    // ---- saved setups ("★ Save these bins as…"), the same as on the machine's touchscreen
-    public ObservableCollection<string> SavedNames { get; } = [];
-    [ObservableProperty] private string? _savedPick;
+    // ---- one dropdown to fill the bins: saved setups ("★ Save these bins as…", the same as on the machine's
+    // touchscreen) and the presets. Picking one changes the bins straight away; Undo brings back what was there.
+    /// <summary>The saved setups (★), then the presets.</summary>
+    public IReadOnlyList<SetupChoice> SetupChoices { get; private set; } = Presets([]);
+    /// <summary>What the bins are now; null once they're changed by hand, so the same one can be picked again.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsSift))] [NotifyPropertyChangedFor(nameof(IsSavedPick))] private SetupChoice? _setupPick;
     [ObservableProperty] private string _saveName = "";
     [ObservableProperty] private string _savedText = "";
-    public bool HasSaved => SavedNames.Count > 0;
+    public bool IsSift => SetupPick?.By == SortBy.Sift;
+    public bool IsSavedPick => SetupPick?.Saved is not null;
+    private bool _picking;                      // the pick only shows what the bins are
+    private string _pickedAs = "";              // the bins as the pick made them
+    private BinSetup? _before;
+    public bool CanUndoPick => _before is not null;
 
     /// <summary>Where saved setups are kept (the app's settings).</summary>
     public void AttachStore(UiSettings store)
@@ -578,23 +592,105 @@ public partial class BinEditorViewModel : ObservableObject
         RefreshCardLists();
     }
 
+    private static IReadOnlyList<SetupChoice> Presets(IEnumerable<string> saved) =>
+        [.. saved.Select(n => new SetupChoice("★ " + n, n)), .. PresetList.Zip(PresetOf, (text, by) => new SetupChoice(text, null, by))];
+
     private void RefreshSaved()
     {
-        var pick = SavedPick;
-        SavedNames.Clear();
-        foreach (var x in _store?.SavedSetups ?? []) SavedNames.Add(x.Name);
-        SavedPick = SavedNames.Contains(pick ?? "") ? pick : null;
-        OnPropertyChanged(nameof(HasSaved));
+        _picking = true;                        // (a new list empties the dropdown)
+        SetupChoices = Presets(_store?.SavedSetups.Select(x => x.Name) ?? []);
+        OnPropertyChanged(nameof(SetupChoices));
+        _picking = false;
+        ShowPick();
     }
 
-    /// <summary>Picking a saved setup loads it straight away (like tapping it on the machine).</summary>
-    partial void OnSavedPickChanged(string? value)
+    private void SetPick(SetupChoice? pick, BinSetup now)
     {
-        var x = _store?.SavedSetups.FirstOrDefault(s => s.Name == value);
-        if (x is null) return;
-        Load(x.Setup.Clone());
-        SaveName = x.Name;
-        SavedText = $"Loaded “{x.Name}”.";
+        _picking = true;
+        SetupPick = pick;
+        _pickedAs = Json(now);
+        _picking = false;
+    }
+
+    private static string Json(BinSetup s) => System.Text.Json.JsonSerializer.Serialize(s);
+
+    /// <summary>Finds the saved setup or preset the bins are.</summary>
+    private void ShowPick()
+    {
+        var now = ToSetup();
+        var json = Json(now);
+        var saved = _store?.SavedSetups.FirstOrDefault(x => Json(x.Setup) == json)?.Name;
+        SetPick(SetupChoices.FirstOrDefault(c => saved is not null ? c.Saved == saved : c.By == now.By && now.IsPreset()), now);
+    }
+
+    private void SetBefore(BinSetup? setup)
+    {
+        _before = setup;
+        OnPropertyChanged(nameof(CanUndoPick));
+    }
+
+    /// <summary>Something was changed by hand.</summary>
+    private void Edited()
+    {
+        SetBefore(null);
+        if (SetupPick is { } pick)
+        {
+            var now = ToSetup();
+            if (Json(now) != _pickedAs && !(pick.By == now.By && now.IsPreset())) SetPick(null, now);
+        }
+        Changed?.Invoke();
+    }
+
+    partial void OnSetupPickChanged(SetupChoice? value)
+    {
+        if (_picking || value is null) return;
+        var before = ToSetup();
+        if (value.Saved is { } name)
+        {
+            if (_store?.SavedSetups.FirstOrDefault(x => x.Name == name) is not { } x) return;
+            Load(x.Setup);
+            SaveName = name;
+            SavedText = $"Loaded “{name}”.";
+        }
+        else
+        {
+            FillFrom(value.By!.Value);
+            SavedText = "";
+        }
+        SetPick(value, ToSetup());
+        SetBefore(before);
+        Changed?.Invoke();
+    }
+
+    private void FillFrom(SortBy by)
+    {
+        var setup = ToSetup();
+        if (Numbers.Money(SiftMinText) is > 0 and var lo) setup.SiftMin = lo;
+        setup.ThenBy = ThenByOf[Math.Max(0, Array.IndexOf(ThenByList, ThenBy))];
+        setup.ApplyPreset(by);
+        Load(setup);
+    }
+
+    /// <summary>"Sift, then sort" is on and its price or order changed: fill the bins again.</summary>
+    private void SiftChanged()
+    {
+        if (_loading || SetupPick is not { By: SortBy.Sift } pick) return;
+        var (typed, before) = (SiftMinText, _before);
+        FillFrom(SortBy.Sift);
+        _loading = true;
+        SiftMinText = typed;                    // as it's being typed ("2" on the way to "25", "1.")
+        _loading = false;
+        SetPick(pick, ToSetup());
+        SetBefore(before);
+        Changed?.Invoke();
+    }
+
+    [RelayCommand]
+    private void UndoPick()
+    {
+        if (_before is not { } before) return;
+        Load(before);
+        SavedText = "";
         Changed?.Invoke();
     }
 
@@ -608,18 +704,17 @@ public partial class BinEditorViewModel : ObservableObject
         _store.SavedSetups.Insert(0, new NamedSetup { Name = name, Setup = ToSetup() });
         if (_store.SavedSetups.Count > 12) _store.SavedSetups.RemoveRange(12, _store.SavedSetups.Count - 12);
         _store.Save();
-        RefreshSaved();
+        RefreshSaved();                         // (and it's the one picked now)
         SavedText = $"★ Saved as “{name}”.";
     }
 
     [RelayCommand]
     private void DeleteSaved()
     {
-        if (_store is null || SavedPick is not { } name) return;
+        if (_store is null || SetupPick?.Saved is not { } name) return;
         _store.SavedSetups.RemoveAll(s => s.Name == name);
         _store.Save();
-        SavedPick = null;
-        RefreshSaved();
+        RefreshSaved();                         // the bins stay as they are
         SavedText = $"Deleted “{name}”.";
     }
 
@@ -646,7 +741,7 @@ public partial class BinEditorViewModel : ObservableObject
         foreach (var (name, kind) in binders) _binderKinds.TryAdd(name, kind);
         Binders = [.. _binderKinds.Keys.Order(StringComparer.OrdinalIgnoreCase)];
     }
-    internal void ClearTargets() { foreach (var s in Slots) s.LoadTarget(""); Changed?.Invoke(); }
+    internal void ClearTargets() { foreach (var s in Slots) s.LoadTarget(""); Edited(); }
 
     /// <summary>"1st", "2nd"...: where a ★ priority bin comes among the priority bins (they're tried in bin order).</summary>
     internal string PriorityRank(int bin)
@@ -678,7 +773,7 @@ public partial class BinEditorViewModel : ObservableObject
         var rule = s.ToRule();
         for (int b = s.Bin + 1; b <= s.Bin + 1 + k; b++) Slots[b - 1].Load(rule?.Clone());
         UpdateRoles();
-        Changed?.Invoke();
+        Edited();
     }
 
     private void CopyChanged()
@@ -713,7 +808,7 @@ public partial class BinEditorViewModel : ObservableObject
             if (setup.Resize(newValue)) Load(setup);
         }
         UpdateRoles();
-        if (!_loading) Changed?.Invoke();
+        if (!_loading) Edited();
     }
 
     private void UpdateRoles()
@@ -754,7 +849,7 @@ public partial class BinEditorViewModel : ObservableObject
         b.LoadTarget(ta);
         UpdateRoles();
         Selected = b;
-        Changed?.Invoke();
+        Edited();
         return true;
     }
 
@@ -767,27 +862,11 @@ public partial class BinEditorViewModel : ObservableObject
         if (Selected is { } s) BinsInUse = s.Bin;
     }
 
-    [RelayCommand]
-    private void ApplyPreset()
-    {
-        var setup = ToSetup();
-        int i = Array.IndexOf(PresetList, Preset);
-        if (decimal.TryParse(SiftMinText.Trim().TrimStart('$'), NumberStyles.Number, CultureInfo.InvariantCulture, out var lo) && lo > 0) setup.SiftMin = lo;
-        setup.ThenBy = ThenByOf[Math.Max(0, Array.IndexOf(ThenByList, ThenBy))];
-        setup.ApplyPreset(i switch
-        {
-            1 => SortBy.Color, 2 => SortBy.Type, 3 => SortBy.Alphabet, 4 => SortBy.Rarity, 5 => SortBy.Set,
-            6 => SortBy.ManaValue, 7 => SortBy.Finish, 8 => SortBy.Sift, _ => SortBy.Price,
-        });
-        Load(setup);
-        Changed?.Invoke();
-    }
-
     internal void SlotChanged()
     {
         if (_loading) return;
         foreach (var x in Slots) x.Refresh();     // the end bin's label and the ★ priority order follow the other bins
-        Changed?.Invoke();
+        Edited();
     }
 
     public void Load(BinSetup setup)
@@ -815,6 +894,8 @@ public partial class BinEditorViewModel : ObservableObject
         UpdateRoles();
         _loading = false;
         Selected ??= Slots[0];
+        SetBefore(null);
+        ShowPick();
     }
 
     public BinSetup ToSetup()
