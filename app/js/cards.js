@@ -65,6 +65,8 @@ const Cards = {
     q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
     const order = sort === "set" ? "set" : sort;
     const out = [];
+    // paper printings unless the search says otherwise: an online-only one has no price (and Summer Magic isn't what anyone means)
+    if (unique && !/(^|[\s(])(game|is:digital|s|set|e|edition|in|cn|number|st|b|block)\b[:=<>]?/i.test(q.replace(/"[^"]*"/g, " ").split(/\s+/).filter(w => /[:=<>]/.test(w)).join(" "))) q += " game:paper -set:sum";
     if (unique && !/\bprefer:/i.test(q)) q += " prefer:default";      // regular-frame printings, not Secret Lair / showcase art
     let url = `/cards/search?unique=${unique ? "cards" : "prints"}&order=${order}&dir=${dir}&q=${encodeURIComponent(q)}`;
     while (url && out.length < limit) {
@@ -90,7 +92,8 @@ const Cards = {
       else if (k === "name" && v.startsWith("/^")) { where.push(`${n}name LIKE ?`); args.push(v.slice(2, -1).replaceAll("[^a-z0-9]+", "%") + "%"); }
       else if (k === "o" || k === "oracle") { where.push(`${n}oracle_text LIKE ?`); args.push(`%${v.replace(/~/g, "%")}%`); }
       else if (k === "m" || k === "mana") { where.push(`${n}mana_cost LIKE ?`); args.push(`%${v}%`); }
-      else if (k === "s" || k === "set" || k === "e") { where.push(`${n}(set_code = ?)`); args.push(v.toLowerCase()); }
+      else if (k === "s" || k === "set" || k === "e") { const vs = v.toLowerCase().split(","); where.push(`${n}(set_code IN (${vs.map(() => "?").join(",")}))`); args.push(...vs); }
+      else if (k === "cn" || k === "number") { where.push(`${n}(ltrim(collector_number,'0') = ?)`); args.push(v.replace(/^0+/, "")); }
       else if (k === "r" || k === "rarity") {
         const rv = { c: 0, u: 1, r: 2, m: 3, s: 4 }[v[0]] ?? 4;
         where.push(`${n}(${RANK} ${cmp === "=" ? "=" : cmp} ?)`); args.push(rv);
@@ -179,32 +182,56 @@ const Cards = {
       if (r) return this.fromRow(r);
     }
     const d = await this.api(`/cards/named?fuzzy=${encodeURIComponent(name)}`).catch(() => null);
-    return d && this.fromScryfall(d);
+    const c = d && this.fromScryfall(d);
+    return c && d.digital ? this.standard(c) : c;                        // online-only printing: use a paper one if there is one
   },
+  /** One card and nothing else. A name alone also matches the other half of a two-part card: "Wheel of Fortune" found
+      Naktamun Lorespinner // Wheel of Fortune too. So go by Scryfall's oracle id. */
+  one(c) { return c.oracleId ? `oracleid:${c.oracleId}` : `!"${c.name.replace(/"/g, "")}"`; },
+  /** Of cards found by name, the ones with exactly that whole name when there are any. */
+  sameName(name, cs) { const xs = cs.filter(c => c.name.toLowerCase() === name.toLowerCase()); return xs.length ? xs : cs; },
   /** The "standard" printing of a card: a normal black-bordered, regular-frame print from a normal set (no Secret Lair,
       The List, promos, borderless, showcase, extended or full art), the cheapest of those. Falls back to the card given. */
   async standard(c) {
     if (!c?.name) return c;
-    this._std = this._std || new Map(); if (this._std.has(c.name)) return this._std.get(c.name) || c;
+    const key = c.oracleId || c.name; this._std = this._std || new Map(); if (this._std.has(key)) return this._std.get(key) || c;
     let best = null;
     try {
       if (this.offline()) {
-        const r = this.sql(`SELECT * FROM cards WHERE name = ? AND lang = 'en' AND (promo_types IS NULL OR promo_types = '') AND lower(set_code) NOT IN ('sld','sldc','slc','slp','plst','plist','30a','sum','ptc')
+        const r = this.sql(`SELECT * FROM cards WHERE name = ? AND lang = 'en' AND (promo_types IS NULL OR promo_types = '') AND lower(set_code) NOT IN ('sld','sldc','slc','slp','plst','plist','30a','sum','ced','cei','ptc')
             AND NOT (length(set_code) = 4 AND lower(substr(set_code, 1, 1)) IN ('p','f','w','o')) AND collector_number NOT GLOB '*[^0-9]*' AND (layout IS NULL OR layout NOT IN ('token','art_series'))
             ORDER BY (price_usd IS NULL), price_usd ASC, released_at DESC LIMIT 1`, [c.name])[0];
         best = r && this.fromRow(r);
       } else {
-        const q = `!"${c.name.replace(/"/g, "")}" game:paper is:default -is:promo -set:sld -set:plst -border:borderless -border:gold -is:full lang:en`;
+        const q = `${this.one(c)} game:paper is:default -is:promo -set:sld -set:plst -set:30a -set:sum -set:ced -set:cei -border:borderless -border:gold -is:full lang:en`;
         const d = await this.api(`/cards/search?unique=prints&order=usd&dir=asc&q=${encodeURIComponent(q)}`).catch(() => null);
-        const xs = (d?.data || []).map(x => this.fromScryfall(x)); best = xs.find(x => x.prices.usd != null) || xs[0] || null;
+        const xs = this.sameName(c.name, (d?.data || []).map(x => this.fromScryfall(x))); best = xs.find(x => x.prices.usd != null) || xs[0] || null;
       }
     } catch { best = null; }
-    this._std.set(c.name, best); return best || c;
+    this._std.set(key, best); return best || c;
   },
-  async printings(name) {
-    if (this.offline()) return this.sql("SELECT * FROM cards WHERE name = ? ORDER BY released_at DESC", [name]).map(r => this.fromRow(r));
-    const d = await this.api(`/cards/search?unique=prints&order=released&q=${encodeURIComponent('!"' + name + '"')}`).catch(() => null);
-    return (d?.data || []).map(c => this.fromScryfall(c));
+  /** Every paper printing of a card, newest first (online-only ones just when there's nothing else). Takes the card, or a name when that's all there is. */
+  async printings(card) {
+    const c = typeof card === "string" ? { name: card } : card;
+    if (this.offline()) return this.sql("SELECT * FROM cards WHERE name = ? ORDER BY released_at DESC", [c.name]).map(r => this.fromRow(r));
+    let d = null;
+    for (const q of [this.one(c) + " game:paper", this.one(c)]) { d = await this.api(`/cards/search?unique=prints&order=released&q=${encodeURIComponent(q)}`).catch(() => null); if (d?.data?.length) break; }
+    const ps = this.sameName(c.name, (d?.data || []).map(x => this.fromScryfall(x)));
+    if (d?.has_more) this._more.set(ps, d.next_page);
+    return ps;
+  },
+  _more: new WeakMap(),
+  /** A basic land has 800+ printings and a page holds 175: add the rest to the same list. Calls page() after each one. */
+  morePrintings(ps, page = () => true) {
+    const run = async () => {
+      while (this._more.has(ps)) {
+        const d = await this.api(this._more.get(ps).replace(SCRY, "")); if (!d) throw new Error("no answer");
+        ps.push(...(d.data || []).map(c => this.fromScryfall(c)));
+        if (d.has_more) this._more.set(ps, d.next_page); else this._more.delete(ps);
+        if (page() === false) return;
+      }
+    };
+    return run();
   },
   async printingAt(setCode, number) {
     if (this.offline()) { const r = this.sql("SELECT * FROM cards WHERE set_code = ? AND (collector_number = ? OR ltrim(collector_number,'0') = ?) LIMIT 1", [setCode.toLowerCase(), number, String(number).replace(/^0+/, "")])[0]; return r && this.fromRow(r); }
@@ -295,12 +322,12 @@ function cardMatches(c, q, item = null) {
    Scryfall sorts by name, so "fear" listed Ace, Fearless Rebel before Fear. Every card search
    ranks with nameRank below; the chosen sort only orders cards that match equally well. */
 const normName = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
-/** How well a name matches typed text: 0 the exact name (or a face of a double-faced card), 1 starts with it as whole
+/** How well a name matches typed text: 0 the exact name, 0.5 one half of a two-part card, 1 starts with it as whole
     words (fear -> Fear of the Dark), 2 starts with it (Fearless Skald), 3 whole words inside the name, 4 a word inside
     starts with it, 5 anywhere, 6 not in the name (matched on type, tag…). */
 function nameRank(t, name) {
   const nm = normName(name), faces = (name || "").split(" // ").map(normName);
-  if (nm === t || faces.includes(t)) return 0;
+  if (nm === t) return 0; if (faces.includes(t)) return 0.5;
   if (faces.some(f => f.startsWith(t + " "))) return 1; if (faces.some(f => f.startsWith(t))) return 2;
   if ((" " + nm + " ").includes(" " + t + " ")) return 3; if ((" " + nm).includes(" " + t)) return 4;
   return nm.includes(t) ? 5 : 6;
@@ -322,17 +349,55 @@ async function bestMatches(q, res, { rest = "", fits = () => true, cut = false, 
   const t = normName(q); if (!t) return res;
   const add = xs => { const have = new Set(res.map(c => c.id)), names = new Set(res.map(c => c.name)); res = [...res, ...xs.filter(c => !have.has(c.id) && (opts.unique === false || !names.has(c.name)))]; };
   if (cut) add(await Cards.search(`name:/^${t.replace(/ /g, "[^a-z0-9]+")}/ ${rest}`.trim(), { unique: true, ...opts, limit: 175 }).catch(() => []));
-  if (!res.some(c => nameRank(t, c.name) === 0)) { const ex = await Cards.named(q).catch(() => null); if (ex && nameRank(t, ex.name) === 0 && fits(ex)) add([ex]); }
+  if (!res.some(c => nameRank(t, c.name) === 0)) { const ex = await Cards.named(q).catch(() => null); if (ex && nameRank(t, ex.name) < 1 && fits(ex)) add([ex]); }
   return rankByName(q, res);
 }
-/** Name search for pickers, ranked best match first. fmt: only cards legal in that format (deck searches). */
+/** Printings that fit typed text: every word is a set code, the start of a word in the set's name, or a collector number
+    ("ltr", "star trek", "trk 562", "#562"). Exact codes and numbers come first; otherwise the order stays. */
+function filterPrints(q, ps) {
+  const words = normName(q).split(" ").filter(Boolean); if (!words.length) return ps;
+  const num = s => normName(s).replace(/^0+(?=.)/, "");
+  const score = p => { const code = normName(p.setCode), n = num(p.number), name = " " + normName(p.setName); let far = 0;
+    for (const w of words) { if (w === code || num(w) === n) continue;
+      if (!name.includes(" " + w) && !code.startsWith(w) && !(/^\d/.test(w) && n.startsWith(num(w)))) return -1; far++; }
+    return far; };
+  return ps.map((p, i) => [score(p), i, p]).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+}
+/** Ways to read typed text as a card name followed by a set and/or number: "island ltr", "island star trek", "island trk 562". */
+function setReadings(q, sets) {
+  const w = q.trim().split(/\s+/), out = [];
+  for (let i = 1; i < w.length; i++) {
+    const tail = w.slice(i), last = tail.at(-1), number = /^#?\d+[a-z]?$/i.test(last) ? last.replace("#", "") : "";
+    const find = t => { const n = normName(t); if (n.length < 3) return []; const exact = sets.filter(s => normName(s.code) === n);
+      return exact.length ? exact : sets.filter(s => n.split(" ").every(x => (" " + normName(s.name)).includes(" " + x))).slice(0, 12); };
+    const whole = find(tail.join(" ")), part = number && tail.length > 1 ? find(tail.slice(0, -1).join(" ")) : [];      // "Magic 2010" is a set, "trk 562" a set and a number
+    if (part.length) out.push({ name: w.slice(0, i).join(" "), sets: part.map(s => s.code), number });
+    if (whole.length) out.push({ name: w.slice(0, i).join(" "), sets: whole.map(s => s.code), number: "" });
+    else if (number && tail.length === 1) out.push({ name: w.slice(0, i).join(" "), sets: [], number });
+  }
+  return out;
+}
+/** Search results that are the very printing the text asked for, so picking one must not swap in the standard printing. */
+const ASKED = new WeakSet();
+/** The printings meant by "island ltr" or "island trk 562", or [] when the text is only a name. */
+async function askedPrints(q, rest = "") {
+  if (!/\S\s+\S/.test(q.trim())) return [];
+  for (const r of setReadings(q, await Cards.sets().catch(() => [])).slice(0, 3)) {
+    const codes = r.sets.map(s => s.toLowerCase()), set = !codes.length ? "" : Cards.offline() ? `set:${codes.join(",")}` : `(${codes.map(s => "set:" + s).join(" or ")})`;
+    const res = await Cards.search([r.name, set, r.number && `cn:${r.number}`, rest].filter(Boolean).join(" "), { unique: false, sort: "set", limit: 175 }).catch(() => []);
+    if (res.length) { res.forEach(c => ASKED.add(c)); return rankByName(r.name, res); }
+  }
+  return [];
+}
+/** Name search for pickers, ranked best match first. A set or number after the name finds that printing. fmt: only cards legal in that format (deck searches). */
 async function cardNameSearch(q, limit = 40, fmt = "", extra = "") {
   const rest = [fmt ? `f:${fmt}` : "", extra].filter(Boolean).join(" "), legal = c => !fmt || !c.legal?.length || c.legal.includes(fmt);
   let res = await Cards.search([q, rest].filter(Boolean).join(" "), { unique: true, limit: 175 }).catch(() => []);
   if (plainText(q)) res = await bestMatches(q, res, { rest, cut: res.length >= 175, fits: c => (!fmt || c.legal?.includes(fmt)) && (!extra || cardMatches(c, extra)) });
+  if (plainText(q) && !res.some(c => nameRank(normName(q), c.name) < 2)) res = [...await askedPrints(q, rest), ...res];
   return res.filter(legal).slice(0, limit);
 }
 /** A search that asks for specific printings (set, number, frame, artist…): keep the printing it found. */
 const wantsPrint = q => /(^|\s)-?(s|set|e|edition|in|cn|number|prefer|frame|border|a|artist)[:=<>]/i.test(q || "") || /\bis:(promo|showcase|borderless|full|extendedart|etched|foil)\b/i.test(q || "");
 /** The printing to add for a picked search result: the standard one, unless the search asked for specific printings. */
-const pickPrint = (c, q) => wantsPrint(q) ? Promise.resolve(c) : Cards.standard(c);
+const pickPrint = (c, q) => wantsPrint(q) || ASKED.has(c) ? Promise.resolve(c) : Cards.standard(c);

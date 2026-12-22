@@ -294,7 +294,7 @@ let CP = { id: null, c: null, prints: null, rulings: null, tab: "versions" };
 V.card = id => {
   if (CP.id !== id) {
     CP = { id, c: null, prints: null, rulings: null, tab: CP.tab || "versions" };
-    Cards.get(id).then(c => { CP.c = c; redraw(); if (c) { Cards.printings(c.name).then(p => { CP.prints = p; if (route.v === "card") redraw(); }); Cards.rulings(c).then(r => { CP.rulings = r; if (route.v === "card") redraw(); }); } });
+    Cards.get(id).then(c => { CP.c = c; redraw(); if (c) { Cards.printings(c).then(p => { CP.prints = p; if (route.v === "card") redraw(); }); Cards.rulings(c).then(r => { CP.rulings = r; if (route.v === "card") redraw(); }); } });
   }
   const c = CP.c; if (!c) return `<div class="empty" style="padding-top:120px"><span class="spinner"></span></div>`;
   const own = Store.rows("items").filter(i => i.name === c.name);

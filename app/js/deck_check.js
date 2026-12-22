@@ -122,7 +122,7 @@ async function peekAct(a, v, id) {
   else if (a === "card") { cardPopClose(true); return go("card", c.card_id); }
   else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection" }); } return; }
   else if (a === "more") { cardPopClose(true); return deckLineMenu(id); }
-  else if (a === "print") { const ps = await Cards.printings(c.name); const nv = await pickPrinting(ps, c.card_id);
+  else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id);
     if (nv) { Store.save("deck_cards", { ...c, card_id: nv }); const cd = await Cards.get(nv); if (cd) DV.cards.set(nv, cd); cardPopImg(id, cardImg(nv, "normal"), cd?.imageBack || null); afterDeckChange(); } }
   cardPopPanel();
 }

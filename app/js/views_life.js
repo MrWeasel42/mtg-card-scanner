@@ -44,7 +44,7 @@ async function lfColor(i) { const v = await pick("Color", LF_COLORS.concat(["#34
 async function lfArt(i, second = false) {
   const n = await ask(second ? "Partner's card (for the second half of the art)" : "Background card art: type a card name", "", "e.g. Atraxa, Grand Unifier"); if (!n) return;
   const c = await Cards.named(n); if (!c) return toast("Card not found.");
-  const ps = await Cards.printings(c.name).catch(() => [c]);
+  const ps = await Cards.printings(c).catch(() => [c]);
   const id = ps.length > 1 ? await pick("Which art?", ps.slice(0, 40).map(p => [p.id, `${esc(p.setName || p.setCode)} #${esc(p.number)}`, `<span class="thumb" style="width:52px;aspect-ratio:1.37;background-image:url('${esc(artCrop(p.image))}')"></span>`]), c.id) : c.id;
   const pc = ps.find(p => p.id === id) || c;
   LF.players[i][second ? "art2" : "art"] = artCrop(pc.image); if (!second && !LF.players[i].name.match(/^Player \d$/)) {} lifeSave(); saveProfile(LF.players[i]);
