@@ -22,6 +22,9 @@ public partial class IdentifyViewModel
         }
     }
 
+    /// <summary>What a card in the collection counts as in this finish. Null when it isn't known.</summary>
+    internal decimal? PriceOf(string cardId, string finish) => _recognizer?.Catalog.Get(cardId) is { } card ? PricesOf(card)?.Marked(finish) : null;
+
     /// <summary>Cardmarket has no list to download, so its price is fetched per card, before the bin is chosen, and only
     /// when it counts.</summary>
     private async Task LookUpPricesAsync(ResultItemViewModel item)

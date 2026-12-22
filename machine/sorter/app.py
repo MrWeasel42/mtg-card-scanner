@@ -439,17 +439,23 @@ class Machine:
         if self.cloud.linked:
             threading.Thread(target=self.cloud.push, args=(self.collection,), daemon=True).start()
 
-    def value_snapshot(self) -> dict:
-        """B11: once a day, re-price the collection from the catalog and save its value."""
+    def catalog_prices(self):
+        """price_of(card_id, finish) from the catalog, for re-pricing collection lines. None while it isn't loaded."""
         rec = getattr(self.local, "rec", None)
+        if not rec:
+            return None
         cache = {}
 
         def price_of(cid, finish):
             if cid not in cache:
-                c = rec.catalog.get(cid) if rec else None
+                c = rec.catalog.get(cid)
                 cache[cid] = c and {"nonfoil": c.price_usd, "foil": c.price_usd_foil, "etched": c.price_usd_etched}
             return (cache[cid] or {}).get(finish or "nonfoil")
-        r = inventory.daily_value(self.collection, price_of if rec else None)
+        return price_of
+
+    def value_snapshot(self) -> dict:
+        """B11: once a day, re-price the collection from the catalog and save its value."""
+        r = inventory.daily_value(self.collection, self.catalog_prices())
         self.settings["lastValueDay"] = r["day"]
         self.save_settings()
         if r["moved"]:
@@ -1385,7 +1391,7 @@ class Handler(BaseHTTPRequestHandler):
             f = b.get("filter") or {}
             if not (f.get("ids") or any(v not in (None, "", []) for v in f.values())) and not b.get("all"):
                 return self.json({"ok": False, "error": "Pick some cards (or a filter) first: this would change everything."})
-            n = m.collection.bulk_edit(f, b.get("changes") or {})
+            n = m.collection.bulk_edit(f, b.get("changes") or {}, m.catalog_prices())
             m.cloud_soon()
             return self.json({"ok": True, "changed": n, "total": m.collection.stats()})
         if method == "GET" and len(a) == 3 and a[:2] == ["collection", "export"]:

@@ -293,9 +293,10 @@ class Inventory:
                 self.con.commit()
 
     # ------------------------------------------------------------------ changing
-    def bulk_edit(self, f: dict, changes: dict) -> int:
+    def bulk_edit(self, f: dict, changes: dict, price_of=None) -> int:
         """Changes every line the filter picks (or the chosen ids). changes: condition / finish / store / location /
-        note / lang (set), signed (+ signedBy) / altered / misprint (true or false), qty (set), priceSet, priceFactor (x), addTags, removeTags, delete (true)."""
+        note / lang (set), signed (+ signedBy) / altered / misprint (true or false), qty (set), priceSet, priceFactor (x), addTags, removeTags, delete (true).
+        A line whose finish changes takes that finish's price: price_of(card_id, finish) -> float | None (None = blank)."""
         where, args = self._where(f)
         with self.lock:
             # picked once, up front: changing what the filter looks at (say, the location) mustn't lose the lines halfway
@@ -305,6 +306,10 @@ class Inventory:
                 n = self.con.execute(f"DELETE FROM items WHERE {where}", args).rowcount
                 self.con.commit()
                 return n
+            if changes.get("finish") is not None:              # before the rest, so a price typed in (or a factor) still counts
+                fin = str(changes["finish"])
+                for r in self.con.execute(f"SELECT id, card_id FROM items WHERE {where} AND finish IS NOT ?", (*args, fin)).fetchall():
+                    self.con.execute("UPDATE items SET price = ? WHERE id = ?", (price_of(r["card_id"], fin) if price_of else None, r["id"]))
             sets, sargs = ["updated_at = ?"], [_now()]
             for k in EDITABLE:
                 if changes.get(k) not in (None,):

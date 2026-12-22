@@ -288,7 +288,7 @@ public partial class CollectionViewModel : ObservableObject
             SignedBy = EditSigned == "Not signed" ? "" : EditSignedBy.Trim(),
         };
         if (ch.IsNothing) { Note = "Nothing to change: every box is blank."; return; }
-        Try("change them", inv => { int n = inv.Edit(scope, ch); Done($"{n:N0} line{(n == 1 ? "" : "s")} changed."); });
+        Try("change them", inv => { int n = inv.Edit(scope, ch, _scan.PriceOf); Done($"{n:N0} line{(n == 1 ? "" : "s")} changed."); });
     }
 
     [RelayCommand] private void AskDelete() => ConfirmDelete = true;

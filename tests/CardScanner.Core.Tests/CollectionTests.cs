@@ -175,6 +175,16 @@ public class CollectionTests
             Assert.Equal(1, inv.Edit(new() { Location = "Shelf C" }, new() { Location = "Shelf D", AddTags = "moved" }));
             Assert.Contains("moved", inv.Query(one).Items[0].Tags);
 
+            // another finish has another price; unknown = blank, never the old finish's; the same finish changes nothing
+            decimal? PriceOf(string id, string finish) => finish == "foil" ? 6 : null;
+            var was = b2.Finish;
+            inv.Edit(one, new() { Finish = was }, PriceOf);
+            Assert.Equal(1m, inv.Query(one).Items[0].Price);
+            inv.Edit(one, new() { Finish = was == "foil" ? "etched" : "foil" }, PriceOf);
+            Assert.Equal(was == "foil" ? null : 6m, inv.Query(one).Items[0].Price);
+            inv.Edit(one, new() { Finish = was, PriceSet = 1 }, PriceOf);
+            Assert.Equal(1m, inv.Query(one).Items[0].Price);
+
             var row = inv.ExportRows(one).Single();
             Assert.Equal((2, "Lightly Played", "Lightning Bolt", 6m), (row.Qty, row.Condition, row.Card.Name, row.Card.PriceUsdFoil));
             Assert.Equal(1, inv.Delete(one));

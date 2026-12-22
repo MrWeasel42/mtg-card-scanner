@@ -297,6 +297,21 @@ def test_collection_edit_keeps_its_lines_when_the_filtered_field_changes(tmp_pat
     assert inv.bulk_edit({"location": "Shelf B"}, {"addTags": "x"}) == 2
 
 
+def test_changing_the_finish_changes_the_price(tmp_path):
+    inv = inventory.Inventory(str(tmp_path / "inv.sqlite"))
+    prices = {("leaf", "nonfoil"): 0.31, ("leaf", "foil"): 183.7, ("bolt", "nonfoil"): 2.0}
+    for cid, fin, price in (("leaf", "foil", 183.7), ("bolt", "nonfoil", 1.5)):
+        inv.con.execute("INSERT INTO items (card_id, name, finish, price, qty, tags) VALUES (?, ?, ?, ?, 1, '')", (cid, cid, fin, price))
+
+    def edit(ch):
+        inv.bulk_edit({}, ch, lambda cid, fin: prices.get((cid, fin)))
+        return {i["name"]: i["price"] for i in inv.query({})["items"]}
+    assert edit({"finish": "nonfoil"}) == {"leaf": 0.31, "bolt": 1.5}       # bolt already was: its price stays
+    assert edit({"condition": "Damaged"}) == {"leaf": 0.31, "bolt": 1.5}
+    assert edit({"finish": "foil"}) == {"leaf": 183.7, "bolt": None}        # not known: blank, not the other finish's
+    assert edit({"finish": "nonfoil", "priceSet": 9}) == {"leaf": 9, "bolt": 9}
+
+
 def test_collection_filters_are_safe():
     with tempfile.TemporaryDirectory() as d:
         inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))

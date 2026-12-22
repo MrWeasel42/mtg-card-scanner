@@ -411,13 +411,26 @@ async function deleteFolder(id) {
 function tcgMassEntry(id) { const rows = ibRows(id).map(i => ({ qty: i.qty, name: i.name, set: i.set_code })); if (!rows.length) return toast("Nothing to buy."); buyCards(rows, `Buy ${rows.reduce((t, r) => t + r.qty, 0)} cards`); }
 function collectionRows(folderId) { return ibRows(folderId === undefined ? "all" : folderId); }
 
+/** The market price of a collection line's card in another finish. undefined = the card isn't looked up yet. */
+const finishPrice = (cardId, finish) => { const c = IBC.get(cardId); return c ? Cards.price(c, finish) ?? null : c; };
+async function finishLoad(cardId) { try { if (!IBC.get(cardId)) ibKeep(await Cards.getMany([cardId])); } catch (e) { console.warn("price", e); } return finishPrice(cardId, "nonfoil") !== undefined; }
+/** A line whose finish changed takes that finish's price. Not a market move, so "today's movers" forgets the old price.
+    No price known yet: blank rather than the other finish's, and filled in as soon as the card is looked up. */
+function finishReprice(line) { return { ...line, price: finishPrice(line.card_id, line.finish) ?? null, price_prev: null, price_at: null }; }
+async function finishFill(lines) {
+  if (!await finishLoad(lines[0].card_id)) return Store.setMeta("priceDay", "");      // no signal: the next daily refresh runs again and fills it in
+  for (const { id } of lines) { const i = Store.get("items", id); if (i && i.price == null) { const p = finishPrice(i.card_id, i.finish); if (p != null) Store.save("items", { ...i, price: p }); } }
+  if (!$("#sheet")) redraw();
+}
+
 /** One collection line: the card big, quantity, finish, condition, binder, tags, what you paid. */
 function editItem(id) {
   const i = Store.get("items", id); if (!i) return;
   const st = { ...i, tags: [...(i.tags || [])] };
+  const shown = () => st.finish === i.finish ? i.price : finishPrice(i.card_id, st.finish);
   const body = () => `<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" onclick="closeSheet();go('card','${i.card_id}')"><div class="img" style="background-image:url('${cardImg(i.card_id)}')"></div></div>
       <div class="grow"><div style="font-size:20px;font-weight:600">${esc(i.name)}</div><div class="muted" style="margin:4px 0">${setIcon(i.set_code)} ${esc(i.set_name || i.set_code)} #${esc(i.number)}</div>
-        <div style="font-size:22px">${money(i.price)}</div><button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button></div></div>
+        <div id="ei_pr" style="font-size:22px">${money(shown())}</div><button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button></div></div>
     <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1">${icon("add")}</button></div>
     <div class="row center wrap" style="gap:10px"><div class="seg">${FINISHES.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
       <div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>
@@ -432,20 +445,23 @@ function editItem(id) {
   const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return;
     if (t.dataset.q) { read(); st.qty = Math.max(0, st.qty + +t.dataset.q); }
-    else if (t.dataset.fin) { read(); st.finish = t.dataset.fin; }
+    else if (t.dataset.fin) { read(); st.finish = t.dataset.fin;
+      if (shown() == null) finishLoad(i.card_id).then(() => { const p = document.body.contains(d) && $("#ei_pr"); if (p) p.textContent = money(shown()); }); }
     else if (t.dataset.cond) { read(); st.condition = t.dataset.cond; }
     else if (t.dataset.mark) { read(); await marksTap(t.dataset.mark, st, i.card_id); if (!document.body.contains(d)) return; read(); }
     else if (t.dataset.a === "x") return closeSheet();
     else if (t.dataset.a === "card") { closeSheet(); return go("card", i.card_id); }
     else if (t.dataset.a === "del") { Store.remove("items", id); closeSheet(); toast("Deleted."); return redraw(); }
     else if (t.dataset.a === "save") { read(); closeSheet();
+      if (st.finish !== i.finish) Object.assign(st, finishReprice(st));
+      const fill = (...lines) => { if (st.finish !== i.finish && st.price == null) finishFill(lines); };
       if (st.qty > 1 && !sameMarks(i, st) && isSpecial(st)) {                       // 3 copies, one of them signed: give that one its own line
         const what = MARKS.filter(([k]) => st[k]).map(([, l]) => l.toLowerCase()).join(" and ");
         const v = await pick(`How many of these ${st.qty} are ${what}?`, [["one", "Just 1 (it gets its own line)"], ["all", `All ${st.qty}`]], "");
         if (!v) return redraw();
-        if (v === "one") { const { id: _id, ...rest } = st; Store.save("items", { ...st, ...marksOf(i), qty: st.qty - 1 }); Store.save("items", { ...rest, ...marksOf(st), qty: 1 }); return redraw(); }
+        if (v === "one") { const { id: _id, ...rest } = st; fill(Store.save("items", { ...st, ...marksOf(i), qty: st.qty - 1 }), Store.save("items", { ...rest, ...marksOf(st), qty: 1 })); return redraw(); }
       }
-      if (st.qty <= 0) Store.remove("items", id); else Store.save("items", { ...st, ...marksOf(st) }); return redraw(); }
+      if (st.qty <= 0) Store.remove("items", id); else fill(Store.save("items", { ...st, ...marksOf(st) })); return redraw(); }
     else return;
     d.querySelector(".box").innerHTML = body();
   });

@@ -306,8 +306,9 @@ public sealed partial class Inventory : IDisposable
         return ids;
     }
 
-    /// <summary>Changes every line the filter picks. Returns how many. A quantity of 0 removes the line.</summary>
-    public int Edit(InventoryFilter f, InventoryChanges ch)
+    /// <summary>Changes every line the filter picks. Returns how many. A quantity of 0 removes the line. A line whose finish
+    /// changes takes that finish's price: priceOf(card id, finish), null = blank.</summary>
+    public int Edit(InventoryFilter f, InventoryChanges ch, Func<string, string, decimal?>? priceOf = null)
     {
         if (ch.IsNothing) return 0;
         using var tx = _con.BeginTransaction();
@@ -316,7 +317,15 @@ public sealed partial class Inventory : IDisposable
         var list = string.Join(",", ids);
         void Set(string expr, object? v) => Run($"UPDATE items SET {expr} WHERE id IN ({list})", [v], tx);
         if (ch.Condition is { } cond) Set("condition = $1", cond);
-        if (ch.Finish is { } fin) Set("finish = $1", fin);
+        if (ch.Finish is { } fin)
+        {
+            var other = new List<(long Id, string Card)>();
+            using (var c = Command($"SELECT id, card_id FROM items WHERE id IN ({list}) AND finish IS NOT $1", [fin], tx))
+            using (var r = c.ExecuteReader())
+                while (r.Read()) other.Add((r.GetInt64(0), Str(r, 1)));
+            foreach (var (id, card) in other) Run("UPDATE items SET price = $1 WHERE id = $2", [priceOf?.Invoke(card, fin), id], tx);
+            Set("finish = $1", fin);
+        }
         if (ch.Store is { } store) Set("store = $1", store);
         if (ch.Location is { } loc) Set("location = $1", loc);
         if (ch.Qty is { } qty) Set("qty = $1", Math.Max(0, qty));
