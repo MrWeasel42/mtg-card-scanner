@@ -79,9 +79,9 @@ function draw() {
 function redraw() { const a = document.activeElement, y = window.scrollY, f = a?.id, txt = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox" ? a.value : null;
   draw(); window.scrollTo(0, y);
   if (f && $("#" + f)) { const e = $("#" + f); if (txt != null && e.value !== txt) e.value = txt; e.focus(); try { e.setSelectionRange(e.value.length, e.value.length); } catch { /* not text */ } } }
-/** Refresh the page behind an open sheet, without touching the sheet (the box you're typing in, its scroll). */
+/** Refresh the page behind an open sheet or card popup, without touching the sheet (the box you're typing in, its scroll). */
 function redrawBehind(top = false) {
-  if (!$("#sheet")) return redraw();
+  if (!$("#sheet") && !$(".peek")) return redraw();
   const m = $("main"), y = window.scrollY; if (!m || !V[route.v]) return;
   m.innerHTML = V[route.v](route.arg); V[route.v].after?.(route.arg); window.scrollTo(0, top ? 0 : y);
 }

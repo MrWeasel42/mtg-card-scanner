@@ -1,6 +1,6 @@
 /* The one card popup used everywhere: one card at a time, turned like the pages of a book (the buttons on each side, the
-   left / right arrow keys, or a swipe on the phone) through the list it came from, and a panel underneath. Every screen
-   uses it; only what's in the panel and the buttons change.
+   left / right arrow keys, or a swipe on the phone) through the list it came from, and a panel underneath, together
+   in the middle of the screen. Every screen uses it; only what's in the panel and the buttons change.
    Decks: deckPeek · collection/binders/wishlists: itemPop · scan list: scanPop · any other card: viewCard. */
 "use strict";
 
@@ -26,7 +26,7 @@ function cardPop(o) {
     const turn = e.target.closest("[data-turn]"); if (turn) return cardPopTurn(+turn.dataset.turn);
     const fl = e.target.closest("[data-flip]");
     if (fl) { const c = fl.closest(".pk-c"), x = CPOP.list.find(y => y.key === c.dataset.k), img = c.querySelector("img"); c.classList.toggle("back"); img.src = c.classList.contains("back") ? x.back : x.img; return; }
-    if (e.target.closest(".pk-stage") && !e.target.closest(".pk-card")) return cardPopClose();
+    if (e.target === el || e.target.closest(".pk-stage") && !e.target.closest(".pk-card")) return cardPopClose();
     const a = e.target.closest("[data-a]"); if (a) CPOP.act?.(a.dataset.a, a.dataset.v, CPOP.list[CPOP.i].key);
   });
 }
@@ -59,7 +59,7 @@ function cardPopPanel() {
   p.innerHTML = CPOP.panel(cardPopKey()) || "";
   // the panel only ever grows, so the card and the side buttons stay put from page to page; the card fits what's left
   CPOP.ph = Math.max(CPOP.ph || 0, p.offsetHeight); p.style.minHeight = CPOP.ph + "px";
-  $(".peek").style.setProperty("--stage", $(".peek .pk-stage").clientHeight + "px");
+  const el = $(".peek"); el.style.setProperty("--room", el.clientHeight - parseFloat(getComputedStyle(el).paddingTop) - CPOP.ph + "px");
   const n = CPOP.list.length, i = CPOP.i;
   $(".peek .prev").hidden = $(".peek .next").hidden = $(".peek .pk-count").hidden = n < 2;
   $(".peek .prev").disabled = i <= 0; $(".peek .next").disabled = i >= n - 1; $(".peek .pk-count").textContent = `${i + 1} of ${n}`;
@@ -170,17 +170,19 @@ function itemPanel(id) {
 async function itemAct(a, v, id) {
   const i = Store.get("items", id); if (!i) return;
   if (a === "qty") { const q = i.qty + +v;
-    if (q <= 0) { if (!await confirmBox(`Delete ${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); return cardPopDrop(id); }
+    if (q <= 0) { if (!await confirmBox(`Delete ${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
     Store.save("items", { ...i, qty: q }); }
-  else if (a === "del") { if (!await confirmBox(`Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); return cardPopDrop(id); }
+  else if (a === "del") { if (!await confirmBox(`Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
   else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(x => [x, x]), i.condition); if (c) Store.save("items", { ...i, condition: c }); }
   else if (a === "move") { const to = await pickFolder("Move to", i.folder_id); if (to !== null) { Store.save("items", { ...i, folder_id: to || null, prev_folder_id: i.folder_id || null }); toast(`Moved to ${to ? folderName(to) : "no binder"}`); } }
   else if (a === "deck") { const c = await Cards.get(i.card_id); if (c) { cardPopClose(true); addSheet(c, { dest: "deck" }); } return; }
   else if (a === "card") { cardPopClose(true); return go("card", i.card_id); }
   else if (a === "edit") { cardPopClose(true); return editItem(id); }
   else if (a === "sel") { cardPopClose(true); if (route.v !== "folder") return; IB.sel = new Set([id]); return redraw(); }
-  cardPopPanel();
+  itemBehind(); cardPopPanel();
 }
+/** The list behind the popup follows what you change in it, so the two always show the same cards. */
+function itemBehind() { if (["folder", "collection", "home", "card"].includes(route.v)) redrawBehind(); }
 /** Pick a binder/box/list ("" = no binder). Resolves null when cancelled. */
 async function pickFolder(title, current) {
   const fs = folders().filter(f => f.kind !== "deckfolder");

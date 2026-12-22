@@ -490,9 +490,9 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; } table.t td,
 .qx { color: var(--teal); margin-right: 6px; }
 .tdot { position: absolute; top: 4px; left: calc(50% + 8px); }
 .tdot .i { width: 20px; height: 20px; fill: var(--gold); }
-.peek { position: fixed; inset: 0 0 calc(var(--nav) + var(--sab)) 0; z-index: 60; background: #000b; display: flex; flex-direction: column; justify-content: flex-end; animation: pkin .15s ease-out; }
+.peek { position: fixed; inset: 0 0 calc(var(--nav) + var(--sab)) 0; z-index: 60; background: #000d; display: flex; flex-direction: column; align-items: center; justify-content: center; animation: pkin .15s ease-out; }
 @keyframes pkin { from { opacity: 0 } }
-.pk-panel { background: var(--s1); border-radius: 22px 22px 0 0; padding: 16px 20px 14px; }
+.pk-panel { background: var(--s1); border: 1px solid var(--line); border-radius: 22px; padding: 14px 20px; width: min(540px, calc(100% - 20px)); flex: none; text-align: center; }
 .pk-n { font-size: 21px; font-weight: 700; }
 .pk-s { font-size: 17px; margin-top: 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pk-panel .q { display: flex; align-items: center; gap: 4px; } .pk-panel .q b { font-size: 22px; min-width: 22px; text-align: center; }
@@ -544,7 +544,6 @@ main [data-item] { -webkit-user-select: none; user-select: none; -webkit-touch-c
 .pbig { background: none; padding: 4px 6px; } .prow { gap: 0; } .prow .pbig + .pbig { border-left: 1px solid var(--line); }
 .pstats { grid-template-columns: repeat(3, 1fr); gap: 4px 10px; } .pst { background: none; padding: 2px 0; text-align: left; display: flex; align-items: baseline; gap: 6px; }
 .pst b { display: inline; font-size: 18px; min-width: 30px; text-align: right; } .pst span { font-size: 14px; }
-.pk-panel { padding-top: 14px; }
 
 /* ---- shared look with the Windows app: edged panels, softer corners than pills, gradient header */
 .card-s, .panel, .tile, .list, .stat, .binder, .setc, .icard, .otext, .pricing .pc, .searchbar { border: 1px solid var(--line); }
@@ -577,10 +576,20 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .menu .mi, .pick .pi, .sug .drop div { position: relative; }
 .menu .mi + .mi::before, .pick .pi + .pi::before, .sug .drop div + div::before { content: ""; position: absolute; top: 0; left: 14px; right: 14px; border-top: 1px solid var(--line); }
 
-/* ---- card popup: one card per page */
-.peek { --pw: max(120px, min(74vw, 460px, calc((var(--stage, 60dvh) - var(--sat) - 54px) * .717))); }
+/* ---- card popup: one card per page. Card, details and buttons are one group in the middle of the screen;
+   --room is the height the panel leaves for the card */
+.peek { --pw: max(120px, min(74vw, 500px, calc((var(--room, 60dvh) - 70px) * .717))); padding-top: var(--sat); }
+.pk-panel > .row { flex-direction: column; align-items: center !important; gap: 2px; } .pk-panel .pk-chips, .pk-panel .pk-s, .pk-panel .probl { justify-content: center; }
 .pk-panel { display: flex; flex-direction: column; } .pk-acts { width: 100%; margin-top: auto; } .pk-panel > :nth-last-child(2) { margin-bottom: 14px; }
-.pk-stage { position: relative; flex: 1; min-height: 0; display: flex; perspective: 1600px; }
+.pk-panel { max-height: calc(100% - 230px); overflow-y: auto; }
+@media (max-width: 640px) {   /* phone: quantity, tags and price share lines, so the card gets the room */
+  .pk-panel { flex-flow: row wrap; justify-content: center; align-items: center; column-gap: 14px; padding: 10px 12px; }
+  .pk-panel > * { flex: 0 0 100%; } .pk-panel > .row { display: contents; } .pk-panel > .row > .grow { flex: 0 0 100%; }
+  .pk-panel .pk-chips, .pk-panel .pk-s, .pk-panel .q { flex: 0 1 auto; margin: 4px 0 0 !important; } .pk-panel .q .ib { width: 36px; height: 36px; }
+  .pk-n { font-size: 19px; } .pk-set { font-size: 15.5px; margin-top: 2px; }
+  .pk-panel .pk-boards { margin: 10px 0 0; gap: 6px; } .pk-boards .chip { font-size: 14.5px; padding: 6px 11px; } .pk-panel .pk-acts { flex-basis: auto; margin-top: 10px; padding: 0 10px; }
+}
+.pk-stage { position: relative; flex: none; align-self: stretch; height: calc(var(--pw) * 1.394 + 50px); display: flex; perspective: 1600px; }
 .pk-strip { flex: 1; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .pk-strip::-webkit-scrollbar { display: none; }
 .pk-c { flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; }
