@@ -87,6 +87,7 @@ const Cards = {
       const n = neg ? "NOT " : "", cmp = CMP[op];
       const numcol = { mv: "cmc", cmc: "cmc", pow: "CAST(power AS REAL)", power: "CAST(power AS REAL)", tou: "CAST(toughness AS REAL)", toughness: "CAST(toughness AS REAL)", loy: "CAST(loyalty AS REAL)", usd: "price_usd" }[k];
       if (k === "t" || k === "type") { where.push(`${n}type_line LIKE ?`); args.push(`%${v}%`); }
+      else if (k === "name" && v.startsWith("/^")) { where.push(`${n}name LIKE ?`); args.push(v.slice(2, -1).replaceAll("[^a-z0-9]+", "%") + "%"); }
       else if (k === "o" || k === "oracle") { where.push(`${n}oracle_text LIKE ?`); args.push(`%${v.replace(/~/g, "%")}%`); }
       else if (k === "m" || k === "mana") { where.push(`${n}mana_cost LIKE ?`); args.push(`%${v}%`); }
       else if (k === "s" || k === "set" || k === "e") { where.push(`${n}(set_code = ?)`); args.push(v.toLowerCase()); }
@@ -291,27 +292,45 @@ function cardMatches(c, q, item = null) {
 }
 
 /* ------------------------------------------------------------------------------------------------ best-match ranking
-   Scryfall sorts by name, so "fear" listed Ace, Fearless Rebel before Fear. Rank: the exact name (or a face of a
-   double-faced card) first, then names starting with the text, then a word starting with it, then anywhere. */
+   Scryfall sorts by name, so "fear" listed Ace, Fearless Rebel before Fear. Every card search
+   ranks with nameRank below; the chosen sort only orders cards that match equally well. */
 const normName = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+/** How well a name matches typed text: 0 the exact name (or a face of a double-faced card), 1 starts with it as whole
+    words (fear -> Fear of the Dark), 2 starts with it (Fearless Skald), 3 whole words inside the name, 4 a word inside
+    starts with it, 5 anywhere, 6 not in the name (matched on type, tag…). */
+function nameRank(t, name) {
+  const nm = normName(name), faces = (name || "").split(" // ").map(normName);
+  if (nm === t || faces.includes(t)) return 0;
+  if (faces.some(f => f.startsWith(t + " "))) return 1; if (faces.some(f => f.startsWith(t))) return 2;
+  if ((" " + nm + " ").includes(" " + t + " ")) return 3; if ((" " + nm).includes(" " + t)) return 4;
+  return nm.includes(t) ? 5 : 6;
+}
+/** Best match first. Used by EVERY card search box; works on cards and collection lines. Equal matches keep the order
+    they came in, so the chosen sort still decides between them. */
 function rankByName(q, cs) {
   const t = normName(q); if (!t || !cs?.length) return cs || [];
-  const score = c => { const nm = normName(c.name), faces = (c.name || "").split(" // ").map(normName);
-    if (nm === t || faces.includes(t)) return 0; if (faces.some(f => f.startsWith(t))) return 1;
-    if ((" " + nm).includes(" " + t)) return 2; return nm.includes(t) ? 3 : 4; };
-  return cs.map((c, i) => [score(c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  return cs.map((c, i) => [nameRank(t, c.name), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
-/** A name search for pickers: results ranked best-first, and the exact card pulled in if the result page missed it. */
-/** Name search ranked best match first. fmt: only cards legal in that format (deck searches). */
+/** Does a name contain the typed text, ignoring case, accents and punctuation ("witch king" finds Witch-king)? */
+const nameHas = (name, q) => { const t = normName(q); return !!t && normName(name).includes(t); };
+/** Typed text, not search syntax like t:dragon. */
+const plainText = q => !!(q || "").trim() && !/[:<>=!]/.test(q);
+/** Finish a plain-text search: a page of results is cut off alphabetically or by price, so the exact card and the names
+    that start with the text can be missing from it. Fetch those, then rank. rest = the other filters in the query;
+    fits(card) = does a card found by name alone pass them; cut = the page was full. */
+async function bestMatches(q, res, { rest = "", fits = () => true, cut = false, opts = {} } = {}) {
+  const t = normName(q); if (!t) return res;
+  const add = xs => { const have = new Set(res.map(c => c.id)), names = new Set(res.map(c => c.name)); res = [...res, ...xs.filter(c => !have.has(c.id) && (opts.unique === false || !names.has(c.name)))]; };
+  if (cut) add(await Cards.search(`name:/^${t.replace(/ /g, "[^a-z0-9]+")}/ ${rest}`.trim(), { unique: true, ...opts, limit: 175 }).catch(() => []));
+  if (!res.some(c => nameRank(t, c.name) === 0)) { const ex = await Cards.named(q).catch(() => null); if (ex && nameRank(t, ex.name) === 0 && fits(ex)) add([ex]); }
+  return rankByName(q, res);
+}
+/** Name search for pickers, ranked best match first. fmt: only cards legal in that format (deck searches). */
 async function cardNameSearch(q, limit = 40, fmt = "", extra = "") {
-  const plain = !/[:<>=!]/.test(q);
-  let res = await Cards.search([q, fmt ? `f:${fmt}` : "", extra].filter(Boolean).join(" "), { unique: true, limit: Math.max(limit, 60) }).catch(() => []);
-  if (fmt) res = res.filter(c => !c.legal?.length || c.legal.includes(fmt));
-  if (plain && !res.some(c => normName(c.name) === normName(q) || c.name.split(" // ").some(f => normName(f) === normName(q)))) {
-    const ex = await Cards.named(q).catch(() => null);
-    if (ex && (!fmt || ex.legal?.includes(fmt)) && (!extra || cardMatches(ex, extra)) && (normName(ex.name) === normName(q) || ex.name.split(" // ").some(f => normName(f) === normName(q)))) res = [ex, ...res];
-  }
-  return (plain ? rankByName(q, res) : res).slice(0, limit);
+  const rest = [fmt ? `f:${fmt}` : "", extra].filter(Boolean).join(" "), legal = c => !fmt || !c.legal?.length || c.legal.includes(fmt);
+  let res = await Cards.search([q, rest].filter(Boolean).join(" "), { unique: true, limit: 175 }).catch(() => []);
+  if (plainText(q)) res = await bestMatches(q, res, { rest, cut: res.length >= 175, fits: c => (!fmt || c.legal?.includes(fmt)) && (!extra || cardMatches(c, extra)) });
+  return res.filter(legal).slice(0, limit);
 }
 /** A search that asks for specific printings (set, number, frame, artist…): keep the printing it found. */
 const wantsPrint = q => /(^|\s)-?(s|set|e|edition|in|cn|number|prefer|frame|border|a|artist)[:=<>]/i.test(q || "") || /\bis:(promo|showcase|borderless|full|extendedart|etched|foil)\b/i.test(q || "");

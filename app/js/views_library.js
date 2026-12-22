@@ -217,7 +217,7 @@ function ibRows(key) {
   const pmin = num(f.pmin), pmax = num(f.pmax), mmin = num(f.mvmin), mmax = num(f.mvmax), tl = f.type.toLowerCase().split(/[,\s]+/).filter(Boolean);
   let rows = Store.rows("items").filter(i => {
     if (key === "all") { if (!inColl(i)) return false; } else if (key === "tokens") { if (isWish(i) || !isToken(i)) return false; } else if (key === "none") { if (i.folder_id && Store.get("folders", i.folder_id)) return false; } else if (i.folder_id !== key) return false;
-    if (q && !(i.name.toLowerCase().includes(q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q)))) return false;
+    if (q && !(i.name.toLowerCase().includes(q) || nameHas(i.name, q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q)))) return false;
     if (f.cond.length && !f.cond.includes(i.condition)) return false;
     if (f.finish.length && !f.finish.includes(i.finish)) return false;
     if (f.marks.length && !f.marks.some(k => i[k])) return false;
@@ -247,7 +247,7 @@ function ibRows(key) {
   const by = { printed: i => IBC.get(i.card_id)?.released || "", color: i => COLOR_ORDER[colorKey(i)] + (i.colors || ""), change: i => dayMove(i), created: i => i.created_at || i.added_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => (parseInt(i.number) || 0) + (i.set_code || "") , price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
     value: i => (i.price || 0) * i.qty, qty: i => i.qty, mv: i => i.mana_value ?? 99, set: i => (i.set_code || "") + String(parseInt(i.number) || 0).padStart(5, "0"), rarity: i => RANKR[i.rarity] ?? 9 }[IB.sort] || (i => i.name);
   rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * d || a.name.localeCompare(b.name); });
-  return rows;
+  return rankByName(IB.q, rows);      // while searching, the best match comes first and the sort orders equal matches
 }
 function itemTile(i, showBinder) {
   const f = Store.get("folders", i.folder_id);

@@ -185,7 +185,7 @@ V.deck.after = () => {
 const deckFmt = () => { const f = Store.get("decks", DV.id)?.format; return f && !["casual", "cube"].includes(f) ? f : ""; };
 async function deckSearch() {
   const q = DV.q.trim(); if (!q) { DV.res = null; return deckRefresh(); }
-  if (DV.fromColl) { const seen = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && it.name.toLowerCase().includes(q.toLowerCase()) && !seen.has(it.name)) seen.set(it.name, it.card_id);
+  if (DV.fromColl) { const seen = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && (it.name.toLowerCase().includes(q.toLowerCase()) || nameHas(it.name, q)) && !seen.has(it.name)) seen.set(it.name, it.card_id);
     const m = await Cards.getMany([...seen.values()]); DV.res = rankByName(q, [...m.values()]).filter(c => (!deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())) && (!deckColorQ() || cardMatches(c, deckColorQ()))); }
   else DV.res = await cardNameSearch(q, 60, deckFmt(), deckColorQ());
   if (route.v === "deck" && DV.q.trim() === q) deckRefresh();

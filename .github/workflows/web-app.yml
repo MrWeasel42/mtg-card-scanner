@@ -1,0 +1,17 @@
+name: Web app checks
+
+# Runs the web app's own code (app/js) on fake data: node --test tools/app-check/
+on:
+  push:
+    paths: ["app/**", "tools/app-check/**", ".github/workflows/web-app.yml"]
+  pull_request:
+    paths: ["app/**", "tools/app-check/**"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: node --test tools/app-check/*.test.js

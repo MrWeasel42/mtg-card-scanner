@@ -104,14 +104,13 @@ async function runSearch() {
   let res = [];
   try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175 }); } catch (e) { toast(String(e.message || e)); }
   if (seq !== SR.seq) return;
-  if (FS.ncol[0] > 0 || FS.ncol[1] < 5) res = res.filter(c => { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; return n >= FS.ncol[0] && n <= FS.ncol[1]; });
+  const cut = res.length >= 175, [lo, hi] = FS.ncol, ncolOk = c => { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; return n >= lo && n <= hi; };
+  res = res.filter(ncolOk);
   const txt = (SR.q || "").trim();
-  if (txt && FS.sort === "name" && FS.dir === "asc" && !/[:<>=!]/.test(txt)) {             // best match first, like ManaBox
-    if (!res.some(c => normName(c.name) === normName(txt) || c.name.split(" // ").some(f => normName(f) === normName(txt)))) {
-      const ex = await Cards.named(txt).catch(() => null); if (seq !== SR.seq) return;
-      if (ex && (normName(ex.name) === normName(txt) || ex.name.split(" // ").some(f => normName(f) === normName(txt))) && searchQuery() === txt) res = [ex, ...res];
-    }
-    res = rankByName(txt, res);
+  if (plainText(txt)) {                                                 // best match first, whatever the sort: it orders equal matches
+    const F = { ...FS }, rest = searchQuery(F, "");
+    res = await bestMatches(txt, res, { rest, cut, fits: c => !rest && ncolOk(c), opts: { unique: F.unique, sort: F.sort, dir: F.dir } }); if (seq !== SR.seq) return;
+    res = res.filter(ncolOk);
   }
   SR.res = res; SR.busy = false; redraw();
 }
@@ -272,10 +271,11 @@ V.set = code => {
   const short = n => n.split(/\s+/).filter(w => !pw.has(w.toLowerCase().replace(/\W/g, ""))).join(" ") || n;
   const owned = ownedPrints(), mine = c => owned.get(printKey(c.setCode, c.number)) || 0, gray = lsGet("setGray", "") === "1", part = Sync.partial();
   let list = SV.res || [];
-  if (SV.q) { const q = SV.q.toLowerCase(); list = list.filter(c => c.name.toLowerCase().includes(q) || (c.typeLine || "").toLowerCase().includes(q)); }
+  if (SV.q) { const q = SV.q.toLowerCase(); list = list.filter(c => c.name.toLowerCase().includes(q) || nameHas(c.name, q) || (c.typeLine || "").toLowerCase().includes(q)); }
   if (SV.owned) list = list.filter(mine);
   if (SV.sort === "usd") list = [...list].sort((a, b) => (Cards.price(b) || 0) - (Cards.price(a) || 0));
   if (SV.sort === "name") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
+  list = rankByName(SV.q, list);
   const all = SV.res || [], have = all.filter(mine).length;
   return `${kids.length || me?.parent ? `<div class="chips center" style="margin:6px 0 12px">${me?.parent ? `<button class="chip" onclick="go('set','${esc(me.parent)}')">${setIcon(me.parent)} Main set</button>` : ""}${kids.map(k => `<button class="chip" onclick="go('set','${esc(k.code)}')">${esc(short(k.name))}</button>`).join("")}</div>` : ""}
     <div class="sbar"><div class="searchbar">${icon("search")}<input id="svq" placeholder="Search cards" value="${esc(SV.q)}" autocomplete="off">${SV.q ? `<button class="ib" onclick="SV.q='';redraw()">${icon("close")}</button>` : ""}
