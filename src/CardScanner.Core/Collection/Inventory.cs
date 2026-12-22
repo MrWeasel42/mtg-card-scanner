@@ -216,10 +216,10 @@ public sealed partial class Inventory : IDisposable
         return (string.Join(" AND ", sql), args);
     }
 
-    private const int NotInName = 6;
+    private const int NotInName = 7;
 
-    /// <summary>How well a card's name fits a search, best first: 0 the name (or one face), 1 starts with it as whole
-    /// words, 2 starts with it, 3 whole words inside, 4 a word starts with it, 5 anywhere, 6 not in the name (found by its
+    /// <summary>How well a card's name fits a search, best first: 0 the name, 1 one face of it, 2 starts with it as whole
+    /// words, 3 starts with it, 4 whole words inside, 5 a word starts with it, 6 anywhere, 7 not in the name (found by its
     /// set, a tag...). The same as name_rank in machine/sorter/inventory.py and rankByName in app/js/cards.js.</summary>
     internal static int NameRank(string name, string q)
     {
@@ -227,12 +227,12 @@ public sealed partial class Inventory : IDisposable
         if (t.Length == 0) return NotInName;
         var full = Words(name);
         var faces = name.Split(" // ").Select(Words).ToList();
-        return full == t || faces.Contains(t) ? 0
-            : faces.Any(f => f.StartsWith(t + " ", StringComparison.Ordinal)) ? 1
-            : faces.Any(f => f.StartsWith(t, StringComparison.Ordinal)) ? 2
-            : $" {full} ".Contains($" {t} ", StringComparison.Ordinal) ? 3
-            : $" {full}".Contains($" {t}", StringComparison.Ordinal) ? 4
-            : full.Contains(t, StringComparison.Ordinal) ? 5 : NotInName;
+        return full == t ? 0 : faces.Contains(t) ? 1
+            : faces.Any(f => f.StartsWith(t + " ", StringComparison.Ordinal)) ? 2
+            : faces.Any(f => f.StartsWith(t, StringComparison.Ordinal)) ? 3
+            : $" {full} ".Contains($" {t} ", StringComparison.Ordinal) ? 4
+            : $" {full}".Contains($" {t}", StringComparison.Ordinal) ? 5
+            : full.Contains(t, StringComparison.Ordinal) ? 6 : NotInName;
     }
 
     /// <summary>Lower case, accents off, punctuation as spaces: "Witch-king" → "witch king".</summary>

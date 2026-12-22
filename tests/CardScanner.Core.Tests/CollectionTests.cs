@@ -28,11 +28,19 @@ public class CollectionTests
 
     // ---------------------------------------------------------------- run options
     [Fact]
+    public void A_back_face_isnt_the_card_with_that_name()
+    {
+        const string lore = "Naktamun Lorespinner // Wheel of Fortune";
+        Assert.False(DeckList.SameCard("Wheel of Fortune", lore) || DeckList.SameCard(lore, "Wheel of Fortune"));
+        Assert.True(DeckList.SameCard("Naktamun Lorespinner", lore) && DeckList.SameCard(lore, lore));
+    }
+
+    [Fact]
     public void Search_puts_the_closest_name_first()
     {
-        Assert.Equal([0, 0, 1, 2, 3, 4, 5, 6], new[] { "Fear", "Fire // Fear", "Fear of the Dark", "Fearless Skald", "Primal Fear", "Akiri, Fearless Voyager", "Unfeared", "Opt" }
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], new[] { "Fear", "Fire // Fear", "Fear of the Dark", "Fearless Skald", "Primal Fear", "Akiri, Fearless Voyager", "Unfeared", "Opt" }
             .Select(n => Inventory.NameRank(n, "fear")));
-        Assert.Equal((1, 0, 6), (Inventory.NameRank("Witch-king, Sky Scourge", "witch king"), Inventory.NameRank("Lim-Dûl", "lim dul"), Inventory.NameRank("Opt", "!")));
+        Assert.Equal((2, 0, 7), (Inventory.NameRank("Witch-king, Sky Scourge", "witch king"), Inventory.NameRank("Lim-Dûl", "lim dul"), Inventory.NameRank("Opt", "!")));
         var dir = Directory.CreateTempSubdirectory("mtg-rank-test-").FullName;
         using (var inv = new Inventory(Path.Combine(dir, "i.sqlite")))
         {

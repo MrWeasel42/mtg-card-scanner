@@ -765,14 +765,16 @@ def _norm(s: str) -> str:
 
 
 def same_card(deck_name: str, card_name: str) -> bool:
+    """A two-faced card matches its full name or its front. Not its back: that can be another card's whole name
+    (Naktamun Lorespinner // Wheel of Fortune isn't a Wheel of Fortune)."""
     d, c = _norm(deck_name), _norm(card_name)
     if d == c:
         return True
     df, cf = [x for x in d.split("//") if x], [x for x in c.split("//") if x]
     if len(df) == 1 and len(cf) > 1:
-        return d in cf
+        return d == cf[0]
     if len(cf) == 1 and len(df) > 1:
-        return c in df
+        return c == df[0]
     return False
 
 
