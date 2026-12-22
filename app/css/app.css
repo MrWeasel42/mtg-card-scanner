@@ -603,7 +603,7 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 /* ---- deck legality: problems first, a legal deck gets one quiet line */
 .legbad { border-color: var(--red); } .legbad .t { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .legok { color: var(--green); font-size: 14px; text-align: center; margin: 0 0 10px; }
-.legbar { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--red); background: #f871711a; color: var(--red); font-size: 15px; cursor: pointer; }
+.legbar { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; margin: 10px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--red); background: #f871711a; color: var(--red); font-size: 15px; cursor: pointer; }
 .legbar .more { color: var(--soft); white-space: nowrap; }
 
 /* ---- quick add on the card page */
