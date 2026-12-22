@@ -26,6 +26,12 @@ def test_price_bins():
     assert rules.choose(s, {"name": "X", "price": 1}, flagged=True)["wanted"] == 0
 
 
+def test_a_body_sent_in_pieces_is_read_whole():
+    import app
+    f = io.BytesIO(b'7\r\n{"name"\r\n5;x=1\r\n: "a"\r\n1\r\n}\r\n0\r\n\r\nGET /next')
+    assert app.read_chunked(f) == b'{"name": "a"}' and f.read() == b"GET /next"
+
+
 def test_letters_and_colors():
     s = rules.normalize({"by": "Alphabet", "alphaRanges": ["A-M", "N-Z"]}, 3)
     s = rules.apply_preset(s, "Alphabet")

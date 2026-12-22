@@ -4,6 +4,7 @@ using System.Web;
 using CardScanner.Core.Catalog;
 using CardScanner.Core.Cloud;
 using CardScanner.Core.Collection;
+using CardScanner.Core.Sorting;
 using Xunit;
 
 namespace CardScanner.Core.Tests;
@@ -14,7 +15,7 @@ public class CloudSyncTests : IDisposable
     private sealed class FakeCloud : HttpMessageHandler
     {
         private int _t;
-        public Dictionary<string, SortedDictionary<string, JsonObject>> Tables { get; } = new() { ["items"] = [], ["folders"] = [] };
+        public Dictionary<string, SortedDictionary<string, JsonObject>> Tables { get; } = new() { ["items"] = [], ["folders"] = [], ["decks"] = [], ["deck_cards"] = [] };
         public string User = "11111111-1111-1111-1111-111111111111";
         public int Logins;
         public bool RefuseRefresh, FailItems;
@@ -203,6 +204,50 @@ public class CloudSyncTests : IDisposable
         _cloud.Tables["items"].Clear();
         await SignIn(); await _sync.RunAsync();
         Assert.NotEqual(first, (string)_cloud.Item("Opt")["id"]!);
+    }
+
+    /// <summary>The same story as test_decks_come_in_and_fill_the_bins_as_they_are_now in machine/sorter/test_cloud.py.</summary>
+    [Fact]
+    public async Task Decks_come_in_and_fill_the_bins_as_they_are_now()
+    {
+        JsonObject DeckCard(string id, string card, string name, int qty, string board) => new()
+            { ["id"] = id, ["deck_id"] = "d1", ["card_id"] = card, ["name"] = name, ["qty"] = qty, ["board"] = board, ["deleted"] = false };
+        Add("Lightning Bolt");
+        _cloud.Put("decks", new JsonObject { ["id"] = "d1", ["name"] = "Burn", ["format"] = "modern", ["deleted"] = false });
+        _cloud.Put("deck_cards", DeckCard("c1", "bolt", "Lightning Bolt", 4, "main"));
+        _cloud.Put("deck_cards", DeckCard("c2", "fable", "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki", 1, "commander"));
+        _cloud.Put("deck_cards", DeckCard("c3", "x", "Black Lotus", 1, "maybe"));
+        Assert.Empty(_inv.Decks());
+        Assert.Null(_inv.DeckAsList("d1", false));
+        await SignIn();
+        await _sync.RunAsync();
+        Assert.Equal([new SavedDeck("d1", "Burn", "modern", 5, 4)], _inv.Decks());
+        var bolt = Card("Lightning Bolt", 1) with { CollectorNumber = "146" };
+        Assert.Equal(("Burn", "1 Fable of the Mirror-Breaker // Reflection of Kiki-Jiki\n3 Lightning Bolt (M10) 146"),
+                     _inv.DeckAsList("d1", true, _ => new Dictionary<string, CardInfo> { ["bolt"] = bolt }));
+
+        var bins = new BinSetup
+        {
+            BinsInUse = 3, WatchDeckId = "d1",
+            Rules = [new BinRule { Kind = RuleKind.Deck, DeckId = "d1", DeckMissing = true },
+                     new BinRule { Kind = RuleKind.Price, OrGroups = [[new BinCondition { Kind = RuleKind.List, DeckId = "gone", DeckName = "Old", DeckList = "1 Opt" }]] }],
+        };
+        Assert.True(bins.UsesDecks());
+        Assert.False(new BinSetup().UsesDecks());
+        void Fill() => bins.UseDecks((id, missing) => _inv.DeckAsList(id, missing));
+        Fill();
+        Assert.Equal("Burn (4 missing)", bins.Rules[0]!.Label);
+        Assert.Equal(2, DeckList.Parse(bins.Watch).Count);
+        Assert.Equal("1 Opt", bins.Rules[1]!.OrGroups[0][0].DeckList);               // a deck that's gone keeps its list
+
+        _cloud.Put("deck_cards", new JsonObject { ["id"] = "c1", ["qty"] = 2 });      // edited in the app
+        _cloud.Put("deck_cards", new JsonObject { ["id"] = "c2", ["deleted"] = true });
+        await _sync.RunAsync();
+        Fill();
+        Assert.Equal("1 Lightning Bolt", bins.Rules[0]!.DeckList);
+        _cloud.Put("decks", new JsonObject { ["id"] = "d1", ["deleted"] = true });
+        await _sync.RunAsync();
+        Assert.Empty(_inv.Decks());
     }
 
     [Fact]

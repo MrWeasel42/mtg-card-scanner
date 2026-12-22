@@ -56,6 +56,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         DataMigration.Run(Paths);
         Cloud = new CloudLink(Paths);
         Web = new WebAppViewModel(this, Cloud) { SkipSignIn = Environment.GetCommandLineArgs().Contains("--show-web-pages") };
+        Cloud.Synced += () => Scan?.LoadDecks();
         Cloud.Received += () => { if (CurrentPage is CollectionViewModel c) c.CloudChanged(); else if (CurrentPage is HomeViewModel h) h.LoadCollection(); };
         CurrentPage = Setup;
         UiSettings.ApplyTheme(UiSettings.Load(Paths).Theme);
@@ -149,7 +150,10 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand] private void Back() => GoBack();
 
     public void ShowHistory() => Open(HistoryPage);
-    public void ShowCollection() => Open(CollectionPage);
+    /// <summary>The Collection page, or the Library (the same cards) while that page is switched off in Settings.</summary>
+    public void ShowCollection() { if (CollectionShown) Open(CollectionPage); else ShowWeb("collection", "Library"); }
+    public bool CollectionShown => Scan?.Settings.ShowCollection == true;
+    internal void CollectionShownChanged() => OnPropertyChanged(nameof(CollectionShown));
     public void ShowPacks() => Open(PacksPage);
     public void ShowTokens() => Open(TokensPage);
     public void ShowPlanner(PastSession? of = null)
@@ -247,6 +251,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             TokensPage = new TokensViewModel(this, Scan);
             PlannerPage = new PlannerViewModel(this, Scan);
             ChecksPage = new SystemsCheckViewModel(this, Scan);
+            CollectionShownChanged();
             Ready = true;
             if (wasHome) GoHome(); else ShowScan();
         }

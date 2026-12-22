@@ -96,7 +96,7 @@ public partial class IdentifyViewModel
     public BinEditorViewModel BinEditor { get; } = new();
 
     private BinSetup SetupToBins() => BinEditor.ToSetup();
-    private void BinsToSetup(BinSetup b) => BinEditor.Load(b);
+    private void BinsToSetup(BinSetup b) => BinEditor.Load(WithDecks(b));
 
     private bool _setupOneTime;
 
@@ -153,11 +153,12 @@ public partial class IdentifyViewModel
     /// <summary>Starts a session (from the start panel, or from the phone / machine with the last setup).</summary>
     private void BeginSession(string name, bool catalog, BinSetup bins, List<string>? setLock = null, FriendRecord? friend = null)
     {
+        bins = WithDecks(bins);
         FlushSessionCards();                     // the last session's late review answers
         if (_recognizer is not null) _recognizer.SetLock = setLock is { Count: > 0 } ? new HashSet<string>(setLock) : null;
         _session = new SessionRecord
         {
-            Id = DateTime.Now.ToString("yyyyMMdd_HHmmss"), Name = name, Catalog = catalog, Started = DateTime.Now, Bins = bins.Clone(),
+            Id = DateTime.Now.ToString("yyyyMMdd_HHmmss"), Name = name, Catalog = catalog, Started = DateTime.Now, Bins = bins,
             SetLock = setLock ?? [], Friend = friend,
         };
         var safe = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c)).Trim();

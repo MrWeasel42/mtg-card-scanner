@@ -35,6 +35,13 @@ public sealed class UiSettings
     /// machine's touchscreen keeps; the machine also offers these as "★ name (PC)".</summary>
     public List<NamedSetup> SavedSetups { get; set; } = [];
 
+    /// <summary>The Collection page in the menu. Off by default: the Library has the same cards, and this page is for selling
+    /// (listing exports, packs and lots).</summary>
+    public bool ShowCollection { get; set; }
+
+    /// <summary>Set locks typed on the Card sorter page and not used yet, by mode. The machine keeps the last one used.</summary>
+    public Dictionary<string, string> SorterSetLocks { get; set; } = [];
+
     /// <summary>The Collection page as a list instead of card pictures.</summary>
     public bool CollectionAsList { get; set; }
 

@@ -37,7 +37,7 @@ public sealed class SuggestBox : UserControl
     public SuggestMode Mode { get => GetValue(ModeProperty); set => SetValue(ModeProperty, value); }
 
     private readonly TextBox _box = new();
-    private readonly ListBox _hits = new() { MaxHeight = 280, MinWidth = 260 };
+    private readonly ListBox _hits = new() { MaxHeight = 280, MinWidth = 260, Classes = { "divs" } };
     private readonly Popup _drop = new() { Placement = PlacementMode.BottomEdgeAlignedLeft, IsLightDismissEnabled = true };
     private bool _setting;
 

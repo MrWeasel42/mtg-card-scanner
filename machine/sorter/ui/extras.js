@@ -12,7 +12,7 @@ const FINISH_LABEL = { nonfoil: "Non-foil", foil: "Foil", etched: "Etched foil" 
 const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
 const num = v => { const n = parseFloat(v); return isNaN(n) ? null : n; };
 const blankRule = (kind = "Price") => ({ kind, name: "", min: null, max: null, colors: [], letters: "", rarities: [], sets: [], types: [],
-  finishes: [], languages: [], treatments: [], setTypes: [], formats: [], dupeBy: "exact", deckList: "", exactPrinting: false, not: false, trump: false, limit: null, also: [], orGroups: [] });
+  finishes: [], languages: [], treatments: [], setTypes: [], formats: [], dupeBy: "exact", deckList: "", deckId: "", deckName: "", deckMissing: false, exactPrinting: false, not: false, trump: false, limit: null, also: [], orGroups: [] });
 const blankCond = (kind = "Rarity") => { const c = blankRule(kind); delete c.name; delete c.exactPrinting; delete c.trump; delete c.limit; delete c.also; delete c.orGroups; return c; };
 
 // --------------------------------------------------------------------------------------------- beeps and notices
@@ -66,6 +66,17 @@ function lettersText(list) {
 // --------------------------------------------------------------------------------------------- the bin rule editor
 // One rule = its own condition + any number of "and also" conditions + any number of "or" groups of conditions.
 // Paths: "m" = the rule itself, "a:2" = third AND condition, "o:1:0" = first condition of the second OR group.
+/** "Use one of my decks": pick one, or, once picked, the whole deck or only what's missing. attr says which list it is for. */
+function deckPicker(o, id, name, missing, attr) {
+  const decks = o.decks || [];
+  if (!id) return decks.length ? `<div class="row" style="margin-bottom:10px"><span class="muted small">Use one of my decks:</span>
+    <select class="input grow" style="min-height:48px" data-deckpick ${attr}><option value="">Pick a deck…</option>${decks.map(d => `<option value="${esc(d.id)}">${esc(d.name)} (${d.cards} cards, ${d.missing} missing)</option>`).join("")}</select></div>` : "";
+  const d = decks.find(x => x.id === id);
+  return `<div class="field"><h3>Deck: ${esc(d?.name || name)}</h3>
+    <div class="toggles"><button class="${missing ? "" : "on"}" data-deckpart="whole" ${attr}>Whole deck${d ? ` (${d.cards})` : ""}</button><button class="${missing ? "on" : ""}" data-deckpart="missing" ${attr}>Only cards I'm missing${d ? ` (${d.missing})` : ""}</button>
+      <button data-deckoff ${attr}>✕ Use a typed list</button></div>
+    <div class="muted small" style="margin-top:6px">${d ? "Uses the deck as it is when the sort starts, so edits count." : "This deck isn't on the machine (deleted, or not signed in under Settings → Account), so the list it had last is used."}</div></div>`;
+}
 function editBin(b) {
   const o = ST.opts;
   const r = Object.assign(blankRule(), JSON.parse(JSON.stringify(ST.setup.rules[b - 1] || {})));
@@ -81,6 +92,8 @@ function editBin(b) {
   const pre = (p, list) => `<div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">${list.map(([l, v]) => `<button class="btn small" data-pre='${esc(JSON.stringify(v))}' data-path="${p}">${esc(l)}</button>`).join("")}</div>`;
   const yr = new Date().getFullYear();
   const listPick = p => Object.keys(o.lists || {}).length ? `<div class="row" style="margin-bottom:8px"><span class="muted small">Fill from a saved list:</span>${Object.keys(o.lists).map(n => `<button class="btn small" data-fill="${esc(n)}" data-path="${p}">${esc(n)}</button>`).join("")}</div>` : "";
+
+  const deckPick = p => deckPicker(o, get(p).deckId, get(p).deckName, get(p).deckMissing, `data-path="${p}"`);
 
   const body = p => {
     const c = get(p), k = c.kind;
@@ -115,9 +128,10 @@ function editBin(b) {
         + `<div class="toggles" style="margin-bottom:10px">${grid}</div><div class="field"><h3>First letters</h3><input id="${id(p, "letters")}" class="input" value="${esc(c.letters)}" data-kbd placeholder="tap letters above, or type e.g. A-F, Q   (# = numbers)"></div>`;
     }
     if (k === "Set") return `<div class="field"><h3>Sets</h3>${setPicker(id(p, "sets"), (c.sets || []).join(", "))}</div>`;
-    if (k === "List") return `${listPick(p)}<div class="field"><h3>Card list (one name per line; quantities are ignored)</h3>${addCardLine(id(p, "deck"))}<textarea id="${id(p, "deck")}" class="input" rows="6" data-kbd placeholder="Lightning Bolt&#10;Sol Ring">${esc(c.deckList || "")}</textarea></div>
+    if (k === "List" && c.deckId) return `${deckPick(p)}<p class="muted small">Takes any card that is in the deck, as many copies as come.</p>`;
+    if (k === "List") return `${deckPick(p)}${listPick(p)}<div class="field"><h3>Card list (one name per line; quantities are ignored)</h3>${addCardLine(id(p, "deck"))}<textarea id="${id(p, "deck")}" class="input" rows="6" data-kbd placeholder="Lightning Bolt&#10;Sol Ring">${esc(c.deckList || "")}</textarea></div>
       <div class="row"><button class="btn small" data-savelist="${p}">★ Save this list…</button></div><p class="muted small">Takes any card whose name is on the list, as many copies as come.</p>`;
-    if (k === "Deck") return `${listPick(p)}<div class="field"><h3>Deck list (paste from Moxfield, Arena, ManaBox…)</h3>${addCardLine(id(p, "deck"), "1")}<textarea id="${id(p, "deck")}" class="input" rows="8" data-kbd placeholder="4 Lightning Bolt&#10;1 Sol Ring (CMM) 400">${esc(c.deckList || "")}</textarea></div>
+    if (k === "Deck") return `${deckPick(p)}${c.deckId ? "" : `${listPick(p)}<div class="field"><h3>Deck list (paste from Moxfield, Arena, ManaBox…)</h3>${addCardLine(id(p, "deck"), "1")}<textarea id="${id(p, "deck")}" class="input" rows="8" data-kbd placeholder="4 Lightning Bolt&#10;1 Sol Ring (CMM) 400">${esc(c.deckList || "")}</textarea></div>`}
       <div class="toggles" style="margin-bottom:14px"><button class="${!r.exactPrinting ? "on" : ""}" data-p="any">Any printing</button><button class="${r.exactPrinting ? "on" : ""}" data-p="exact">Only the printing in the list</button></div>
       <p class="muted">Takes the cards the deck still needs, ahead of every other bin, until it has the copies the list asks for.</p>`;
     if (k === "Overflow") return `<p class="muted">Takes cards whose own bin is full (see "Lot size" below). It never takes cards any other way.</p>`;
@@ -170,7 +184,12 @@ function editBin(b) {
   $("#sheet").onclick = async e => {
     const t = e.target.closest("button"); if (!t) return;
     const d = t.dataset;
-    if (d.k) { read(); r.kind = d.k; draw(); }
+    if (d.deckpart || "deckoff" in d) {
+      read(); const c = get(d.path);
+      if (d.deckpart) c.deckMissing = d.deckpart === "missing"; else Object.assign(c, { deckId: "", deckName: "", deckMissing: false });
+      draw();
+    }
+    else if (d.k) { read(); r.kind = d.k; draw(); }
     else if (d.p) { read(); r.exactPrinting = d.p === "exact"; draw(); }
     else if (d.langs) { read(); get(d.path).languages = d.langs === "en" ? ["en"] : (o.languages || []).map(x => x[0]).filter(x => x !== "en"); draw(); }
     else if (d.pre) { read(); Object.assign(get(d.path), JSON.parse(d.pre)); draw(); }
@@ -200,6 +219,10 @@ function editBin(b) {
   };
   $("#sheet").onchange = e => {
     if (e.target.id === "r_thru") { read(); draw(); return; }
+    if ("deckpick" in e.target.dataset) {
+      const x = o.decks.find(y => y.id === e.target.value); if (!x) return;
+      read(); Object.assign(get(e.target.dataset.path), { deckId: x.id, deckName: x.name, deckMissing: false }); draw(); return;
+    }
     const sel = e.target.closest("[data-ksel]"); if (!sel) return;
     read(); const c = get(sel.dataset.ksel), nn = blankCond(sel.value); nn.not = c.not;
     Object.keys(c).forEach(k => delete c[k]); Object.assign(c, nn); draw();
@@ -232,13 +255,17 @@ function runOptionsHtml() {
     ${sw("conditionPricing", "Price by condition", "A worn card is worth less than Near Mint: its price (and its price bin) is multiplied by the factor for its condition.")}
     ${st.conditionPricing ? `<div class="row" style="margin:6px 0 10px">${conds.map(x => `<div class="field" style="width:150px;margin:0"><h3>${esc(x.split(" ").map(w => w[0]).join(""))} ×</h3><input class="input" data-mult="${esc(x)}" inputmode="decimal" data-kbd="num" value="${st.conditionMultipliers?.[x] ?? 1}"></div>`).join("")}</div>` : ""}
     <div class="field"><h3>Watch list: beep when one of these cards is scanned</h3>
-      ${lists.length ? `<div class="row" style="margin-bottom:6px"><span class="muted small">Fill from:</span>${lists.map(n => `<button class="btn small" data-watchfill="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
-      ${addCardLine("ro_watch")}<textarea id="ro_watch" class="input" rows="3" data-kbd placeholder="Black Lotus&#10;Mana Crypt">${esc(st.watch || "")}</textarea></div></div>`;
+      ${deckPicker(o, st.watchDeckId, st.watchDeckName, st.watchDeckMissing, "data-watchdeck")}
+      ${st.watchDeckId ? "" : `${lists.length ? `<div class="row" style="margin-bottom:6px"><span class="muted small">Fill from:</span>${lists.map(n => `<button class="btn small" data-watchfill="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
+      ${addCardLine("ro_watch")}<textarea id="ro_watch" class="input" rows="3" data-kbd placeholder="Black Lotus&#10;Mana Crypt">${esc(st.watch || "")}</textarea>`}</div></div>`;
 }
 document.addEventListener("click", async e => {
-  const t = e.target.closest("[data-then],[data-defcond],[data-watchfill]");
+  const t = e.target.closest("[data-then],[data-defcond],[data-watchfill],button[data-watchdeck]");
   if (!t || !ST) return;
   readRunOptions();
+  if ("watchdeck" in t.dataset) {
+    if (t.dataset.deckpart) ST.setup.watchDeckMissing = t.dataset.deckpart === "missing"; else Object.assign(ST.setup, { watchDeckId: "", watchDeckName: "", watchDeckMissing: false });
+  }
   if (t.dataset.then) ST.setup.thenBy = t.dataset.then;
   if (t.dataset.defcond) ST.setup.defaultCondition = t.dataset.defcond;
   if (t.dataset.watchfill) ST.setup.watch = ST.opts.lists[t.dataset.watchfill] || "";
@@ -246,6 +273,10 @@ document.addEventListener("click", async e => {
 }, true);
 document.addEventListener("change", async e => {
   const t = e.target;
+  if (ST && t.matches?.("select[data-watchdeck]")) {
+    const x = ST.opts.decks.find(y => y.id === t.value); if (!x) return;
+    readRunOptions(); Object.assign(ST.setup, { watchDeckId: x.id, watchDeckName: x.name, watchDeckMissing: false }); await relabel(); render(true); return;
+  }
   if (!t.dataset?.ro || !ST) return;
   readRunOptions(); ST.setup[t.dataset.ro] = t.checked; await relabel(); render(true);
 });
@@ -445,7 +476,7 @@ VIEWS.settings = () => {
       <p class="muted small" style="margin-bottom:0">Used by the "Sell" exports (TCGplayer seller inventory, Card Kingdom sell list, sale list) on the Collection page and in Export.</p></div>
     <div class="panel"><h3>Collection defaults</h3><div class="row"><div class="grow">${suggest("ns_store", st.defaultStore || "", "stores", "one", "default store name", "", 'data-ns="defaultStore"')}</div><div class="grow">${suggest("ns_loc", st.defaultLocation || "", "locations", "one", "default location (box / shelf)", "", 'data-ns="defaultLocation"')}</div></div>
       <p class="muted small" style="margin-bottom:0">Filled in when you add a session to the collection.</p></div>
-    <div class="panel"><h3>Saved card lists</h3><p class="muted small" style="margin-top:0">Use them in a bin (rule "Card list") or as the watch list on the start screen.</p>
+    <div class="panel"><h3>Saved card lists</h3><p class="muted small" style="margin-top:0">Use them in a bin (rule "Card list") or as the watch list on the start screen. Your decks from the phone and web app are offered there too, with no copying (sign in under Account).</p>
       ${Object.keys(lists).map(n => `<div class="row" style="margin-bottom:6px"><div class="grow"><b>${esc(n)}</b> <span class="muted small">${lists[n].split("\n").filter(x => x.trim()).length} lines</span></div><button class="btn small danger" data-act="list-del" data-arg="${esc(n)}">Delete</button></div>`).join("") || `<div class="muted small">None yet.</div>`}
       <div class="field" style="margin-top:10px"><h3>New list</h3><input id="nl_name" class="input" placeholder="name" data-kbd><div style="margin-top:6px">${addCardLine("nl_text")}</div><textarea id="nl_text" class="input" rows="4" style="margin-top:6px" data-kbd placeholder="Black Lotus&#10;Mana Crypt"></textarea></div>
       <button class="btn" data-act="list-new">Save list</button></div></div>`;

@@ -64,6 +64,7 @@ public partial class HistoryViewModel : ObservableObject
     /// <summary>Called each time the page is shown.</summary>
     public void Refresh()
     {
+        OnPropertyChanged(nameof(CollectionShown));
         Scan.FlushSessionCards();
         _all = [.. PastSession.All(Scan.ExportFolder)];
         try
@@ -270,6 +271,7 @@ public partial class HistoryViewModel : ObservableObject
         catch (Exception ex) { Log.Error("Box labels", ex); Note = "Couldn't make the labels: " + ex.Message; }
     }
 
+    public bool CollectionShown => _main.CollectionShown;
     [RelayCommand] private void OpenCollection() => _main.ShowCollection();
     [RelayCommand] private void Back() => _main.GoBack();
 }

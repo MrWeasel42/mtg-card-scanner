@@ -79,10 +79,10 @@
         <StackPanel Spacing="6">
           <TextBlock Classes="section" Text="Export formats" />
           <TextBlock Classes="note" Text="Finish writes these for Catalog sessions (⇩ Export can write any of them again). The machine has the same list in its own Settings." />
-          <ItemsControl ItemsSource="{Binding Formats}">
+          <ItemsControl Classes="divs" ItemsSource="{Binding Formats}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <StackPanel Margin="0,4,0,0">
+                <StackPanel Margin="0,4,0,8">
                   <CheckBox IsChecked="{Binding IsOn, Mode=TwoWay}" Content="{Binding Format.Title}" />
                   <TextBlock Classes="note" Margin="28,0,0,0" Text="{Binding Format.Description}" />
                 </StackPanel>
@@ -175,7 +175,9 @@
       <!-- Collection defaults -->
       <Border Classes="card">
         <StackPanel Spacing="8">
-          <TextBlock Classes="section" Text="Collection defaults" />
+          <TextBlock Classes="section" Text="Collection" />
+          <CheckBox Content="Show the Collection page in the menu" IsChecked="{Binding ShowCollection}" />
+          <TextBlock Classes="note" Margin="28,0,0,6" Text="The Library has the same cards. The Collection page adds the tools for selling: listing exports, and packs &amp; lots. Hiding it changes nothing about your cards." />
           <TextBlock Classes="note" Text="Filled in when you add a session to the collection." />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <TextBlock Text="Store" VerticalAlignment="Center" />
@@ -190,15 +192,26 @@
       <Border Classes="card">
         <StackPanel Spacing="8">
           <TextBlock Classes="section" Text="Saved card lists" />
-          <TextBlock Classes="note" Text="Use them in a bin (Card list or Deck list) or as the watch list in Run options." />
-          <ItemsControl ItemsSource="{Binding CardLists}">
+          <TextBlock Classes="note" Text="Use them in a bin (Card list or Deck list) or as the watch list in Run options. Your decks are in those lists too: pick one there and it's always up to date." />
+          <ItemsControl Classes="divs" ItemsSource="{Binding CardLists}">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,6">
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,7">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" MinWidth="180" />
                   <TextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" VerticalAlignment="Center" MinWidth="70" />
                   <Button Content="✎ Edit" FontSize="12" Command="{Binding $parent[ItemsControl].DataContext.EditListCommand}" CommandParameter="{Binding}" />
                   <Button Content="Delete" FontSize="12" Command="{Binding $parent[ItemsControl].DataContext.DeleteListCommand}" CommandParameter="{Binding}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="muted" FontSize="12" Text="From the Decks page" IsVisible="{Binding Decks.Count}" />
+          <ItemsControl Classes="divs" ItemsSource="{Binding Decks}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,7">
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" VerticalAlignment="Center" MinWidth="180" />
+                  <TextBlock Classes="muted" FontSize="12" Text="{Binding Summary}" VerticalAlignment="Center" />
                 </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -218,7 +231,7 @@
       <Border Classes="card">
         <StackPanel Spacing="12">
           <TextBlock Classes="section" Text="Default session setup" />
-          <TextBlock Classes="note" Text="What the Start session panel opens with, and what the phone or the machine uses when it starts a session by itself. You can still change it each time you start a session." />
+          <TextBlock Classes="note" Text="The same setup as on the Card sorter page. The Start session panel on the Scan page opens with it too, and the phone uses it when it starts a session by itself." />
           <StackPanel Orientation="Horizontal" Spacing="18">
             <RadioButton IsChecked="{Binding Scan.SetupCatalog}" Content="Catalog: identify, sort and write a CSV" />
             <RadioButton IsChecked="{Binding !Scan.SetupCatalog}" Content="Sort: bins only, no CSV" />

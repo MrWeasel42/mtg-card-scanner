@@ -114,7 +114,7 @@
               <TextBlock Text="Sorter" />
             </StackPanel>
           </Button>
-          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=collection}" Command="{Binding NavCommand}" CommandParameter="collection">
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=collection}" Command="{Binding NavCommand}" CommandParameter="collection" IsVisible="{Binding CollectionShown}">
             <StackPanel Spacing="3">
               <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.inbox}" /></Border>
               <TextBlock Text="Collection" />

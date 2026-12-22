@@ -1,3 +1,4 @@
+using CardScanner.Core.Sorting;
 using CardScanner.Core.Catalog;
 using CardScanner.Core.Collection;
 using CardScanner.Core.Prices;
@@ -37,8 +38,52 @@ public partial class IdentifyViewModel
         try
         {
             using var inv = new Inventory(_paths.Inventory);
+            LoadDecks(inv);
             BinEditor.SetBinders([.. inv.Binders().Select(b => (b.Name, b.Kind)), .. inv.Facets().Locations.Select(l => (l, "box"))]);
         }
         catch (Exception ex) { Log.Error("Binders for the bins", ex); }
+    }
+
+    // ---- the decks from the Decks page, for the bins and the watch list
+    private (string Name, string List)? DeckNow(Inventory inv, string id, bool missing) => inv.DeckAsList(id, missing, ids => _recognizer?.Catalog.GetMany(ids) ?? []);
+
+    private void LoadDecks(Inventory inv)
+    {
+        var decks = inv.Decks();
+        if (!decks.SequenceEqual(BinEditor.Decks)) BinEditor.SetDecks(decks);
+    }
+
+    /// <summary>A sync may have brought decks in.</summary>
+    internal void LoadDecks()
+    {
+        try
+        {
+            using var inv = new Inventory(_paths.Inventory);
+            LoadDecks(inv);
+        }
+        catch (Exception ex) { Log.Error("Decks for the bins", ex); }
+    }
+
+    private (string Name, string List)? DeckNow(string id, bool missing)
+    {
+        try
+        {
+            using var inv = new Inventory(_paths.Inventory);
+            return DeckNow(inv, id, missing);
+        }
+        catch (Exception ex) { Log.Error("Deck for a bin", ex); return null; }
+    }
+
+    /// <summary>The same setup, with every list that is a deck as the deck is now.</summary>
+    internal BinSetup WithDecks(BinSetup setup)
+    {
+        var s = setup.Clone();
+        try
+        {
+            using var inv = new Inventory(_paths.Inventory);
+            s.UseDecks((id, missing) => DeckNow(inv, id, missing));
+        }
+        catch (Exception ex) { Log.Error("Decks for the bins", ex); }
+        return s;
     }
 }

@@ -192,14 +192,27 @@ public partial class SettingsViewModel : ObservableObject
         MessageKinds.Clear();
         foreach (var (key, text) in Kinds) MessageKinds.Add(new KindPick(key, text, Scan.Settings.NotifyKinds.Contains(key), SaveKinds));
         MessageNote = ListNote = NewPassword = "";
-        RefreshLists();
         RefreshPrices();
         _shown = false;
         Scan.LoadSetupDefaults();
+        RefreshLists();
         BinsSavedText = "";
         _shown = true;
+        OnPropertyChanged(nameof(ShowCollection));
         OnPropertyChanged(nameof(Theme));
         OnPropertyChanged(nameof(LayoutChoice));
+    }
+
+    public bool ShowCollection
+    {
+        get => Scan.Settings.ShowCollection;
+        set
+        {
+            Scan.Settings.ShowCollection = value;
+            Scan.Settings.Save();
+            _main.CollectionShownChanged();
+            OnPropertyChanged();
+        }
     }
 
     public string Theme
@@ -393,6 +406,8 @@ public partial class SettingsViewModel : ObservableObject
     // ---- saved card lists ----
     public sealed record SavedList(string Name, string Summary);
     public ObservableCollection<SavedList> CardLists { get; } = [];
+    /// <summary>The decks from the Decks page, which can be used the same way.</summary>
+    public ObservableCollection<SavedList> Decks { get; } = [];
     [ObservableProperty] private string _listName = "";
     [ObservableProperty] private string _listText = "";
     [ObservableProperty] private string _listNote = "";
@@ -405,6 +420,8 @@ public partial class SettingsViewModel : ObservableObject
             int n = CardScanner.Core.Sorting.DeckList.Parse(text).Count;
             CardLists.Add(new SavedList(name, $"{n} card{(n == 1 ? "" : "s")}"));
         }
+        Decks.Clear();
+        foreach (var d in Scan.BinEditor.Decks) Decks.Add(new SavedList(d.Name, $"deck · {d.Cards} cards · {d.Missing} missing"));
         Scan.BinEditor.RefreshCardLists();
     }
 

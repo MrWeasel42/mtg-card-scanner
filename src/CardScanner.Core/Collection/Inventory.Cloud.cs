@@ -36,6 +36,9 @@ public sealed partial class Inventory
             CREATE INDEX IF NOT EXISTS idx_items_cloud ON items(cloud_id);
             CREATE TABLE IF NOT EXISTS cloud_deleted (cloud_id TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS cloud_folders (id TEXT PRIMARY KEY, name TEXT, kind TEXT, deleted INTEGER);
+            CREATE TABLE IF NOT EXISTS cloud_decks (id TEXT PRIMARY KEY, name TEXT, format TEXT);
+            CREATE TABLE IF NOT EXISTS cloud_deck_cards (id TEXT PRIMARY KEY, deck_id TEXT, card_id TEXT, name TEXT, qty INTEGER, board TEXT);
+            CREATE INDEX IF NOT EXISTS idx_deck_cards ON cloud_deck_cards(deck_id);
             CREATE TABLE IF NOT EXISTS cloud_state (key TEXT PRIMARY KEY, value TEXT);
             CREATE TRIGGER IF NOT EXISTS items_cloud_deleted AFTER DELETE ON items WHEN OLD.cloud_id IS NOT NULL
                 BEGIN INSERT OR IGNORE INTO cloud_deleted VALUES (OLD.cloud_id); END;
@@ -59,7 +62,7 @@ public sealed partial class Inventory
         using var tx = _con.BeginTransaction();
         Run("UPDATE items SET cloud_id = NULL, cloud_at = NULL, dirty = -1", [], tx);
         Run("UPDATE items SET dirty = 1", [], tx);
-        Run("DELETE FROM cloud_deleted; DELETE FROM cloud_folders; DELETE FROM cloud_state", [], tx);
+        Run("DELETE FROM cloud_deleted; DELETE FROM cloud_folders; DELETE FROM cloud_decks; DELETE FROM cloud_deck_cards; DELETE FROM cloud_state", [], tx);
         Run("INSERT INTO cloud_state VALUES ('user', $1)", [user], tx);
         tx.Commit();
     }

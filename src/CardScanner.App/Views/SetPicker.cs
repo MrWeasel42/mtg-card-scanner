@@ -29,7 +29,7 @@ public sealed class SetPicker : UserControl
 
     private readonly WrapPanel _chips = new();
     private readonly TextBox _search = new();
-    private readonly ListBox _hits = new() { MaxHeight = 280, MinWidth = 360 };
+    private readonly ListBox _hits = new() { MaxHeight = 280, MinWidth = 360, Classes = { "divs" } };
     private readonly TextBlock _none = new() { Margin = new Thickness(12, 8), Classes = { "muted" } };
     private readonly Popup _drop = new() { Placement = PlacementMode.BottomEdgeAlignedLeft, IsLightDismissEnabled = true };
     private List<string> _codes = [];

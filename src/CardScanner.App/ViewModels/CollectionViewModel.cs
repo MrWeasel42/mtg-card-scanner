@@ -119,7 +119,7 @@ public partial class CollectionViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<string> _editLocations = [];
 
     public sealed record ExportButton(string Key, string Text);
-    public IReadOnlyList<ExportButton> Exports { get; } = [.. CsvExport.CollectionFormats.Select(f => new ExportButton(f.Key, "⇩ " + f.Title))];
+    public IReadOnlyList<ExportButton> Exports { get; } = [.. CsvExport.CollectionFormats.Select(f => new ExportButton(f.Key, f.Title))];
 
     public CloudLink Cloud => _main.Cloud;
 

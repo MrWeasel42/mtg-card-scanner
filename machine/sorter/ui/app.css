@@ -240,3 +240,4 @@ textarea.input { padding: 10px 14px; line-height: 1.35; }
 .boxlabel .qr { width: 1in; height: 1in; flex: none; } .boxlabel .qr svg { width: 100%; height: 100%; }
 .boxlabel .t { font-weight: 800; font-size: 12px; }
 @media print { body * { visibility: hidden; } .labelsheet, .labelsheet * { visibility: visible; } .labelsheet { position: absolute; left: 0; top: 0; } .boxlabel { border: 1px solid #000; break-inside: avoid; } }
+body.win .brand, body.win #clock { display: none; }

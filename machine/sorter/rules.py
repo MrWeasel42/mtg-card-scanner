@@ -12,12 +12,13 @@ A rule: {"kind": "Price"|"Color"|"Letters"|"Rarity"|"Set"|"Type"|"ManaValue"|"Fo
          "colors": ["W", "U"], "letters": "A-F, Q", "rarities": ["rare"], "sets": ["MH3"], "types": ["Creature"],
          "finishes": ["foil"], "setTypes": ["masters"], "formats": ["modern"], "languages": ["ja", "de"], "dupeBy": "exact"|"name",
          "deckList": "4 Lightning Bolt\n1 Sol Ring (CMM) 400", "exactPrinting": false,   (Deck: see parse_deck)
+         "deckId": "", "deckName": "", "deckMissing": false,   (deckList is this deck from the Decks page: see use_decks)
          "not": false,        # the rule fits when the conditions below do NOT (a "False" bin)
          "trump": false,      # tried before every other bin, whatever its number
          "limit": null,       # lot size: the bin takes this many, then it is full (Empty bin starts it again)
          "also": [cond, ...], # every one of these must fit as well (AND); a cond is a rule's fields + "not"
          "orGroups": [[cond, ...], ...]}   # or any one of these groups (each group is an AND)
-Extra setup keys: scanOnly, missingPrice, conditionPricing, conditionMultipliers, alertAbove, watch, defaultCondition,
+Extra setup keys: scanOnly, missingPrice, conditionPricing, conditionMultipliers, alertAbove, watch (and watchDeckId / Name / Missing), defaultCondition,
 siftMin / thenBy (the "Sift" preset).
 """
 from __future__ import annotations
@@ -143,6 +144,7 @@ def _money(d: float) -> str:
 
 
 SETUP_DEFAULTS = {"scanOnly": False, "missingPrice": None, "conditionPricing": False, "alertAbove": None, "watch": "",
+                  "watchDeckId": "", "watchDeckName": "", "watchDeckMissing": False,
                   "defaultCondition": "Near Mint", "siftMin": 10, "thenBy": "Color", "binTargets": {}}
 
 
@@ -188,7 +190,9 @@ def normalize(s: dict | None, bins_in_use: int | None = None) -> dict:
         if k in mult and _num(v) is not None and 0 < _num(v) <= 2:
             mult[k] = _num(v)
     out["conditionMultipliers"] = mult
-    out["watch"] = str(out["watch"] or "")
+    for k in ("watch", "watchDeckId", "watchDeckName"):
+        out[k] = str(out[k] or "")
+    out["watchDeckMissing"] = bool(out["watchDeckMissing"])
     # where each bin's cards go in the collection: {"3": {"name": "Green box", "kind": "box"}} (binders/boxes from the app)
     tg = {}
     for k, v in (out.get("binTargets") or {}).items():
@@ -230,6 +234,7 @@ def _cond(r) -> dict | None:
             "languages": [x for x in (r.get("languages") or []) if x in LANGUAGE_CODES],
             "treatments": [x for x in (r.get("treatments") or []) if x in TREATMENT_CODES],
             "dupeBy": "name" if r.get("dupeBy") == "name" else "exact", "deckList": r.get("deckList") or "",
+            "deckId": r.get("deckId") or "", "deckName": r.get("deckName") or "", "deckMissing": bool(r.get("deckMissing")),
             "not": bool(r.get("not"))}
 
 
@@ -450,11 +455,15 @@ def describe_cond(r: dict) -> str:
         return f"Copies {_int((lo or 0) + 1)}–{_int(hi + 1)} ({what})"
     if k == "List":
         d = parse_deck(r.get("deckList"))
+        if r.get("deckId"):
+            return _deck_label(r, d)
         return f"On list ({len(d)} cards)" if d else "Empty card list"
     if k == "Overflow":
         return "Overflow"
     if k == "Deck":
         d = parse_deck(r.get("deckList"))
+        if r.get("deckId"):
+            return _deck_label(r, d)
         return f"Deck ({sum(e['qty'] for e in d)} cards)" if d else "Empty deck list"
     return "Everything else"
 
@@ -722,6 +731,32 @@ def parse_deck(text) -> list[dict]:
         else:
             out.append({"name": name, "qty": qty, "set": st, "num": num})
     return out
+
+
+def _deck_label(r: dict, d: list) -> str:
+    return f"{r.get('deckName')} ({sum(e['qty'] for e in d)} {'missing' if r.get('deckMissing') else 'cards'})"
+
+
+def _deck_conds(s: dict) -> list:
+    return [c for r in s.get("rules") or [] if r for c in [r, *r["also"], *(c for g in r["orGroups"] for c in g)]
+            if c.get("deckId") and c["kind"] in ("Deck", "List")]
+
+
+def uses_decks(s: dict) -> bool:
+    return bool(s.get("watchDeckId") or _deck_conds(s))
+
+
+def use_decks(s: dict, deck) -> dict:
+    """Fills every list that comes from a deck (deckId) with the deck as it is now. deck(id, only_missing) gives
+    (name, list) or None: a deck that can't be found (deleted, or signed out) keeps the list it had."""
+    for c in _deck_conds(s):
+        got = deck(c["deckId"], c["deckMissing"])
+        if got:
+            c["deckName"], c["deckList"] = got
+    got = deck(s["watchDeckId"], s["watchDeckMissing"]) if s.get("watchDeckId") else None
+    if got:
+        s["watchDeckName"], s["watch"] = got
+    return s
 
 
 def _norm(s: str) -> str:

@@ -16,7 +16,7 @@
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,Auto,*" Margin="28,22,28,0">
     <Grid ColumnDefinitions="Auto,*,Auto">
-      <Button Grid.Column="2" Content="📚 Collection" Command="{Binding OpenCollectionCommand}" />
+      <Button Grid.Column="2" Content="📚 Collection" Command="{Binding OpenCollectionCommand}" IsVisible="{Binding CollectionShown}" />
     </Grid>
 
     <Border Grid.Row="1" Classes="card" Margin="0,16">
@@ -48,8 +48,8 @@
     <Grid Grid.Row="2" ColumnDefinitions="*,18,400">
       <Grid RowDefinitions="Auto,*">
         <TextBlock Classes="muted" Text="{Binding CountText}" Margin="0,0,0,8" />
-        <ScrollViewer Grid.Row="1" Padding="0,0,10,16">
-          <ItemsControl ItemsSource="{Binding Shown}">
+        <ScrollViewer Grid.Row="1">
+          <ItemsControl ItemsSource="{Binding Shown}" Margin="0,0,10,16">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
                 <Button Classes="line" Command="{Binding $parent[ItemsControl].DataContext.SelectCommand}" CommandParameter="{Binding}">
@@ -69,8 +69,8 @@
         </ScrollViewer>
       </Grid>
 
-      <ScrollViewer Grid.Column="2" Padding="0,0,10,16">
-        <StackPanel Spacing="12">
+      <ScrollViewer Grid.Column="2">
+        <StackPanel Spacing="12" Margin="0,0,10,16">
           <TextBlock Text="{Binding Note}" TextWrapping="Wrap" Foreground="{DynamicResource GoodTextBrush}"
                      IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
           <TextBlock Classes="muted" Text="Pick a session on the left." IsVisible="{Binding !HasSelected}" />

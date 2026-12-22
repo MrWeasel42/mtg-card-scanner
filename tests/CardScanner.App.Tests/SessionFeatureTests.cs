@@ -247,7 +247,7 @@ public class SessionFeatureTests
         s.SaveListCommand.Execute(null);
         Assert.Equal("2 cards", Assert.Single(s.CardLists).Summary);
         var ed = scan.BinEditor;
-        ed.WatchPick = "Power";
+        ed.WatchPick = ed.ListChoices.Single(c => c.SavedList == "Power");
         ed.ScanOnly = true; ed.MissingPriceText = "$0.10"; ed.ConditionPricing = true; ed.OptionsOpen = true;
         ed.Factors[1].Text = "0.8";
         Assert.Equal("Run options: scan only · no price = $0.1 · price by condition · watching for 2 cards", ed.OptionsHeader);

@@ -73,8 +73,8 @@ public partial class IdentifyViewModel
             case "/api/setup":
                 return (200, await ui.InvokeAsync(() => (object)new
                 {
-                    ok = true, bins = _settings.Bins, catalog = _settings.CatalogMode,
-                    saved = _settings.SavedSetups.Select(x => new { name = x.Name, setup = x.Setup }).ToList(),
+                    ok = true, bins = WithDecks(_settings.Bins), catalog = _settings.CatalogMode,
+                    saved = _settings.SavedSetups.Select(x => new { name = x.Name, setup = WithDecks(x.Setup) }).ToList(),
                 }));
         }
         if (req.Path.StartsWith("/api/card-image/"))
