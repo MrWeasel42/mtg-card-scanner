@@ -54,7 +54,7 @@ fingers on the 7″ touchscreen.
 
 Only on one side:
 
-* **Windows only:** the web app's own pages (library, decks, card search, trade, rules), shown live inside the app with
+* **Windows only:** the web app's own pages (library, decks, adding a deck list to the collection, card search, trade, rules), shown live inside the app with
   WebView2 (`WebPages.cs`; the web app hides its menu and life counter when `WINAPP` is set), phone link and firewall, the data folders, the card database download (the machine keeps its
   own copy up to date), the compare-view layout.
 * **Machine only, because of the hardware:** the live camera view and lens calibration (they need the checkerboard under the camera), screen

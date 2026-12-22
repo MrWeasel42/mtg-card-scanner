@@ -236,7 +236,7 @@ async function swRun(d, cs) {
     plan.list.forEach((s, k) => s.id = k);
     Object.assign(SW, { plan, G, BAL, combosOk, unread: mine.failed, missed });
   } catch (e) { console.warn("swaps", e); SW.err = e.message || String(e); SW.plan = { list: [] }; }
-  finally { SW.busy = false; if (route.v === "deck" && DV.tab === "suggest" && SYN.mode === "swap") redraw(); }
+  finally { SW.busy = false; if (route.v === "deck" && DV.tab === "suggest" && SYN.mode === "swap") redrawBehind(); }
 }
 
 const swOpen = () => { SYN.mode = "swap"; redraw(); window.scrollTo(0, 0); };

@@ -33,7 +33,7 @@ async function bracketCheck(d, cs, force = false) {
     BK.cache[d.id] = res; try { localStorage.setItem("bracketCache", JSON.stringify(BK.cache)); } catch { /* full */ }
     return res;
   } catch (e) { return { sig, error: String(e.message || e) }; }
-  finally { BK.busy.delete(d.id); if (route.v === "deck" && route.arg === d.id && DV.tab === "info") redraw(); }
+  finally { BK.busy.delete(d.id); if (route.v === "deck" && route.arg === d.id && DV.tab === "info") redrawBehind(); }
 }
 /** The estimate: the lowest bracket the deck's contents allow, with every reason. Brackets 1 and 2 differ by intent,
     not contents, so a deck with nothing flagged shows "1–2". */

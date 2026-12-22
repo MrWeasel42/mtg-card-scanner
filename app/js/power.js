@@ -17,7 +17,7 @@ async function loadSalt() {
   for (const u of ["data/salt.json", "https://raw.githubusercontent.com/MrWeasel42/mtg-card-scanner/main/app/data/salt.json"]) {
     try { const r = await fetch(u, { cache: "no-cache" }); if (r.ok) { SALT.map = await r.json(); break; } } catch { /* try the next */ }
   }
-  SALT.loading = false; if (SALT.map && route.v === "deck" && DV.tab === "info") redraw();
+  SALT.loading = false; if (SALT.map && route.v === "deck" && DV.tab === "info") redrawBehind();
 }
 const saltOf = name => SALT.map ? (SALT.map[name] ?? SALT.map[(name || "").split(" // ")[0]] ?? 0) : 0;
 

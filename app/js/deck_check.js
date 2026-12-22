@@ -233,7 +233,7 @@ async function tokenLoad(ids) {
   if (TOKC_LOADING) return; TOKC_LOADING = true;
   try { const m = await Cards.getMany(ids); for (const [id, c] of m) TOKC.set(id, c); for (const id of ids) if (!TOKC.has(id)) TOKC.set(id, null); }
   catch { for (const id of ids) if (!TOKC.has(id)) TOKC.set(id, null); }
-  TOKC_LOADING = false; if (route.v === "deck" && DV.tab === "info") redraw();
+  TOKC_LOADING = false; if (route.v === "deck" && DV.tab === "info") redrawBehind();
 }
 /** Tokens the deck makes, matched exactly against your scanned tokens. null while token details are loading. */
 function deckTokens(cs) {

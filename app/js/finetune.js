@@ -384,7 +384,7 @@ async function ftRun(d, cs) {
     // combos one card away, for this deck's power level
     FT.combos = null; ftCombos(d, cs);
   } catch (e) { FT.err = e.message || String(e); FT.cands = []; }
-  finally { FT.busy = false; if (route.v === "deck" && DV.tab === "suggest") redraw(); }
+  finally { FT.busy = false; if (route.v === "deck" && DV.tab === "suggest") redrawBehind(); }
 }
 
 async function ftCombos(d, cs) {

@@ -294,7 +294,7 @@ async function synRun(d, cs) {
     for (const ro of plan.gaps) if (ro.q) await search({ kind: "Gaps", label: "Fill the gaps", n: 0, sub: "every deck needs these to function" }, { id: "gap-" + ro.id, label: `More ${ro.label}`, q: ro.q }, `you have ${R.roles[ro.id].length} ${ro.label}; most decks want ~${ro.want}: ${ro.why}`);
     SYN.groups = groups;
   } catch (e) { SYN.err = e.message || String(e); SYN.groups = []; }
-  finally { SYN.busy = false; if (route.v === "deck" && DV.tab === "suggest") redraw(); }
+  finally { SYN.busy = false; if (route.v === "deck" && DV.tab === "suggest") redrawBehind(); }
 }
 
 function deckSuggestTab(d, cs) {

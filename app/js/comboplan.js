@@ -81,7 +81,7 @@ function comboPlan(d, cs) {
 function cpEnsure(d, cs) {
   const sb = BK.cache[d.id]; if (sb && sb.sig === deckSig(cs)) return;
   if (cpEnsure.busy === d.id) return; cpEnsure.busy = d.id;
-  bracketCheck(d, cs).finally(() => { cpEnsure.busy = null; if (route.v === "deck" && DV.tab === "suggest") redraw(); });
+  bracketCheck(d, cs).finally(() => { cpEnsure.busy = null; if (route.v === "deck" && DV.tab === "suggest") redrawBehind(); });
 }
 
 /** The "How it wins" card for combo decks. */

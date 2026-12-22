@@ -99,7 +99,7 @@ async function readDeckLink(url) {
   if (!r.ok || j.error) throw new Error(j?.error || "Couldn't read that link.");
   return j;
 }
-const IMP = { side: true, maybe: true, tags: true, prints: true, built: false };
+const IMP = { side: true, maybe: true, tags: true, prints: true, built: false, coll: false };
 /** Import screen: a link (Moxfield, Archidekt, ManaBox, …) or a pasted list, plus the deck's name, format, folder,
     notes and what to bring over. Reading a link fills in the name, format and notes; anything typed wins. */
 function importDeck() {
@@ -114,7 +114,7 @@ function importDeck() {
     <label class="f"><span>Folder</span><select id="im_fo"><option value="">None</option>${folders("deckfolder").map(f => `<option value="${f.id}" ${route.v === "deckfolder" && route.arg === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>
     <label class="f"><span>Notes (optional)</span><textarea id="im_d" rows="2" placeholder="Strategy, win conditions, combos to remember…"></textarea></label>
     <div class="t" style="margin:14px 0 0">Bring over</div>
-    ${opt("side", "Sideboard / companion")}${opt("maybe", "Maybeboard", "Kept in the deck's Maybe board, not counted")}${opt("tags", "Tags and categories", "#Ramp, #Removal… from the list")}${opt("prints", "The list's printings", "Off: use your usual printing of each card")}${opt("built", "Mark as built", "Sets cards aside in a deck box")}
+    ${opt("side", "Sideboard / companion")}${opt("maybe", "Maybeboard", "Kept in the deck's Maybe board, not counted")}${opt("tags", "Tags and categories", "#Ramp, #Removal… from the list")}${opt("prints", "The list's printings", "Off: use your usual printing of each card")}${opt("built", "Mark as built", "Sets cards aside in a deck box")}${opt("coll", "Add the cards to my collection", "For a deck you already have: pick what to add next")}
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="ok" id="im_go">${icon("upload")} Import</button></div>`, async e => {
     const b = e.target.closest("[data-a]"); if (!b || st.busy) return;
     if (b.dataset.a === "x") return closeSheet();
@@ -128,7 +128,8 @@ function importDeck() {
     toast(url ? `Reading the ${st.link.site} list…` : "Reading the list…");
     await importDeckList(deck.id, text, { ...IMP });
     go("deck", deck.id);
-    if (IMP.built && !Store.get("decks", deck.id)?.built) await deckBuild(deck.id);
+    if (IMP.coll) { IMP.coll = false; await deckToCollection(deck.id); }                 // its deck box choice marks the deck as built too
+    else if (IMP.built && !Store.get("decks", deck.id)?.built) await deckBuild(deck.id);
   });
   async function readLink(url) {
     st.busy = true; st.link = null; st.linkUrl = url; const say = $("#im_s"), go_ = $("#im_go");
@@ -168,7 +169,7 @@ V.deck = id => {
   const d = Store.get("decks", id); if (!d) return `<div class="empty">Deck deleted.</div>`;
   if (DV.id !== id) DV = { ...DV, id, tab: "list", board: "main", cards: null, q: "", res: null };
   const cs = deckCards(id), ids = cs.map(c => c.card_id);
-  if (!DV.cards || ids.some(x => !DV.cards.has(x))) { DV.cards = DV.cards || new Map(); Cards.getMany(ids).then(m => { for (const [k, v] of m) DV.cards.set(k, v); if (route.v === "deck") redraw(); }); }
+  if (!DV.cards || ids.some(x => !DV.cards.has(x))) { DV.cards = DV.cards || new Map(); Cards.getMany(ids).then(m => { for (const [k, v] of m) DV.cards.set(k, v); if (route.v === "deck") redrawBehind(); }); }
   const tabs = [["list", "decks"], ["stats", "chart"], ["suggest", "bulb"], ["info", "info"]];
   DV.probs = deckProblems(d, cs);
   return `<div class="sticky" style="padding-top:0"><div class="tabbar icons" style="margin-top:0">${tabs.map(([k, i]) => `<button class="${DV.tab === k ? "on" : ""}" onclick="DV.tab='${k}';redraw()" style="position:relative">${icon(i)}${k === "info" && DV.probs.any ? `<span class="tdot">${icon("warn", "s")}</span>` : ""}</button>`).join("")}</div></div>
@@ -270,9 +271,10 @@ function deckText(d, arena) {
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
-  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
+  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ["coll", "libadd", "Add to my collection"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
   const cs = deckCards(id);
   if (k === "built") return deckBuiltToggle(id);
+  if (k === "coll") return deckToCollection(id);
   if (k === "label") return go("label", "deck:" + id);
   if (k === "edit") { const r = await deckForm("Edit deck", d, false); if (r) { Store.save("decks", { ...d, name: r.name, format: r.format, folder_id: r.folder_id }); redraw(); } }
   else if (k === "share") { const t = deckText(d, false); if (navigator.share) navigator.share({ title: d.name, text: t }).catch(() => {}); else { navigator.clipboard?.writeText(t); toast("Deck list copied."); } }
@@ -383,7 +385,8 @@ function deckInfoTab(d, cs) {
     <div class="card-s"><div class="t">Total value <small>(${counted.reduce((t, c) => t + c.qty, 0)} cards)</small></div>
       <div class="vtri"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${moneyK(market)}</div></div><div><div class="k warn">ALL FOIL</div><div class="v">${moneyK(foil)}</div></div><div><div class="k" style="color:var(--green)">CARDMARKET</div><div class="v">${eur ? "€" + Math.round(eur).toLocaleString() : "–"}</div></div></div>
       <div class="row center" style="margin-top:16px;gap:10px"><div style="text-align:center"><div class="muted small">You own</div><b style="font-size:20px">${rows.length - miss.length} / ${rows.length}</b></div><div style="text-align:center;margin-left:20px"><div class="muted small">To finish it</div><b style="font-size:20px">${moneyK(missCost)}</b></div></div>
-      ${miss.length ? `<div class="row center" style="margin-top:14px;gap:10px"><button class="btn tonal" onclick="buyMissing('${d.id}')">${icon("cart")} Buy missing</button><button class="btn outline" onclick="wishAllMissing('${d.id}')">${icon("wish")} Wishlist missing</button></div>` : ""}</div>
+      ${miss.length ? `<div class="row center" style="margin-top:14px;gap:10px"><button class="btn tonal" onclick="buyMissing('${d.id}')">${icon("cart")} Buy missing</button><button class="btn outline" onclick="wishAllMissing('${d.id}')">${icon("wish")} Wishlist missing</button></div>
+      <div class="row center" style="margin-top:10px"><button class="btn outline" onclick="deckToCollection('${d.id}')">${icon("libadd")} I have these: add to my collection</button></div>` : ""}</div>
     <div class="card-s"><div class="t" style="position:relative">Notes <button class="ib" style="position:absolute;right:-6px;top:-8px" onclick="deckNotes('${d.id}')">${icon("edit")}</button></div><div style="white-space:pre-wrap;font-size:16px">${d.description ? esc(d.description) : `<span class="muted">Strategy, win conditions, combos to remember…</span>`}</div></div>
     ${miss.length ? `<div class="card-s"><div class="t">Missing</div><div class="divs">${miss.map(r => `<div class="row" style="padding:6px 0"><div class="grow">${r.c.qty - r.own}× ${esc(r.c.name)}</div><div class="muted">${money(Cards.price(get(r.c)))}</div><button class="ib" onclick="wishMissing('${r.c.id}',${r.c.qty - r.own})">${icon("wish", "s")}</button></div>`).join("")}</div></div>` : ""}
     </div>`;
