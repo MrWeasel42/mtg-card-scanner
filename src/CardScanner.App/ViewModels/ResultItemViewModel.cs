@@ -26,15 +26,17 @@ public partial class ResultItemViewModel : ObservableObject
     public DateTime? VerifiedAt { get; set; }
     public CandidateViewModel? Chosen => Candidates.FirstOrDefault(c => c.IsChosen);
 
-    /// <summary>Search box: card name (any candidate), set code / name, scan number or photo file name.</summary>
-    internal bool MatchesSearch(string query)
+    /// <summary>Search box: card name (any candidate), set code / name, scan number or photo file name.
+    /// Close: names that almost match, for when no card in the list has the text as typed.</summary>
+    internal bool MatchesSearch(string query, IReadOnlyCollection<string>? close = null)
     {
         var q = query.Trim();
         if (q.Length == 0) return true;
+        if (close is { Count: > 0 }) return Candidates.Any(c => close.Contains(c.Card.Name));
         bool Has(string? s) => s is not null && s.Contains(q, StringComparison.OrdinalIgnoreCase);
         if (Has(Photo) || Has(ScanLabel) || ScanNumber.ToString("0000").Contains(q.TrimStart('#'))) return true;
         var shown = Chosen ?? Top;
-        return Candidates.Any(c => Has(c.Card.Name)) || Has(shown?.Card.SetCode) || Has(shown?.Card.SetLabel);
+        return Candidates.Any(c => Has(c.Card.Name) || NameSearch.Rank(c.Card.Name, q) < NameSearch.NotInName) || Has(shown?.Card.SetCode) || Has(shown?.Card.SetLabel);
     }
     /// <summary>The straightened card as JPEG: from the outline at first, replaced by the overlay-straightened
     /// version once the top match's catalog image is available.</summary>

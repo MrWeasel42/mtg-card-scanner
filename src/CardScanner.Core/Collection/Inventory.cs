@@ -56,7 +56,8 @@ public sealed record InventoryChanges
     public bool IsNothing => this == new InventoryChanges();
 }
 
-public sealed record InventoryPage(List<InventoryItem> Items, int Lines, int Cards, decimal Value);
+/// <summary>IsClose: nothing matched the search text as typed, so these are the closest card names.</summary>
+public sealed record InventoryPage(List<InventoryItem> Items, int Lines, int Cards, decimal Value, bool IsClose = false);
 public sealed record InventoryFacets(List<string> Stores, List<string> Locations, List<string> Sets, List<string> Tags,
     List<string> Conditions, List<string> Finishes, List<string> Langs);
 public sealed record CommitResult(int Added, int NeedsReview);
@@ -86,7 +87,7 @@ public sealed partial class Inventory : IDisposable
     {
         _con = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         _con.Open();
-        _con.CreateFunction("name_rank", (string? name, string? q) => NameRank(name ?? "", q ?? ""), isDeterministic: true);
+        _con.CreateFunction("name_rank", (string? name, string? q) => NameSearch.Rank(name ?? "", q ?? ""), isDeterministic: true);
         Run("""
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
@@ -187,15 +188,18 @@ public sealed partial class Inventory : IDisposable
     }
 
     // ---------------------------------------------------------------- reading
-    private static (string Sql, List<object?> Args) Where(InventoryFilter f)
+    private (string Sql, List<object?> Args, List<string> Close) Where(InventoryFilter f, SqliteTransaction? tx = null)
     {
         var sql = new List<string> { "1=1" };
         var args = new List<object?>();
+        List<string> close = [];
         string P(object? v) { args.Add(v); return "$" + args.Count; }
         if (f.Text.Trim() is { Length: > 0 } q)
         {
             var p = P($"%{q}%");
-            sql.Add($"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p} OR name_rank(name, {P(q)}) < {NotInName})");
+            var typed = $"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p} OR name_rank(name, {P(q)}) < {NameSearch.NotInName})";
+            if (!Any(typed, args, tx)) close = NameSearch.Close(q, Names(tx));     // nothing as typed: a slip of the keys?
+            sql.Add(close.Count == 0 ? typed : $"name IN ({string.Join(",", close.Select(n => P(n)))})");
         }
         foreach (var (v, col) in new[] { (f.Set, "set_code"), (f.Rarity, "rarity"), (f.Finish, "finish"), (f.Condition, "condition"),
                                          (f.Store, "store"), (f.Location, "location"), (f.Lang, "lang") })
@@ -213,44 +217,28 @@ public sealed partial class Inventory : IDisposable
         if (f.MaxPrice is { } hi) sql.Add($"price <= {P(hi)}");
         // ids are numbers, so they go in as they are (a big selection would run out of parameters)
         if (f.Ids is not null) sql.Add($"id IN ({string.Join(",", f.Ids)})");
-        return (string.Join(" AND ", sql), args);
+        return (string.Join(" AND ", sql), args, close);
     }
 
-    private const int NotInName = 7;
-
-    /// <summary>How well a card's name fits a search, best first: 0 the name, 1 one face of it, 2 starts with it as whole
-    /// words, 3 starts with it, 4 whole words inside, 5 a word starts with it, 6 anywhere, 7 not in the name (found by its
-    /// set, a tag...). The same as name_rank in machine/sorter/inventory.py and rankByName in app/js/cards.js.</summary>
-    internal static int NameRank(string name, string q)
+    private bool Any(string where, List<object?> args, SqliteTransaction? tx)
     {
-        var t = Words(q);
-        if (t.Length == 0) return NotInName;
-        var full = Words(name);
-        var faces = name.Split(" // ").Select(Words).ToList();
-        return full == t ? 0 : faces.Contains(t) ? 1
-            : faces.Any(f => f.StartsWith(t + " ", StringComparison.Ordinal)) ? 2
-            : faces.Any(f => f.StartsWith(t, StringComparison.Ordinal)) ? 3
-            : $" {full} ".Contains($" {t} ", StringComparison.Ordinal) ? 4
-            : $" {full}".Contains($" {t}", StringComparison.Ordinal) ? 5
-            : full.Contains(t, StringComparison.Ordinal) ? 6 : NotInName;
+        using var c = Command($"SELECT EXISTS (SELECT 1 FROM items WHERE {where})", args, tx);
+        return Convert.ToInt64(c.ExecuteScalar()) != 0;
     }
 
-    /// <summary>Lower case, accents off, punctuation as spaces: "Witch-king" → "witch king".</summary>
-    private static string Words(string s)
+    /// <summary>Every card name in the collection once.</summary>
+    private List<string> Names(SqliteTransaction? tx)
     {
-        var sb = new StringBuilder();
-        foreach (var ch in s.ToLowerInvariant().Replace("æ", "ae").Normalize(NormalizationForm.FormKD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark) continue;
-            if (ch is >= 'a' and <= 'z' or >= '0' and <= '9') sb.Append(ch);
-            else if (sb.Length > 0 && sb[^1] != ' ') sb.Append(' ');
-        }
-        return sb.ToString().Trim();
+        using var c = Command("SELECT DISTINCT name FROM items WHERE name IS NOT NULL", [], tx);
+        using var r = c.ExecuteReader();
+        var list = new List<string>();
+        while (r.Read()) list.Add(r.GetString(0));
+        return list;
     }
 
     public InventoryPage Query(InventoryFilter f, string sort = "name", bool descending = false, int limit = 100, int offset = 0)
     {
-        var (where, args) = Where(f);
+        var (where, args, close) = Where(f);
         int lines, cards;
         decimal value;
         using (var c = Command($"SELECT COUNT(*), COALESCE(SUM(qty), 0), COALESCE(SUM(price * qty), 0.0) FROM items WHERE {where}", args))
@@ -262,8 +250,12 @@ public sealed partial class Inventory : IDisposable
         var order = Sorts.GetValueOrDefault(sort, Sorts["name"]) + (descending ? " DESC" : " ASC");
         if (f.Text.Trim() is { Length: > 0 } q)                      // the closest name first; the chosen sort within that
         {
-            args.Add(q);
-            order = $"name_rank(name, ${args.Count}), {order}";
+            if (close.Count > 0) order = "CASE name " + string.Concat(close.Select((n, i) => { args.Add(n); return $"WHEN ${args.Count} THEN {i} "; })) + $"END, {order}";
+            else
+            {
+                args.Add(q);
+                order = $"name_rank(name, ${args.Count}), {order}";
+            }
         }
         var items = new List<InventoryItem>();
         using (var c = Command("SELECT id, card_id, name, set_code, set_name, number, rarity, finish, condition, lang, qty, price, store, " +
@@ -275,7 +267,7 @@ public sealed partial class Inventory : IDisposable
                     Str(r, 8), Str(r, 9), r.GetInt32(10), Dec(r, 11), Str(r, 12), Str(r, 13), SplitTags(Str(r, 14)), Str(r, 15), Str(r, 16),
                     Str(r, 17), r.GetInt64(18) != 0, r.GetInt64(19) != 0, CardJson.Read(Str(r, 20))?.ImageUrl ?? "",
                     !r.IsDBNull(21) && r.GetInt64(21) != 0, Str(r, 22)));
-        return new InventoryPage(items, lines, cards, value);
+        return new InventoryPage(items, lines, cards, value, close.Count > 0);
     }
 
     /// <summary>The values to pick from in the filters.</summary>
@@ -298,7 +290,7 @@ public sealed partial class Inventory : IDisposable
     // ---------------------------------------------------------------- changing
     private List<long> IdsOf(InventoryFilter f, SqliteTransaction tx)
     {
-        var (where, args) = Where(f);
+        var (where, args, _) = Where(f, tx);
         using var c = Command($"SELECT id FROM items WHERE {where}", args, tx);
         using var r = c.ExecuteReader();
         var ids = new List<long>();
@@ -355,7 +347,7 @@ public sealed partial class Inventory : IDisposable
 
     public int Delete(InventoryFilter f)
     {
-        var (where, args) = Where(f);
+        var (where, args, _) = Where(f);
         int n = Run($"DELETE FROM items WHERE {where}", args);
         if (n > 0) Changed?.Invoke();
         return n;
@@ -367,7 +359,7 @@ public sealed partial class Inventory : IDisposable
     {
         var spoken = f.Location is null
             ? Binders().Where(b => b.Kind is "deckbox" or "list").Select(b => b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
-        var (where, args) = Where(f);
+        var (where, args, _) = Where(f);
         using var c = Command($"SELECT name, set_code, number, rarity, price, location, qty FROM items WHERE {where}", args);
         using var r = c.ExecuteReader();
         var list = new List<(PackCard, int)>();
@@ -379,7 +371,7 @@ public sealed partial class Inventory : IDisposable
     // ---------------------------------------------------------------- export
     public List<InventoryExportRow> ExportRows(InventoryFilter f)
     {
-        var (where, args) = Where(f);
+        var (where, args, _) = Where(f);
         var kinds = Binders().GroupBy(b => b.Name, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Kind, StringComparer.OrdinalIgnoreCase);
         using var c = Command($"SELECT card_json, finish, condition, altered, misprint, qty, location, signed, signed_by FROM items WHERE {where} ORDER BY name COLLATE NOCASE, id", args);
         using var r = c.ExecuteReader();

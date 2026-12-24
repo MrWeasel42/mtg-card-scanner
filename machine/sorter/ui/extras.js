@@ -290,7 +290,7 @@ async function loadCollection(more) {
   const [r, fx] = await Promise.all([api("collection?" + COLQ(f)), COL.facets ? null : api("collection/facets")]);
   if (fx) COL.facets = fx;
   COL.items = more ? COL.items.concat(r.items) : r.items;
-  COL.lines = r.lines; COL.cards = r.cards; COL.value = r.value; COL.total = r.total; COL.loading = false;
+  COL.lines = r.lines; COL.cards = r.cards; COL.value = r.value; COL.total = r.total; COL.close = r.close; COL.loading = false;
   if (view === "collection") render(true);
 }
 function collectionView() {
@@ -323,6 +323,7 @@ function collectionView() {
       <button class="btn small" data-act="col-all">${nsel ? "Select none" : "Select all shown"}</button>
       <button class="btn small" data-act="col-edit" ${nsel || hasFilter ? "" : "disabled"}>✎ Edit ${nsel ? nsel + " selected" : hasFilter ? "all matching" : "(pick cards)"}</button>
       ${fmts.map(([k, n]) => `<a class="btn small" href="/api/collection/export/${k}?${scope}" download>⇩ ${n}</a>`).join("")}</div>
+    ${COL.close && rows ? `<div class="muted" style="margin-bottom:10px">Nothing matches "${esc(f.q || "")}". Showing the closest names.</div>` : ""}
     <div class="rvlist">${rows || `<div class="panel muted">Nothing here yet. Scan cards in a Catalog session, review them, then open the session and choose "Add to collection".</div>`}</div>
     ${COL.items.length < COL.lines ? `<div class="row" style="margin-top:12px;justify-content:center"><button class="btn" data-act="col-more">Show more (${COL.items.length} of ${COL.lines})</button></div>` : ""}`;
 }

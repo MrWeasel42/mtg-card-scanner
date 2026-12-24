@@ -458,7 +458,8 @@ function clearCard() { if (!RV) return; RV.extra = null; RV.finish = null; RV.co
 function shownCards() {
   const q = (RV.q || "").trim().toLowerCase();
   if (!q) return RV.cards;
-  return RV.cards.filter(c => String(c.n) === q || [(c.card || {}).name, (c.card || {}).setCode, (c.card || {}).setName]
+  const bare = s => (s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, ""), b = bare(q);      // "gaeas" finds Gaea's, "eowyn" Éowyn
+  return RV.cards.filter(c => String(c.n) === q || (b.length > 2 && bare((c.card || {}).name).includes(b)) || [(c.card || {}).name, (c.card || {}).setCode, (c.card || {}).setName]
     .some(x => (x || "").toLowerCase().includes(q)));
 }
 function reviewView() {

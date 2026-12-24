@@ -20,7 +20,10 @@ public static class CardWords
     public static void Use(IReadOnlyList<string> names, IReadOnlyList<string> types) => (Names, Types) = (names, types);
 
     /// <summary>Names need two letters typed: one letter would match half the game.</summary>
-    public static List<string> FindNames(string text, int limit = 10) => text.Trim().Length < 2 ? [] : Find(Names, text, limit);
+    public static List<string> FindNames(string text, int limit = 10) => text.Trim().Length < 2 ? []
+        : Find(Names, text, limit) is { Count: > 0 } hits ? hits
+        : NameSearch.Find(text, Names, limit) is { Count: > 0 } loose ? loose      // typed without its apostrophe or accents
+        : NameSearch.Close(text, Names, limit);                                   // or misspelled
     public static List<string> FindTypes(string text, int limit = 10) => Find(Types, text, limit);
 
     private static List<string> Find(IReadOnlyList<string> all, string text, int limit)

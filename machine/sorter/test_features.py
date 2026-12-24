@@ -270,6 +270,9 @@ def test_collection_commit_filter_edit_export():
         ranked = [x["name"] for x in inv.query({"q": "fear", "sort": "price", "dir": "desc"})["items"]]
         assert ranked == ["Fear", "Fearless Skald", "Akiri, Fearless Voyager"]
         assert inv.query({"q": "akiri fearless"})["lines"] == 1
+        miss = inv.query({"q": "feerless", "sort": "price", "dir": "desc"})          # misspelled: the closest names, and it says so
+        assert miss["close"] and sorted(x["name"] for x in miss["items"]) == ["Akiri, Fearless Voyager", "Fearless Skald"]
+        assert not inv.query({"q": "fearless"})["close"] and inv.query({"q": "zzzz"})["lines"] == 0
         inv.con.execute("DELETE FROM items WHERE location = 'rank'")
         assert inv.query({"limit": 1, "offset": 1})["items"][0]["name"] != inv.query({"limit": 1})["items"][0]["name"]
         f = inv.facets()

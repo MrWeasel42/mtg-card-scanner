@@ -157,8 +157,22 @@ public sealed class CardCatalog : IDisposable
     /// <summary>Card names containing the text (one printing each, newest first), for "search a card" on the machine.</summary>
     public List<CardInfo> SearchNames(string text, int limit = 12)
     {
+        if (string.IsNullOrWhiteSpace(text)) return [];
+        var list = NamesLike(text, limit);
+        if (list.Count > 0) return list;
+        _names ??= AllNames();                                            // typed without its apostrophe or accents, or misspelled
+        var names = NameSearch.Find(text, _names, limit);
+        if (names.Count == 0) names = NameSearch.Close(text, _names, limit);
+        foreach (var n in names)
+            if (PrintingsOf(n) is { Count: > 0 } ps) list.Add(ps[^1]);
+        return list;
+    }
+
+    private List<string>? _names;
+
+    private List<CardInfo> NamesLike(string text, int limit)
+    {
         var list = new List<CardInfo>();
-        if (string.IsNullOrWhiteSpace(text)) return list;
         using var cmd = _con.CreateCommand();
         cmd.CommandText = $"SELECT {Columns} FROM cards WHERE name LIKE $q ORDER BY (name LIKE $p) DESC, length(name), released_at DESC";
         cmd.Parameters.AddWithValue("$q", "%" + text.Trim() + "%");

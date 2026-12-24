@@ -18,6 +18,8 @@ import onnxruntime as ort
 from rapidfuzz.distance import LCSseq
 from rapidfuzz.process import cdist
 
+import namesearch
+
 F32 = np.float32
 RELEASE_BASE = "https://github.com/MrWeasel42/mtg-card-scanner/releases/download"
 MODEL_TAGS = {"dinov2s-224x308-v1": "model-v1"}
@@ -176,6 +178,7 @@ def _connect(path: str) -> sqlite3.Connection:
 class CardCatalog:
     def __init__(self, db_path: str):
         self._con = _connect(db_path)
+        self._names: list[str] | None = None          # every card name, read the first time a search needs it
         has = lambda sql: self._con.execute(sql).fetchone() is not None
         self._cols = _BASE_COLUMNS + (", lang" if has("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'lang'") else ", 'en'")
         self._cols += (", tcgplayer_id, tcgplayer_etched_id"
@@ -255,8 +258,16 @@ class CardCatalog:
                 out.append(c)
                 if len(out) >= limit:
                     break
+        if not out:
+            out = [ps[-1] for n in self._loose_names(text, limit) if (ps := self.printings_of(n))]
         return out
 
+    def _loose_names(self, text: str, limit: int) -> list[str]:
+        """Names typed without their apostrophe or accents, else the closest ones to a misspelled name."""
+        if self._names is None:
+            self._names = [r[0] for r in self._con.execute("SELECT DISTINCT name FROM cards WHERE layout IS NULL OR layout NOT IN "
+                                                           "('token','double_faced_token','token_back','emblem','art_series')")]
+        return namesearch.find(text, self._names, limit) or namesearch.close_names(text, self._names, limit)
 
     def rulings(self, oracle_id: str) -> list[dict]:
         try:
@@ -273,7 +284,7 @@ class CardCatalog:
         rows = self._con.execute("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND (layout IS NULL OR layout NOT IN "
                                  "('token','double_faced_token','token_back','emblem','art_series')) "
                                  "ORDER BY (name LIKE ?) DESC, length(name) LIMIT ?", (f"%{text}%", f"{text}%", limit))
-        return [r[0] for r in rows]
+        return [r[0] for r in rows] or self._loose_names(text, limit)
 
     def type_words(self) -> dict:
         """Every card type/supertype and subtype in the catalog (for the type pickers)."""

@@ -201,6 +201,7 @@ public partial class CollectionViewModel : ObservableObject
         foreach (var i in page.Items) Rows.Add(new CollectionRow(i, SelectionChanged, _scan.Thumbs));
         var text = $"{page.Lines:N0} lines · {page.Cards:N0} cards · {Numbers.Dollars(page.Value)}";
         if (!f.IsEverything && inv.Query(new(), limit: 1) is var all) text += $"   (matching; the whole collection is {all.Cards:N0} cards, {Numbers.Dollars(all.Value)})";
+        if (page.IsClose) text = $"Nothing matches \"{Search.Trim()}\". Showing the closest names: {text}";
         Summary = text;
         MoreText = Rows.Count < page.Lines ? $"Show more ({Rows.Count} of {page.Lines})" : "";
         IsEmpty = Rows.Count == 0;

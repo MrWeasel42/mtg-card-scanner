@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia.Media.Imaging;
 using CardScanner.Core;
+using CardScanner.Core.Catalog;
 using CardScanner.Core.Collection;
 using CardScanner.Core.Recognition;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -172,7 +173,9 @@ public partial class IdentifyViewModel : ObservableObject
         if (_bulk) return;
         SessionCardsChanged();
         if (SessionActive) UpdateSessionText();
-        foreach (var r in Results) r.IsShown = Matches(r, Filter) && r.MatchesSearch(SearchText) && MatchesRarity(r) && MatchesPrice(r);
+        var close = SearchText.Trim().Length == 0 || Results.Any(r => r.MatchesSearch(SearchText)) ? []      // a misspelled name: show the closest ones
+            : NameSearch.Close(SearchText, [.. Results.SelectMany(r => r.Candidates).Select(c => c.Card.Name).Distinct()]);
+        foreach (var r in Results) r.IsShown = Matches(r, Filter) && r.MatchesSearch(SearchText, close) && MatchesRarity(r) && MatchesPrice(r);
         var list = Sorted(Results.Where(r => r.IsShown)).ToList();
         SyncShown(list);
         int Count(ReviewFilter f) => Results.Count(r => Matches(r, f));

@@ -13,10 +13,10 @@ import json
 import re
 import sqlite3
 import threading
-import unicodedata
 
 import exports
 import rules
+from namesearch import NOT_IN_NAME, close_names, name_rank
 
 COLUMNS = ("id, card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, "
            "qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, signed, signed_by, "
@@ -28,31 +28,13 @@ TEXT_FILTERS = {"set": "set_code", "rarity": "rarity", "finish": "finish", "cond
                 "location": "location", "lang": "lang"}
 
 
-def _words(s: str) -> str:
-    """Lower case, accents off, punctuation as spaces: "Witch-king" -> "witch king"."""
-    s = unicodedata.normalize("NFKD", (s or "").lower().replace("æ", "ae"))
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", "".join(c for c in s if not unicodedata.combining(c))).split())
+# the collection's search box looks in all of these
+TYPED = ("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ? "
+         f"OR name_rank(name, ?) < {NOT_IN_NAME})")
 
 
-def name_rank(name: str, q: str) -> int:
-    """How well a card's name fits a search, best first: 0 the name, 1 one face of it, 2 starts with it as whole words,
-    3 starts with it, 4 whole words inside, 5 a word starts with it, 6 anywhere, 7 not in the name (found by its set, a
-    tag...). The same as Inventory.NameRank in the Windows app and rankByName in app/js/cards.js."""
-    t = _words(q)
-    if not t:
-        return 7
-    faces, full = [_words(x) for x in (name or "").split(" // ")], _words(name)
-    if full == t:
-        return 0
-    if t in faces:
-        return 1
-    if any(f.startswith(t + " ") for f in faces):
-        return 2
-    if any(f.startswith(t) for f in faces):
-        return 3
-    if f" {t} " in f" {full} ":
-        return 4
-    return 5 if f" {t}" in f" {full}" else 6 if t in full else 7
+def _typed_args(q: str) -> list:
+    return [f"%{q}%"] * 6 + [q]
 
 
 def _now() -> str:
@@ -145,12 +127,24 @@ class Inventory:
              session.id, session.name, c.get("note") or "", alt, mis, sig, by, json.dumps(card)))
 
     # ------------------------------------------------------------------ reading
+    def _close(self, f: dict) -> list[str]:
+        """The closest card names when nothing in the collection matches the search text as typed (else none)."""
+        q = (f.get("q") or "").strip()
+        if not q:
+            return []
+        with self.lock:
+            if self.con.execute(f"SELECT 1 FROM items WHERE {TYPED} LIMIT 1", _typed_args(q)).fetchone():
+                return []
+            names = [r[0] for r in self.con.execute("SELECT DISTINCT name FROM items WHERE name IS NOT NULL")]
+        return close_names(q, names)
+
     def _where(self, f: dict) -> tuple[str, list]:
         sql, args = ["1=1"], []
         q = (f.get("q") or "").strip()
         if q:
-            sql.append("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ? OR name_rank(name, ?) < 7)")
-            args += [f"%{q}%"] * 6 + [q]
+            close = self._close(f)
+            sql.append(f"name IN ({','.join('?' * len(close))})" if close else TYPED)
+            args += close or _typed_args(q)
         for key, col in TEXT_FILTERS.items():
             v = f.get(key)
             if v not in (None, "", []):
@@ -191,16 +185,17 @@ class Inventory:
         order = SORTS.get(f.get("sort") or "name", SORTS["name"]) + (" DESC" if f.get("dir") == "desc" else " ASC")
         q = (f.get("q") or "").strip()
         if q:                            # the closest name first; the chosen sort within that
-            order = "name_rank(name, ?), " + order
+            close = self._close(f)
+            order = (f"CASE name {' '.join(f'WHEN ? THEN {i}' for i in range(len(close)))} END, " if close else "name_rank(name, ?), ") + order
         limit = max(1, min(int(f.get("limit") or 100), 1000))
         off = max(0, int(f.get("offset") or 0))
         with self.lock:
             total = self.con.execute(f"SELECT COUNT(*) n, COALESCE(SUM(qty),0) cards, COALESCE(SUM(price*qty),0) value "
                                      f"FROM items WHERE {where}", args).fetchone()
             rows = self.con.execute(f"SELECT {COLUMNS} FROM items WHERE {where} ORDER BY {order}, id LIMIT ? OFFSET ?",
-                                    args + ([q] if q else []) + [limit, off]).fetchall()
+                                    args + (close or [q] if q else []) + [limit, off]).fetchall()
         return {"items": [self._out(r) for r in rows], "lines": total["n"], "cards": total["cards"],
-                "value": round(total["value"], 2), "limit": limit, "offset": off}
+                "value": round(total["value"], 2), "limit": limit, "offset": off, "close": bool(q and close)}
 
     @staticmethod
     def _out(r) -> dict:
