@@ -41,7 +41,7 @@ function sortDecks(ds) {
 function decksGrid(folderId) {
   const q = DL.q.trim().toLowerCase();
   const tabOk = d => DL.tab === "all" || (DL.tab === "built" ? !!d.built : !d.built);
-  const ds = sortDecks(Store.rows("decks").filter(tabOk).filter(d => (folderId ? d.folder_id === folderId : !d.folder_id || !Store.get("folders", d.folder_id)) || (q && !folderId)).filter(d => !q || d.name.toLowerCase().includes(q) || deckCards(d.id).some(c => c.board === "commander" && c.name.toLowerCase().includes(q))));
+  const ds = sortDecks(Store.rows("decks").filter(tabOk).filter(d => (folderId ? d.folder_id === folderId : !d.folder_id || !Store.get("folders", d.folder_id)) || (q && !folderId)).filter(d => !q || d.name.toLowerCase().includes(q) || nameHas(d.name, q) || deckCards(d.id).some(c => c.board === "commander" && (c.name.toLowerCase().includes(q) || nameHas(c.name, q)))));
   const fs = folderId || q ? [] : folders("deckfolder");
   const ftile = f => { const inF = sortDecks(Store.rows("decks").filter(d => d.folder_id === f.id)); const art = inF[0] ? deckInfo(inF[0]).art : "";
     return `<div class="dtile folder" style="background-image:url('${cardImg(art, "art_crop")}')" onclick="go('deckfolder','${f.id}')"><div class="art"></div><div class="hdr"><div class="n">${esc(f.name)}</div><div class="m">${inF.length} deck${inF.length === 1 ? "" : "s"}</div></div></div>`; };
@@ -186,8 +186,9 @@ V.deck.after = () => {
 const deckFmt = () => { const f = Store.get("decks", DV.id)?.format; return f && !["casual", "cube"].includes(f) ? f : ""; };
 async function deckSearch() {
   const q = DV.q.trim(); if (!q) { DV.res = null; return deckRefresh(); }
-  if (DV.fromColl) { const seen = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && (it.name.toLowerCase().includes(q.toLowerCase()) || nameHas(it.name, q)) && !seen.has(it.name)) seen.set(it.name, it.card_id);
-    const m = await Cards.getMany([...seen.values()]); DV.res = rankByName(q, [...m.values()]).filter(c => (!deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())) && (!deckColorQ() || cardMatches(c, deckColorQ()))); }
+  if (DV.fromColl) { const mine = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && !mine.has(it.name)) mine.set(it.name, it.card_id);
+    let hits = [...mine.keys()].filter(n => n.toLowerCase().includes(q.toLowerCase()) || nameHas(n, q)); const close = hits.length ? [] : closeNames(q, [...mine.keys()]); if (close.length) hits = close;
+    const m = await Cards.getMany(hits.map(n => mine.get(n))), cs = [...m.values()]; DV.res = (close.length ? cs.sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name)) : rankByName(q, cs)).filter(c => (!deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())) && (!deckColorQ() || cardMatches(c, deckColorQ()))); DV.res.close = close.length > 0 && DV.res.length > 0; }
   else DV.res = await cardNameSearch(q, 60, deckFmt(), deckColorQ());
   if (route.v === "deck" && DV.q.trim() === q) deckRefresh();
 }
@@ -226,7 +227,7 @@ function deckListTab(d, cs) {
   if (DV.q.trim()) {
     const r = DV.res;
     return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()">Collection</button><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
-      ${r ? r.map(c => `<div class="dline"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')" onclick="resView('${c.id}')">${Cards.price(c) != null ? `<span class="badge p">${moneyK(Cards.price(c))}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
+      ${r?.close ? closeNote(DV.q) : ""}${r ? r.map(c => `<div class="dline"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')" onclick="resView('${c.id}')">${Cards.price(c) != null ? `<span class="badge p">${moneyK(Cards.price(c))}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
         <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);

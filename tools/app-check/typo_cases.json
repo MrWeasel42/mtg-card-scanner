@@ -1,0 +1,229 @@
+{
+ "about": "Search cases shared by the web app, the Windows app and the sorter. ranks: [typed, name, rank] with ranks as in Windows and the sorter (7 = not in the name); webRanks: the same ranks as app/js/cards.js numbers them.",
+ "webRanks": [
+  0,
+  0.5,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6
+ ],
+ "names": [
+  "Gaea's Touch",
+  "Gaea's Cradle",
+  "Gaea's Anthem",
+  "Gaea's Blessing",
+  "Lightning Bolt",
+  "Lightning Colt",
+  "Emeritus of Conflict // Lightning Bolt",
+  "Sol Ring",
+  "The One Ring",
+  "Rhystic Study",
+  "Counterspell",
+  "Witch-king of Angmar",
+  "Lim-Dûl's Vault",
+  "Éowyn, Lady of Rohan",
+  "Atraxa, Praetors' Voice",
+  "Thassa's Oracle",
+  "Swords to Plowshares",
+  "Cyclonic Rift",
+  "Fire // Ice",
+  "Fear",
+  "Fear of the Dark",
+  "Fearless Skald",
+  "Primal Fear",
+  "Akiri, Fearless Voyager",
+  "Afearia",
+  "Opt",
+  "Ragavan, Nimble Pilferer",
+  "Bear Stomp"
+ ],
+ "ranks": [
+  [
+   "Gaeas",
+   "Gaea's Touch",
+   2
+  ],
+  [
+   "Gaea's",
+   "Gaea's Touch",
+   2
+  ],
+  [
+   "Gaea’s touch",
+   "Gaea's Touch",
+   0
+  ],
+  [
+   "gaea s touch",
+   "Gaea's Touch",
+   0
+  ],
+  [
+   "gaeas touch",
+   "Gaea's Touch",
+   0
+  ],
+  [
+   "witchking",
+   "Witch-king of Angmar",
+   3
+  ],
+  [
+   "witch king",
+   "Witch-king of Angmar",
+   2
+  ],
+  [
+   "limduls vault",
+   "Lim-Dûl's Vault",
+   0
+  ],
+  [
+   "eowyn",
+   "Éowyn, Lady of Rohan",
+   2
+  ],
+  [
+   "praetors voice",
+   "Atraxa, Praetors' Voice",
+   4
+  ],
+  [
+   "ice",
+   "Fire // Ice",
+   1
+  ],
+  [
+   "lightningbolt",
+   "Lightning Bolt",
+   0
+  ],
+  [
+   "lightningbolt",
+   "Emeritus of Conflict // Lightning Bolt",
+   1
+  ],
+  [
+   "fear",
+   "Afearia",
+   6
+  ],
+  [
+   "gaeas youch",
+   "Gaea's Touch",
+   7
+  ],
+  [
+   "earstomp",
+   "Bear Stomp",
+   7
+  ]
+ ],
+ "close": [
+  [
+   "gaeas youch",
+   [
+    "Gaea's Touch"
+   ]
+  ],
+  [
+   "Gaea's youch",
+   [
+    "Gaea's Touch"
+   ]
+  ],
+  [
+   "gaes cradle",
+   [
+    "Gaea's Cradle"
+   ]
+  ],
+  [
+   "lightnig bolt",
+   [
+    "Lightning Bolt",
+    "Emeritus of Conflict // Lightning Bolt",
+    "Lightning Colt"
+   ]
+  ],
+  [
+   "lightnigbolt",
+   [
+    "Lightning Bolt",
+    "Emeritus of Conflict // Lightning Bolt",
+    "Lightning Colt"
+   ]
+  ],
+  [
+   "sol rign",
+   [
+    "Sol Ring"
+   ]
+  ],
+  [
+   "sol rng",
+   [
+    "Sol Ring"
+   ]
+  ],
+  [
+   "rhystic studdy",
+   [
+    "Rhystic Study"
+   ]
+  ],
+  [
+   "countrespell",
+   [
+    "Counterspell"
+   ]
+  ],
+  [
+   "swrods to plowshares",
+   [
+    "Swords to Plowshares"
+   ]
+  ],
+  [
+   "cyclonic rfit",
+   [
+    "Cyclonic Rift"
+   ]
+  ],
+  [
+   "atraxa preators voice",
+   [
+    "Atraxa, Praetors' Voice"
+   ]
+  ],
+  [
+   "ragavn",
+   [
+    "Ragavan, Nimble Pilferer"
+   ]
+  ],
+  [
+   "gaeas",
+   []
+  ],
+  [
+   "fear",
+   []
+  ],
+  [
+   "xqzwv",
+   []
+  ],
+  [
+   "opz",
+   []
+  ],
+  [
+   "!",
+   []
+  ]
+ ]
+}

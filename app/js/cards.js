@@ -77,14 +77,35 @@ const Cards = {
     }
     return out.slice(0, limit);
   },
-  searchOffline(q, unique, limit, sort = "name", dir = "asc") {
+  /** The cards with these exact names that also pass the other filters in the query (rest). */
+  async byNames(names, rest = "", { unique = true, sort = "name", dir = "asc" } = {}) {
+    if (!names.length) return [];
+    if (this.offline()) return this.searchOffline(rest, unique, 175, sort, dir, names);
+    return this.search(`(${names.map(n => `!"${n.replace(/"/g, "")}"`).join(" or ")}) ${rest}`.trim(), { unique, limit: 175, sort, dir });
+  },
+  _names: null,
+  /** Every card name, for finding misspelled ones: from the phone's catalog, or one download from Scryfall kept for 3 days. */
+  async names() {
+    if (this._names) return this._names;
+    if (this.offline()) { const ns = this.sql("SELECT DISTINCT name FROM cards WHERE lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))").map(r => r.name); if (ns.length) this._names = ns; return ns; }
+    return this._namesBusy = this._namesBusy || (async () => {
+      try {
+        const old = await Store.cacheGet("cardnames");
+        if (old && Date.now() - old.t < 3 * 864e5) return this._names = old.names;
+        const d = await this.api("/catalog/card-names").catch(() => null);
+        if (d?.data?.length) { Store.cacheSet("cardnames", { t: Date.now(), names: d.data }); return this._names = d.data; }
+        return old?.names || [];
+      } finally { this._namesBusy = null; }
+    })();
+  },
+  searchOffline(q, unique, limit, sort = "name", dir = "asc", names = null) {
     const where = ["(layout IS NULL OR layout NOT IN ('token_back','art_series'))", "lang = 'en'"], args = [];
     const words = q.match(/-?\w+(?::|<=|>=|!=|=|<|>)"[^"]*"|-?\w+(?::|<=|>=|!=|=|<|>)\S+|"[^"]*"|\S+/g) || [];
     const CMP = { ":": "=", "=": "=", "<": "<", ">": ">", "<=": "<=", ">=": ">=", "!=": "!=" };
     const RANK = "(CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END)";
     for (let w of words) {
       const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
-      if (!m) { w = w.replace(/"/g, ""); where.push("name LIKE ?"); args.push(`%${w}%`); continue; }
+      if (!m) { w = w.replace(/"/g, ""); where.push("(name LIKE ? OR replace(name, '''', '') LIKE ?)"); args.push(`%${w}%`, `%${w.replace(/['\u2018\u2019]/g, "")}%`); continue; }
       let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
       const n = neg ? "NOT " : "", cmp = CMP[op];
       const numcol = { mv: "cmc", cmc: "cmc", pow: "CAST(power AS REAL)", power: "CAST(power AS REAL)", tou: "CAST(toughness AS REAL)", toughness: "CAST(toughness AS REAL)", loy: "CAST(loyalty AS REAL)", usd: "price_usd" }[k];
@@ -126,6 +147,7 @@ const Cards = {
       else if (k === "a" || k === "artist") { /* not in the offline catalog */ }
       else { where.push("name LIKE ?"); args.push(`%${w}%`); }
     }
+    if (names) { where.push(`name IN (${names.map(() => "?").join(",")})`); args.push(...names); }
     const ord = { name: "name", usd: "price_usd", cmc: "cmc", released: "released_at", rarity: RANK, set: "set_code, CAST(collector_number AS INTEGER), collector_number" }[sort] || "name";
     const d = dir === "desc" ? "DESC" : "ASC";
     const rows = this.sql(`SELECT * FROM cards WHERE ${where.join(" AND ")} ORDER BY ${ord} ${d} NULLS LAST, name, released_at DESC LIMIT ?`, [...args, unique ? limit * 15 : limit]);
@@ -180,6 +202,8 @@ const Cards = {
       const r = this.sql("SELECT * FROM cards WHERE name = ? AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('token_back','art_series')) ORDER BY (promo_types = '' OR promo_types IS NULL) DESC, released_at DESC LIMIT 1", [name])[0]
         || this.sql("SELECT * FROM cards WHERE name LIKE ? AND lang = 'en' ORDER BY released_at DESC LIMIT 1", [name + " //%"])[0];
       if (r) return this.fromRow(r);
+      const same = normName(name) && (await this.names()).find(n => nameRank(name, n) < 1);      // the same name typed without its apostrophe or accents
+      if (same) return this.searchOffline("", true, 1, "name", "asc", [same])[0];
     }
     const d = await this.api(`/cards/named?fuzzy=${encodeURIComponent(name)}`).catch(() => null);
     const c = d && this.fromScryfall(d);
@@ -283,7 +307,7 @@ function cardMatches(c, q, item = null) {
   for (const w of words) {
     const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
     let ok;
-    if (!m) ok = has(c.name, w.replace(/"/g, ""));
+    if (!m) ok = has(c.name, w.replace(/"/g, "")) || (w[0] !== "-" && nameHas(c.name, w));
     else {
       let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
       const num = { mv: c.manaValue, cmc: c.manaValue, pow: parseFloat(c.power), power: parseFloat(c.power), tou: parseFloat(c.toughness), toughness: parseFloat(c.toughness), loy: parseFloat(c.loyalty), usd: item?.price ?? Cards.price(c, item?.finish || "nonfoil") }[k];
@@ -321,35 +345,109 @@ function cardMatches(c, q, item = null) {
 /* ------------------------------------------------------------------------------------------------ best-match ranking
    Scryfall sorts by name, so "fear" listed Ace, Fearless Rebel before Fear. Every card search
    ranks with nameRank below; the chosen sort only orders cards that match equally well. */
-const normName = s => (s || "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+const normName = s => foldText(s).replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+const foldText = s => (s || "").toLowerCase().replace(/æ/g, "ae").normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+/** The same with apostrophes dropped instead of read as spaces: "Gaea's" -> "gaeas". */
+const tightName = s => normName((s || "").replace(/['\u2018\u2019]/g, ""));
+/** A card name's searchable forms (kept: a search looks at thousands of names, again on every key). */
+const NAME_FORMS = new Map();
+function nameForms(name) {
+  let f = NAME_FORMS.get(name); if (f) return f;
+  const faces = (name || "").split(" // "), tight = tightName(name).split(" ");
+  f = { norm: [normName(name), faces.map(normName)], tight: [tight.join(" "), faces.map(tightName)], starts: tight.map((_, i) => tight.slice(i).join("")), run: faces.map(x => tightName(x).replace(/ /g, "")) };
+  NAME_FORMS.set(name, f); return f;
+}
 /** How well a name matches typed text: 0 the exact name, 0.5 one half of a two-part card, 1 starts with it as whole
     words (fear -> Fear of the Dark), 2 starts with it (Fearless Skald), 3 whole words inside the name, 4 a word inside
-    starts with it, 5 anywhere, 6 not in the name (matched on type, tag…). */
+    starts with it, 5 anywhere, 6 not in the name (matched on type, tag…). Apostrophes and spaces don't matter: gaeas
+    finds Gaea's, witchking finds Witch-king. The same as Inventory.NameRank (Windows) and name_rank (sorter). */
+let TYPED = { t: null };                                                // the typed text's forms: the same for thousands of names in a row
 function nameRank(t, name) {
-  const nm = normName(name), faces = (name || "").split(" // ").map(normName);
-  if (nm === t) return 0; if (faces.includes(t)) return 0.5;
-  if (faces.some(f => f.startsWith(t + " "))) return 1; if (faces.some(f => f.startsWith(t))) return 2;
-  if ((" " + nm + " ").includes(" " + t + " ")) return 3; if ((" " + nm).includes(" " + t)) return 4;
-  return nm.includes(t) ? 5 : 6;
+  if (TYPED.t !== t) { const tight = tightName(t); TYPED = { t, norm: normName(t), tight, run: tight.replace(/ /g, "") }; }
+  const f = nameForms(name), run = TYPED.run, rank = (t, [nm, faces]) => {
+    if (nm === t) return 0; if (faces.includes(t)) return 0.5;
+    if (faces.some(f => f.startsWith(t + " "))) return 1; if (faces.some(f => f.startsWith(t))) return 2;
+    if ((" " + nm + " ").includes(" " + t + " ")) return 3; if ((" " + nm).includes(" " + t)) return 4;
+    return nm.includes(t) ? 5 : 6;
+  };
+  const best = Math.min(rank(TYPED.norm, f.norm), rank(TYPED.tight, f.tight));
+  if (best <= 0.5 || run.length < 5) return best;
+  return Math.min(best, f.starts[0] === run ? 0 : f.run.includes(run) ? 0.5 : f.run.some(x => x.startsWith(run)) ? 2 : f.starts.some(x => x.startsWith(run)) ? 4 : 6);
 }
+/** Typing mistakes between two words: letters missing, added, wrong, or two swapped. Stops counting past max. */
+function typos(a, b, max) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let p2 = null, p = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const c = [i]; let low = i;
+    for (let j = 1; j <= b.length; j++) {
+      let v = Math.min(p[j] + 1, c[j - 1] + 1, p[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, p2[j - 2] + 1);
+      c.push(v); if (v < low) low = v;
+    }
+    if (low > max) return max + 1;
+    p2 = p; p = c;
+  }
+  return p[b.length];
+}
+/** Names that almost match typed text, closest first, for when nothing has it as typed: "gaeas youch" -> Gaea's Touch.
+    Every typed word must be in the name with at most 1 mistake (2 from 8 letters on, none under 3). Empty when some name
+    does match as typed: then it's a real card that's just not in this list. Same rules as CloseNames (Windows) and
+    close_names (sorter): change them together. */
+function closeNames(q, names, limit = 30) {
+  const words = tightName(q).split(" ").filter(Boolean); if (normName(q).length < 3 || names.some(n => nameRank(q, n) < 6)) return [];
+  const known = words.map(() => new Map()), out = [];
+  const cost = (w, i, x) => {                                           // mistakes between a typed word and a word in a name
+    let c = known[i].get(x); if (c !== undefined) return c;
+    const max = w.length >= 8 ? 2 : w.length >= 4 || (w.length === 3 && words.length > 1 && w[0] === x[0]) ? 1 : 0, last = i === words.length - 1;
+    c = x === w ? 0 : x.startsWith(w) ? 0.1 : max ? typos(w, x, max) : 9;
+    if (c > max && max && last && x.length > w.length) c = typos(w, x.slice(0, w.length), max) + 0.5;      // still typing the last word
+    if (c > max + 0.5) c = 9; known[i].set(x, c); return c;
+  };
+  for (const n of names) {
+    const parts = nameForms(n).tight[0].split(" "); let sum = 0;
+    for (let i = 0; i < words.length && sum < 9; i++) { let c = 9; for (const x of parts) c = Math.min(c, cost(words[i], i, x)); sum += c; }
+    if (sum <= (words.length > 2 ? 3 : 2.5)) out.push([sum, n]);
+  }
+  if (!out.length) {                                                    // spaces in the wrong place too: "lightnigbolt"
+    const run = words.join(""), max = run.length > 8 ? 2 : run.length > 5 ? 1 : 0;
+    if (max) for (const n of names) { const c = Math.min(...nameForms(n).run.map(x => typos(run, x, max))); if (c <= max) out.push([c, n]); }
+  }
+  const best = Math.min(...out.map(x => x[0]));
+  const far = n => Math.abs(tightName(n).length - words.join(" ").length);
+  return out.filter(x => x[0] <= best + 1).sort((a, b) => a[0] - b[0] || far(a[1]) - far(b[1]) || (a[1] < b[1] ? -1 : 1)).slice(0, limit).map(x => x[1]);
+}
+/** Cards with almost the typed name that pass the other filters (rest), closest first. For a search that found nothing. */
+async function closeCards(q, rest = "", opts = {}) {
+  const names = closeNames(q, await Cards.names().catch(() => [])); if (!names.length) return [];
+  const at = new Map(names.map((n, i) => [n, i])), cs = await Cards.byNames(names, rest, opts).catch(() => []);
+  return cs.map((c, i) => [at.get(c.name) ?? 99, i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+}
+/** Said above results that only almost match what was typed. */
+const closeNote = q => `<div class="count closenote">Nothing matches "${esc((q || "").trim())}". Showing the closest names.</div>`;
 /** Best match first. Used by EVERY card search box; works on cards and collection lines. Equal matches keep the order
     they came in, so the chosen sort still decides between them. */
 function rankByName(q, cs) {
-  const t = normName(q); if (!t || !cs?.length) return cs || [];
-  return cs.map((c, i) => [nameRank(t, c.name), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  if (!normName(q) || !cs?.length) return cs || [];
+  return cs.map((c, i) => [nameRank(q, c.name), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
-/** Does a name contain the typed text, ignoring case, accents and punctuation ("witch king" finds Witch-king)? */
-const nameHas = (name, q) => { const t = normName(q); return !!t && normName(name).includes(t); };
+/** Does a name contain the typed text, ignoring case, accents and punctuation ("witch king" finds Witch-king, "gaeas" Gaea's)? */
+const nameHas = (name, q) => !!normName(q) && nameRank(q, name) < 6;
 /** Typed text, not search syntax like t:dragon. */
 const plainText = q => !!(q || "").trim() && !/[:<>=!]/.test(q);
 /** Finish a plain-text search: a page of results is cut off alphabetically or by price, so the exact card and the names
     that start with the text can be missing from it. Fetch those, then rank. rest = the other filters in the query;
     fits(card) = does a card found by name alone pass them; cut = the page was full. */
 async function bestMatches(q, res, { rest = "", fits = () => true, cut = false, opts = {} } = {}) {
-  const t = normName(q); if (!t) return res;
+  if (!normName(q)) return res;
   const add = xs => { const have = new Set(res.map(c => c.id)), names = new Set(res.map(c => c.name)); res = [...res, ...xs.filter(c => !have.has(c.id) && (opts.unique === false || !names.has(c.name)))]; };
-  if (cut) add(await Cards.search(`name:/^${t.replace(/ /g, "[^a-z0-9]+")}/ ${rest}`.trim(), { unique: true, ...opts, limit: 175 }).catch(() => []));
-  if (!res.some(c => nameRank(t, c.name) === 0)) { const ex = await Cards.named(q).catch(() => null); if (ex && nameRank(t, ex.name) < 1 && fits(ex)) add([ex]); }
+  if (cut) add(await Cards.search(`name:/^${normName(q).replace(/ /g, "[^a-z0-9]+")}/ ${rest}`.trim(), { unique: true, ...opts, limit: 175 }).catch(() => []));
+  const sure = Cards._names && !Cards._names.some(n => nameRank(q, n) < 1);      // the name list is here and has no such card: don't ask
+  if (!sure && !res.some(c => nameRank(q, c.name) === 0)) { const ex = await Cards.named(q).catch(() => null); if (ex && nameRank(q, ex.name) < 1 && fits(ex)) add([ex]); }
+  if (Cards.offline()) {                                                // the phone's catalog compares letter by letter: add names that only differ in accents or punctuation
+    const have = new Set(res.map(c => c.name)), miss = (await Cards.names()).filter(n => !have.has(n) && nameRank(q, n) < 6);
+    add(await Cards.byNames(rankByName(q, miss.map(name => ({ name }))).slice(0, 100).map(x => x.name), rest, opts));
+  }
   return rankByName(q, res);
 }
 /** Printings that fit typed text: every word is a set code, the start of a word in the set's name, or a collector number
@@ -392,10 +490,12 @@ async function askedPrints(q, rest = "") {
 /** Name search for pickers, ranked best match first. A set or number after the name finds that printing. fmt: only cards legal in that format (deck searches). */
 async function cardNameSearch(q, limit = 40, fmt = "", extra = "") {
   const rest = [fmt ? `f:${fmt}` : "", extra].filter(Boolean).join(" "), legal = c => !fmt || !c.legal?.length || c.legal.includes(fmt);
-  let res = await Cards.search([q, rest].filter(Boolean).join(" "), { unique: true, limit: 175 }).catch(() => []);
+  let lost = false, close = false, res = await Cards.search([q, rest].filter(Boolean).join(" "), { unique: true, limit: 175 }).catch(() => { lost = true; return []; });
   if (plainText(q)) res = await bestMatches(q, res, { rest, cut: res.length >= 175, fits: c => (!fmt || c.legal?.includes(fmt)) && (!extra || cardMatches(c, extra)) });
-  if (plainText(q) && !res.some(c => nameRank(normName(q), c.name) < 2)) res = [...await askedPrints(q, rest), ...res];
-  return res.filter(legal).slice(0, limit);
+  if (plainText(q) && !res.some(c => nameRank(q, c.name) < 2)) res = [...await askedPrints(q, rest), ...res];
+  if (plainText(q) && !res.length && !lost) { res = await closeCards(q, rest); close = res.length > 0; }
+  res = res.filter(legal).slice(0, limit); res.close = close;           // close: only almost what was typed
+  return res;
 }
 /** A search that asks for specific printings (set, number, frame, artist…): keep the printing it found. */
 const wantsPrint = q => /(^|\s)-?(s|set|e|edition|in|cn|number|prefer|frame|border|a|artist)[:=<>]/i.test(q || "") || /\bis:(promo|showcase|borderless|full|extendedart|etched|foil)\b/i.test(q || "");

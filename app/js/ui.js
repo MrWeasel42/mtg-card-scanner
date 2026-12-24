@@ -488,7 +488,7 @@ function cardFind(opts = {}) {
       if (q.length < 2) { d._res = []; box.innerHTML = hint; return; }
       if (!d._res?.length) box.innerHTML = `<div class="empty"><span class="spinner"></span></div>`;
       const res = await cardNameSearch(q, 40); if (my !== seq || !box.isConnected) return;
-      d._res = res; box.innerHTML = res.map(row).join("") || `<div class="empty">No cards found.</div>`; d._for = q; first();
+      d._res = res; box.innerHTML = (res.close ? closeNote(q) : "") + res.map(row).join("") || `<div class="empty">No cards found.</div>`; d._for = q; first();
     }, 220);
   }
   inp.oninput = run; inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); d._enter = true; first(); } };

@@ -64,7 +64,7 @@ function resultsBlock() {
   const fl = FS.added.length || FS.legal.length || FS.colors.length ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...FS.added.map(f => f.label)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="setFS(FS_DEFAULT());runSearch()">Clear filters</button></div>` : "";
   if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
   const owned = ownedMap();
-  const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} cards</div>`;
+  const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>` + (SR.close && r.length ? closeNote(SR.close) : "");
   if (!r.length) return fl + head + `<div class="empty">${icon("search")}No cards found.</div>`;
   return fl + head + (SR.view === "grid" ? `<div class="grid">${r.map(c => cardTile(c, owned.get(c.name))).join("")}</div>`
     : `<div class="list plain">${r.map(c => resultRow(c, owned.get(c.name))).join("")}</div>`);
@@ -101,8 +101,8 @@ const pctText = (n, of) => (n && of && n / of < 0.01 ? "<1" : setPct(n, of)) + "
 async function runSearch() {
   const q = searchQuery(); if (!q && !(FS.ncol[0] > 0 || FS.ncol[1] < 5)) { SR.res = null; SR.showRes = false; redraw(); return; }
   const seq = ++SR.seq; SR.busy = true; if (!SR.res) redraw();
-  let res = [];
-  try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175 }); } catch (e) { toast(String(e.message || e)); }
+  let res = [], lost = false, close = false;
+  try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175 }); } catch (e) { lost = true; toast(String(e.message || e)); }
   if (seq !== SR.seq) return;
   const cut = res.length >= 175, [lo, hi] = FS.ncol, ncolOk = c => { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; return n >= lo && n <= hi; };
   res = res.filter(ncolOk);
@@ -111,8 +111,9 @@ async function runSearch() {
     const F = { ...FS }, rest = searchQuery(F, "");
     res = await bestMatches(txt, res, { rest, cut, fits: c => !rest && ncolOk(c), opts: { unique: F.unique, sort: F.sort, dir: F.dir } }); if (seq !== SR.seq) return;
     res = res.filter(ncolOk);
+    if (!res.length && !lost) { res = (await closeCards(txt, rest, { unique: F.unique, sort: F.sort, dir: F.dir })).filter(ncolOk); if (seq !== SR.seq) return; close = res.length > 0; }
   }
-  SR.res = res; SR.busy = false; redraw();
+  SR.close = close ? txt : ""; SR.res = res; SR.busy = false; redraw();
 }
 
 // ------------------------------------------------------------------------------------------------ the filter page
@@ -208,7 +209,7 @@ document.addEventListener("input", async e => {
   const inp = e.target.closest?.("[data-setin]"); if (!inp) return;
   const sets = SETS_LIST || (SETS_LIST = await Cards.sets().catch(() => []));
   const q = inp.value.trim().toLowerCase(), drop = inp.parentElement.querySelector(".drop");
-  const hits = q ? sets.filter(s => s.code.toLowerCase().startsWith(q) || s.name.toLowerCase().includes(q))
+  const hits = q ? sets.filter(s => s.code.toLowerCase().startsWith(q) || s.name.toLowerCase().includes(q) || nameHas(s.name, q))
     .sort((a, b) => (b.code.toLowerCase() === q) - (a.code.toLowerCase() === q)).slice(0, 10) : [];
   drop.innerHTML = hits.map(s => `<div data-pick="${esc(s.code)}">${setIcon(s.code)}<span>${esc(s.name)} <span class="code">(${esc(s.code)})</span></span></div>`).join("");
   drop.hidden = !hits.length;
@@ -252,7 +253,7 @@ function setRow(s, kids, kid = false, own = null) {
 }
 function setsTab() {
   if (!SETS_LIST) return `<div class="empty"><span class="spinner"></span></div>`;
-  const q = SR.setq.trim().toLowerCase(), m = s => !q || s.name.toLowerCase().includes(q) || s.code.toLowerCase() === q;
+  const q = SR.setq.trim().toLowerCase(), m = s => !q || s.name.toLowerCase().includes(q) || nameHas(s.name, q) || s.code.toLowerCase() === q;
   const byParent = new Map(); for (const s of SETS_LIST) if (s.parent) (byParent.get(s.parent) || byParent.set(s.parent, []).get(s.parent)).push(s);
   const codes = new Set(SETS_LIST.map(s => s.code));
   const tops = SETS_LIST.filter(s => !s.parent || !codes.has(s.parent)).filter(s => m(s) || (q && (byParent.get(s.code) || []).some(m))).slice(0, 250);
@@ -270,12 +271,13 @@ V.set = code => {
   const pw = new Set((me?.name || "").toLowerCase().split(/\W+/));
   const short = n => n.split(/\s+/).filter(w => !pw.has(w.toLowerCase().replace(/\W/g, ""))).join(" ") || n;
   const owned = ownedPrints(), mine = c => owned.get(printKey(c.setCode, c.number)) || 0, gray = lsGet("setGray", "") === "1", part = Sync.partial();
-  let list = SV.res || [];
-  if (SV.q) { const q = SV.q.toLowerCase(); list = list.filter(c => c.name.toLowerCase().includes(q) || nameHas(c.name, q) || (c.typeLine || "").toLowerCase().includes(q)); }
+  let list = SV.res || [], close = null;
+  if (SV.q) { const q = SV.q.toLowerCase(), full = list; list = full.filter(c => c.name.toLowerCase().includes(q) || nameHas(c.name, q) || (c.typeLine || "").toLowerCase().includes(q));
+    if (!list.length) { const at = closeNames(SV.q, [...new Set(full.map(c => c.name))]); if (at.length) { close = at; list = full.filter(c => at.includes(c.name)); } } }
   if (SV.owned) list = list.filter(mine);
   if (SV.sort === "usd") list = [...list].sort((a, b) => (Cards.price(b) || 0) - (Cards.price(a) || 0));
   if (SV.sort === "name") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
-  list = rankByName(SV.q, list);
+  list = close ? [...list].sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name)) : rankByName(SV.q, list);
   const all = SV.res || [], have = all.filter(mine).length;
   return `${kids.length || me?.parent ? `<div class="chips center" style="margin:6px 0 12px">${me?.parent ? `<button class="chip" onclick="go('set','${esc(me.parent)}')">${setIcon(me.parent)} Main set</button>` : ""}${kids.map(k => `<button class="chip" onclick="go('set','${esc(k.code)}')">${esc(short(k.name))}</button>`).join("")}</div>` : ""}
     <div class="sbar"><div class="searchbar">${icon("search")}<input id="svq" placeholder="Search cards" value="${esc(SV.q)}" autocomplete="off">${SV.q ? `<button class="ib" onclick="SV.q='';redraw()">${icon("close")}</button>` : ""}

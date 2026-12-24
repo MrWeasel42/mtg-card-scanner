@@ -215,9 +215,14 @@ function ibRows(key) {
   const q = IB.q.trim().toLowerCase(), f = IB.f;
   const num = x => x === "" || x == null ? null : Number(x);
   const pmin = num(f.pmin), pmax = num(f.pmax), mmin = num(f.mvmin), mmax = num(f.mvmax), tl = f.type.toLowerCase().split(/[,\s]+/).filter(Boolean);
-  let rows = Store.rows("items").filter(i => {
+  const here = i => {
     if (key === "all") { if (!inColl(i)) return false; } else if (key === "tokens") { if (isWish(i) || !isToken(i)) return false; } else if (key === "none") { if (i.folder_id && Store.get("folders", i.folder_id)) return false; } else if (i.folder_id !== key) return false;
-    if (q && !(i.name.toLowerCase().includes(q) || nameHas(i.name, q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q)))) return false;
+    return true;
+  };
+  const typed = i => !q || i.name.toLowerCase().includes(q) || nameHas(i.name, q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q));
+  const mine = Store.rows("items").filter(here); let rows = mine.filter(typed), close = null;
+  if (q && !rows.length) { const at = closeNames(IB.q, [...new Set(mine.map(i => i.name))]); if (at.length) { close = at; rows = mine.filter(i => at.includes(i.name)); } }      // nothing as typed: a slip of the keys?
+  rows = rows.filter(i => {
     if (f.cond.length && !f.cond.includes(i.condition)) return false;
     if (f.finish.length && !f.finish.includes(i.finish)) return false;
     if (f.marks.length && !f.marks.some(k => i[k])) return false;
@@ -247,6 +252,8 @@ function ibRows(key) {
   const by = { printed: i => IBC.get(i.card_id)?.released || "", color: i => COLOR_ORDER[colorKey(i)] + (i.colors || ""), change: i => dayMove(i), created: i => i.created_at || i.added_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => (parseInt(i.number) || 0) + (i.set_code || "") , price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
     value: i => (i.price || 0) * i.qty, qty: i => i.qty, mv: i => i.mana_value ?? 99, set: i => (i.set_code || "") + String(parseInt(i.number) || 0).padStart(5, "0"), rarity: i => RANKR[i.rarity] ?? 9 }[IB.sort] || (i => i.name);
   rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * d || a.name.localeCompare(b.name); });
+  IB.close = !!close && rows.length > 0;
+  if (close) return rows.sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name));
   return rankByName(IB.q, rows);      // while searching, the best match comes first and the sort orders equal matches
 }
 function itemTile(i, showBinder) {
@@ -265,6 +272,7 @@ V.folder = key => {
   const f = Store.get("folders", key);
   if (key !== "all" && key !== "none" && !f) return `<div class="empty">This binder was deleted.</div>`;
   let rows = ibRows(key);
+  const close = IB.close;                                                // (read now: other lists on the page run ibRows too)
   if (!$("#sheet")) IB.fresh = [];
   if (IB.fresh.length && IB.mode !== "pages") {      // just added from the popup: on top while it's open, whatever the sort or filter
     const top = IB.fresh.map(id => Store.get("items", id)).filter(i => i && (key === "all" ? inColl(i) : key === "none" ? !i.folder_id : i.folder_id === key));
@@ -293,7 +301,7 @@ V.folder = key => {
     ...(IB.f.tags ? ["Tag: " + IB.f.tags] : []), ...(IB.f.pmin ? ["From $" + IB.f.pmin] : []), ...(IB.f.pmax ? ["Up to $" + IB.f.pmax] : [])];
   return `${ibSelHtml()}${head}${fchips.length ? `<div class="chips" style="margin:6px 0">${fchips.map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="IB.fs=null;IB.f=IF_DEFAULT();redraw()">Clear filters</button></div>` : ""}
     <div class="count">${Sync.partial() ? partialNote() : `${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> checking your cards (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} card${cards === 1 ? "" : "s"}${IB.loading ? " so far" : ""} · ${moneyK(value)}`}</div>
-    ${IB.failed ? `<div class="row" style="margin:8px 2px 14px;gap:12px"><span class="warn grow">Couldn't look up ${IB.failed.toLocaleString()} of your cards, so some may be missing here.</span><button class="btn tonal small" onclick="IB.failed=0;redraw()">Try again</button></div>` : ""}${body}<div style="height:90px"></div>
+    ${IB.failed ? `<div class="row" style="margin:8px 2px 14px;gap:12px"><span class="warn grow">Couldn't look up ${IB.failed.toLocaleString()} of your cards, so some may be missing here.</span><button class="btn tonal small" onclick="IB.failed=0;redraw()">Try again</button></div>` : ""}${close && IB.q ? closeNote(IB.q) : ""}${body}<div style="height:90px"></div>
     <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="IB.mode=IB.mode==='collector'?'grid':'collector';redraw()">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="ibSort()">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()">${icon("add")}</button>` : ""}</div>`;
 };
 function folderAddAsk() {
