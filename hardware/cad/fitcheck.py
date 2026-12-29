@@ -1,35 +1,57 @@
 """Test-fit: every bought part at datasheet size, placed where it goes, checked against the printed parts.
 Reports overlap volume (must be 0) and the smallest gap (must meet the minimum for that pair)."""
-import json, os, sys, math
+import json, sys, math
 import cadquery as cq
 from sorter import *
 import bought as B
 
 P = placed()
 EB = f"bin_{BINS - 1}"   # end bin
-def pr(*names):
-    shp = None
-    for n in names:
-        shp = P[n] if shp is None else shp.union(P[n])
-    return shp
+class Group:
+    """Several parts checked together. They are kept apart instead of fused (fusing the whole machine took most of this
+    script's time): the overlap is summed and the gap is the smallest over the parts, which is the same answer."""
+    def __init__(self, shapes):
+        self.shapes = list(shapes)
+    def union(self, other):
+        return Group(self.shapes + shapes_of(other))
 
-# FIT_SHARD=k/n runs only every n-th solid check (the slow ones), so n copies side by side cover them all in 1/n of the
-# time. The plain number checks run in every copy.
-SHARD_K, SHARD_N = map(int, os.environ.get("FIT_SHARD", "0/1").split("/"))
-n_calls = 0
+def shapes_of(x):
+    if isinstance(x, Group):
+        return x.shapes
+    x = x.val() if hasattr(x, "val") else x
+    return x.Solids() or [x]
+
+def pr(*names):
+    return Group(s for n in names for s in shapes_of(P[n]))
+
+def bb_gap(a, b):
+    """Distance between two bounding boxes (never more than the real gap)."""
+    d = [max(0.0, a.xmin - b.xmax, b.xmin - a.xmax), max(0.0, a.ymin - b.ymax, b.ymin - a.ymax), max(0.0, a.zmin - b.zmax, b.zmin - a.zmax)]
+    return math.sqrt(sum(v * v for v in d))
+
+def overlap_gap(part, against):
+    """(overlap volume, smallest gap) between two parts or groups. Pairs whose boxes are further apart than the best gap
+    so far can't change the answer and are skipped."""
+    A = [(q, q.BoundingBox()) for q in shapes_of(part)]; B_ = [(q, q.BoundingBox()) for q in shapes_of(against)]
+    pairs = sorted(((bb_gap(ba, bb), i, j) for i, (_, ba) in enumerate(A) for j, (_, bb) in enumerate(B_)))
+    ov, gap = 0.0, float("inf")
+    for g, i, j in pairs:
+        if g > 0.0 and g >= gap:
+            break
+        if g <= 0.0:
+            try:
+                ov += A[i][0].intersect(B_[j][0]).Volume()
+            except Exception:
+                pass
+        if gap > 0.0:
+            gap = min(gap, A[i][0].distance(B_[j][0]))
+    return ov, gap
+
 checks = []
 def check(label, part, against, min_gap, note=""):
-    global n_calls
-    n_calls += 1
-    if (n_calls - 1) % SHARD_N != SHARD_K:
-        return
-    a = part.val() if hasattr(part, "val") else part
-    b = against.val() if hasattr(against, "val") else against
-    try:
-        ov = a.intersect(b).Volume()
-    except Exception:
-        ov = 0.0
-    gap = 0.0 if ov > 0.01 else a.distance(b)
+    ov, gap = overlap_gap(part, against)
+    if ov > 0.01:
+        gap = 0.0
     ok = ov <= 0.01 and gap + 1e-6 >= min_gap
     checks.append(dict(label=label, overlap=round(ov, 2), gap=round(gap, 2), need=min_gap, ok=ok, note=note))
 
@@ -60,13 +82,12 @@ for k in TOWERS:
         checks.append(dict(label=f"{k} tower magnet {i + 1} to hall sensor (A3144 switches at ~5 mm with a 6x3 N35)", overlap=0, gap=round(PATH + 0.2 - (PATH - 3.2 + 1.6), 2),
                            need=0, ok=PATH + 0.2 - (PATH - 3.2 + 1.6) <= 4.0, note="sensor flat in its pocket, magnet flush in the skirt"))
 xe = END_X0
-TUP = ("extension_side_back", "extension_side_front", "card_stop") if EXTEND else ()
-endm = pr("end_side_back", "end_side_front", "end_cap", EB, *TUP)
+endm = pr("end_side_back", "end_side_front", "end_cap", EB)
 trk_m = B.nema17().translate((DRIVE_X, TRACK_SO_Y + STANDOFF_L, PUL_Z))
 so_t = motor_standoff().translate((DRIVE_X, TRACK_SO_Y, PUL_Z))
 cpl_t = cyl_y(DRIVE_X, PUL_Z, 9.5, TRACK_SO_Y + 0.5, TRACK_SO_Y + 25.5)
-check("Track motor vs end module, end extension, end cap, end bin", trk_m, endm, 1.0,
-      "on a 39 mm standoff on the back wall of the " + ("end extension" if EXTEND else "end module"))
+check("Track motor vs end module, end cap, end bin", trk_m, endm, 1.0,
+      "on a 39 mm standoff on the back wall of the end module")
 check("Track coupler vs its standoff", cpl_t, so_t, 0.5)
 for nm, y0 in (("Feed", Y_BACK), ("Track", TRACK_SO_Y)):
     rod = (Y_BACK if nm == "Feed" else WALL_OUT) + ROD_OUT
@@ -81,11 +102,11 @@ for sgn in (-1, 1):
     check(f"Start idler ({nm}) vs feeder base posts, tower, gate, pressure roller + bridge", st,
           pr("feeder_base", "raw_tower", "gate_plate", "exit_roller_top", "pressure_bridge"), 0.3, "flange to post wall")
     dr = cyl_y(DRIVE_X, PUL_Z, 12.0, y0, y1)
-    check(f"Drive pulley ({nm}) vs end module" + (" + end extension" if EXTEND else ""), dr, pr("end_side_back", "end_side_front", "end_cap", *TUP), 0.3)
+    check(f"Drive pulley ({nm}) vs end module", dr, pr("end_side_back", "end_side_front", "end_cap"), 0.3)
     hy0, hy1 = sorted((sgn * 28.5, sgn * 35.5))
     hub = cyl_y(DRIVE_X, PUL_Z, 8.0, hy0, hy1)
     check(f"Drive pulley hub ({nm}, inner side) vs end module, end ramp, bins", hub,
-          pr("end_side_back", "end_side_front", "end_cap", "end_ramp", EB, *TUP), 1.0, "hub faces the track; was hitting the 625 seat")
+          pr("end_side_back", "end_side_front", "end_cap", "end_ramp", EB), 1.0, "hub faces the track; was hitting the 625 seat")
 bridge_r = PUL_Z - (PATH + RAIL_H + 0.5)
 checks.append(dict(label="Drive hub (r 8) inside the fin bridge's radius round the pulley", overlap=0, gap=round(bridge_r - 8.0, 2), need=2.0,
                    ok=bridge_r - 8.0 >= 2.0, note="fins ride round with the pulley; grub screw sits below the hub surface"))
@@ -109,16 +130,15 @@ fixed = None
 for k, v in P.items():
     if k.startswith("door_") or k.startswith("servo_link_") or k in ("screen_cradle",):
         continue
-    fixed = v if fixed is None else fixed.union(v)
+    fixed = Group(shapes_of(v)) if fixed is None else fixed.union(v)
 for sgn in (-1, 1):
     check(f"Fin path ({'back' if sgn>0 else 'front'} belt, whole loop) vs every fixed part", fin_path(sgn), fixed, 0.2,
           "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap")
     y0, y1 = sorted((sgn * BELT_Y0, sgn * BELT_Y1))
     lowb = box(FIN_START_X, DRIVE_X, y0, y1, BELT_BACK_LOW + 0.05, BELT_BACK_LOW + 1.38)
     check(f"Belt bottom run ({'back' if sgn>0 else 'front'}) vs walls (rests on the ledge)", lowb, fixed, 0.0)
-if EXTEND:
-    import extension_checks
-    checks.extend(extension_checks.run(P, check))
+import end_checks
+checks.extend(end_checks.run(P, check, pr))
 # card-clear sensor under the floor at the feeder exit
 tcrt = box(CARD_CLEAR_X - 5.0, CARD_CLEAR_X + 5.0, -24.9, -19.1, PATH - 11.0, PATH - 4.0)
 check("Card-clear sensor (TCRT5000 head) vs exit roller, shafts (shaft slid 2 mm back), 122 mm loop", tcrt,
@@ -146,9 +166,6 @@ checks.append(dict(label="Fin finger below the card floor (no card can get under
                    ok=GROOVE_D - 0.5 >= 0.5, note="finger runs 0.5 mm above the lane bottom, never on the card floor"))
 checks.append(dict(label="Fin lands behind the exit-roller nip", overlap=0, gap=round(EXIT_X - FIN_START_X, 2), need=4.0,
                    ok=EXIT_X - FIN_START_X >= 4.0, note="the card's tail leaves the nip at X 136; fins touch down at X 131"))
-loop = loop_length()
-checks.append(dict(label=f"Belt loop ({BINS} bins) = belt length {BELT_LEN:.0f} mm", overlap=0, gap=round(loop, 2), need=BELT_LEN,
-                   ok=abs(loop - BELT_LEN) < 0.01, note=f"shafts {DRIVE_X - FIN_START_X:.1f} mm apart, sliders in the middle"))
 n_fins = BELT_LEN / CLEAT_PITCH
 checks.append(dict(label=f"Fins evenly spaced: {BELT_LEN:.0f} mm belt / {CLEAT_PITCH:.0f} mm = {n_fins:.2f} fins, whole teeth", overlap=0, gap=round(n_fins, 2),
                    need=round(n_fins), ok=abs(n_fins - round(n_fins)) < 1e-6 and abs(CLEAT_PITCH / 2 - round(CLEAT_PITCH / 2)) < 1e-6,
@@ -307,10 +324,10 @@ for r in wiring.runs():
     checks.append(dict(label=f'Cable: {r["cable"]} ({r["run"]:.0f} mm run +15%)', overlap=0, gap=round(r["have"] - need, 1), need=0,
                        ok=r["have"] >= need, note=r["use"]))
 # --- wiring
-loom_back = 8 * 3 + 8 * 2 + 9 * 3          # servo + emitter + bin-full conductors, full 9-bin build
+loom_back = 9 * 3 + 9 * 2 + 10 * 3          # servo + emitter + bin-full conductors, full 10-bin build
 area = loom_back * 3.1416 * (1.1 / 2) ** 2
 chan = 10 * 18
-checks.append(dict(label="Back wire channel fill, full 9-bin build", overlap=0, gap=round(100 * area / chan, 1), need=40, ok=area / chan <= 0.40,
+checks.append(dict(label="Back wire channel fill, full 10-bin build", overlap=0, gap=round(100 * area / chan, 1), need=40, ok=area / chan <= 0.40,
                    note=f"{loom_back} conductors of 26 AWG in 10 x 18 mm; keep under 40%"))
 checks.append(dict(label="Dupont 3-pin plug through the channel", overlap=0, gap=round(min(10 - 7.6, 18 - 2.6), 2), need=1.0, ok=True, note="7.6 x 2.6 mm plug in a 10 x 18 mm channel"))
 bad = [c for c in checks if not c["ok"]]

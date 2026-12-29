@@ -1,6 +1,6 @@
 # Schmidt TCG: the four parts and how they fit
 
-1. **Physical scanner/sorter.** The 9-bin machine (`hardware/`).
+1. **Physical scanner/sorter.** The 10-bin machine (`hardware/`).
 2. **Sorter software.** The Raspberry Pi app (`machine/sorter`) with its touchscreen and web UI: it identifies cards, sorts them into bins, keeps the machine's collection, and exports. The Windows app (`src/`) is the PC companion.
 3. **Phone app (Android).** Built from `android/` with its screens in `app/`. It covers your library (collection, binders, wishlist, decks) plus game night: the phone scanner, card search and prices, rules search with on-phone AI answers, the life counter and the trade calculator. It works offline at the LGS.
 4. **Web app.** The same screens in `app/`, served as a web site, for desktop work: inventory, binders and lists, deck building, import and export. Game-night screens (scanner, life, rules, trade) only appear in the phone app.

@@ -366,17 +366,17 @@ public sealed record BinTarget(string Name, string Kind = "box");
 /// <summary>
 /// The machine's bins. Bins are numbered from the feeder: 1 is the first door, the last bin in use is the end of
 /// the line and always takes the Flagged cards (not identified, not sure, no price) and anything no other bin
-/// takes. Turning bins off (the 3-bin prototype uses 3 of the 9) sends anything meant for a bin that's off to the
+/// takes. Turning bins off (the 3-bin prototype uses 3 of the 10) sends anything meant for a bin that's off to the
 /// end bin as well.
 /// </summary>
 public sealed class BinSetup
 {
-    public const int MaxBins = 9;
+    public const int MaxBins = 10;
 
-    /// <summary>How many bins the machine has switched on, counted from the feeder (2..9).</summary>
+    /// <summary>How many bins the machine has switched on, counted from the feeder (2..10).</summary>
     public int BinsInUse { get; set; } = 3;
 
-    /// <summary>One rule per bin 1..8 (index 0 = bin 1); null = the bin takes nothing. Bin 9 is only ever the end bin.
+    /// <summary>One rule per bin 1..9 (index 0 = bin 1); null = the bin takes nothing. Bin 10 is only ever the end bin.
     /// Empty on settings saved by older versions: filled from the preset below.</summary>
     public List<BinRule?> Rules { get; set; } = [];
 
@@ -554,7 +554,7 @@ public static class BinSorter
     /// <summary>The bins' rules as labels, bin 1 first, skipping empty bins.</summary>
     public static List<string> Categories(BinSetup s) => [.. s.EffectiveRules().Where(r => r is not null).Select(r => r!.Label)];
 
-    /// <summary>Label for each bin 1..9 as the machine is set up now ("off" past the bins in use).</summary>
+    /// <summary>Label for each bin 1..10 as the machine is set up now ("off" past the bins in use).</summary>
     public static List<string> BinLabels(BinSetup s)
     {
         var rules = s.EffectiveRules();
@@ -694,6 +694,7 @@ public static class BinSorter
     private static readonly decimal[][] PriceLadder =
     [
         [], [], [1], [1, 10], [1, 5, 25], [1, 5, 10, 50], [1, 5, 10, 25, 50], [0.5m, 1, 5, 10, 25, 50], [0.5m, 1, 5, 10, 25, 50, 100],
+        [0.5m, 1, 2, 5, 10, 25, 50, 100],
     ];
     // Rough share of a typical bulk pile per category, per mille (estimates). With fewer bins than categories,
     // neighbors are merged so no bin gets swamped; with more, the biggest (commons, uncommons, non-foils) get extra
@@ -777,7 +778,7 @@ public static class BinSorter
         }
     }
 
-    /// <summary>Rules for bins 1..8 from a preset. scaled (what Fill does): spread over every sorting bin (bins in
+    /// <summary>Rules for bins 1..9 from a preset. scaled (what Fill does): spread over every sorting bin (bins in
     /// use - 1). Not scaled: the old fixed layout, for settings saved before bins had their own rules.</summary>
     public static List<BinRule?> PresetRules(BinSetup s, bool scaled = false)
     {

@@ -13,18 +13,18 @@ identify:               # Settings -> "Identify cards on" picks PC / machine / a
   machine_wait_s: 120   # just after power-on the machine's catalog takes a little while to load: wait this long for it
 
 bins:
-  max: 9
+  max: 10
   in_use: 3             # bins built, counted from the feeder; the last one is the end ramp (also Flagged).
-                        # 3 = the test build (bin modules 1-2 + end module); set 9 when bin modules 3-8 are in.
+                        # 3 = the test build (bin modules 1-2 + end module); set 10 when bin modules 3-9 are in.
 
 moonraker: "http://127.0.0.1:7125"
 
 track:                        # the sorter tracks every card in mm, so the fins don't have to line up with the bins
   station_pitch_mm: 122.0     # landing -> scan -> door 1 -> ... -> end ramp: the module pitch (fixed by the CAD)
   fin_pitch_mm: 122.0         # fin (cleat) spacing on the belt. 3-bin test build, factory 1220 mm loops: 122 (61 teeth).
-                              # 9 bins, 3000 mm (1500T) cleated belts: 120 (a cleat every 60 teeth, 25 per belt).
+                              # 10 bins, 3000 mm (1500T) belts: 120 (a fin every 60 teeth, 25 per belt).
                               # Must be at least 102 (a card + the landing gap) and divide belt_loop_mm evenly.
-  belt_loop_mm: 1220.0        # belt length: 1220 (3-bin test build) or 3000 (9 bins, with the take-up idler)
+  belt_loop_mm: 1220.0        # belt length: 1220 (3-bin test build) or 3000 (10 bins)
   feed_tolerance_mm: 2.0      # a fin this close to the landing may take a card
   scan_tolerance_mm: 2.0      # a card this close to the camera's centre is photographed without another stop
   door_tolerance_mm: 3.0      # ...and this close to its door's centre is dropped (door 111 mm, card 88-91: ~10 mm spare a side)
@@ -50,7 +50,7 @@ doors:
   beam_timeout_ms: 600        # break-beam must see the card within this, else retry once
   beam_broken_when_low: true  # Adafruit IR break-beam receiver output
   servos:                     # one door per bin except the last; PCA9685 channel, pulse widths (us), tune by hand
-    - {bin: 1, channel: 0, closed_us: 1000, open_us: 1700, beam_pin: 0}   # beam_pin: MCP23017 GPA pin on the hub
+    - {bin: 1, channel: 0, closed_us: 1000, open_us: 1700, beam_pin: 0}   # beam_pin: MCP23017 pin on the hub: 0-7 = GPA0-7, 8 = GPB0
     - {bin: 2, channel: 1, closed_us: 1000, open_us: 1700, beam_pin: 1}
     - {bin: 3, channel: 2, closed_us: 1000, open_us: 1700, beam_pin: 2}
     - {bin: 4, channel: 3, closed_us: 1000, open_us: 1700, beam_pin: 3}
@@ -58,12 +58,13 @@ doors:
     - {bin: 6, channel: 5, closed_us: 1000, open_us: 1700, beam_pin: 5}
     - {bin: 7, channel: 6, closed_us: 1000, open_us: 1700, beam_pin: 6}
     - {bin: 8, channel: 7, closed_us: 1000, open_us: 1700, beam_pin: 7}
+    - {bin: 9, channel: 8, closed_us: 1000, open_us: 1700, beam_pin: 8}
     # only the doors of bins 1 .. in_use-1 are used (the 3-bin test build has doors 1 and 2)
 
 hub:                          # the bin hub on bin module 2's back panel (all on the Pi's I2C bus 1, run at 50 kHz)
   pca9685: 0x40               # door servos
   mcp23017: 0x27              # beam receivers (CQRobot board ships with A0-A2 high = 0x27)
-  tca9548a: [0x71, 0x72]      # bin-level sensors: bins 1-8 on switch 1 (A0 bridged), bin 9 on switch 2 (A1 bridged). Not 0x70: the PCA9685 answers its all-call there
+  tca9548a: [0x71, 0x72]      # bin-level sensors: bins 1-8 on switch 1 (A0 bridged), bins 9-10 on switch 2 (A1 bridged). Not 0x70: the PCA9685 answers its all-call there
 
 levels:                       # VL53L1X above each bin (one per switch channel): distance to the top of the stack
   full_mm: 70                 # pause when the stack is closer than this

@@ -1,4 +1,4 @@
-"""One STEP file of the whole 9-bin machine: every printed part placed, plus the main bought parts
+"""One STEP file of the whole 10-bin machine: every printed part placed, plus the main bought parts
 (as simple envelopes), each as a named, coloured body. Opens in Onshape, Fusion, FreeCAD."""
 import sys
 import cadquery as cq

@@ -34,20 +34,19 @@ RAIL_IN, RAIL_W, RAIL_H = 33.75, 2.0, 2.5   # side guides: 67.5 mm apart (sleeve
 FLOOR_W = 33.5                     # doors, scan floor and end ramp stop at |Y| 33.5, just inside the guide rails' webs
 TAPER_X0, TAPER_X1, TAPER_IN0 = 136.0, 230.0, 36.5   # lead-in: 73 mm wide at the exit-roller nip, 67.5 mm by X 230 (1.7 deg a side)
 TOWER_LEAN_X = 3.0                 # the L-shaped hopper also leans 3 degrees toward the exit wall
-BINS = int(os.environ.get("SORTER_BINS", "9"))   # the machine is the 9-bin one; SORTER_BINS=3 draws the first test build
-                                   # (feeder, scanner, bin modules 1-2, end module; the end module moves out when 3-8 go in)
+BINS = int(os.environ.get("SORTER_BINS", "10"))  # the machine is the 10-bin one; SORTER_BINS=3 draws the first test build
+                                   # (feeder, scanner, bin modules 1-2, end module; the end module moves out when 3-9 go in)
 FIN_PITCHES = 2 * BINS + 4         # belt loop in fin pitches: 3 bins = 10 x 122 = 1220 mm (factory loop),
-                                   # 9 bins = 22 x 122 = 2684 mm (welded loop). One fin every 122 mm (61 teeth).
+                                   # 10 bins = 24 x 122 = 2928 mm (runs a 3000 mm loop, below).
 CARD_L, CARD_W = 88.0, 63.0
-# Belts: the 3-bin test build runs factory 1220 mm loops (fins every 122 mm, no extension). The 9-bin machine runs
-# 3000 mm (1500T) loops with a fin drilled on every CLEAT_PITCH; the end extension bolted on after the end module (see
-# extension_side) moves the drive shaft out so they run as a plain straight loop. The sorter software tracks every card
-# in mm, so the fins don't have to match the 122 mm bin pitch. Both are parameters:
-# SORTER_BELT=3000 SORTER_CLEAT=120 python sorter.py
-BELT_LEN = float(os.environ.get("SORTER_BELT", "3000" if BINS == 9 else str(FIN_PITCHES * 122.0)))
+# Belts: the 3-bin test build runs factory 1220 mm loops (fins every 122 mm). The 10-bin machine runs 3000 mm (1500T)
+# loops with a fin drilled on every CLEAT_PITCH, as a plain straight loop: they are 72 mm longer than 10 bins need, so the
+# end module has a second place for the drive shaft further out (see SHAFT_U). The sorter software tracks every card in
+# mm, so the fins don't have to match the 122 mm bin pitch. SORTER_BELT=3000 SORTER_CLEAT=120 python sorter.py
+BELT_LEN = float(os.environ.get("SORTER_BELT", "3000" if BINS == 10 else str(FIN_PITCHES * 122.0)))
 CLEAT_PITCH = float(os.environ.get("SORTER_CLEAT", "120" if BELT_LEN == 3000.0 else "122"))
 SCAN_X = 128.0 + PITCH + CARD_L / 2   # card centre when photographed (294): fin face lands at 128, one pitch on
-BIN_X = [SCAN_X + PITCH * (k + 1) for k in range(BINS)]   # bin centres (416, 538, ... 1392): the last is the end-of-line bin
+BIN_X = [SCAN_X + PITCH * (k + 1) for k in range(BINS)]   # bin centres (416, 538, ... 1514): the last is the end-of-line bin
 HUB_MODULE = 1                     # the bin hub (back panel with the servo board etc.) is on bin module 2
 # Hole sizes tuned on the PETG fit coupon (Neptune 4 Pro, 0.4 nozzle, flow 0.95). Measured: a printed hole comes
 # out about 0.07 + 0.78/d mm under size (16 mm: -0.12, 5 mm: -0.23, 4 mm: -0.27, 2 mm: -0.46).
@@ -63,7 +62,12 @@ PILOT_M2, PILOT_M25 = 2.1, 2.5        # self-tapping pilots: print ~1.66 (M2 cor
 M2 = 2.2
 FIN_START_X = 131.0   # start idlers (stub shafts in the posts on the feeder base); fins land here, 5 mm behind the exit nip
 END_SHAFT_X = FIN_START_X + (FIN_PITCHES * PITCH - 2 * math.pi * PUL_R) / 2   # drive shaft in the end module (711)
-EXTEND = BELT_LEN > FIN_PITCHES * PITCH + 1.0   # longer belt than the plain loop: end extension + drive moves there
+LONG_BELT = BELT_LEN > FIN_PITCHES * PITCH + 1.0   # the 3000 mm belts: drive shaft in the end module's outer holes
+SLIDER_TRAVEL = 3.5                # start idlers, mm either way
+# The outer shaft position is set 2 mm past the exact one. The 1470 mm between the shafts is a dozen printed parts butted
+# together and PETG prints a little short, never long, so the sliders get most of their travel on the tightening side.
+DRIVE_BIAS = 2.0
+DRIVE_X = (FIN_START_X + (BELT_LEN - 2 * math.pi * PUL_R) / 2 + DRIVE_BIAS) if LONG_BELT else END_SHAFT_X   # track drive shaft
 # Motor standoffs hold the NEMA 17s this far off the wall. The motor's own shaft is 24 mm long, so on the old 30 mm
 # standoff it ended 6 mm off the wall, inside the last 8.5 mm of the 5 mm drive / feed rod (which ends 14.5 mm off the
 # wall): both can't fit. 39 mm leaves 0.5 mm between the two and about 12 mm of each in the 25 mm coupler.
@@ -96,7 +100,7 @@ PSU_L, PSU_W, PSU_H = 129.0, 97.0, 30.0   # Mean Well LRS-100-24 (L x W x H); te
 PSU_X0 = 180.0                    # PSU case starts here; its terminals face -X with 25 mm for the wires
 CAM_D = 115.0                     # lens front to card (4.5 in; Eric's test: sharp from ~4 in, card fills the frame).
                                   # Adjustable 100-135 mm. The lens's barrel distortion is taken out in software (lens calibration).
-CHAN_Z0, CHAN_Z1 = 28.0, 56.0     # back wire channel: 10 x 24 mm inside (the whole 9-bin loom at ~32% fill)
+CHAN_Z0, CHAN_Z1 = 28.0, 56.0     # back wire channel: 10 x 24 mm inside (the whole 10-bin loom at ~36% fill)
 TOP_INSERT_Y = 53.0                # wall-top inserts (hood feet), |Y|
 TIE_X = 4.0                        # tie-bar screw axis, from the module start (bar ends are 7 mm thick)
 JOINT_Z = PATH - 6.0              # joint plates: just under the floor line (8 mm wall), above the back panels and tie-bar heads
@@ -543,7 +547,7 @@ def belt_drill_jig(pitch=PITCH):
     """Clamps on a straight run of the 10 mm belt, teeth down on printed GT2 ridges, so every fin hole is drilled
     on the belt's centre line at a tooth. Guide holes one fin pitch apart: drill one, slide the jig on until
     its first hole sits over the last hole drilled, drill the next. pitch 122 (61 teeth): 10 fins on each factory
-    1220 mm loop. pitch 120 (60 teeth): 25 fins on each 3000 mm (1500T) loop of the 9-bin machine."""
+    1220 mm loop. pitch 120 (60 teeth): 25 fins on each 3000 mm (1500T) loop of the 10-bin machine."""
     L = 130.0
     j = box(0, L, -9, 9, 0, 6)
     j = j.cut(box(-1, L + 1, -5.1, 5.1, 3, 7))               # belt channel (10.2 wide)
@@ -1185,37 +1189,43 @@ def bin_box(height=135.0, depth=76.0):
     return b
 
 END_X0 = BIN_X[-2] + PITCH / 2                        # end module starts here
-END_L = END_SHAFT_X - END_X0 + 21.5   # end module length (133.5): shaft 21.5 from its end (room round the motor inserts)
+# Two places for the drive shaft, so the same two end walls do both builds: the inner one for the 3-bin machine's 1220 mm
+# belts, the outer one for the 10-bin machine's 3000 mm belts.
+SHAFT_U = (112.0, 112.0 + (3000.0 - 24 * 122.0) / 2 + DRIVE_BIAS)      # module u: 112 and 150
+END_L = SHAFT_U[1] + 21.5             # end module length (171.5): outer shaft 21.5 from its end (room round the motor inserts)
+TRACK_SO_Y = WALL_OUT                 # the track motor standoff's wall side
+assert min(abs(DRIVE_X - END_X0 - u) for u in SHAFT_U) < 0.01 or "SORTER_BELT" in os.environ or BINS not in (3, 10)
 
 def end_side(side):
     """End module side: END_L long so the end-of-line bin sits fully under it and the drive shaft has room;
-    carries the track drive shaft and motor. There's no floor here: cards are pushed off the end of the last door."""
+    carries the track drive shaft and motor in one of two places (SHAFT_U: inner = 3 bins, outer = 10 bins). There's no
+    floor here: cards are pushed off the end of the last door."""
     x0, x1 = 0.0, END_L
     # back: the ramp flange sits under the strip, so no gusset over it (tree supports under that stretch of strip)
     notch = [(-0.1, 2 * TIE_X + 0.6)] + ([(5.5, 118.0)] if side > 0 else [])
     f = side_frame(x0, x1, side, bin_opening=False, rails=False, bay=(side < 0), top_inserts=(), bosses=(x0 + 8,),
                    gusset_notches=notch)
     s = side
-    xs = END_SHAFT_X - END_X0                            # drive shaft position in this module (112)
-    f = f.cut((tear_y if s > 0 else cyl_y)(xs, PUL_Z, 2.75, -WALL_OUT - 1, WALL_OUT + 1))   # back prints upright: teardrops
+    f = f.cut(box(SHAFT_U[0] - 20, END_L + 1, *sorted((s * 35.0, s * WALL_IN_UP)), PATH, WALL_TOP + 1))  # room for pulley + fins
     yb0, yb1 = sorted((s * (WALL_OUT - 5.2), s * (WALL_OUT + 0.1)))
-    f = f.cut((tear_y if s > 0 else cyl_y)(xs, PUL_Z, (TEAR_625 if s > 0 else SEAT_625) / 2, yb0, yb1))   # 625 bearing seat (outer face)
-    f = f.cut(box(xs - 20, END_L + 1, *sorted((s * 35.0, s * WALL_IN_UP)), PATH, WALL_TOP + 1))  # room for pulley + fins
+    for xs in SHAFT_U:
+        f = f.cut((tear_y if s > 0 else cyl_y)(xs, PUL_Z, 2.75, -WALL_OUT - 1, WALL_OUT + 1))   # back prints upright: teardrops
+        f = f.cut((tear_y if s > 0 else cyl_y)(xs, PUL_Z, (TEAR_625 if s > 0 else SEAT_625) / 2, yb0, yb1))   # 625 bearing seat (outer face)
+        if s > 0:   # track motor on a 39 mm standoff on the back wall, screws into inserts
+            for dx in (-1, 1):
+                for dz in (-1, 1):
+                    f = f.cut(cyl_y(xs + dx * NEMA_HOLES / 2, PUL_Z + dz * NEMA_HOLES / 2, M3_INSERT / 2, WALL_OUT - 6.5, WALL_OUT + 1))
     if s > 0:   # ramp flange screws into the underside of the back strip
         for xh in (RAMP_X0 + 15, PITCH - 5.0 - 15):
             f = f.cut(cyl_z(xh, 41.0, M3_INSERT / 2, PATH - 12.5, PATH - 5))
-    if s > 0:   # track motor on a 39 mm standoff on the back wall, screws into inserts
-        for dx in (-1, 1):
-            for dz in (-1, 1):
-                f = f.cut(cyl_y(xs + dx * NEMA_HOLES / 2, PUL_Z + dz * NEMA_HOLES / 2, M3_INSERT / 2, WALL_OUT - 6.5, WALL_OUT + 1))
-    if s > 0:
-        f = f.cut(back_window(x0, x1, s, xb=x1 - 12, zr=103.0))
+        f = f.cut(back_window(x0, x1, s, xb=121.5, zr=103.0))
     # end cap: 2 inserts in each wall's end face (below the floor and above it, clear of the motor standoff's)
     for (yc, zc) in END_CAP_PTS:
         f = f.cut(cyl_x(s * yc, zc, M3_INSERT / 2, x1 - 6.5, x1 + 1))
     return f
 
 END_CAP_PTS = (((WALL_IN + WALL_OUT) / 2, PATH - 30), ((WALL_IN + WALL_OUT) / 2, PATH - 5))   # end-cap screws (|Y|, Z): both below the floor, in the 8 mm wall
+CARD_STOP_U = 134.5                # tips of the end cap's ribs, end module u
 RAMP_X0 = 2 * TIE_X + 0.5          # end ramp starts just past the tie bar's insert bosses
 
 def end_ramp():
@@ -1238,85 +1248,29 @@ def end_ramp():
 
 def print_skin_end_front():
     """0.2 mm sacrificial layer (STL only, not the assembly model): the front end wall prints on its outer face, so the
-    5.5 mm shaft hole starts in mid-air above the 16.3 mm bearing seat. One layer across it lets the printer bridge
+    two 5.5 mm shaft holes start in mid-air above their 16.3 mm bearing seats. One layer across it lets the printer bridge
     first and lay a flat bearing shoulder on top; it's cut out after printing."""
     ys = -(WALL_OUT - 5.2)
-    return cyl_y(END_SHAFT_X - END_X0, PUL_Z, 2.75 + 0.05, ys, ys + 0.2)
+    return cyl_y(SHAFT_U[0], PUL_Z, 2.75 + 0.05, ys, ys + 0.2).union(cyl_y(SHAFT_U[1], PUL_Z, 2.75 + 0.05, ys, ys + 0.2))
 
 def end_cap():
     """Closes the end of the track above the last bin (catches cards that overshoot) and ties the two end walls
-    together at the far end: 4 x M3 x 8 into the inserts in the walls' end faces."""
+    together at the far end: 4 x M3 x 8 into the inserts in the walls' end faces. Three ribs reach back between the belts
+    to where the last bin ends: a card that overshoots the ramp stops against their tips and drops into the bin. They pass
+    under the drive shaft and stay inside |Y| 25 (the fins never come inside 27). Prints flat, ribs up, no supports."""
     c = box(0, 4, -(WALL_OUT - 1), WALL_OUT - 1, PATH - 60, WALL_TOP)   # stops 1 mm short of the motor standoff
     c = c.cut(box(-1, 5, -36, 36, PATH - 60, PATH - 10))
     for sg in (-1, 1):
         for (yc, zc) in END_CAP_PTS:
             c = c.cut(cyl_x(sg * yc, zc, M3 / 2, -1, 5))
+    for y in (-22.0, 0.0, 22.0):
+        c = c.union(box(CARD_STOP_U - END_L, 0.01, y - 1.5, y + 1.5, PATH - 9.0, PATH + 11.0))
     return c
 
-# ============================================================================ END EXTENSION (9 bins, 3000 mm belts)
-# The 3000 mm belts are 316 mm longer than the 9-bin machine's plain loop, so the drive shaft moves 158 mm further out
-# and the belts stay a plain straight loop: no guide wheel, no take-up idler, nothing touches the fin side. The end
-# module (shared with the 3-bin build) stays as it is; this short, empty module bolts on after it and carries the drive
-# shaft, the track motor, the card stop and the end cap. Module coordinates: u = 0 at the end module's end face;
-# world x = EX_X0 + u.
-# Tension: the start idlers' sliders (+-3.5 mm of shaft distance = +-7 mm of belt). The 1470 mm between the shafts is a
-# dozen printed parts butted together, and PETG prints a little short (0.3 % would be 4.4 mm), more than the sliders
-# alone take up. So printed shims (2 and 4 mm, a pair of each) go in the joint between the end module and the
-# extension when the sliders run out: the feet slide on the rails.
-EX_X0 = END_X0 + END_L
-DRIVE_X = FIN_START_X + (BELT_LEN - 2 * math.pi * PUL_R) / 2 if EXTEND else END_SHAFT_X   # track drive shaft (and motor)
-EX_DRIVE_U = DRIVE_X - EX_X0
-EX_L = EX_DRIVE_U + 21.5               # shaft 21.5 from the end, like the end module
-TRACK_SO_Y = WALL_OUT                  # the track motor standoff's wall side
-SLIDER_TRAVEL = 3.5                    # start idlers, either way
-EX_SHIMS = (2.0, 4.0)                  # shim thicknesses; 2, 4 or both together
-EX_PK = (4.0, 24.0)                    # joint-screw pockets, module u: room for an M3 x 16 to go in straight
-EX_SCREW = {0: 8, 2: 10, 4: 12, 6: 16} # M3 length for each shim stack (4-6 mm into the end module's inserts)
-
-def loop_length(slider=0.0, shim=0.0):
-    """Pitch-line length of the belt loop (slider: start idlers moved toward -X; shim: spacers in the extension joint)."""
-    return 2 * (DRIVE_X + shim - FIN_START_X + slider) + 2 * math.pi * PUL_R
-
-def extension_side(side):
-    """One wall of the end extension (side = -1 front, +1 back), module coordinates (u 0..EX_L). Stands on the rails
-    (foot + 2 x M5 x 10 into T-nuts). Two M3 from pockets open to the outside go into the end module's two end-cap
-    inserts. Carries the drive shaft's 625 seat, (back) the track motor's inserts, the end cap's inserts and a wall-top
-    insert for the card stop. Prints UPRIGHT (foot down): holes along Y are teardrops, pocket roofs step in at 45 deg."""
-    s = side
-    xs = EX_DRIVE_U
-    f = side_frame(0.0, EX_L, s, bin_opening=False, rails=False, tie_hole=False, top_inserts=(5.0,), bosses=())
-    f = f.cut(box(xs - 20, EX_L + 1, *sorted((s * 35.0, s * WALL_IN_UP)), PATH, WALL_TOP + 1))   # room for pulley + fins
-    for zt in (BELT_BACK_LOW, BELT_TEETH_HIGH):          # lead-in: a belt crossing the joint can't catch on the ledge
-        f = f.cut(cq.Workplane("XZ").polyline([(-1, zt - 1.5), (0, zt - 1.5), (3.0, zt), (3.0, zt + 0.5), (-1, zt + 0.5)]).close()
-                  .extrude(-4.5).translate((0, 44.0 if s > 0 else -WALL_IN_UP, 0)))
-    # drive shaft: 625 seat in the outer face, track motor inserts on the back wall (same as the end module)
-    f = f.cut(tear_y(xs, PUL_Z, 2.75, -WALL_OUT - 1, WALL_OUT + 1))
-    f = f.cut(tear_y(xs, PUL_Z, TEAR_625 / 2, *sorted((s * (WALL_OUT - 5.2), s * (WALL_OUT + 0.1)))))
-    if s > 0:
-        for dx in (-1, 1):
-            for dz in (-1, 1):
-                f = f.cut(cyl_y(xs + dx * NEMA_HOLES / 2, PUL_Z + dz * NEMA_HOLES / 2, M3_INSERT / 2, WALL_OUT - 6.5, WALL_OUT + 1))
-    u0, u1 = EX_PK
-    for (yc, zc) in END_CAP_PTS:
-        # joint to the end module: 4 mm of wall under the head, pocket open to the outer face (ball-end key)
-        f = f.cut(cyl_x(s * yc, zc, M3 / 2, -1, u0 + 1))
-        f = f.cut(box(u0, u1, *sorted((s * (yc - 3.2), s * (WALL_OUT + 1))), zc - 3.5, zc + 3.5))
-        roof = (cq.Workplane("XZ").polyline([(u0, zc + 3.49), (u1, zc + 3.49), (u1 - 6.0, zc + 9.5), (u0 + 6.0, zc + 9.5)]).close()
-                .extrude(-(WALL_OUT + 1 - 49.5)).translate((0, 49.5 if s > 0 else -WALL_OUT - 1, 0)))
-        f = f.cut(roof)
-        # end cap inserts in the far end face (the end cap moves here from the end module)
-        f = f.cut(cyl_x(s * yc, zc, M3_INSERT / 2, EX_L - 6.5, EX_L + 1))
-    return f
-
-def extension_shim(t):
-    """Spacer for the joint between the end module and the extension, one per side: t mm more shaft distance, 2t mm more
-    belt. Both screw slots are open to the outside, so it drops in with the screws just loosened. Module coordinates,
-    back side (the same part turned over fits the front). Prints flat."""
-    k = box(0, t, 48.7, WALL_OUT, PATH - 0.01, WALL_TOP - 1.0)                              # beside the belts
-    k = k.union(box(0, t, 44.0, WALL_OUT, END_CAP_PTS[0][1] - 8.0, PATH))                    # 5 mm web beside the slots
-    for (yc, zc) in END_CAP_PTS:
-        k = k.cut(cyl_x(yc, zc, M3 / 2, -1, t + 1)).cut(box(-1, t + 1, yc, WALL_OUT + 1, zc - M3 / 2, zc + M3 / 2))
-    return k
+def loop_length(slider=0.0, extra=0.0):
+    """Pitch-line length of the belt loop (slider: start idlers moved toward -X; extra: longer joint plates at the end
+    module's joint, see joint_plate_plus)."""
+    return 2 * (DRIVE_X + extra - FIN_START_X + slider) + 2 * math.pi * PUL_R
 
 def belt_pieces(side):
     """For the assembly pictures: the belt on one side as simple slabs, and where its pulleys sit
@@ -1326,24 +1280,23 @@ def belt_pieces(side):
              box(FIN_START_X, DRIVE_X, y0, y1, PUL_Z + PUL_R - 0.9, PUL_Z + PUL_R + 0.45)]
     return belts, [(FIN_START_X, PUL_Z, "idler"), (DRIVE_X, PUL_Z, "drive")]
 
-def card_stop():
-    """Card stop at the start of the end extension: a plate inside |Y| 25 (clear of the fins, which never come
-    inside |Y| 27) hanging from a bar across the wall tops (2 x M3 x 10 into the wall-top inserts, above the top
-    run's fins). A card that somehow overshoots the end ramp stops against it and drops into the end bin.
-    Module coordinates. Prints bar down, no supports."""
-    b = box(0.5, 9.5, -WALL_OUT, WALL_OUT, WALL_TOP, WALL_TOP + 4.0)
-    b = b.union(box(1.0, 4.0, -25.0, 25.0, PATH - 6.0, WALL_TOP + 0.01))
-    b = b.union(box(1.0, 9.5, -12.0, 12.0, WALL_TOP - 8.0, WALL_TOP + 0.01))   # web: stiffens the plate
-    for sg in (-1, 1):
-        b = b.cut(cyl_z(5.0, sg * TOP_INSERT_Y, M3 / 2, WALL_TOP - 1, WALL_TOP + 5))
-    return b
-
 def joint_plate():
     """Ties two modules' walls together at the joint (outside face, Z PATH-25): 2 x M3 x 8 into the outer-face
     inserts 8 mm either side of the joint. Lines the walls up and carries the front walls' free ends (the front
     walls of the bin modules stop above the bins). Frame: joint at x 0, against the wall face at y 0, out to +y."""
     p = box(-14, 14, 0, 3, -7, 7)
     for x in (-8, 8):
+        p = p.cut(cyl_y(x, 0, M3 / 2, -1, 4))
+    return p
+
+JOINT_PLUS = (2.0, 4.0)
+
+def joint_plate_plus(t):
+    """Spare joint plate for the end module's joint, only if the start sliders run out before the belts are tight: holds
+    the end module t mm further out (2t mm more belt). The rib fills the gap over most of the front wall's height, so
+    the walls still butt. Frame as joint_plate: bin module's end face at x 0, end module's at x t. Prints outside down."""
+    p = box(-14, 14 + t, 0, 3, -7, 7).union(box(0.05, t - 0.05, -6.3, 3, -45.0, 45.0))
+    for x in (-8, 8 + t):
         p = p.cut(cyl_y(x, 0, M3 / 2, -1, 4))
     return p
 
@@ -1736,8 +1689,8 @@ def shell_parts(length=660.0):
 # ============================================================================ catalogue
 # name: (builder, material, note), and how many to print in each stage:
 #   A = first test machine: 3 bins, raw cards (feeder, scanner, bin modules 1-2, end module)
-#   B = the other 6 bins (bin modules 3-8 go in between module 2 and the end module; the 3000 mm belts replace
-#       the 1220s and the end extension goes on after the end module: the drive shaft, pulleys and motor move to it)
+#   B = the other 7 bins (bin modules 3-9 go in between module 2 and the end module; the 3000 mm belts replace the 1220s
+#       and the drive shaft and motor move to the end module's outer holes)
 #   C = the sleeved towers
 PRINTED = {
     "fit_coupon":      (fit_coupon, "PETG", "PRINT FIRST (done). Hole sizes are tuned to it."),
@@ -1752,6 +1705,8 @@ PRINTED = {
     "stack_weight":    (stack_weight, "PLA", "Fill the pocket with about 50 g (2 oz) of coins or nuts."),
     "idler_slider":    (idler_slider, "PETG", "On its side, 100% infill. One M3 insert; print 2 (one mirrored in the slicer is not needed: it's symmetric)."),
     "joint_plate":     (joint_plate, "PETG", "Flat."),
+    "joint_plate_plus2": (lambda: joint_plate_plus(2.0), "PETG", "SPARE: print only if the belts are still loose with the start sliders at the end of their travel. Outside face down, 100% infill."),
+    "joint_plate_plus4": (lambda: joint_plate_plus(4.0), "PETG", "SPARE: like plus2, for a bigger gap. Outside face down, 100% infill."),
     "fin":             (fin, "PETG", "Half of them mirrored. On its side, 0.12 mm layers. 3 x 3 mm silicone square in the face pocket."),
     "belt_drill_jig":  (belt_drill_jig, "PETG", "Ridges up. Holes 122 mm (61 teeth) apart: the 1220 mm belts."),
     "belt_drill_jig_120": (lambda: belt_drill_jig(120.0), "PETG", "Ridges up. Holes 120 mm (60 teeth) apart: the 3000 mm (1500T) belts. Two notches on one lip tell it from the 122 jig."),
@@ -1777,13 +1732,8 @@ PRINTED = {
     "bin":             (bin_box, "PLA", "Open side up, 2 walls, 10% infill. ~5 h each."),
     "end_side_front":  (lambda: end_side(-1).union(print_skin_end_front()), "PETG", "On its outer face (flat). No supports. A 0.2 mm skin closes the shaft hole at the bottom of the bearing seat (it gives the printer a bridge to start the hole on): cut it out with a hobby knife before pressing the 625 bearing in."),
     "end_side_back":   (lambda: end_side(1), "PETG", "UPRIGHT (foot down). Tree supports under the strip over the ramp flange. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half."),
-    "end_cap":         (end_cap, "PETG", ""),
+    "end_cap":         (end_cap, "PETG", "Flat outside face down, the three ribs standing up. No supports."),
     "end_ramp":        (end_ramp, "PETG", "Ramp face DOWN on the smooth side, tree supports under the flange."),
-    "extension_side_front": (lambda: extension_side(-1), "PETG", "9-bin end extension. UPRIGHT (foot down), 225 mm tall. No supports (teardrop holes, 45 deg roofs). 8 mm brim + glue stick, long edge front-to-back, outer walls at 80 mm/s or less for the top half."),
-    "extension_side_back":  (lambda: extension_side(1), "PETG", "9-bin end extension, carries the track motor. UPRIGHT (foot down), 225 mm tall. No supports (teardrop holes, 45 deg roofs). 8 mm brim + glue stick, long edge front-to-back, outer walls at 80 mm/s or less for the top half."),
-    "extension_shim_2": (lambda: extension_shim(2.0), "PETG", "Flat, 100% infill. Only used if the start sliders run out of travel."),
-    "extension_shim_4": (lambda: extension_shim(4.0), "PETG", "Flat, 100% infill. Only used if the start sliders run out of travel."),
-    "card_stop":       (card_stop, "PETG", "Card stop for the end extension. Bar down, no supports."),
     "electronics_tray":(electronics_tray, "PETG", "Flat, bosses up."),
     "bay_cover":       (bay_cover, "PLA matte black", "Flat, outside face down."),
     "psu_cradle":      (psu_cradle, "PETG", "On its side (X face down). Two M3 nuts drop into the slots."),
@@ -1797,13 +1747,12 @@ STAGES = {   # name: (A, B, C)
     "fit_coupon": (1, 0, 0), "feeder_base": (1, 0, 0), "raw_tower": (1, 0, 0), "single_tower": (0, 0, 1), "double_tower": (0, 0, 1),
     "gate_plate": (1, 0, 0), "feed_roller": (1, 0, 0), "exit_roller": (2, 0, 0), "pressure_bridge": (1, 0, 0), "stack_weight": (1, 0, 0),
     "fin": (24, 30, 0), "belt_drill_jig": (1, 0, 0), "belt_drill_jig_120": (0, 1, 0), "fin_gauge": (1, 0, 0), "track_pulley_idler": (2, 0, 0), "track_pulley_drive": (2, 0, 0),
-    "extension_side_front": (0, 1, 0), "extension_side_back": (0, 1, 0), "extension_shim_2": (0, 2, 0), "extension_shim_4": (0, 2, 0), "card_stop": (0, 1, 0),
     "motor_standoff": (2, 0, 0), "scan_side_front": (1, 0, 0), "scan_side_back": (1, 0, 0), "scan_floor": (1, 0, 0), "hood": (1, 0, 0),
     "hood_lid": (1, 0, 0), "sheen_cap": (1, 0, 0), "camera_plate": (1, 0, 0), "polarizer_cap": (1, 0, 0),
-    "bin_side_back": (2, 6, 0), "bin_side_front": (2, 6, 0), "door": (2, 6, 0), "servo_link": (3, 6, 0), "tie_bar": (3, 6, 0),
-    "back_panel": (1, 6, 0), "back_panel_hub": (1, 0, 0), "bin": (3, 6, 0), "end_side_front": (1, 0, 0), "end_side_back": (1, 0, 0),
+    "bin_side_back": (2, 7, 0), "bin_side_front": (2, 7, 0), "door": (2, 7, 0), "servo_link": (3, 7, 0), "tie_bar": (3, 7, 0),
+    "back_panel": (1, 7, 0), "back_panel_hub": (1, 0, 0), "bin": (3, 7, 0), "end_side_front": (1, 0, 0), "end_side_back": (1, 0, 0),
     "end_cap": (1, 0, 0), "end_ramp": (1, 0, 0), "electronics_tray": (1, 0, 0), "bay_cover": (1, 0, 0), "psu_cradle": (2, 0, 0),
-    "inlet_plate": (1, 0, 0), "idler_slider": (2, 0, 0), "joint_plate": (4, 12, 0), "screen_cradle": (1, 0, 0), "pod_cover": (1, 0, 0), "pod_standoff": (1, 0, 0), "mount_wall": (1, 0, 0),
+    "inlet_plate": (1, 0, 0), "idler_slider": (2, 0, 0), "joint_plate": (4, 14, 0), "joint_plate_plus2": (0, 2, 0), "joint_plate_plus4": (0, 2, 0), "screen_cradle": (1, 0, 0), "pod_cover": (1, 0, 0), "pod_standoff": (1, 0, 0), "mount_wall": (1, 0, 0),
 }
 
 def placed():
@@ -1856,13 +1805,7 @@ def placed():
     xe = END_X0
     P["end_side_front"] = end_side(-1).translate((xe, 0, 0))
     P["end_side_back"] = end_side(1).translate((xe, 0, 0))
-    if EXTEND:   # 9 bins on the 3000 mm belts: the extension goes on after the end module; the end cap moves to it
-        P["extension_side_front"] = extension_side(-1).translate((EX_X0, 0, 0))
-        P["extension_side_back"] = extension_side(1).translate((EX_X0, 0, 0))
-        P["card_stop"] = card_stop().translate((EX_X0, 0, 0))
-        P["end_cap"] = end_cap().translate((EX_X0 + EX_L, 0, 0))
-    else:
-        P["end_cap"] = end_cap().translate((xe + END_L, 0, 0))
+    P["end_cap"] = end_cap().translate((xe + END_L, 0, 0))
     P["end_ramp"] = end_ramp().translate((xe, 0, 0))
     for k, xb in enumerate(BIN_X):
         P[f"tie_bar_{k}"] = tie_bar().translate((xb - PITCH / 2, 0, 0))   # start of every bin module + the end module
@@ -1872,7 +1815,7 @@ def placed():
         P[f"joint_plate_b{k}"] = joint_plate().translate((xj, WALL_OUT, JOINT_Z))
     return P
 
-LENGTH = (EX_X0 + EX_L if EXTEND else END_X0 + END_L) + 4.0
+LENGTH = END_X0 + END_L + 4.0
 
 if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))

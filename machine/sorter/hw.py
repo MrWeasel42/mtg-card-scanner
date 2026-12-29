@@ -94,36 +94,41 @@ class Doors:
 
 
 class Mcp23017:
-    """MCP23017 on the bin hub: GPA0-7 = beam receivers of bins 1-8 (inputs, pull-ups on)."""
+    """MCP23017 on the bin hub: GPA0-7 = beam receivers of bins 1-8, GPB0 = bin 9 (inputs, pull-ups on).
+    Pins are numbered 0-15: GPA0-7, then GPB0-7."""
 
     def __init__(self, bus, addr: int = 0x20):
         self.bus, self.addr = bus, addr
-        self.bus.write_byte_data(addr, 0x00, 0xFF)   # IODIRA: all inputs
-        self.bus.write_byte_data(addr, 0x0C, 0xFF)   # GPPUA: pull-ups on
+        for port in (0, 1):                                    # A, B
+            self.bus.write_byte_data(addr, 0x00 + port, 0xFF)   # IODIR: all inputs
+            self.bus.write_byte_data(addr, 0x0C + port, 0xFF)   # GPPU: pull-ups on
 
-    def port_a(self) -> int:
-        return self.bus.read_byte_data(self.addr, 0x12)
+    def pin(self, n: int) -> int:
+        """Level of pin 0-15 (reads only the port it is on: the doors are polled quickly while a card drops)."""
+        return (self.bus.read_byte_data(self.addr, 0x12 + n // 8) >> (n % 8)) & 1
 
 
 class Beams:
     """Break-beam receivers, one per door, on the hub's MCP23017 (pin = bin number - 1 unless set in the config)."""
 
     def __init__(self, cfg: dict, bus=None):
-        from smbus2 import SMBus
-        self.bus = bus or SMBus(1)
+        if bus is None:
+            from smbus2 import SMBus
+            bus = SMBus(1)
+        self.bus = bus
         self.broken_low = bool(cfg["doors"]["beam_broken_when_low"])
         self.mcp = Mcp23017(self.bus, int(cfg["hub"].get("mcp23017", 0x27)))
         self.pins = {d["bin"]: int(d.get("beam_pin", d["bin"] - 1)) for d in cfg["doors"]["servos"]}
 
     def broken(self, bin_no: int) -> bool:
-        v = (self.mcp.port_a() >> self.pins[bin_no]) & 1
+        v = self.mcp.pin(self.pins[bin_no])
         return (v == 0) if self.broken_low else (v == 1)
 
 
 # ------------------------------------------------------------------------------------------------ bin levels
 class Levels:
     """One VL53L1X per bin, each alone on a channel of the hub's TCA9548A I2C switches, so they all keep address
-    0x29 (no XSHUT wires). Bin 1-8: switch 1 (0x71) channels 0-7; bin 9: switch 2 (0x72) channel 0."""
+    0x29 (no XSHUT wires). Bin 1-8: switch 1 (0x71) channels 0-7; bins 9-10: switch 2 (0x72) channels 0-1."""
 
     def __init__(self, cfg: dict, bins: int | None = None):
         import VL53L1X
