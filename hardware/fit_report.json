@@ -2,7 +2,7 @@
  {
   "label": "Feed motor vs feeder base",
   "overlap": 0.0,
-  "gap": 8.17,
+  "gap": 15.99,
   "need": 1.0,
   "ok": true,
   "note": ""
@@ -10,7 +10,7 @@
  {
   "label": "Feed motor vs hopper tower",
   "overlap": 0.0,
-  "gap": 18.21,
+  "gap": 26.47,
   "need": 2.0,
   "ok": true,
   "note": ""
@@ -168,12 +168,12 @@
   "note": "sensor flat in its pocket, magnet flush in the skirt"
  },
  {
-  "label": "Track motor vs end module, take-up module, end cap, end bin",
+  "label": "Track motor vs end module, end cap, end bin",
   "overlap": 0.0,
-  "gap": 8.17,
+  "gap": 15.99,
   "need": 1.0,
   "ok": true,
-  "note": "on a 30 mm standoff on the back wall of the take-up module"
+  "note": "on a 39 mm standoff on the back wall of the end module"
  },
  {
   "label": "Track coupler vs its standoff",
@@ -184,9 +184,25 @@
   "note": ""
  },
  {
+  "label": "Feed motor's 24 mm shaft vs the 5 mm rod it drives (end to end in the coupler)",
+  "overlap": 0,
+  "gap": 0.5,
+  "need": 0.4,
+  "ok": true,
+  "note": "rod ends 14.5 mm past the wall"
+ },
+ {
+  "label": "Track motor's 24 mm shaft vs the 5 mm rod it drives (end to end in the coupler)",
+  "overlap": 0,
+  "gap": 0.5,
+  "need": 0.4,
+  "ok": true,
+  "note": "rod ends 14.5 mm past the wall"
+ },
+ {
   "label": "Track-motor standoff vs end cap",
   "overlap": 0.0,
-  "gap": 1.0,
+  "gap": 1.06,
   "need": 0.5,
   "ok": true,
   "note": ""
@@ -200,7 +216,7 @@
   "note": "flange to post wall"
  },
  {
-  "label": "Drive pulley (front) vs end module + take-up module",
+  "label": "Drive pulley (front) vs end module",
   "overlap": 0.0,
   "gap": 0.3,
   "need": 0.3,
@@ -210,7 +226,7 @@
  {
   "label": "Drive pulley hub (front, inner side) vs end module, end ramp, bins",
   "overlap": 0.0,
-  "gap": 11.3,
+  "gap": 5.0,
   "need": 1.0,
   "ok": true,
   "note": "hub faces the track; was hitting the 625 seat"
@@ -224,7 +240,7 @@
   "note": "flange to post wall"
  },
  {
-  "label": "Drive pulley (back) vs end module + take-up module",
+  "label": "Drive pulley (back) vs end module",
   "overlap": 0.0,
   "gap": 0.3,
   "need": 0.3,
@@ -234,7 +250,7 @@
  {
   "label": "Drive pulley hub (back, inner side) vs end module, end ramp, bins",
   "overlap": 0.0,
-  "gap": 11.3,
+  "gap": 5.0,
   "need": 1.0,
   "ok": true,
   "note": "hub faces the track; was hitting the 625 seat"
@@ -253,7 +269,7 @@
   "gap": 0.25,
   "need": 0.2,
   "ok": true,
-  "note": "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap; round the guide wheel and the take-up idler at both ends of its travel"
+  "note": "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap"
  },
  {
   "label": "Belt bottom run (front) vs walls (rests on the ledge)",
@@ -269,7 +285,7 @@
   "gap": 0.25,
   "need": 0.2,
   "ok": true,
-  "note": "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap; round the guide wheel and the take-up idler at both ends of its travel"
+  "note": "finger in the lane, bridge 0.5 mm over the guide; past the tower, gate, pressure roller, hood and end cap"
  },
  {
   "label": "Belt bottom run (back) vs walls (rests on the ledge)",
@@ -280,167 +296,7 @@
   "note": ""
  },
  {
-  "label": "Take-up idler (front, lowest setting) vs take-up walls, card stop, end cap, guide wheels",
-  "overlap": 0.0,
-  "gap": 0.8,
-  "need": 0.3,
-  "ok": true,
-  "note": "flanges D24 on the 30T idler"
- },
- {
-  "label": "Take-up stub (front, lowest) vs its wall slot",
-  "overlap": 0.0,
-  "gap": 0.3,
-  "need": 0.2,
-  "ok": true,
-  "note": "5 mm stub in a 5.6 mm slot"
- },
- {
-  "label": "Take-up block (front, lowest) vs its wall (rides in the guide pocket)",
-  "overlap": 0.0,
-  "gap": 0.2,
-  "need": 0.1,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Take-up idler (front, highest setting) vs take-up walls, card stop, end cap, guide wheels",
-  "overlap": 0.0,
-  "gap": 0.8,
-  "need": 0.3,
-  "ok": true,
-  "note": "flanges D24 on the 30T idler"
- },
- {
-  "label": "Take-up stub (front, highest) vs its wall slot",
-  "overlap": 0.0,
-  "gap": 0.3,
-  "need": 0.2,
-  "ok": true,
-  "note": "5 mm stub in a 5.6 mm slot"
- },
- {
-  "label": "Take-up block (front, highest) vs its wall (rides in the guide pocket)",
-  "overlap": 0.0,
-  "gap": 0.2,
-  "need": 0.1,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Guide wheel (front) vs take-up wall (turns in its recess)",
-  "overlap": 0.0,
-  "gap": 1.0,
-  "need": 0.3,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Guide wheel (front) vs end module, card stop",
-  "overlap": 0.0,
-  "gap": 0.5,
-  "need": 0.5,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Guide wheel bolt head (front) vs the fin legs going round the wheel",
-  "overlap": 0.0,
-  "gap": 3.25,
-  "need": 1.0,
-  "ok": true,
-  "note": "fins point at the axle there"
- },
- {
-  "label": "Drive pulley (front) vs guide wheel",
-  "overlap": 0.0,
-  "gap": 5.61,
-  "need": 2.0,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Take-up idler (back, lowest setting) vs take-up walls, card stop, end cap, guide wheels",
-  "overlap": 0.0,
-  "gap": 0.8,
-  "need": 0.3,
-  "ok": true,
-  "note": "flanges D24 on the 30T idler"
- },
- {
-  "label": "Take-up stub (back, lowest) vs its wall slot",
-  "overlap": 0.0,
-  "gap": 0.3,
-  "need": 0.2,
-  "ok": true,
-  "note": "5 mm stub in a 5.6 mm slot"
- },
- {
-  "label": "Take-up block (back, lowest) vs its wall (rides in the guide pocket)",
-  "overlap": 0.0,
-  "gap": 0.2,
-  "need": 0.1,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Take-up idler (back, highest setting) vs take-up walls, card stop, end cap, guide wheels",
-  "overlap": 0.0,
-  "gap": 0.8,
-  "need": 0.3,
-  "ok": true,
-  "note": "flanges D24 on the 30T idler"
- },
- {
-  "label": "Take-up stub (back, highest) vs its wall slot",
-  "overlap": 0.0,
-  "gap": 0.3,
-  "need": 0.2,
-  "ok": true,
-  "note": "5 mm stub in a 5.6 mm slot"
- },
- {
-  "label": "Take-up block (back, highest) vs its wall (rides in the guide pocket)",
-  "overlap": 0.0,
-  "gap": 0.2,
-  "need": 0.1,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Guide wheel (back) vs take-up wall (turns in its recess)",
-  "overlap": 0.0,
-  "gap": 1.0,
-  "need": 0.3,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Guide wheel (back) vs end module, card stop",
-  "overlap": 0.0,
-  "gap": 0.5,
-  "need": 0.5,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Guide wheel bolt head (back) vs the fin legs going round the wheel",
-  "overlap": 0.0,
-  "gap": 3.25,
-  "need": 1.0,
-  "ok": true,
-  "note": "fins point at the axle there"
- },
- {
-  "label": "Drive pulley (back) vs guide wheel",
-  "overlap": 0.0,
-  "gap": 5.61,
-  "need": 2.0,
-  "ok": true,
-  "note": ""
- },
- {
-  "label": "Take-up walls vs end module walls (butt joint)",
+  "label": "Track-motor standoff (inner, 3 bins) vs end wall (stands on it), end cap",
   "overlap": 0.0,
   "gap": 0.0,
   "need": 0.0,
@@ -448,60 +304,316 @@
   "note": ""
  },
  {
-  "label": "Card stop vs end bin, end ramp",
+  "label": "Drive shaft (inner, 3 bins) vs the end cap's card-stop ribs",
   "overlap": 0.0,
-  "gap": 17.65,
+  "gap": 20.79,
+  "need": 1.5,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Drive pulley + hub (inner, 3 bins, front) vs end walls, end cap",
+  "overlap": 0.0,
+  "gap": 0.3,
+  "need": 0.3,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Fins round the drive pulley (inner, 3 bins, front) vs end walls, end cap",
+  "overlap": 0.0,
+  "gap": 2.75,
+  "need": 0.2,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Fins on the bottom run (inner, 3 bins, front) vs the card-stop ribs",
+  "overlap": 0.0,
+  "gap": 22.77,
   "need": 1.0,
   "ok": true,
   "note": ""
  },
  {
-  "label": "Track motor vs take-up blocks",
+  "label": "Drive pulley + hub (inner, 3 bins, back) vs end walls, end cap",
   "overlap": 0.0,
-  "gap": 78.66,
+  "gap": 0.3,
+  "need": 0.3,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Fins round the drive pulley (inner, 3 bins, back) vs end walls, end cap",
+  "overlap": 0.0,
+  "gap": 2.75,
+  "need": 0.2,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Fins on the bottom run (inner, 3 bins, back) vs the card-stop ribs",
+  "overlap": 0.0,
+  "gap": 22.77,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Track-motor standoff (outer, 10 bins) vs end wall (stands on it), end cap",
+  "overlap": 0.0,
+  "gap": 0.0,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Drive shaft (outer, 10 bins) vs the end cap's card-stop ribs",
+  "overlap": 0.0,
+  "gap": 3.5,
+  "need": 1.5,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Drive pulley + hub (outer, 10 bins, front) vs end walls, end cap",
+  "overlap": 0.0,
+  "gap": 0.3,
+  "need": 0.3,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Fins round the drive pulley (outer, 10 bins, front) vs end walls, end cap",
+  "overlap": 0.0,
+  "gap": 2.75,
+  "need": 0.2,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Fins on the bottom run (outer, 10 bins, front) vs the card-stop ribs",
+  "overlap": 0.0,
+  "gap": 3.5,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Drive pulley + hub (outer, 10 bins, back) vs end walls, end cap",
+  "overlap": 0.0,
+  "gap": 0.3,
+  "need": 0.3,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Fins round the drive pulley (outer, 10 bins, back) vs end walls, end cap",
+  "overlap": 0.0,
+  "gap": 2.75,
+  "need": 0.2,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Fins on the bottom run (outer, 10 bins, back) vs the card-stop ribs",
+  "overlap": 0.0,
+  "gap": 3.5,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Card-stop ribs vs end bin, end ramp, last tie bar",
+  "overlap": 0.0,
+  "gap": 17.62,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +2 mm (front) vs both modules",
+  "overlap": 0.0,
+  "gap": 0.0,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +2 mm (front) vs belts, fins",
+  "overlap": 0.0,
+  "gap": 1.7,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +2 mm (front) vs back panel, tie bar",
+  "overlap": 0.0,
+  "gap": 1.9,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +2 mm (back) vs both modules",
+  "overlap": 0.0,
+  "gap": 0.0,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +2 mm (back) vs belts, fins",
+  "overlap": 0.0,
+  "gap": 1.7,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +2 mm (back) vs back panel, tie bar",
+  "overlap": 0.0,
+  "gap": 1.9,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +4 mm (front) vs both modules",
+  "overlap": 0.0,
+  "gap": 0.0,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +4 mm (front) vs belts, fins",
+  "overlap": 0.0,
+  "gap": 1.7,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +4 mm (front) vs back panel, tie bar",
+  "overlap": 0.0,
+  "gap": 1.9,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +4 mm (back) vs both modules",
+  "overlap": 0.0,
+  "gap": 0.0,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +4 mm (back) vs belts, fins",
+  "overlap": 0.0,
+  "gap": 1.7,
+  "need": 1.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Spare joint plate +4 mm (back) vs back panel, tie bar",
+  "overlap": 0.0,
+  "gap": 1.9,
+  "need": 0.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Plastic between the two bearing seats",
+  "overlap": 0,
+  "gap": 21.7,
+  "need": 4.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Plastic between the two sets of motor inserts",
+  "overlap": 0,
+  "gap": 2.3,
   "need": 2.0,
   "ok": true,
   "note": ""
  },
  {
-  "label": "Belt + M2 fin-screw heads round the guide wheel vs the drive pulley's flange",
+  "label": "A card that hits the stop is still over the bin (its middle, mm inside the bin's far wall)",
   "overlap": 0,
-  "gap": 4.13,
-  "need": 2.0,
-  "ok": true,
-  "note": "teeth side faces out on the guide wheel"
- },
- {
-  "label": "Take-up idler at its highest vs the drive pulley above it (flange to flange)",
-  "overlap": 0,
-  "gap": 71.22,
+  "gap": 20.25,
   "need": 10.0,
   "ok": true,
-  "note": "drive at Z 222.0, idler 106.8-126.8 (4.2-5.0 in)"
+  "note": ""
  },
  {
-  "label": "Belt lengths the take-up can tension: 2980-3027 mm (belt 3000)",
+  "label": "End wall (back) fits the Neptune 4 Pro with its brim",
   "overlap": 0,
-  "gap": 20.0,
-  "need": 15.0,
-  "ok": true,
-  "note": "idler +-10 mm, start-idler sliders 0-3.5 mm on top"
- },
- {
-  "label": "Tension screw M3 x 35: thread left in the block's insert at the highest setting",
-  "overlap": 0,
-  "gap": 7.0,
-  "need": 4.0,
-  "ok": true,
-  "note": "screw from under the boss, into the insert in the block's underside"
- },
- {
-  "label": "Take-up walls fit the Neptune 4 Pro upright (225 x 225 x 265)",
-  "overlap": 0,
-  "gap": 40.0,
+  "gap": 37.5,
   "need": 0.0,
   "ok": true,
-  "note": "55 x 25 x 225 mm"
+  "note": "225 x 172 x 37 mm"
+ },
+ {
+  "label": "End wall (back) is one solid",
+  "overlap": 0,
+  "gap": 1,
+  "need": 1,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "End wall (front) fits the Neptune 4 Pro with its brim",
+  "overlap": 0,
+  "gap": 37.5,
+  "need": 0.0,
+  "ok": true,
+  "note": "172 x 115 x 20 mm"
+ },
+ {
+  "label": "End wall (front) is one solid",
+  "overlap": 0,
+  "gap": 1,
+  "need": 1,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "End cap is one solid",
+  "overlap": 0,
+  "gap": 1,
+  "need": 1,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Belt lengths the start sliders tension: 2997-3011 mm (belt 3000, parts true to size): slack left to put the belts on",
+  "overlap": 0,
+  "gap": 3.0,
+  "need": 2.0,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "Belt the sliders take up vs parts 0.3 % short (4.4 mm)",
+  "overlap": 0,
+  "gap": 11.0,
+  "need": 10.3,
+  "ok": true,
+  "note": ""
+ },
+ {
+  "label": "... with the +4 mm spare joint plates, belts 2 mm long as well",
+  "overlap": 0,
+  "gap": 19.0,
+  "need": 12.3,
+  "ok": true,
+  "note": ""
  },
  {
   "label": "Card-clear sensor (TCRT5000 head) vs exit roller, shafts (shaft slid 2 mm back), 122 mm loop",
@@ -574,14 +686,6 @@
   "need": 4.0,
   "ok": true,
   "note": "the card's tail leaves the nip at X 136; fins touch down at X 131"
- },
- {
-  "label": "Belt loop (9 bins) through the take-up = belt length 3000 mm",
-  "overlap": 0,
-  "gap": 3000.0,
-  "need": 3000.0,
-  "ok": true,
-  "note": "idler axle at Z 116.8 (4.60 in), mid travel"
  },
  {
   "label": "Fins evenly spaced: 3000 mm belt / 120 mm = 25.00 fins, whole teeth",
@@ -1104,7 +1208,7 @@
   "note": "the card sliding down crosses it"
  },
  {
-  "label": "Bin 8 servo vs its module (tabs on the bracket)",
+  "label": "Bin 9 servo vs its module (tabs on the bracket)",
   "overlap": 0.0,
   "gap": 0.2,
   "need": 0.15,
@@ -1112,7 +1216,7 @@
   "note": "0.2 mm round the body in the bracket"
  },
  {
-  "label": "Bin 8 beam emitter in its pocket",
+  "label": "Bin 9 beam emitter in its pocket",
   "overlap": 0.0,
   "gap": 0.0,
   "need": 0.0,
@@ -1120,7 +1224,7 @@
   "note": ""
  },
  {
-  "label": "Bin 8 door at 0 deg vs its module (walls, knuckles, tie bars, bin)",
+  "label": "Bin 9 door at 0 deg vs its module (walls, knuckles, tie bars, bin)",
   "overlap": 0.0,
   "gap": 0.25,
   "need": 0.0,
@@ -1128,7 +1232,7 @@
   "note": "closed: rests on the front ledge"
  },
  {
-  "label": "Bin 8 door at 0 deg vs its servo",
+  "label": "Bin 9 door at 0 deg vs its servo",
   "overlap": 0.0,
   "gap": 8.23,
   "need": 1.0,
@@ -1136,7 +1240,7 @@
   "note": ""
  },
  {
-  "label": "Bin 8 servo link at 0 deg vs module + servo body",
+  "label": "Bin 9 servo link at 0 deg vs module + servo body",
   "overlap": 0.0,
   "gap": 2.74,
   "need": 0.3,
@@ -1144,7 +1248,7 @@
   "note": "horn end and lever end are screwed to it"
  },
  {
-  "label": "Bin 8 door at 20 deg vs its module (walls, knuckles, tie bars, bin)",
+  "label": "Bin 9 door at 20 deg vs its module (walls, knuckles, tie bars, bin)",
   "overlap": 0.0,
   "gap": 0.35,
   "need": 0.3,
@@ -1152,7 +1256,7 @@
   "note": "closed: rests on the front ledge"
  },
  {
-  "label": "Bin 8 door at 20 deg vs its servo",
+  "label": "Bin 9 door at 20 deg vs its servo",
   "overlap": 0.0,
   "gap": 6.01,
   "need": 1.0,
@@ -1160,7 +1264,7 @@
   "note": ""
  },
  {
-  "label": "Bin 8 servo link at 20 deg vs module + servo body",
+  "label": "Bin 9 servo link at 20 deg vs module + servo body",
   "overlap": 0.0,
   "gap": 2.6,
   "need": 0.3,
@@ -1168,7 +1272,7 @@
   "note": "horn end and lever end are screwed to it"
  },
  {
-  "label": "Bin 8 door at 40 deg vs its module (walls, knuckles, tie bars, bin)",
+  "label": "Bin 9 door at 40 deg vs its module (walls, knuckles, tie bars, bin)",
   "overlap": 0.0,
   "gap": 0.35,
   "need": 0.3,
@@ -1176,7 +1280,7 @@
   "note": "closed: rests on the front ledge"
  },
  {
-  "label": "Bin 8 door at 40 deg vs its servo",
+  "label": "Bin 9 door at 40 deg vs its servo",
   "overlap": 0.0,
   "gap": 5.11,
   "need": 1.0,
@@ -1184,7 +1288,7 @@
   "note": ""
  },
  {
-  "label": "Bin 8 servo link at 40 deg vs module + servo body",
+  "label": "Bin 9 servo link at 40 deg vs module + servo body",
   "overlap": 0.0,
   "gap": 1.99,
   "need": 0.3,
@@ -1192,7 +1296,7 @@
   "note": "horn end and lever end are screwed to it"
  },
  {
-  "label": "Bin 8 door at 60 deg vs its module (walls, knuckles, tie bars, bin)",
+  "label": "Bin 9 door at 60 deg vs its module (walls, knuckles, tie bars, bin)",
   "overlap": 0.0,
   "gap": 0.35,
   "need": 0.3,
@@ -1200,7 +1304,7 @@
   "note": "closed: rests on the front ledge"
  },
  {
-  "label": "Bin 8 door at 60 deg vs its servo",
+  "label": "Bin 9 door at 60 deg vs its servo",
   "overlap": 0.0,
   "gap": 5.97,
   "need": 1.0,
@@ -1208,7 +1312,7 @@
   "note": ""
  },
  {
-  "label": "Bin 8 servo link at 60 deg vs module + servo body",
+  "label": "Bin 9 servo link at 60 deg vs module + servo body",
   "overlap": 0.0,
   "gap": 0.39,
   "need": 0.3,
@@ -1216,7 +1320,7 @@
   "note": "horn end and lever end are screwed to it"
  },
  {
-  "label": "Bin 8 door open 60 deg vs bin top",
+  "label": "Bin 9 door open 60 deg vs bin top",
   "overlap": 0.0,
   "gap": 7.84,
   "need": 3.0,
@@ -1224,7 +1328,7 @@
   "note": "cards slide off from ~35 deg"
  },
  {
-  "label": "Bin 8 vs its module (posts, back wall, sensor mount)",
+  "label": "Bin 9 vs its module (posts, back wall, sensor mount)",
   "overlap": 0.0,
   "gap": 1.5,
   "need": 0.8,
@@ -1232,7 +1336,7 @@
   "note": "slides out the front between the 2.5 mm posts"
  },
  {
-  "label": "Bin 8 break-beam line, door closed (must be clear)",
+  "label": "Bin 9 break-beam line, door closed (must be clear)",
   "overlap": 0.0,
   "gap": 0.5,
   "need": 0.3,
@@ -1240,7 +1344,7 @@
   "note": ""
  },
  {
-  "label": "Bin 8 break-beam line through the open door's slot",
+  "label": "Bin 9 break-beam line through the open door's slot",
   "overlap": 0.0,
   "gap": 1.5,
   "need": 0.2,
@@ -1274,7 +1378,7 @@
  {
   "label": "End ramp vs end module walls and end cap",
   "overlap": 0.0,
-  "gap": 42.92,
+  "gap": 17.62,
   "need": 0.5,
   "ok": true,
   "note": "flange screws up under the back strip"
@@ -1320,7 +1424,7 @@
   "note": "VL53L1X set to a 4 x 4 region (about 15 deg); full stack is 63 mm away, past its 40 mm minimum"
  },
  {
-  "label": "Bin 9 level sensor view (15 deg cone) vs its module incl. open door",
+  "label": "Bin 10 level sensor view (15 deg cone) vs its module incl. open door",
   "overlap": 0.0,
   "gap": 0.79,
   "need": 0.5,
@@ -1568,9 +1672,9 @@
   "note": "the motor's own 1 m cable (coil the spare)"
  },
  {
-  "label": "Cable: Track motor (1633 mm run +15%)",
+  "label": "Cable: Track motor (1703 mm run +15%)",
   "overlap": 0,
-  "gap": 122.1,
+  "gap": 41.0,
   "need": 0,
   "ok": true,
   "note": "its 1 m cable + a 1 m 4-pin stepper extension (BUY)"
@@ -1872,20 +1976,52 @@
   "note": "4 Dupont jumpers, 3 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)"
  },
  {
-  "label": "Cable: Bin-level sensor (VL53L1X), bin 9 (1223 mm run +15%)",
+  "label": "Cable: Door servo, bin 9 (1093 mm run +15%)",
   "overlap": 0,
-  "gap": 93.4,
+  "gap": 493.6,
+  "need": 0,
+  "ok": true,
+  "note": "servo's 25 cm lead + 150 cm servo extension"
+ },
+ {
+  "label": "Cable: Beam emitter, bin 9 (1078 mm run +15%)",
+  "overlap": 0,
+  "gap": 10.4,
+  "need": 0,
+  "ok": true,
+  "note": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)"
+ },
+ {
+  "label": "Cable: Beam receiver, bin 9 (1207 mm run +15%)",
+  "overlap": 0,
+  "gap": 362.3,
+  "need": 0,
+  "ok": true,
+  "note": "its 25 cm leads + 150 cm servo extension (Dupont crimped on the leads)"
+ },
+ {
+  "label": "Cable: Bin-level sensor (VL53L1X), bin 9 (1226 mm run +15%)",
+  "overlap": 0,
+  "gap": 90.3,
   "need": 0,
   "ok": true,
   "note": "4 Dupont jumpers, 3 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)"
  },
  {
-  "label": "Back wire channel fill, full 9-bin build",
+  "label": "Cable: Bin-level sensor (VL53L1X), bin 10 (1345 mm run +15%)",
   "overlap": 0,
-  "gap": 35.4,
+  "gap": 453.1,
+  "need": 0,
+  "ok": true,
+  "note": "4 Dupont jumpers, 4 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)"
+ },
+ {
+  "label": "Back wire channel fill, full 10-bin build",
+  "overlap": 0,
+  "gap": 39.6,
   "need": 40,
   "ok": true,
-  "note": "67 conductors of 26 AWG in 10 x 18 mm; keep under 40%"
+  "note": "75 conductors of 26 AWG in 10 x 18 mm; keep under 40%"
  },
  {
   "label": "Dupont 3-pin plug through the channel",

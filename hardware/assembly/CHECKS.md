@@ -25,13 +25,12 @@ A part is moved along its install path from its final spot; the path passes if i
 - Every one of the placed parts appears in a step. The check found one missing, the ninth bin's distance sensor, and it is now in the end-bin step.
 - Back wire channel is 28 mm tall (z 28 to 56); the sleeve length for the bin bus is the channel run (462 mm) plus 48 mm.
 
-## Take-up module and 3000 mm belts (section S)
-Checked in the CAD: every screw's thread, length, head room and key access (audit/joints.py), every pair of parts for overlap (audit/pairs.py),
-the belt's path and the fins' clearance all the way round it (cad/takeup_checks.py), the motor's own 24 mm shaft against the drive and
-feed rods (cad/fitcheck.py). Drawing the steps turned up spots that didn't fit, now fixed: the motor standoff ran into the back
-guide wheel's boss (raised pad), the wall-to-end-module screw couldn't be put in (M3 x 8, longer pocket), the tension screw's head
-sat on a slope (flat seat), the motor's shaft hit the rod on 30 mm standoffs (39 mm now), and there was no rail under the front foot
-(55 mm piece). Reasoned only: threading the belts by hand, and reaching the fin screws.
+## 10 bins on the 3000 mm belts (section T)
+Checked in the CAD: every screw's thread, length, head room and key access (audit/joints.py), every pair of parts for overlap
+(audit/pairs.py), the drive shaft, belts, fins and card-stop ribs with the shaft in either pair of holes, and how much belt the
+sliders and the spare joint plates take up (cad/end_checks.py), all cable lengths (cad/wiring.py) and the whole machine as 10 bins
+and as 3 bins (cad/fitcheck.py). Reasoned only: threading the belts by hand, reaching the fin screws, and how short a print can come
+out (the spare plates cover about 0.6 % on the shaft distance; no print has been measured).
 
 ## Reasoned, NOT checked in the CAD (verify on the first fit)
 - Belt threading: the belts' final path is modeled, putting them in is not. The order (belts in from the open end, then drive pulleys and shaft, then end cap, then fins) is reasoned. Do a dry run with a scrap belt.

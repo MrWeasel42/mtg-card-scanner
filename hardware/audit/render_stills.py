@@ -7,16 +7,16 @@ def base_scene(w=1600, h=900, skip=()):
     sc = Scene(w, h)
     sc.load(skip=tuple(skip))
     fm = fin_meshes()
-    for k in range(int(LOOP // PITCH)):
+    for k in range(int(round(BELT_LEN / CLEAT_PITCH))):
         for sg in (1, -1):
-            sc.add(f"fin_{sg}_{k}", fm[sg], kind="fin", M=fin_pose(k * PITCH + 40))
+            sc.add(f"fin_{sg}_{k}", fm[sg], kind="fin", M=fin_pose(k * CLEAT_PITCH + 40))
     sc.add("belts", belt_meshes(), kind="belt")
     # a stack of raw cards in the hopper (leaning with the tower), cards in a few bins
     st = trimesh.creation.box(extents=(88, 63, 120)); st.apply_translation((TOWER_EXIT_X - 44.5, 0, PATH + 60.5))
     st.apply_transform(trimesh.transformations.rotation_matrix(math.radians(-TOWER_LEAN), [1, 0, 0], [0, 0, PATH]))
     st.apply_transform(trimesh.transformations.rotation_matrix(math.radians(TOWER_LEAN_X), [0, 1, 0], [TOWER_EXIT_X, 0, PATH]))
     sc.add("stack", st, kind="stack")
-    for i, hgt in enumerate((40, 15, 70, 25, 55, 10, 35, 20, 60)[:BINS]):
+    for i, hgt in enumerate((40, 15, 70, 25, 55, 10, 35, 20, 45, 60)[:BINS]):
         b = trimesh.creation.box(extents=(88, 63, hgt)); b.apply_translation((BIN_X[i] + BIN_DX, BIN_Y, 2 + hgt / 2))
         sc.add(f"binstack_{i}", b, kind="stack")
     return sc

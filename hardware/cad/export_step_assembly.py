@@ -1,4 +1,4 @@
-"""One STEP file of the whole 9-bin machine: every printed part placed, plus the main bought parts
+"""One STEP file of the whole 10-bin machine: every printed part placed, plus the main bought parts
 (as simple envelopes), each as a named, coloured body. Opens in Onshape, Fusion, FreeCAD."""
 import sys
 import cadquery as cq
@@ -43,7 +43,7 @@ for s in (-1, 1):
     nm = "back" if s > 0 else "front"
     belts, puls = belt_pieces(s)
     for i, b in enumerate(belts):
-        add(b, name=f"belt_{nm}_{('bottom_run', 'top_run', 'takeup_left_leg', 'takeup_right_leg')[i]}", color=dark)
+        add(b, name=f"belt_{nm}_{('bottom_run', 'top_run')[i]}", color=dark)
     for x, z, kind in puls:
         if kind == "guide":
             continue

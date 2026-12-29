@@ -50,12 +50,12 @@ def footer(d, y, lines):
 def card_rails():
     im, d = canvas(780, "Cut the rails: 4 sticks of 2020 extrusion, 1000 mm (39.4 in) each", "red mark = saw cut. Cut square, then deburr.")
     sc = 1720 / 1000
-    bar(d, 40, 150, 70, 1000, [("back rail, part 1: the whole stick", 1000)], "Stick A", sc)
-    bar(d, 40, 290, 70, 1000, [("back rail, part 2", 522), ("take-up foot", 55)], "Stick B", sc)
-    bar(d, 40, 430, 70, 1000, [("second back rail", 976)], "Stick C", sc)
-    bar(d, 40, 570, 70, 1000, [("front rail", 355)], "Stick D", sc)
-    footer(d, 700, ["Stick A + the 522 mm (20.6 in) piece from B, end to end with 2 joining plates (SeekLiny) = back rail 1522 mm (59.9 in).",
-                    "The 55 mm (2.2 in) piece goes under the front foot of the 9-bin take-up module."])
+    bar(d, 40, 150, 70, 1000, [("back rail, piece 2: the whole stick", 1000)], "Stick A", sc)
+    bar(d, 40, 290, 70, 1000, [("back rail, piece 1 (feeder end)", 624), ("front rail", 355)], "Stick B", sc)
+    bar(d, 40, 430, 70, 1000, [("second back rail, piece 1", 549)], "Stick C", sc)
+    bar(d, 40, 570, 70, 1000, [("second back rail, piece 2", 549)], "Stick D", sc)
+    footer(d, 700, ["Back rail = 624 + 1000 = 1624 mm (63.9 in), the short piece at the feeder end. Second back rail = 549 + 549 = 1098 mm (43.2 in).",
+                    "Join the pieces end to end with 2 joining plates (SeekLiny) per joint, one on each side of the rail."])
     return im
 
 def card_shafts():
@@ -63,12 +63,12 @@ def card_shafts():
     sc = 1720 / 300
     bar(d, 40, 160, 80, 300, [("feed shaft", SHAFT["shaft_feed"]), ("exit shaft", SHAFT["shaft_exit"])], "Rod 1", sc)
     bar(d, 40, 300, 80, 300, [("drive shaft", SHAFT["shaft_track"]), ("pressure axle", SHAFT["shaft_pressure"]),
-                              *[("stub", SHAFT["idler_stub_b"])] * 4], "Rod 2", sc)
-    footer(d, 410, [f"Feed {mm_in(SHAFT['shaft_feed'])} · exit {mm_in(SHAFT['shaft_exit'])} · drive {mm_in(SHAFT['shaft_track'])} · axle {mm_in(SHAFT['shaft_pressure'])} · 4 stubs {mm_in(SHAFT['idler_stub_b'])}"])
+                              *[("stub", SHAFT["idler_stub_b"])] * 2], "Rod 2", sc)
+    footer(d, 410, [f"Feed {mm_in(SHAFT['shaft_feed'])} · exit {mm_in(SHAFT['shaft_exit'])} · drive {mm_in(SHAFT['shaft_track'])} · axle {mm_in(SHAFT['shaft_pressure'])} · 2 stubs {mm_in(SHAFT['idler_stub_b'])}"])
     return im
 
 def card_deburr():
-    im, d = canvas(520, "Chamfer the rod ends and test the fit", "Do this on every rod end, both ends of all eight pieces.")
+    im, d = canvas(520, "Chamfer the rod ends and test the fit", "Do this on every rod end, both ends of all six pieces.")
     y = 200; x0, x1 = 120, 1400
     d.polygon([(x0, y + 12), (x0 + 28, y), (x1 - 28, y), (x1, y + 12), (x1, y + 88), (x1 - 28, y + 100), (x0 + 28, y + 100), (x0, y + 88)], fill="#cbd5e1", outline=INK)
     d.polygon([(x1, y + 12), (x1 - 28, y), (x1 - 28, y + 100), (x1, y + 88)], fill="#94a3b8", outline=INK)
@@ -139,17 +139,17 @@ def strip(width, kind, n, bin_label):
     """a 3-box strip: the sensor/servo on the left, its wires, the board and pin on the right"""
     H = 330; im = Image.new("RGB", (width, H), "#f8fafc"); d = ImageDraw.Draw(im)
     ch = n - 1
-    nine = (bin_label == 9)
+    sw = 1 + ch // 8; sc_ = ch % 8; gp = f"GP{'AB'[ch // 8]}{ch % 8}"
     spec = {
       "servo": ("Door servo, bin %d" % n, "EMAX ES08MA II", ["orange", "red", "black"], ["signal / PWM", "V+ (6 V)", "GND"],
                 "PCA9685 servo board (HiLetgo)", f"channel {ch}, 3-pin row {ch}", "#fef3c7", "#dbeafe"),
       "emitter": ("Beam emitter, bin %d" % n, "Adafruit 2168, emitter half", ["red", "black"], ["3.3 V", "GND"],
                   "3.3 V regulator (Pololu D24V5F3)", "3.3 V OUT and GND OUT pads (shared)", "#fce7f3", "#ffedd5"),
       "receiver": ("Beam receiver, bin %d" % n, "Adafruit 2168, receiver half", ["white", "red", "black"], ["signal", "3.3 V", "GND"],
-                   "MCP23017 I/O expander (CQRobot)", f"signal to GPA{ch}; red to VCC; black to GND", "#ede9fe", "#d1fae5"),
+                   "MCP23017 I/O expander (CQRobot)", f"signal to {gp}; red to VCC; black to GND", "#ede9fe", "#d1fae5"),
       "tof": ("Bin-level sensor, bin %d" % n, "Pololu VL53L1X", ["blue", "yellow", "red", "black"], ["SDA", "SCL", "VIN", "GND"],
-              ("TCA9548A I2C switch #2 (AITRIP, 0x72)" if nine else "TCA9548A I2C switch #1 (AITRIP, 0x71)"),
-              (f"channel 0: SD0, SC0, VIN, GND" if nine else f"channel {ch}: SD{ch}, SC{ch}, VIN, GND"), "#dbeafe", "#f3e8ff"),
+              f"TCA9548A I2C switch #{sw} (AITRIP, 0x7{sw})",
+              f"channel {sc_}: SD{sc_}, SC{sc_}, VIN, GND", "#dbeafe", "#f3e8ff"),
     }[kind]
     dev, dsub, wires, wl, board, pin, c1, c2 = spec
     d.rectangle([20, 40, 330, H - 40], fill=c1, outline=INK, width=2)
@@ -163,30 +163,6 @@ def strip(width, kind, n, bin_label):
         d.line([330, y, bx, y], fill="#ffffff", width=14); d.line([330, y, bx, y], fill=COL[c], width=8)
         d.text(((330 + bx) / 2, y - 18), lbl, font=F(15), fill=MUT, anchor="mm")
     d.text((width / 2, H - 22), "Wiring for this step (what plugs into which board)", font=F(15), fill=MUT, anchor="mm")
-    return im
-
-def route_strip(width):
-    """side view of the take-up module, seen from the front: which way the 3000 mm belt goes round the three wheels"""
-    H = 620; im = Image.new("RGB", (width, H), "#f8fafc"); d = ImageDraw.Draw(im)
-    sc = 3.0; X = lambda x: 560 + (x - 1500.5) * sc; Z = lambda z: 90 + (245 - z) * sc          # CAD mm -> pixels
-    xd, zd, zt, xg, zg = 1500.5, 222.0, 116.78, 1478.5, 200.0
-    r = 9.9; pts = []
-    def arc(cx, cz, rr, a0, a1): pts.extend((X(cx + rr * math.cos(math.radians(a0 + (a1 - a0) * k / 24))), Z(cz + rr * math.sin(math.radians(a0 + (a1 - a0) * k / 24)))) for k in range(25))
-    pts.append((20, Z(zd - r))); arc(xg, zg, 12, 90, 0); arc(xd, zt, r, 180, 360); arc(xd, zd, r, 0, 90); pts.append((20, Z(zd + r)))
-    for cx, cz, rr, c in ((xd, zd, 8.6, "#f59e0b"), (xd, zt, 8.6, "#38bdf8"), (xg, zg, 10.8, "#34d399")):
-        d.ellipse([X(cx - rr), Z(cz + rr), X(cx + rr), Z(cz - rr)], fill=c, outline=INK, width=2)
-    d.line(pts, fill="#1f2937", width=9, joint="curve")
-    def arrow(x, y, dx, dy):
-        d.polygon([(x + 16 * dx, y + 16 * dy), (x - 8 * dx + 12 * dy, y - 8 * dy + 12 * dx), (x - 8 * dx - 12 * dy, y - 8 * dy - 12 * dx)], fill="#dc2626")
-    arrow(230, Z(zd - r), 1, 0); arrow(X(xd - r), Z(155), 0, 1); arrow(X(xd + r), Z(170), 0, -1); arrow(230, Z(zd + r), -1, 0)
-    tx = 660
-    for zz, t, u in ((zd, "Drive pulley (goes in at the next step)", "teeth on the inside, against the pulley"), (zt, "Take-up idler", "belt goes under it; tightening the screw pulls it down")):
-        d.line([X(xd + r) + 10, Z(zz), tx - 12, Z(zz)], fill=MUT, width=2)
-        d.text((tx, Z(zz) - 26), t, font=F(22, True), fill=INK); d.text((tx, Z(zz) + 4), u, font=F(18), fill=MUT)
-    d.line([X(xg) - 40, Z(zg) + 4, 330, 330], fill=MUT, width=2)
-    d.text((40, 336), "Guide wheel: belt goes OVER it,", font=F(22, True), fill=INK); d.text((40, 366), "smooth back on the wheel, then straight down", font=F(18), fill=MUT)
-    d.text((30, Z(zd + r) - 34), "top run, from the drive back to the start", font=F(18), fill=INK); d.text((30, Z(zd - r) + 12), "bottom run, from the start idlers", font=F(18), fill=INK)
-    d.text((width / 2, 24), "Belt path, seen from the front (red = direction of travel)", font=F(20, True), fill=INK, anchor="mm")
     return im
 
 def config_strip(width, bins, pitch, loop, lap):
@@ -207,7 +183,7 @@ def compose(key, strip_im):
     out = Image.new("RGB", (r.width, r.height + s.height), "white"); out.paste(r, (0, 0)); out.paste(s, (0, r.height))
     out.save(os.path.join(OUT, f"{key}.png"))
 
-STRIPS = {"takeup_belts": route_strip, "fincheck_a": lambda w: config_strip(w, 3, 122, 1220, 15), "fincheck_b": lambda w: config_strip(w, 9, 120, 3000, 30)}
+STRIPS = {"fincheck_a": lambda w: config_strip(w, 3, 122, 1220, 15), "fincheck_b": lambda w: config_strip(w, 10, 120, 3000, 30)}
 want = set(sys.argv[1:]) or {st["key"] for st in STEPS}
 for f in os.listdir(OUT):                                   # cards of steps that no longer exist
     if f[:-4] not in {st["key"] for st in STEPS}: os.remove(os.path.join(OUT, f))
@@ -220,6 +196,6 @@ for st in STEPS:
     if m:
         kind = {"servo wire": "servo", "emitter wire": "emitter", "receiver wire": "receiver", "distance-sensor wire": "tof"}[m.group(2)]
         n = int(m.group(1)); compose(key, lambda w: strip(w, kind, n, n))
-    elif t.startswith("End bin, its distance sensor"): compose(key, lambda w: strip(w, "tof", 9, 9))
+    elif t.startswith("End bin, its distance sensor"): compose(key, lambda w: strip(w, "tof", 10, 10))
     elif key in STRIPS: compose(key, STRIPS[key])
 print("cards:", len(os.listdir(OUT)))

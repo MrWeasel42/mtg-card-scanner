@@ -2,7 +2,7 @@
 Card sorter main program (runs on the Pi 5).
 
 The PC app decides every card's bin (its session's bin rules: price, color, letters, rarity or set). The machine
-has up to 9 bins; `bins.in_use` says how many are built (the prototype: 3). Stations sit one module (122 mm) apart:
+has up to 10 bins; `bins.in_use` says how many are built (the prototype: 3). Stations sit one module (122 mm) apart:
     landing -> scan -> bin 1 door -> bin 2 door -> ... -> end ramp (bin in_use, also Flagged)
 The fins on the belt don't have to match that spacing (the 3000 mm cleated belt has one every 120 mm): track.py
 knows where every fin and card is in mm, and the belt moves from one event to the next:

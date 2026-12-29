@@ -1,6 +1,7 @@
 """One action = one picture.  Each step: what goes on (parts / screws / inserts / wires) + plain-language text.
 Used by render_guide2.py (pictures) and build_guide2.py (page).  Part numbers are the ones on the parts list."""
 STEPS = []
+KEY_PREFIX, _auto_n = None, 0      # set while adding a whole section of steps after the original 236: they get keys like m9_01
 SECS = []
 
 def sec(title, intro=""):
@@ -11,6 +12,9 @@ def S(title, text, parts=(), screws=(), inserts=(), wires=(), nuts=(), hide=None
     """key: picture name + checkbox name. Leave it out only on the 236 original steps: they are numbered in order (000...,
     n1...), and the ticks people already saved on the page hang on those numbers. Every added step gets its own key.
     gone: part / joint names that come OFF in this step (drawn orange here, not drawn afterwards)."""
+    global _auto_n
+    if key is None and KEY_PREFIX:
+        _auto_n += 1; key = f"{KEY_PREFIX}_{_auto_n:02d}"
     old = sum(1 for t in STEPS if t["box"] != t["key"])
     STEPS.append(dict(key=key or f"{old:03d}", box=key or f"n{old + 1}", gone=list(gone), sec=len(SECS) - 1, title=title, text=list(text), parts=list(parts), screws=list(screws), inserts=list(inserts),
                       wires=list(wires), nuts=list(nuts), hide=hide, ghost=list(ghost), solo=solo, frame=frame, az=az, el=el, dmul=dmul,
@@ -37,9 +41,9 @@ def cab(prefix):
 SHAFT = {k: round(v, 1) for k, v in _CUTS["shafts"].items()}
 BUS_SLEEVE = _CUTS["sleeves"]["bin_bus"]["cut"]
 
-TU_L, A_DX, A_DY = (_CUTS["takeup"][k] for k in ("module_l", "a_dx", "a_dy"))   # where the drive sat in the end module, against where it ends up
-FINS_A = [f"fin_{sg}_{k}" for sg in (1, -1) for k in range(22)]
-FINS_B = [f"finB_{sg}_{k}" for sg in (1, -1) for k in range(25)]
+A_DX = _CUTS["drive_inner_dx"]      # the drive in the end module's inner holes (3-bin machine), against the outer ones (10 bins)
+FINS_A = [f"finA_{sg}_{k}" for sg in (1, -1) for k in range(24)]
+FINS_B = [f"fin_{sg}_{k}" for sg in (1, -1) for k in range(25)]
 
 def shifted(name, dx):
     return (name, dx)
@@ -50,14 +54,14 @@ sec("A · Cut and prepare everything first",
     "Everything that has to be cut is cut here, before any assembly, so every later step starts with finished parts. The only things cut later are wire, wire sleeve and heat-shrink, at the step that needs them (lengths come from cad/wiring.py, run length plus 15 % slack).")
 S("Cut the three aluminum rails", [
     "Measure with the tape measure and mark each cut line all the way round the 2020 aluminum extrusion with the marker. Cut square with a hacksaw (or a miter saw with a metal blade).",
-    "Cut: back rail 1522 mm (59.9 in; the last 60 mm / 2.4 in carries the 9-bin take-up module), second back rail 976 mm (38.4 in), front rail 355 mm (14 in), and one 55 mm (2.2 in) piece that goes under the take-up module's front foot. A 3-bin machine only needs the first 3 modules' worth of rail, but cutting the full lengths now saves doing it again when you add bins.",
-    "One 1000 mm stick is shorter than the back rail: join two sticks end to end with 2020 joining plates (SeekLiny) and screws.",
+    "Lengths for the 10-bin machine: back rail 1624 mm (63.9 in), second back rail 1098 mm (43.2 in), front rail 355 mm (14 in). A 3-bin machine only needs the first 3 modules' worth of rail, but cutting the full lengths now saves doing it again when you add bins.",
+    "Both back rails are longer than a 1000 mm (39.4 in) stick, so each is two pieces end to end, joined with 2020 joining plates (SeekLiny) on the side slots. The picture shows which piece comes from which stick. On the back rail the short piece (624 mm / 24.6 in) goes at the feeder end: that way no foot screw lands on the joint.",
     "Deburr both ends of every cut with the flat file and clear the chips out of the slots with a small screwdriver."],
   parts=["rail_-62", "rail_62", "rail2"], hide=NOHOOD + TOWER, az=-30, el=40, focus=(680, 0, 10), dist=1900,
   tools=["hacksaw (or miter saw with metal blade)", "tape measure", "marker", "flat file"], need=["2020 aluminum extrusion, 1000 mm sticks (Coavoo)", "2020 joining plates (SeekLiny)"])
 S("Cut the steel shafts", [
-    f"Cut these pieces from the 5 mm x 300 mm steel rods (MewuDecor): feed shaft {SHAFT['shaft_feed']} mm ({SHAFT['shaft_feed'] / 25.4:.2f} in), exit shaft {SHAFT['shaft_exit']} mm ({SHAFT['shaft_exit'] / 25.4:.2f} in), drive shaft for the end module {SHAFT['shaft_track']} mm ({SHAFT['shaft_track'] / 25.4:.2f} in), pressure-roller axle {SHAFT['shaft_pressure']} mm ({SHAFT['shaft_pressure'] / 25.4:.2f} in), and four idler stubs of {SHAFT['idler_stub_b']} mm ({SHAFT['idler_stub_b'] / 25.4:.2f} in): two for the start idlers, two for the 9-bin take-up module. These lengths are measured from the CAD model.",
-    "Suggested cutting plan (a saw cut eats about 2 mm): rod 1 = feed shaft + exit shaft (about 255 mm of 300). Rod 2 = drive shaft + pressure axle + 4 stubs (about 270 mm of 300).",
+    f"Cut these pieces from the 5 mm x 300 mm steel rods (MewuDecor): feed shaft {SHAFT['shaft_feed']} mm ({SHAFT['shaft_feed'] / 25.4:.2f} in), exit shaft {SHAFT['shaft_exit']} mm ({SHAFT['shaft_exit'] / 25.4:.2f} in), drive shaft for the end module {SHAFT['shaft_track']} mm ({SHAFT['shaft_track'] / 25.4:.2f} in), pressure-roller axle {SHAFT['shaft_pressure']} mm ({SHAFT['shaft_pressure'] / 25.4:.2f} in), and two stubs of {SHAFT['idler_stub_b']} mm ({SHAFT['idler_stub_b'] / 25.4:.2f} in) for the start idlers. These lengths are measured from the CAD model.",
+    "Suggested cutting plan (a saw cut eats about 2 mm): rod 1 = feed shaft + exit shaft (about 255 mm of 300). Rod 2 = drive shaft + pressure axle + 2 stubs (about 220 mm of 300).",
     "Mark with the marker, clamp the rod in a vise (rag or soft jaws so it isn't scored), and cut with a hacksaw or a rotary tool with a cut-off wheel. Check each piece with the calipers."],
   solo=["shaft_feed", "shaft_exit", "shaft_track", "shaft_pressure", "idler_stub_b", "idler_stub_f"], az=-20, el=35, dmul=1.5,
   tools=["hacksaw or rotary tool with cut-off wheel", "vise", "calipers", "marker"], need=["2 x steel rod 5 mm x 300 mm (MewuDecor)"])
@@ -68,10 +72,10 @@ S("Deburr the shaft ends", [
   solo=["shaft_feed", "shaft_exit", "shaft_track", "shaft_pressure", "idler_stub_b", "idler_stub_f"], az=-20, el=35, dmul=1.5,
   tools=["flat file", "calipers"], need=["a 625-2RS bearing to test the fit"])
 S("Drill the GT2 track belts", [
-    "This is for the 3-bin machine's 1220 mm (48 in) loops. The 9-bin machine's 3000 mm (118.1 in) loops use a different jig and spacing; they have their own step in section S.",
+    "This is for the 3-bin machine's 1220 mm (48 in) loops. The 10-bin machine's 3000 mm (118.1 in) loops use a different jig and spacing; they have their own step in section T.",
     "Press a straight run of the 10 mm belt into the belt drill jig, teeth down on the ridges, and tape it. Drill a 2 mm hole through each of the jig's two guide holes with the pin vise: by hand, not a power drill. They are 61 teeth (122 mm / 4.8 in) apart, on the belt's center line.",
     "Slide the belt along until the jig's first hole sits over the last hole you drilled, drill the next one, and go on round the loop: 10 holes per belt, two belts. Trim burrs with the hobby knife."],
-  parts=["belts"], hide=NOHOOD + TOWER, az=-30, el=38, focus=(700, 0, 215), dist=1700,
+  solo=["belts@A"], az=-30, el=38, focus=(700, 0, 215), dist=1700,
   tools=["belt drill jig, 122 mm (printed, no notches)", "2 mm drill bit in a pin vise", "hobby knife"], need=["2 x GT2 belt loop, 10 mm wide, 1220 mm"])
 S("Cut the braided sleeves", [
     f"The CAD has no sleeve length; these lengths are my recommendation, worked out from the wire routes. Seal every cut end with a lighter (the braid melts together) or tape.",
@@ -81,7 +85,7 @@ S("Cut the braided sleeves", [
   tools=["scissors", "lighter", "tape measure"], need=["1/4 in braided sleeve (Alex Tech)"], img="wiring/4-bin-hub.png")
 
 S("Snap the print-only rib out of the servo brackets", [
-    "Every bin module's back wall (8 for the 9-bin machine) is printed with a thin rib, 0.9 mm (0.035 in), standing in the middle of the servo bracket's pocket. It only holds the pocket's roof up while it prints.",
+    "Every bin module's back wall (9 for the 10-bin machine) is printed with a thin rib, 0.9 mm (0.035 in), standing in the middle of the servo bracket's pocket. It only holds the pocket's roof up while it prints.",
     "Grip it with needle-nose pliers, twist, and pull it out. Shave off what's left with the hobby knife: the servo has to slide in flat.",
     "Leave the two small bosses behind the bracket alone. The servo's M2 screws thread into them."],
   parts=["rib_servo"], solo=["bin_side_back_0"], az=-38, el=22, key="rib_servo", focus=(462, 37, 176), dist=150, warn="Do this before the servo goes in: it doesn't fit with the rib there.",
@@ -89,19 +93,19 @@ S("Snap the print-only rib out of the servo brackets", [
 S("Snap out the other print-only ribs", [
     "Bin module front walls: one 0.9 mm (0.035 in) rib in each break-beam sensor pocket, on the outside face.",
     "Towers: five thin ribs in the card slot at the foot of the exit wall. The slot must be clear.",
-    "End module front wall: a 0.2 mm (0.008 in) skin closes the shaft hole at the bottom of the bearing seat. Cut it out with the hobby knife before you press the 625 bearing in."],
+    "End module front wall: a 0.2 mm (0.008 in) skin closes each of its two shaft holes at the bottom of the bearing seat. Cut out the one you'll use, the inner hole (nearer the bins) for 3 bins or the outer hole for 10, and press the 625 bearing in there."],
   parts=["rib_sensor"], solo=["bin_side_front_0"], az=-25, el=20, key="rib_sensor", focus=(416, -52, 183), dist=170,
   tools=["needle-nose pliers", "hobby knife"], need=["tower and end module front wall (3D printed)"])
 
 sec("B · Wiring you do at the bench",
     "Everything here is done on the bench, before the machine exists, so you never solder inside a tight space. Wire work during the build (plugging in, pushing into channels) comes later at the step that needs it.")
 S("Solder headers on the distance sensors", [
-    "Each bin gets a time-of-flight distance sensor (Pololu VL53L1X carrier #3415): 3 for the 3-bin build, 9 in all.",
+    "Each bin gets a time-of-flight distance sensor (Pololu VL53L1X carrier #3415): 3 for the 3-bin build, 10 in all.",
     "Solder a 4-pin 0.1 in header onto VIN, GND, SDA and SCL (short pins down through the board). Leave XSHUT and GPIO1 empty: each sensor sits alone on its own multiplexer channel.",
     "Check with the multimeter that no two neighboring pins are bridged."],
   solo=["tof_0"], az=-30, el=35, dmul=2.0, tools=["soldering iron and solder", "multimeter"], need=["VL53L1X carrier (Pololu #3415)", "4-pin 0.1 in header"])
 S("Distance-sensor jumper sets", [
-    "For each bin make a set of four jumper wires, VIN red, GND black, SDA blue, SCL yellow, chained from 50 cm (20 in) female-female/male-female jumpers (EDGELEC kit). The number of 50 cm pieces per bin is in the cable table: bin 1: 2, bin 2: 1, bin 3: 2, bin 4: 2, bin 5: 2 (longer for bins 6-9, see WIRING.md).",
+    "For each bin make a set of four jumper wires, VIN red, GND black, SDA blue, SCL yellow, chained from 50 cm (20 in) female-female/male-female jumpers (EDGELEC kit). The number of 50 cm pieces per bin is in the cable table: bin 1: 2, bin 2: 1, bin 3: 2, bin 4: 2, bin 5: 2 (longer for bins 6-10, see WIRING.md).",
     "Tape each set together every 15 cm and put a bin-number label on it. Push each set onto its sensor's header now."],
   solo=["tof_0", "tof_1"], az=-30, el=35, dmul=2.0, tools=["tape", "marker"], need=["jumper wires 50 cm (EDGELEC kit)"])
 S("Break-beam leads: extension cables", [
@@ -152,20 +156,21 @@ S("Inserts in the scan module's front wall (4)", [
   inserts=["screen wall mount"], solo=["scan_side_front"], az=-35, el=30)
 S("Inserts in the bin-module walls and tie bar", [
     "Back wall: 4 around the window for the back panel, 2 on the outer face for the joint plates. Front wall: 2 for the joint plates. Tie bar: 1 in each end boss.",
-    "Do this for every bin module (1 to 8)."],
+    "Do this for every bin module (1 to 9)."],
   inserts=["bin 1: back panel", "bin 1: tie bar (both walls)"], solo=["bin_side_back_0", "bin_side_front_0", "tie_bar_0"], az=150, el=25, dmul=1.2)
-S("Inserts in the end module (9)", [
-    "End wall, back: 4 for the track-motor standoff, 2 under the strip for the ramp, 1 joint plate, 2 for the end cap. Front wall: 1 joint plate, 2 for the end cap."],
-  inserts=["track-motor standoff -> end wall", "end ramp flange -> back strip"], solo=["end_side_back", "end_side_front"], az=150, el=30, dmul=1.2)
+S("Inserts in the end module (12)", [
+    "End wall, back: 4 for the track-motor standoff, 2 under the strip for the ramp, 1 joint plate, 2 for the end cap. Front wall: 1 joint plate, 2 for the end cap.",
+    "The back wall has two sets of 4 standoff holes, one round each shaft hole. Fill the set you'll use: the inner one (nearer the bins, shown) for the 3-bin machine, the outer one if you're building all 10 bins now. Leave the other set empty."],
+  inserts=[("track-motor standoff -> end wall", A_DX), "end ramp flange -> back strip"], solo=["end_side_back", "end_side_front"], az=150, el=30, dmul=1.2)
 S("Inserts in the hood, camera plate, screen cradle and pod parts", [
     "Hood: 2 for the sheen cap (back bosses). Camera plate: 2 in the tabs. Screen cradle: 4 in the ears. Pod cover: 2 for the 5 V converter. GoPro standoff: 2 in the face that meets the pod.",
-    "Total: 74 inserts for the 3-bin machine, 146 for the full 9-bin machine (12 of them are in the take-up module, section S)."],
+    "Total: 74 inserts for the 3-bin machine, 144 for the 10-bin machine (148 if you build 3 bins first: 4 more go in when the motor moves to its outer place, section T)."],
   inserts=["sheen cap", "GoPro standoff -> pod cover (from inside the pod)"], solo=["hood", "pod_standoff", "camera_plate", "screen_cradle"], az=-35, el=30, dmul=1.6)
 
 # ====================================================================================================== 1
 sec("D · Frame", "The rails are 2020 aluminum extrusion. Everything bolts to them with M5 x 10 screws into T-nuts.")
 S("Lay out the three rails", [
-    "Lay the three rails you cut in section A on the bench, slots up: the back rail and the front rail 124 mm (4.9 in) apart center to center, and the second back rail between them in the middle section. The pictured rails are the full 9-bin length."],
+    "Lay the three rails you cut in section A on the bench, slots up: the back rail and the front rail 124 mm (4.9 in) apart center to center, and the second back rail between them in the middle section. The pictured rails are the full 10-bin length."],
   parts=RAILS, hide=NOHOOD + TOWER, az=-30, el=40, focus=(680, 0, 10), dist=1900, need=["the 3 cut rails from section A"])
 S("Drop in the M5 T-nuts", [
     "Slide 2 T-nuts (2020 T-nut from the M5 kit) into the top slot for every foot you'll bolt down. The brass markers show where they go for the feeder base.",
@@ -382,24 +387,26 @@ S("Camera plate onto the lid", [
 # ====================================================================================================== bins
 def module(k):
     n = k + 1
+    global KEY_PREFIX, _auto_n
+    KEY_PREFIX, _auto_n = (f"m{n}" if n == 9 else None), 0           # module 9 was added after the original 236 steps
     x0 = 355 + 122 * k
-    # exact joint names exist for modules 1, 2, 8; others reuse module 1's at an offset of 122 mm per module
+    # exact joint names exist for modules 1, 2, 9; others reuse module 1's at an offset of 122 mm per module
     def J(fmt, base_k=0):
         ex = fmt.format(n=n)
         return ex
     cx = x0 + 61
     focus = (cx, 0, 150)
-    sec(f"{'IJKLMNOP'[k]} · Bin module {n}", "Each module is built complete before the next one goes on: back side, tie bar, front side, door, servo, link, sensors, wires, back panel, joint plates, bin." if k == 0 else "Building the 3-bin machine first? Skip to section Q now: the end module goes straight after module 2. Come back for modules 3 to 8 when section S sends you here." if k == 2 else "")
+    sec(f"{'IJKLMNOPQ'[k]} · Bin module {n}", "Each module is built complete before the next one goes on: back side, tie bar, front side, door, servo, link, sensors, wires, back panel, joint plates, bin." if k == 0 else "Building the 3-bin machine first? Skip to section R now: the end module goes straight after module 2. Come back for modules 3 to 9 when section T sends you here." if k == 2 else "")
     hide = NOHOOD + TOWER
     sm = lambda name: (name, 122 * k)
     S(f"Module {n}: back side on the rails", [
         "Back side onto the rails. 2 x M5 x 10 into the back rail (through the channel gaps) and 2 into the second rail (reach them from the front, through the bin bay)."],
-      parts=[f"bin_side_back_{k}"], screws=[f"bin module {n} -> back rail", f"bin module {n} -> second rail (from the bay)"] if k in (0, 1, 7) else [("bin module 1 -> back rail", 122 * k), ("bin module 1 -> second rail (from the bay)", 122 * k)],
+      parts=[f"bin_side_back_{k}"], screws=[f"bin module {n} -> back rail", f"bin module {n} -> second rail (from the bay)"] if k in (0, 1, 8) else [("bin module 1 -> back rail", 122 * k), ("bin module 1 -> second rail (from the bay)", 122 * k)],
       hide=hide, az=150, el=40, focus=(cx, 40, 60), dist=430)
     S(f"Module {n}: tie bar and front side", [
         "Tie bar at the module's start: M3 x 12 through the back wall into its insert.",
         "Front side: hang it on the tie bar's other end (M3 x 12). Its other end is carried by the joint plate later."],
-      parts=[f"tie_bar_{k+1}", f"bin_side_front_{k}"], screws=[f"bin {n}: tie bar (both walls)"] if k in (0, 1, 7) else [("bin 1: tie bar (both walls)", 122 * k)],
+      parts=[f"tie_bar_{k+1}", f"bin_side_front_{k}"], screws=[f"bin {n}: tie bar (both walls)"] if k in (0, 1, 8) else [("bin 1: tie bar (both walls)", 122 * k)],
       hide=hide, az=-30, el=35, focus=focus, dist=560)
     if k >= 1:
         j = k
@@ -415,20 +422,20 @@ def module(k):
         "Check that the print-only rib is out of the bracket's pocket (section A).",
         "Center the door servo (EMAX ES08MA II) first: a servo tester at 1500 µs. With the door closed, slide the servo into its bracket from the hopper side, horn side toward the hopper, lead first.",
         "2 x M2 x 8 screws through its tabs into the bracket (the screws in the servo's bag are the same size)."],
-      parts=[f"servo_{k}", f"v_servo_tab_{k}"] if k in (0, 1, 7) else [f"servo_{k}"],
-      screws=[f"bin {n}: servo tabs -> bracket (M2 self-tapping)"] if k in (0, 1, 7) else [("bin 1: servo tabs -> bracket (M2 self-tapping)", 122 * k)],
+      parts=[f"servo_{k}", f"v_servo_tab_{k}"] if k in (0, 1, 8) else [f"servo_{k}"],
+      screws=[f"bin {n}: servo tabs -> bracket (M2 self-tapping)"] if k in (0, 1, 8) else [("bin 1: servo tabs -> bracket (M2 self-tapping)", 122 * k)],
       hide=hide + [f"bin_side_back_{k}"], az=150, el=25, focus=(x0 + 93, 35, 175), dist=250)
     S(f"Module {n}: servo horn", [
         "Single-arm horn on the servo spline, pointing down and toward the FRONT (the same angle as the door's lever when the door is closed). Open its hole to 1.6 mm first."],
       parts=[f"horn_{k}"], hide=hide + [f"bin_side_back_{k}"], az=150, el=25, focus=(x0 + 93, 35, 175), dist=230)
     S(f"Module {n}: link to the door lever", [
         "Link bar onto the door's lever: M2 x 8 screw, snug but free to turn."],
-      parts=[f"servo_link_{k}"], screws=[f"bin {n}: link -> door lever (M2 self-tapping)"] if k in (0, 1, 7) else [("bin 1: link -> door lever (M2 self-tapping)", 122 * k)],
+      parts=[f"servo_link_{k}"], screws=[f"bin {n}: link -> door lever (M2 self-tapping)"] if k in (0, 1, 8) else [("bin 1: link -> door lever (M2 self-tapping)", 122 * k)],
       hide=hide + [f"bin_side_back_{k}"], az=150, el=25, focus=(x0 + 70, 35, 175), dist=260)
     S(f"Module {n}: link to the servo horn", [
         "M2 x 6 screw through the link into the horn (an M2 x 8 here runs 1 mm into the servo case; use a 6 or cut an 8 down). Snug, not tight.",
         "Test: open 60°, closed flat (the link touches at about 64°)."],
-      screws=[f"bin {n}: link -> servo horn (M2 self-tapping)"] if k in (0, 1, 7) else [("bin 1: link -> servo horn (M2 self-tapping)", 122 * k)],
+      screws=[f"bin {n}: link -> servo horn (M2 self-tapping)"] if k in (0, 1, 8) else [("bin 1: link -> servo horn (M2 self-tapping)", 122 * k)],
       hide=hide + [f"bin_side_back_{k}"], az=150, el=25, focus=(x0 + 85, 35, 172), dist=230)
     S(f"Module {n}: break-beam emitter (back)", [
         "Infrared break-beam sensor pair (Adafruit 2168), emitter half: into the back pocket at the bin mouth, lens toward the window. Lead through the slot beside the pocket."],
@@ -439,7 +446,6 @@ def module(k):
     S(f"Module {n}: bin-level distance sensor", [
         "Time-of-flight distance sensor (Pololu VL53L1X carrier, #3415, header pins soldered on) into its pocket under the front strip."],
       parts=[f"tof_{k}"], hide=hide, az=-30, el=35, focus=(x0 + 45, -42, 185), dist=220)
-    last = k == 7
     LATER = " The boards on module 2's back panel are not mounted yet: coil the plug end loosely inside module 2's window. It gets plugged in at the step 'Plug in modules 1 and 2'." if k <= 1 else ""
     S(f"Module {n}: servo wire", [
         "Down the back wall into the window, out into the back channel and along to module 2's back panel. Push the cable into the channel (28 mm tall) with a small flat screwdriver. " + cab(f"Door servo, bin {n}"),
@@ -447,15 +453,15 @@ def module(k):
       wires=[f"Door servo, bin {n}"], hide=hide + [f"bin_side_front_{k}"], az=150, el=30, focus=(cx, 45, 130), dist=420)
     S(f"Module {n}: emitter wire", [
         "Emitter lead in through the lead slot, down the back wall into the window and the back channel to module 2's back panel. " + cab(f"Beam emitter, bin {n}"),
-        "Goes to: the 3.3 V regulator (Pololu D24V5F3): red lead to its 3.3 V OUT pad, black lead to its GND OUT pad. All eight emitters share these two pads, so twist the red leads together and the black leads together, or use a small terminal block." + LATER],
+        "Goes to: the 3.3 V regulator (Pololu D24V5F3): red lead to its 3.3 V OUT pad, black lead to its GND OUT pad. All nine emitters share these two pads, so twist the red leads together and the black leads together, or use a small terminal block." + LATER],
       wires=[f"Beam emitter, bin {n}"], hide=hide + [f"bin_side_front_{k}"], az=150, el=30, focus=(cx, 45, 130), dist=420)
     S(f"Module {n}: receiver wire", [
         "Receiver lead along the front wall's inner face under the strip's gusset to the module start, across UNDER the tie bar (clear of both doors), then down the back wall into the window and the channel. " + cab(f"Beam receiver, bin {n}"),
-        f"Goes to: MCP23017 I/O expander (CQRobot): the white signal lead to pin GPA{n-1}, the red lead to VCC (3.3 V), the black lead to GND, all on the same board." + LATER],
+        f"Goes to: MCP23017 I/O expander (CQRobot): the white signal lead to pin {"GPA%d" % (n - 1) if n < 9 else "GPB0 (the first pin of the B row: GPA0-7 are full)"}, the red lead to VCC (3.3 V), the black lead to GND, all on the same board." + LATER],
       wires=[f"Beam receiver, bin {n}"], hide=hide, az=-30, el=35, focus=(cx, 0, 150), dist=520)
     S(f"Module {n}: distance-sensor wire", [
         "The jumper set you prepared in section B (VIN, GND, SDA, SCL), the same route as the receiver wire, to module 2's back panel. " + cab(f"Bin-level sensor (VL53L1X), bin {n}"),
-        f"Goes to: TCA9548A I2C switch #1 (AITRIP, address 0x71), channel {n-1}: blue SDA to SD{n-1}, yellow SCL to SC{n-1}, red VIN to the board's VIN pin and black GND to its GND pin (3.3 V)." + LATER],
+        f"Goes to: TCA9548A I2C switch #{1 + k // 8} (AITRIP, address {'0x71' if k < 8 else '0x72'}), channel {k % 8}: blue SDA to SD{k % 8}, yellow SCL to SC{k % 8}, red VIN to the board's VIN pin and black GND to its GND pin (3.3 V)." + LATER],
       wires=[f"Bin-level sensor (VL53L1X), bin {n}"], hide=hide, az=-30, el=35, focus=(cx, 0, 150), dist=520)
     if k == 1:
         S("Back panel: PCA9685 servo board", [
@@ -463,7 +469,7 @@ def module(k):
             "Servo driver board (PCA9685, HiLetgo, I2C address 0x40): on its 4 bosses with 4 x M2 x 8 screws."],
           parts=["hub_pca9685", "v_pca_pcb"], hide=hide + ["back_panel_1"], az=175, el=10, focus=(535, 45, 95), dist=330)
         S("Back panel: MCP23017 I/O expander", [
-            "I/O expander (MCP23017, CQRobot, address 0x27) on the pads: foam tape plus a zip tie through each slot pair. It reads the 8 break-beam receivers."],
+            "I/O expander (MCP23017, CQRobot, address 0x27) on the pads: foam tape plus a zip tie through each slot pair. It reads the 9 break-beam receivers."],
           parts=["hub_mcp23017"], hide=hide + ["back_panel_1"], az=175, el=10, focus=(535, 45, 95), dist=330)
         S("Back panel: two TCA9548A I2C switches", [
             "Two I2C multiplexers (TCA9548A, AITRIP): bridge pad A0 on the first (address 0x71), A1 on the second (0x72). Foam tape + zip tie each. They give each distance sensor its own channel."],
@@ -493,56 +499,58 @@ def module(k):
     else:
       S(f"Module {n}: back panel", [
         "Back panel over the wire window: 4 x M3 x 8 screws."],
-      parts=[f"back_panel_{k}"], screws=[f"bin {n}: back panel"] if k in (0, 1, 7) else [("bin 1: back panel", 122 * k)],
+      parts=[f"back_panel_{k}"], screws=[f"bin {n}: back panel"] if k in (0, 1, 8) else [("bin 1: back panel", 122 * k)],
       hide=hide, az=155, el=25, focus=(cx, 50, 120), dist=440)
     S(f"Module {n}: bin", [
         "Slide the bin in from the front, between the two fingers under the front wall."],
       parts=[f"bin_{k}"], hide=hide, az=-35, el=35, focus=focus, dist=560)
 
 # bin modules are appended later; the order of sections below follows the scan hood
-for _k in range(8):
+for _k in range(9):
     module(_k)
+KEY_PREFIX = None
 
 # ====================================================================================================== end
-sec("Q · End module, belts and fins", "This is the machine with the drive in the end module and 1220 mm (48 in) belts: the 3-bin build. The pictures show it after module 8; on the 3-bin machine it sits right after module 2. Building all 9 bins in one go? Do the first two steps here plus the end bin and its sensor (no end cap yet), then go to section S. Order matters: the belts are closed loops, so they are fed in from the open end BEFORE the drive pulleys, shaft and end cap go on. The belt path is not covered by any CAD check (only the shaft paths are): do a dry run with a spare piece of belt before you commit.")
+sec("R · End module, belts and fins", "This is the 3-bin machine: 1220 mm (48 in) belts, with the drive in the end module's inner holes. The pictures show it after module 9; on the 3-bin machine it sits right after module 2. Building all 10 bins in one go? Do the first two steps here plus the end bin and its sensor (no end cap yet), then go to section T, which uses the outer holes. Order matters: the belts are closed loops, so they are fed in from the open end BEFORE the drive pulleys, shaft and end cap go on. Threading the belts is not covered by any CAD check: do a dry run with a spare piece of belt before you commit.")
 S("End module: sides, tie bar, joint plates", [
-    "Back side on the rail: 2 x M5 x 10. The last tie bar, then the front side. Joint plates to the last bin module: 2 x M3 x 8 each."],
-  parts=["end_side_back", "end_side_front", "tie_bar_8", "joint_plate_f8", "joint_plate_b8"],
-  screws=["end module -> back rail", "joint plates at joint 8 (front + back)"], hide=NOHOOD + TOWER, az=150, el=30, focus=(1400, 0, 150), dist=520)
+    "Back side on the rail: 2 x M5 x 10. The last tie bar, then the front side. Joint plates to the last bin module: 2 x M3 x 8 each.",
+    "Both walls have two shaft holes. The inner ones (nearer the bins) are for this 3-bin machine. The outer ones are for 10 bins and stay empty for now."],
+  parts=["end_side_back", "end_side_front", "tie_bar_9", "joint_plate_f9", "joint_plate_b9"],
+  screws=["end module -> back rail", "joint plates at joint 9 (front + back)"], hide=NOHOOD + TOWER, az=150, el=30, focus=(1540, 0, 150), dist=560)
 S("End ramp", [
     "Push the end ramp up from underneath, under the back strip: 2 x M3 x 8 up through its flange into the inserts. (It only goes in from below.)"],
-  parts=["end_ramp"], screws=["end ramp flange -> back strip"], hide=NOHOOD + TOWER, az=150, el=-20, focus=(1420, 40, 140), dist=380)
+  parts=["end_ramp"], screws=["end ramp flange -> back strip"], hide=NOHOOD + TOWER, az=150, el=-20, focus=(1545, 40, 140), dist=380)
 S("Track motor standoff", [
-    "The second 39 mm (1.54 in) standoff onto the back wall: 4 x M3 x 10."],
-  parts=["motor_standoff_track@A"], screws=[("track-motor standoff -> end wall", A_DX, A_DY)], hide=NOHOOD + TOWER, az=150, el=30, focus=(1428, 70, 220), dist=300)
+    "The second 39 mm (1.54 in) standoff onto the back wall, round the inner shaft hole: 4 x M3 x 10."],
+  parts=["motor_standoff_track@A"], screws=[("track-motor standoff -> end wall", A_DX)], hide=NOHOOD + TOWER, az=150, el=30, focus=(1553, 70, 220), dist=300)
 S("Thread the belts in from the end", [
     "Feed each drilled belt loop (section A) in from the open end of the end module, along its guide groove, toward the start idlers, teeth on the inside of the loop. Leave the end of each loop lying out over the end module.",
     "The loops are still slack. No fins yet."],
-  parts=["belts"], hide=NOHOOD + TOWER, az=-30, el=38, focus=(700, 0, 215), dist=1700, warn="Not checked in the CAD: dry-run with spare belt first.")
+  parts=["belts@A"], hide=NOHOOD + TOWER, az=-30, el=38, focus=(700, 0, 215), dist=1700, warn="Not checked in the CAD: dry-run with spare belt first.")
 S("Drive pulleys inside the belt loops", [
     "Slide an M3 nut into the slot in each printed 30-tooth drive pulley's hub and start an M3 x 4 grub screw in it.",
-    "Put one drive pulley inside each belt loop at the end, hubs facing the track, lined up with the shaft holes in the end walls."],
-  parts=["drive_f@A", "drive_b@A"], hide=NOHOOD + TOWER, ghost=["belts"], az=150, el=30, focus=(1400, 0, 215), dist=360, need=["2 x M3 nut", "2 x M3 x 4 grub screw"])
+    "Put one drive pulley inside each belt loop at the end, hubs facing the track, lined up with the inner shaft holes in the end walls."],
+  parts=["drive_f@A", "drive_b@A"], hide=NOHOOD + TOWER, ghost=["belts@A"], az=150, el=30, focus=(1525, 0, 215), dist=360, need=["2 x M3 nut", "2 x M3 x 4 grub screw"])
 S("Drive shaft: push it in from the back", [
     f"Take the drive shaft ({SHAFT['shaft_track']} mm). Push it in from the BACK through the back wall's bearing (625-2RS), both pulleys and into the front wall. Tighten both grub screws (M3 x 4)."],
-  parts=["shaft_track@A"], hide=NOHOOD + TOWER, ghost=["drive_f@A", "drive_b@A"], az=150, el=30, focus=(1400, 0, 215), dist=360, tools=["2 mm hex key"], need=["drive shaft (cut in section A)"])
+  parts=["shaft_track@A"], hide=NOHOOD + TOWER, ghost=["drive_f@A", "drive_b@A"], az=150, el=30, focus=(1525, 0, 215), dist=360, tools=["2 mm hex key"], need=["drive shaft (cut in section A)"])
 S("Coupler on the drive shaft", [
     "Slide the 5 mm to 5 mm coupler in through the round hole in the standoff's outer plate and onto the drive shaft's back end, about 14 mm (0.55 in) on; leave its set screws loose. Coupler before motor."],
-  parts=["coupler_track@A"], hide=NOHOOD + TOWER, ghost=["motor_standoff_track@A"], az=150, el=30, focus=(1428, 75, 220), dist=300)
+  parts=["coupler_track@A"], hide=NOHOOD + TOWER, ghost=["motor_standoff_track@A"], az=150, el=30, focus=(1553, 75, 220), dist=300)
 S("Track motor on the standoff", [
     "Second NEMA 17 stepper (StepperOnline 17HS19-2004S1) on the standoff, shaft into the coupler: 4 x M3 x 8. Then tighten both coupler set screws through the standoff's open top."],
-  parts=["nema_track@A"], screws=[("track motor -> standoff", A_DX, A_DY)], hide=NOHOOD + TOWER, az=150, el=30, focus=(1428, 85, 220), dist=340)
+  parts=["nema_track@A"], screws=[("track motor -> standoff", A_DX)], hide=NOHOOD + TOWER, az=150, el=30, focus=(1553, 85, 220), dist=340)
 S("Track motor cable", [
     "Plug the motor's own cable into the XH2.54 4-pin stepper extension and run it down the end module, along the back channel and through the bay to the Y driver on the motor board. " + cab("Track motor")],
   wires=["End-module motor"], hide=NOHOOD + TOWER, az=160, el=30, focus=(700, 60, 120), dist=1500)
 S("End bin, its distance sensor and the end cap", [
-    "The end bin (bin 9) only has a bin-level distance sensor, no door. Put the VL53L1X (header already soldered) into its pocket under the front strip and run its jumper set along the same route as the other bins to the second I2C switch on module 2's back panel (TCA9548A #2, address 0x72, channel 0): blue to SD0, yellow to SC0, red to VIN, black to GND. " + cab("Bin-level sensor (VL53L1X), bin 9"),
-    "End bin in from the front. End cap on the end: 4 x M3 x 8 into the inserts in both walls' end faces."],
-  parts=["bin_8", "tof_8", "end_cap@A"], screws=[("end cap", -TU_L)], wires=["Bin-level sensor (VL53L1X), bin 9"], hide=NOHOOD + TOWER, az=-60, el=30, focus=(1420, 0, 200), dist=420)
+    "The end bin (bin 10; on a 3-bin machine it counts as bin 3) only has a bin-level distance sensor, no door. Put the VL53L1X (header already soldered) into its pocket under the front strip and run its jumper set along the same route as the other bins to the second I2C switch on module 2's back panel (TCA9548A #2, address 0x72, channel 1): blue to SD1, yellow to SC1, red to VIN, black to GND. " + cab("Bin-level sensor (VL53L1X), bin 10"),
+    "End bin in from the front. End cap on the end: 4 x M3 x 8 into the inserts in both walls' end faces. Its three ribs point inward: a card that overshoots the ramp hits them and drops into the end bin."],
+  parts=["bin_9", "tof_9", "end_cap"], screws=["end cap"], wires=["Bin-level sensor (VL53L1X), bin 10"], hide=NOHOOD + TOWER, az=-60, el=30, focus=(1545, 0, 200), dist=420)
 S("Fins on the belts", [
     "Put a fin on each belt at its drilled hole: M2 x 6 button-head screw from the tooth side into the fin (mirrored fins on the front belt). A silicone square in each fin face. 10 fins per belt.",
     "Turn the drive by hand to bring each hole to the top. Reach each fin through the open top and bins' front. Not checked in the CAD."],
-  parts=FINS_A, hide=NOHOOD + TOWER, az=-35, el=35, focus=(1330, 0, 220), dist=520, tools=["1.5 mm hex key"], need=["M2 x 6 button-head screws, one per fin", "1.5 mm silicone sheet squares"])
+  parts=FINS_A, hide=NOHOOD + TOWER, az=-35, el=35, focus=(1452, 0, 220), dist=520, tools=["1.5 mm hex key"], need=["M2 x 6 button-head screws, one per fin", "1.5 mm silicone sheet squares"])
 S("Belts round the start idlers: tension", [
     "Lift each belt over its start idler pulley, then tension with the two M3 x 20 screws in the post faces: turn each equally until the belt doesn't flap.",
     "Fin gauge: both fins of a pair must drop into their notches together. If not, loosen one drive pulley's grub screw, turn it, and tighten."],
@@ -552,7 +560,7 @@ S("Close module 2's back panel (the board panel)", [
   parts=["back_panel_1"], screws=["bin 2: back panel"], hide=NOHOOD + TOWER, img="wiring/4-bin-hub.png", az=155, el=25, focus=(535, 50, 120), dist=500)
 
 # ====================================================================================================== pod
-sec("R · Screen pod and power-up", "On the 3-bin machine this is the last section before the first run.")
+sec("S · Screen pod and power-up", "On the 3-bin machine this is the last section before the first run.")
 S("Screen cradle with the display", [
     "Raspberry Pi 5 (with Active Cooler) on the back of the Touch Display 2 (7 in), display ribbon and power jumpers as in the display's box.",
     "Display into the cradle, the Pi's port edge up. 4 x M3 x 10 through the cradle's ears into the pod cover later."],
@@ -589,105 +597,85 @@ S("First homing and the fin check", [
     "A fin must end up exactly on the scan station: check with the fin gauge. If it's off, change `home_to_station_mm` by that much and run it again."],
   hide=TOWER, az=-35, el=28, focus=(720, 0, 150), dist=2050, key="fincheck_a", tools=["fin gauge (printed)"], warn="Keep fingers and sleeves clear: the belt runs a whole lap by itself.")
 
-# ====================================================================================================== take-up
-sec("S · Going to 9 bins: take-up module and 3000 mm belts",
-    "The 9-bin machine runs on 3000 mm (1500-tooth, 118.1 in) belts. They are longer than the track needs, so a short module after the end module lets the spare belt hang down in a loop, and the track motor moves there. It makes the machine 59 mm (2.3 in) longer. Built all 9 bins in one go? Skip the three steps that take the drive and old belts off and put modules 3 to 8 in. Do section R before the last step here, and the start-idler, fin-gauge and board-panel steps of section Q once the belts are on.")
+# ====================================================================================================== 3 -> 10 bins
+sec("T · Going to 10 bins: outer shaft holes and 3000 mm belts",
+    "The 10-bin machine runs on 3000 mm (1500-tooth, 118.1 in) belts. No new end parts: the same end module goes back on after bin module 9, with the drive shaft and track motor in its outer holes, 38 mm (1.5 in) further out. The belts run straight, with no bends. Building all 10 bins in one go? Skip the steps that take the drive and old belts off and put modules 3 to 9 in. Do section S before the last step here, and the start-idler, fin-gauge and board-panel steps of section R once the belts are on.")
 T_ = dict(hide=NOHOOD + TOWER)
-END_F = ["takeup_side_front", "takeup_block_front", "takeup_stub_f", "takeup_idler_f", "guide_wheel_front", "guide_bearing_f", "guide_bolt_f", "end_side_front", "rail_tu", "screw|take-up", "screw|joint plates at joint 8"]
-WALL_KIT = lambda nm, c: [f"takeup_block_{nm}", f"takeup_stub_{c}", f"takeup_idler_{c}"]
-S("Get the take-up parts together", [
-    "Printed: 2 take-up walls (front and back), 2 take-up blocks, 2 guide wheels, 1 card stop, 2 more idler pulleys, 30 more fins (half of them mirrored) and the 120 mm belt drill jig. With the 20 fins from the old belts and the 4 spares that makes 54; you need 50.",
-    "Bought: 2 plain GT2 loops, 10 mm wide, 3000 mm (1500T). 6 x 685ZZ and 2 x 625-2RS bearings. 2 x M3 x 35. 2 x M5 x 16 button head, 2 M5 nyloc nuts and 4 DIN 433 M5 washers (the small 9 mm ones). Everything else is in the kits you have.",
-    "The drive pulleys, drive shaft, coupler, motor, standoff and end cap move over from the end module."],
-  solo=["takeup_side_front", "takeup_side_back", "takeup_block_back", "takeup_block_front", "guide_wheel_back", "guide_wheel_front", "takeup_stop", "takeup_idler_b", "takeup_idler_f"], az=-55, el=28, dmul=1.0, key="takeup_parts")
+OPEN_F = NOHOOD + TOWER + ["end_side_front", "screw|joint plates at joint 9"]
+S("Get the parts for 10 bins together", [
+    "Printed: bin modules 3 to 9 (7 of everything a bin module needs), 14 joint plates, 30 more fins (half of them mirrored) and the 120 mm belt drill jig. With the 20 fins from the old belts and the 4 spares that makes 54; you need 50.",
+    "Bought: 2 plain GT2 loops, 10 mm wide, 3000 mm (1500T), plus the servos, sensors, boards' cables and screws for 7 more bin modules (WIRING.md lists every cable).",
+    "The end module, drive pulleys, drive shaft, bearings, coupler, motor, standoff and end cap are all used again."],
+  solo=["end_side_back", "end_side_front", "end_cap", "drive_b", "drive_f"], az=-55, el=28, dmul=1.0, key="ten_parts")
 S("Drill the 3000 mm belts, a hole every 120 mm", [
     "Use the 120 mm jig: it has two notches on one lip. The 122 mm jig has none. Drilling these belts with the wrong one ruins them.",
     "Press a straight run of belt into the jig, teeth down on the ridges, and tape it. Drill 2 mm holes through both guide holes with the pin vise, by hand. They are 60 teeth (120 mm / 4.72 in) apart, on the belt's center line.",
     "Slide the belt along until the jig's first hole sits over the last hole you drilled, drill the next, and go on round the loop: 25 holes per belt, two belts.",
     "After hole 25 the jig's far hole must land exactly on hole 1. If it doesn't, you skipped a tooth somewhere: find it before you drill the second belt. Trim burrs with the hobby knife."],
-  solo=["belts@B"], az=-30, el=25, key="takeup_drill", tools=["belt drill jig, 120 mm (printed, two notches)", "2 mm drill bit in a pin vise", "hobby knife", "tape"], need=["2 x GT2 belt loop, 10 mm wide, 3000 mm (1500T)"])
-S("Inserts in the take-up parts (12)", [
-    "Back wall: 4 for the motor standoff (in the raised pad), 2 in the far end face for the end cap, 1 in the wall top. Front wall: 2 in the far end face, 1 in the wall top.",
-    "Take-up blocks: 1 in the underside of each."],
-  inserts=["track-motor standoff -> end wall", "end cap", "card stop -> take-up walls", "take-up tension (from below)"], solo=["takeup_side_back", "takeup_side_front", "takeup_block_back", "takeup_block_front"], az=145, el=28, dmul=0.95, key="takeup_inserts")
-S("Guide wheels on the take-up walls", [
-    "Press a 685ZZ bearing into each guide wheel.",
-    "From the track side: M5 x 16 button head, washer, wheel (flange toward the wall), washer, wall, and the nyloc nut in the hex pocket on the outside.",
-    "Tighten until the wheel has no play, then check it still spins freely. Use the small DIN 433 washers: ordinary M5 washers rub on the bearing's outer ring."],
-  parts=["guide_wheel_back", "guide_bearing_b", "guide_bolt_b"], solo=["takeup_side_back"], az=-28, el=22, focus=(1482, 45, 200), dist=190, key="takeup_guide",
-  tools=["3 mm hex key", "8 mm wrench or pliers", "bolt or vise to press the bearing"], warn="On the back wall do this before the motor standoff goes on: the standoff covers the nut.")
-S("Take-up idlers, blocks and tension screws", [
-    "Press one 23.2 mm stub into each take-up block, 4.3 mm (0.17 in) deep, until it bottoms. Press two 685ZZ bearings into each idler pulley.",
-    "Put the block in its pocket on the outside of the wall, with the stub through the slot and the insert facing down. Slide the pulley onto the stub from the track side.",
-    "M3 x 35 from below, through the boss under the block, into the block's insert. Only a few turns: leave the block near the top of its slot so the belts go on slack.",
-    "Press a 625-2RS bearing into the outer face of each wall, in the round seat near the top."],
-  parts=WALL_KIT("back", "b"), screws=[("take-up tension (from below)", 0, 0, (1,))], solo=["takeup_side_back"], az=155, el=12, focus=(1500, 55, 125), dist=230, key="takeup_idler",
-  tools=["2.5 mm hex key", "vise"], need=["2 x 685ZZ bearing per pulley", "2 x 625-2RS bearing"])
-OLD_DRIVE = ["end_cap@A", "nema_track@A", "coupler_track@A", "motor_standoff_track@A", "shaft_track@A", "drive_f@A", "drive_b@A"]
+  solo=["belts"], az=-30, el=25, key="takeup_drill", tools=["belt drill jig, 120 mm (printed, two notches)", "2 mm drill bit in a pin vise", "hobby knife", "tape"], need=["2 x GT2 belt loop, 10 mm wide, 3000 mm (1500T)"])
+OLD_DRIVE = ["end_cap", "nema_track@A", "coupler_track@A", "motor_standoff_track@A", "shaft_track@A", "drive_f@A", "drive_b@A"]
 S("Take the drive out of the end module", [
     "Power off and unplugged. Unplug the track motor's cable.",
     "Loosen the two M3 x 20 screws at the start idlers. Then take off, in this order: end cap, motor, coupler, standoff, drive shaft (loosen both pulleys' grub screws and pull it out the back), drive pulleys.",
-    "Keep all of it, it goes back on in the take-up module. The end module's bearing holes stay empty."],
-  parts=OLD_DRIVE, ghost=["end_side_back", "end_side_front"], az=140, el=30, focus=(1440, 20, 205), dist=480, key="takeup_strip", gone=OLD_DRIVE + ["End-module motor", "end cap", "track-motor standoff -> end wall", "track motor -> standoff"],
+    "Keep all of it, it goes back on in the outer holes."],
+  parts=OLD_DRIVE, ghost=["end_side_back", "end_side_front"], az=140, el=30, focus=(1565, 20, 205), dist=500, key="ten_strip", gone=OLD_DRIVE + ["End-module motor", "end cap", "track-motor standoff -> end wall", "track motor -> standoff"],
   tools=["2.5 mm hex key", "2 mm hex key"], **T_)
 S("Old belts out, fins off", [
     "Slide both 1220 mm (48 in) belts out of the open end of the end module. Unscrew their fins (one M2 x 6 each) and keep them for the new belts."],
-  parts=["belts"] + FINS_A, az=-30, el=38, focus=(700, 0, 215), dist=1700, key="takeup_oldbelts", gone=["belts"] + FINS_A, tools=["1.5 mm hex key"], **T_)
-S("Put bin modules 3 to 8 in", [
+  parts=["belts@A"] + FINS_A, az=-30, el=38, focus=(800, 0, 215), dist=1850, key="ten_oldbelts", gone=["belts@A"] + FINS_A, tools=["1.5 mm hex key"], **T_)
+S("End module off, and ready for the outer holes", [
     "Unplug the end bin's distance sensor at module 2's back panel. Take off the joint plates between module 2 and the end module, undo its 2 x M5 x 10, and lift the end module off the rails.",
-    "Build bin modules 3 to 8 (sections K to P), each one complete before the next.",
-    "End module back on after module 8, with its joint plates: 2 x M5 x 10 into the rail, 2 x M3 x 8 per joint plate. Plug the end bin's sensor back in."],
-  parts=["end_side_back", "end_side_front", "joint_plate_f8", "joint_plate_b8"] + [f"bin_side_{q}_{k}" for q in ("back", "front") for k in range(2, 8)], az=-30, el=32, focus=(1000, 0, 130), dist=1500, key="takeup_modules",
+    "Back wall: press 4 heat-set inserts (Ruthex M3 x 5.7) into the outer set of standoff holes, the ones round the shaft hole nearest the end.",
+    "Front wall: cut the 0.2 mm (0.008 in) skin out of the outer shaft hole with the hobby knife.",
+    "Push both 625-2RS bearings out of the inner seats and press them into the outer ones."],
+  inserts=["track-motor standoff -> end wall"], solo=["end_side_back", "end_side_front"], az=150, el=30, dmul=1.0, key="ten_outer",
+  tools=["4 mm hex key", "2.5 mm hex key", "hobby knife"])
+S("Put bin modules 3 to 9 in", [
+    "Build bin modules 3 to 9 (sections K to Q), each one complete before the next.",
+    "End module back on after module 9, with its joint plates: 2 x M5 x 10 into the rail, 2 x M3 x 8 per joint plate. Plug the end bin's sensor back in."],
+  parts=["end_side_back", "end_side_front", "joint_plate_f9", "joint_plate_b9"] + [f"bin_side_{q}_{k}" for q in ("back", "front") for k in range(2, 9)], az=-30, el=32, focus=(1080, 0, 130), dist=1650, key="ten_modules",
   tools=["4 mm hex key", "2.5 mm hex key"], **T_)
-S("Take-up walls on the rails", [
-    "The front rail stops at the scan module, so there is nothing under the front wall's foot out here. The 55 mm (2.2 in) piece of extrusion from section A goes under it: slide 2 T-nuts into its top slot and bolt it to the front wall's foot on the bench.",
-    "Slide 2 T-nuts into the back rail. Stand both walls against the end module, the back one on the rail, the front one on its own piece.",
-    "First line them up: one M3 x 8 per wall, from the pocket in its outside face, into the end module's lower end-cap insert.",
-    "Then tighten the 2 x M5 x 10 in each foot."],
-  parts=["rail_tu", "takeup_side_back", "takeup_side_front", "guide_wheel_back", "guide_wheel_front", "guide_bearing_b", "guide_bearing_f", "guide_bolt_b", "guide_bolt_f"] + WALL_KIT("back", "b") + WALL_KIT("front", "f"),
-  screws=["take-up module -> rails", "take-up walls -> end module", "take-up tension (from below)"], az=140, el=28, focus=(1470, 0, 140), dist=560, key="takeup_walls", tools=["2.5 mm ball-end hex key", "4 mm hex key"], **T_)
-S("Motor standoff on the take-up wall", [
-    "Standoff onto the raised pad on the back wall: 4 x M3 x 10."],
-  parts=["motor_standoff_track"], screws=["track-motor standoff -> end wall"], az=150, el=28, focus=(1495, 70, 215), dist=320, key="takeup_standoff", **T_)
+S("Motor standoff on the outer inserts", [
+    "Standoff onto the back wall, round the outer shaft hole: 4 x M3 x 10."],
+  parts=["motor_standoff_track"], screws=["track-motor standoff -> end wall"], az=150, el=28, focus=(1600, 70, 215), dist=320, key="ten_standoff", **T_)
 S("Thread the 3000 mm belts", [
-    "Feed each loop in from the open end, teeth on the inside, up the track to its start idler. Lift it over the start idler.",
-    "At the take-up module, the bottom run goes over the TOP of the guide wheel (smooth back on the wheel), down, under the take-up idler and up again to where the drive pulley will sit. The top run comes straight back from there.",
-    "The guide wheel only touches the outer 3 mm (0.12 in) of the belt, so the fins pass beside it. No fins on yet."],
-  parts=["belts@B"], az=-20, el=14, focus=(1480, 0, 175), dist=380, key="takeup_belts", warn="Threading is not checked in the CAD. Don't kink the belt.", hide=NOHOOD + TOWER + END_F)
+    "Start-idler screws all the way loose first, so both sliders sit as far toward the bins as they go.",
+    "Feed each loop in from the open end, teeth on the inside, up the track to its start idler, and lift it over. The two runs go straight back to the end module, one above the other.",
+    "No fins on yet."],
+  parts=["belts"], az=-20, el=20, focus=(1500, 0, 200), dist=480, key="ten_belts", warn="Threading is not checked in the CAD. Don't kink the belt.", hide=OPEN_F)
 S("Drive pulleys and drive shaft", [
-    "Hold a drive pulley inside each loop at the top, hubs facing the track. Push the drive shaft in from the BACK, through the standoff, the back bearing, both pulleys and into the front wall's bearing.",
-    "Line each pulley up with its take-up idler and tighten both grub screws (M3 x 4)."],
-  parts=["drive_f", "drive_b", "shaft_track"], ghost=["belts@B", "motor_standoff_track"], az=-20, el=22, focus=(1490, 0, 205), dist=330, key="takeup_drive", hide=NOHOOD + TOWER + END_F, tools=["2 mm hex key"], need=["2 x M3 x 4 grub screw"])
+    "Hold a drive pulley inside each loop at the end, hubs facing the track, lined up with the outer shaft holes. Push the drive shaft in from the BACK, through the standoff, the back bearing, both pulleys and into the front wall's bearing.",
+    "Line each pulley up with its start idler and tighten both grub screws (M3 x 4)."],
+  parts=["drive_f", "drive_b", "shaft_track"], ghost=["belts", "motor_standoff_track"], az=-20, el=22, focus=(1595, 0, 210), dist=340, key="ten_drive", hide=OPEN_F, tools=["2 mm hex key"], need=["2 x M3 x 4 grub screw"])
 S("Coupler, then the track motor", [
-    "Coupler in through the round hole in the standoff's outer plate, about 9 mm (0.35 in) onto the drive shaft, set screws loose.",
+    "Coupler in through the round hole in the standoff's outer plate, about 14 mm (0.55 in) onto the drive shaft, set screws loose.",
     "Motor on the standoff, its shaft into the coupler: 4 x M3 x 8. Then tighten both coupler set screws through the standoff's open top."],
-  parts=["coupler_track", "nema_track"], screws=["track motor -> standoff"], ghost=["motor_standoff_track"], az=150, el=30, focus=(1500, 90, 220), dist=360, key="takeup_motor", tools=["2 mm hex key"], **T_)
+  parts=["coupler_track", "nema_track"], screws=["track motor -> standoff"], ghost=["motor_standoff_track"], az=150, el=30, focus=(1603, 90, 220), dist=360, key="ten_motor", tools=["2 mm hex key"], **T_)
 S("Track motor cable", [
-    "Down the take-up module and into the back channel, then the same way as before to the Y driver on the motor board. " + cab("Take-up motor")],
-  parts=[], wires=["Track motor"], az=160, el=30, focus=(1380, 60, 120), dist=620, key="takeup_cable", gone=[], **T_)
-S("End cap on the take-up module", [
-    "End cap on the far end: 4 x M3 x 8 into the inserts in both walls' end faces."],
-  parts=["end_cap"], screws=["end cap"], az=40, el=25, focus=(1500, 0, 195), dist=420, key="takeup_endcap", **T_)
+    "Down the end module and into the back channel, then the same way as before to the Y driver on the motor board. " + cab("Track motor")],
+  parts=[], wires=["Track motor"], az=160, el=30, focus=(1480, 60, 120), dist=640, key="ten_cable", gone=[], **T_)
+S("End cap", [
+    "End cap back on the end, ribs inward: 4 x M3 x 8 into the inserts in both walls' end faces."],
+  parts=["end_cap"], screws=["end cap"], az=40, el=25, focus=(1600, 0, 195), dist=440, key="ten_endcap", **T_)
+S("Tension the belts", [
+    "Tighten the two M3 x 20 screws at the start idlers, a turn at a time on each side, until the belts twang when you pluck them. The sliders have 3.5 mm (0.14 in) of travel either way, which takes up 7 mm (0.28 in) of belt.",
+    "If a slider reaches its end stop and the belt is still loose, print the spare joint plates: joint_plate_plus2 (takes up 4 mm / 0.16 in more belt) or joint_plate_plus4 (8 mm / 0.31 in more). Back the sliders off, take the two joint plates between module 9 and the end module off, loosen the end module's 2 x M5, slide it out, and fit the two spares. Their rib fills the gap between the walls. Then tension again."],
+  parts=[], screws=["start idler tension (front)", "start idler tension (back)"], az=-35, el=35, focus=(160, 0, 220), dist=420, key="ten_tension", tools=["2.5 mm hex key"], **T_)
 S("Fins on the 3000 mm belts", [
     "25 fins per belt, 50 in all: M2 x 6 button head from the tooth side, through the belt, into the fin. Mirrored fins on the front belt. A silicone square in each fin's face.",
     "Turn the drive shaft by hand to bring each hole up to the open top run. The fins sit 120 mm (4.72 in) apart and don't line up with the bins. That's right: the sorter tracks every card in mm.",
-    "Turn the belts one full lap by hand. No fin may touch the guide wheel, the walls or the end cap."],
-  parts=FINS_B, az=-20, el=20, focus=(1440, 0, 190), dist=520, key="takeup_fins", tools=["1.5 mm hex key"], need=["50 x M2 x 6 button-head screw", "1.5 mm silicone sheet squares"], hide=NOHOOD + TOWER + END_F)
-S("Tension the belts", [
-    "Tighten the two M3 x 35 screws under the take-up blocks, a turn at a time on each side, until the belts twang when you pluck them. Tightening pulls the idler down. It has 10 mm (0.4 in) of travel either way.",
-    "Both blocks must sit at the same height, or one belt runs tighter than the other. Fine-tune with the two M3 x 20 screws at the start idlers."],
-  parts=[], screws=[("take-up tension (from below)", 0, 0, (1,))], solo=["takeup_side_back", "takeup_block_back", "takeup_idler_b", "belts@B"], az=140, el=-8, focus=(1500, 45, 112), dist=190, key="takeup_tension", tools=["2.5 mm hex key"])
-S("Square the fins, then the card stop", [
-    "Fin gauge on the side rails at the scan station: both fins of a pair must drop into its notches together. If not, loosen one drive pulley's grub screw, turn that pulley, and tighten.",
-    "Card stop across the tops of the take-up walls: 2 x M3 x 10. A card that overshoots the end ramp hits it and drops into the end bin."],
-  parts=["takeup_stop"], screws=["card stop -> take-up walls"], az=-40, el=35, focus=(1475, 0, 225), dist=380, key="takeup_stop", tools=["fin gauge (printed)", "2 mm hex key"], **T_)
+    "Turn the belts one full lap by hand. No fin may touch the walls or the end cap's ribs."],
+  parts=FINS_B, az=-20, el=20, focus=(1530, 0, 200), dist=520, key="ten_fins", tools=["1.5 mm hex key"], need=["50 x M2 x 6 button-head screw", "1.5 mm silicone sheet squares"], hide=OPEN_F)
+S("Square the fins", [
+    "Fin gauge on the side rails at the scan station: both fins of a pair must drop into its notches together. If not, loosen one drive pulley's grub screw, turn that pulley, and tighten."],
+  parts=[], az=-40, el=35, focus=(289, 0, 215), dist=420, key="ten_square", tools=["fin gauge (printed)", "2 mm hex key"], **T_)
 S("Tell the sorter about the new belts, then the fin check", [
-    "In machine/sorter/config.yaml set `bins: in_use: 9`, and under `track:` set `fin_pitch_mm: 120` and `belt_loop_mm: 3000`.",
+    "In machine/sorter/config.yaml set `bins: in_use: 10`, and under `track:` set `fin_pitch_mm: 120` and `belt_loop_mm: 3000`.",
     "On the Pi, in machine/sorter, run `python3 sorter.py --home-only`. The belt homes, then runs one full lap past the belt-home sensor to measure all 25 fins, about 30 seconds. It does this at the start of every session.",
     "It says 'Fins measured', the lap length (3000 mm give or take 6 mm / 0.24 in) and how far off the worst fin is. More than 4 mm (0.16 in) gives a warning: check that fin isn't loose.",
     "Check with the fin gauge that a fin stops exactly on the scan station. If it's off, change `home_to_station_mm` by that much and run it again.",
     "Then test the new doors and level sensors on the touchscreen: Tools, Test doors, and Bin levels."],
-  hide=TOWER, az=-35, el=28, focus=(720, 0, 150), dist=2050, key="fincheck_b", tools=["fin gauge (printed)"], warn="Keep fingers and sleeves clear: the belt runs a whole lap by itself.")
+  hide=TOWER, az=-35, el=28, focus=(780, 0, 150), dist=2200, key="fincheck_b", tools=["fin gauge (printed)"], warn="Keep fingers and sleeves clear: the belt runs a whole lap by itself.")
 S("Done: the whole machine", [
-    "All 9 bins, with the take-up module on the end. Start with 5 cards (`python3 sorter.py --limit 1`), then a short stack, before you trust it with a full hopper."],
-  hide=TOWER, az=-35, el=28, focus=(720, 0, 150), dist=2050)
+    "All 10 bins. Start with 5 cards (`python3 sorter.py --limit 1`), then a short stack, before you trust it with a full hopper."],
+  hide=TOWER, az=-35, el=28, focus=(780, 0, 150), dist=2200)

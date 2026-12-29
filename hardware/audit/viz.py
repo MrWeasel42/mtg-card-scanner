@@ -146,26 +146,27 @@ class Scene:
         return np.ascontiguousarray(a).tobytes()
 
 # ---------------------------------------------------------------- moving machinery
-LOOP = 2 * (END_SHAFT_X - FIN_START_X) + 2 * math.pi * PUL_R
+def loop_len(xd): return 2 * (xd - FIN_START_X) + 2 * math.pi * PUL_R
+LOOP = loop_len(DRIVE_X)
 RB = PUL_Z - BELT_BACK_LOW          # pulley axis to the belt's back
 
 def roty(a, cx, cz):
     return trimesh.transformations.rotation_matrix(a, [0, 1, 0], [cx, 0, cz])
-def fin_pose(s):
+def fin_pose(s, xd=DRIVE_X):
     """Belt position s (mm from the start idler's bottom, along the loop, + = direction of travel) -> 4x4 for a fin
-    built in its bottom-run frame at x 0."""
-    s = s % LOOP
-    run = END_SHAFT_X - FIN_START_X
+    built in its bottom-run frame at x 0. xd = where the drive shaft is."""
+    s = s % loop_len(xd)
+    run = xd - FIN_START_X
     arc = math.pi * RB
     T = np.eye(4)
     if s < run:
         T[0, 3] = FIN_START_X + s; return T
     s -= run
     if s < arc:
-        T[0, 3] = END_SHAFT_X; return roty(-s / RB, END_SHAFT_X, PUL_Z) @ T
+        T[0, 3] = xd; return roty(-s / RB, xd, PUL_Z) @ T
     s -= arc
     if s < run:
-        T[0, 3] = END_SHAFT_X; return trimesh.transformations.translation_matrix((-s, 0, 0)) @ roty(-math.pi, END_SHAFT_X, PUL_Z) @ T
+        T[0, 3] = xd; return trimesh.transformations.translation_matrix((-s, 0, 0)) @ roty(-math.pi, xd, PUL_Z) @ T
     s -= run
     s = min(s, arc)
     T[0, 3] = FIN_START_X
@@ -182,15 +183,15 @@ def fin_meshes():
         out[sg] = m
     return out
 
-def belt_meshes():
+def belt_meshes(xd=DRIVE_X):
     """The two belts as thin loops (straight runs + half rings round the pulleys)."""
     out = []
     for sg in (1, -1):
         y0, y1 = sorted((sg * BELT_Y0, sg * BELT_Y1))
-        lo = trimesh.creation.box(extents=(END_SHAFT_X - FIN_START_X, y1 - y0, 1.38)); lo.apply_translation(((FIN_START_X + END_SHAFT_X) / 2, (y0 + y1) / 2, BELT_BACK_LOW + 0.69))
+        lo = trimesh.creation.box(extents=(xd - FIN_START_X, y1 - y0, 1.38)); lo.apply_translation(((FIN_START_X + xd) / 2, (y0 + y1) / 2, BELT_BACK_LOW + 0.69))
         hi = lo.copy(); hi.apply_translation((0, 0, 2 * (PUL_Z - BELT_BACK_LOW) - 1.38))
         out += [lo, hi]
-        for xc, a0 in ((END_SHAFT_X, -math.pi / 2), (FIN_START_X, math.pi / 2)):
+        for xc, a0 in ((xd, -math.pi / 2), (FIN_START_X, math.pi / 2)):
             ring = trimesh.creation.annulus(r_min=RB - 1.38, r_max=RB, height=y1 - y0, sections=48)
             ring.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
             ring.apply_translation((xc, (y0 + y1) / 2, PUL_Z))

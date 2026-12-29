@@ -626,6 +626,17 @@ public class BinSorterTests
     }
 
     [Fact]
+    public void TenBins_LastOneIsFlagged()
+    {
+        Assert.Equal(10, BinSetup.MaxBins);
+        var s = new BinSetup { BinsInUse = 10, By = SortBy.Price };
+        s.ApplyPreset(SortBy.Price);
+        Assert.Equal(9, s.EffectiveRules().Count(r => r != null));
+        Assert.Equal(9, BinSorter.Choose(s, Card(price: 250m)).Bin);
+        Assert.Equal(10, BinSorter.Choose(s, Card(flagged: true)).Bin);
+    }
+
+    [Fact]
     public void ThreeBinsInUse_RestRidesToTheEnd()
     {
         var s = new BinSetup { BinsInUse = 3, By = SortBy.Price };

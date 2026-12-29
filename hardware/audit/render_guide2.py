@@ -1,5 +1,5 @@
 """Render every step of assembly/steps2.py to assembly/img2/<key>.jpg (one picture per action).
-usage: python3 render_guide2.py [step keys...]   e.g. 019 takeup_03 (default: all)"""
+usage: python3 render_guide2.py [step keys...]   e.g. 019 ten_fins (default: all)"""
 import os, sys, json, math
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assembly"))
 from asm_engine import *
@@ -70,7 +70,7 @@ for idx, st in enumerate(STEPS):
     scr = resolve_screws(st["screws"])
     ins = []
     for jn in st["inserts"]:
-        ins += E.insert_names(jn)
+        ins += E.insert_names(*(jn if isinstance(jn, tuple) else (jn,)))
     nts = nut_names(st["nuts"])
     wr = []
     for pat in st["wires"]:

@@ -11,7 +11,7 @@ every finished session to `Sessions\Machine\`. Any phone or PC on the Wi-Fi can 
 PC app (Windows) <--Wi-Fi--  sorter.py (Pi) --Moonraker--> Klipper --USB--> SKR Pico --> 2 steppers, 2 TCRT,
                                   |                                                       2 tower-ID hall sensors, LEDs
                                   |--I2C (4-wire bin bus)--> bin hub on bin module 2:
-                                  |        PCA9685 (8 door servos), MCP23017 (8 break-beams), 2 x TCA9548A (9 VL53L1X)
+                                  |        PCA9685 (9 door servos), MCP23017 (9 break-beams), 2 x TCA9548A (10 VL53L1X)
                                   |--CSI--> HQ camera (lens distortion corrected after calibration)
                                   '--engine/ (on-machine identifying: same catalog, AI model, text reader and rules)
 ```

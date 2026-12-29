@@ -40,6 +40,41 @@ def test_nine_bins():
     s.run()
     assert sum(s.bin_counts.values()) == 40 and len(s.bin_counts) == 9 and s.bin_counts[4] > 0
 
+def test_ten_bins_on_the_3000_belt():
+    cfg = dict(CFG, bins=dict(CFG["bins"], in_use=10), track=dict(BELT_3000))
+    class EveryBin(pc.SimPc):                                  # one card for each bin in turn
+        def identify(self, jpeg):
+            r = super().identify(jpeg)
+            return dict(r, bin=(self.n - 1) % 10 + 1)
+    m, s = make(60, cfg=cfg, pc_=EveryBin(bins_in_use=10))
+    s.run()
+    assert s.bin_counts == {n: 6 for n in range(1, 11)}
+
+def test_every_door_has_its_own_servo_channel_and_beam_pin():
+    d = CFG["doors"]["servos"]
+    assert [x["bin"] for x in d] == list(range(1, CFG["bins"]["max"]))
+    assert len({x["channel"] for x in d}) == len({x["beam_pin"] for x in d}) == len(d)
+
+def test_end_bin_level_sensor_keeps_its_channel():
+    import hw
+    m = [0x71, 0x72]
+    assert hw.level_channels(m, 3, 10) == [(0x71, 0), (0x71, 1), (0x72, 1)]
+    assert hw.level_channels(m, 10, 10) == [(0x71, i) for i in range(8)] + [(0x72, 0), (0x72, 1)]
+
+def test_beam_of_bin_9_is_on_port_b():
+    class Bus:
+        regs = {0x12: 0xFF, 0x13: 0xFF}
+        def write_byte_data(self, a, r, v): self.regs[r] = v
+        def read_byte_data(self, a, r): return self.regs[r]
+    import hw
+    bus = Bus(); b = hw.Beams(CFG, bus=bus)
+    assert bus.regs[0x01] == bus.regs[0x0D] == 0xFF          # port B set up like port A
+    assert not any(b.broken(n) for n in range(1, 10))
+    bus.regs[0x13] = 0xFE                                     # GPB0 pulled low
+    assert [n for n in range(1, 10) if b.broken(n)] == [9]
+    bus.regs[0x13], bus.regs[0x12] = 0xFF, 0x7F               # GPA7
+    assert [n for n in range(1, 10) if b.broken(n)] == [8]
+
 def test_pc_bin_out_of_range_goes_to_the_end():
     p = pc.SimPc(bins_in_use=9)               # PC set to 9 bins, machine only has 3
     m, s = make(30, pc_=p)

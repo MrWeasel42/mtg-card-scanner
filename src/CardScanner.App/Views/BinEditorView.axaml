@@ -193,7 +193,7 @@
         <TextBlock IsVisible="{Binding IsEnd}" TextWrapping="Wrap"
                    Text="The end of the line: cards that aren't sure (Flagged), and anything no other bin takes, land here. Want it Flagged only? Give another bin “Everything else” (and copy that to more bins to spread the rest over them)." />
         <TextBlock IsVisible="{Binding !CanHaveRule}" Classes="muted" TextWrapping="Wrap"
-                   Text="Bin 9 is the last bin there is, so it's only ever the end of the line." />
+                   Text="Bin 10 is the last bin there is, so it's only ever the end of the line." />
         <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsOff}">
           <TextBlock Classes="muted" VerticalAlignment="Center" TextWrapping="Wrap"
                      Text="This bin is off. Its rule is kept for when you turn it on; until then its cards ride to the end bin." />

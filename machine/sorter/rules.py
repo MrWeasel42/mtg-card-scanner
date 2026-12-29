@@ -29,7 +29,7 @@ import json
 import re
 import unicodedata
 
-MAX_BINS = 9
+MAX_BINS = 10
 SORT_BY = ["Price", "Color", "Type", "Alphabet", "Rarity", "Set", "Mana value", "Finish", "Sift"]   # preset menu order
 KINDS = ["Price", "Color", "Letters", "Rarity", "Set", "Type", "ManaValue", "Foil", "Released", "SetType", "Legal",
          "Reserved", "Language", "GameChanger", "Banned", "Treatment", "Rotation", "Copies", "List", "Overflow", "Anything", "Deck"]
@@ -97,7 +97,8 @@ def alpha_split(groups: int, counts: dict | None = None) -> list[str]:
 # Filling from a preset uses every bin but the end one ("sorting bins" = bins in use - 1), and picking a different
 # number of bins fills them again. Price brackets for each number of sorting bins:
 PRICE_LADDER = {1: [], 2: [1], 3: [1, 10], 4: [1, 5, 25], 5: [1, 5, 10, 50], 6: [1, 5, 10, 25, 50],
-                7: [0.5, 1, 5, 10, 25, 50], 8: [0.5, 1, 5, 10, 25, 50, 100]}
+                7: [0.5, 1, 5, 10, 25, 50], 8: [0.5, 1, 5, 10, 25, 50, 100],
+                9: [0.5, 1, 2, 5, 10, 25, 50, 100]}
 # Rough share of a typical bulk pile per category, per mille (estimates, same in BinSorter.cs). With fewer bins than
 # categories, neighbors are merged so no bin gets swamped; with more, the biggest (commons, uncommons, non-foils)
 # get extra bins, split A-Z.
@@ -256,7 +257,7 @@ def new_rule(kind: str = "Price") -> dict:
 
 
 def preset_rules(s: dict, letter_counts: dict | None = None, scaled: bool = False) -> list:
-    """Rules for bins 1..8 from s["by"]. scaled (what Fill does): spread over every sorting bin (bins in use - 1).
+    """Rules for bins 1..9 from s["by"]. scaled (what Fill does): spread over every sorting bin (bins in use - 1).
     Not scaled: the old fixed layout, for setups saved before bins had their own rules."""
     by = s.get("by", "Price")
     k = max(1, min(MAX_BINS, int(s.get("binsInUse", 3))) - 1)

@@ -307,7 +307,7 @@ public partial class BinSlot : ObservableObject
     private bool _loading;
     public int Bin { get; }
     public string Title => $"Bin {Bin}";
-    /// <summary>Bin 9 only ever exists as the end of the line.</summary>
+    /// <summary>Bin 10 only ever exists as the end of the line.</summary>
     public bool CanHaveRule => Bin < BinSetup.MaxBins;
 
     [ObservableProperty] private bool _isOff;
@@ -468,12 +468,12 @@ public partial class ConditionFactor(string condition, Action changed) : Observa
 }
 
 /// <summary>
-/// The bin setup as a picture of the machine: 9 bins from the feeder to the end. Click a bin to set what it
+/// The bin setup as a picture of the machine: 10 bins from the feeder to the end. Click a bin to set what it
 /// takes. Used by the Start session panel and the Settings page.
 /// </summary>
 public partial class BinEditorViewModel : ObservableObject
 {
-    public static readonly int[] BinCountList = [2, 3, 4, 5, 6, 7, 8, 9];
+    public static readonly int[] BinCountList = [2, 3, 4, 5, 6, 7, 8, 9, 10];
     public static readonly string[] PresetList = ["Price brackets", "Color", "Card type", "Alphabetical", "Rarity", "Set (keeps your set lists)", "Mana value", "Finish (foil / etched)", "Sift, then sort"];
     private static readonly SortBy[] PresetOf = [SortBy.Price, SortBy.Color, SortBy.Type, SortBy.Alphabet, SortBy.Rarity, SortBy.Set, SortBy.ManaValue, SortBy.Finish, SortBy.Sift];
     public static readonly string[] ThenByList = ["Color", "Alphabetical", "Rarity", "Set", "Card type", "Mana value", "Finish"];

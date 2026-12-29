@@ -27,10 +27,8 @@ PN = [  # actor prefix -> plain name (part number)
  ("hub_pca9685", "servo driver board (PCA9685, HiLetgo)"), ("hub_mcp23017", "I/O expander (MCP23017, CQRobot)"), ("hub_tca9548a", "I2C multiplexer (TCA9548A, AITRIP)"),
  ("hub_reg_3v3", "3.3 V regulator (Pololu D24V5F3, #2842)"), ("back_panel", "back panel (3D printed)"), ("joint_plate", "joint plate (3D printed)"), ("bin_", "card bin (3D printed)"),
  ("end_side", "end module wall (3D printed)"), ("drive_", "track drive pulley (3D printed, 30-tooth) + M3 nut"), ("end_ramp", "end ramp (3D printed)"), ("end_cap", "end cap (3D printed)"),
- ("belts@B", "2 GT2 belt loops, 10 mm wide, 3000 mm (1500T), drilled every 120 mm"), ("belts", "2 GT2 belts, 10 mm wide"), ("fin", "fin (3D printed)"),
- ("takeup_side", "take-up wall (3D printed)"), ("takeup_block", "take-up block (3D printed)"), ("takeup_stop", "card stop (3D printed)"),
- ("takeup_idler", "idler pulley (3D printed) + 2 bearings 685ZZ"), ("takeup_stub", "23 mm piece of 5 mm rod"), ("guide_wheel", "guide wheel (3D printed)"),
- ("guide_bearing", "bearing 685ZZ"), ("guide_bolt", "M5 x 16 button head + 2 DIN 433 washers + M5 nyloc nut"), ("rib_", "(board outline)"), ("screen_cradle", "screen cradle (3D printed)"), ("screen_block", "Raspberry Pi Touch Display 2 (7 in) with Raspberry Pi 5"),
+ ("belts@A", "2 GT2 belts, 10 mm wide"), ("belts", "2 GT2 belt loops, 10 mm wide, 3000 mm (1500T), drilled every 120 mm"), ("fin", "fin (3D printed)"),
+ ("rib_", "(board outline)"), ("screen_cradle", "screen cradle (3D printed)"), ("screen_block", "Raspberry Pi Touch Display 2 (7 in) with Raspberry Pi 5"),
  ("pod_cover", "pod cover (3D printed)"), ("pod_standoff", "GoPro standoff (3D printed)"), ("mount_wall_gap", "wall mount (3D printed)"),
 ]
 def pn(a):
@@ -72,7 +70,7 @@ def need(st):
         d = J[jn]["screw"][0]
         if HEX[d] not in tools: tools.append(HEX[d])
     for jn in st["inserts"]:
-        j = J[jn]
+        j = J[jn[0] if isinstance(jn, tuple) else jn]
         lines.append(f"{len(j['pts'])} x heat-set insert (Ruthex M3 x 5.7)")
     if st["inserts"]:
         for t in ("soldering iron (Pinecil) with insert tip", "flat-faced tool or the iron's tip to seat them flush"): 
