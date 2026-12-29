@@ -115,21 +115,9 @@ add("end ramp flange -> back strip", (3, 8), [(xe + x, 41.0, PATH - 16) for x in
 add("end cap", (3, 8), [(LENGTH, sg * yc, zc) for sg in (-1, 1) for (yc, zc) in END_CAP_PTS],
     (-1, 0, 0), ["end_cap"], ("insert_any",), present=without("nema_track", "motor_standoff_track", "coupler_track"))
 add("track-motor standoff -> end wall", (3, 10), [(DRIVE_X + dx, TRACK_SO_Y + 4, PUL_Z + dz) for dx in (-15.5, 15.5) for dz in (-15.5, 15.5)],
-    (0, -1, 0), ["motor_standoff_track"], ("insert", "takeup_side_back" if TAKEUP else "end_side_back"), present=without("nema_track", "coupler_track", "shaft_track"), min_tool=15)
+    (0, -1, 0), ["motor_standoff_track"], ("insert", "end_side_back"), present=without("nema_track", "coupler_track", "shaft_track"), min_tool=15)
 add("track motor -> standoff", (3, 8), [(DRIVE_X + dx, TRACK_SO_Y + STANDOFF_L - 4, PUL_Z + dz) for dx in (-15.5, 15.5) for dz in (-15.5, 15.5)],
     (0, 1, 0), ["motor_standoff_track"], ("motor", 4.0, 4.5), present=without("coupler_track", "shaft_track"), min_tool=15)
-
-# --- take-up module (9 bins, 3000 mm belts)
-if TAKEUP:
-    add("take-up module -> rails", (5, 10), [(TU_X0 + TU_L * k / 3, sg * RAIL_Y, RAIL_Z + 4) for k in (1, 2) for sg in (-1, 1)], (0, 0, -1),
-        ["takeup_side_front", "takeup_side_back"], TNUT, clamp_by_side=True, present=without("nema_track", "motor_standoff_track", "coupler_track"))
-    add("take-up walls -> end module", (3, 8), [(TU_X0 + 4.0, sg * END_CAP_PTS[0][0], END_CAP_PTS[0][1]) for sg in (-1, 1)], (-1, 0, 0),
-        ["takeup_side_front", "takeup_side_back"], ("insert_any",), clamp_by_side=True, present=without("nema_track", "motor_standoff_track", "coupler_track"), min_tool=10)
-    _zb = TU_Z - TU_TRAVEL - TU_BLOCK_H / 2 - TU_GAP_MIN - 6.0          # underside of the tension-screw boss
-    add("take-up tension (from below)", (3, 35), [(DRIVE_X, sg * TU_SCREW_Y, _zb) for sg in (-1, 1)], (0, 0, 1),
-        ["takeup_side_front", "takeup_side_back"], ("insert_any",), clamp_by_side=True)
-    add("card stop -> take-up walls", (3, 10), [(TU_X0 + 5.0, sg * TOP_INSERT_Y, WALL_TOP + 4.0) for sg in (-1, 1)], (0, 0, -1),
-        ["takeup_stop"], ("insert_any",))
 
 # --- screen pod (cradle frame -> machine)
 def sxf(x, y, z):

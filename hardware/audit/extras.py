@@ -17,17 +17,6 @@ def extras():
         E[f"drive_{nm}"] = (track_pulley(True) if sg > 0 else track_pulley(True).mirror("XZ")).translate((DRIVE_X, sg * 42.0, PUL_Z))
         y0, y1 = sorted((sg * 36.6, sg * 59.8))
         E[f"idler_stub_{nm}"] = cyl_y(FIN_START_X, PUL_Z, 2.5, y0, y1)
-        if TAKEUP:                                       # take-up idler on its stub, guide wheel hardware
-            E[f"takeup_idler_{nm}"] = track_pulley(False).translate((DRIVE_X, sg * 42.0, TU_Z))
-            y0, y1 = sorted((sg * 35.0, sg * 58.0))
-            E[f"takeup_stub_{nm}"] = cyl_y(DRIVE_X, TU_Z, 2.5, y0, y1)
-            xg = TU_X0 + GUIDE_U
-            def ring_y(r0, r1, a, b): return cyl_y(xg, GUIDE_Z, r1, *sorted((sg * a, sg * b))).cut(cyl_y(xg, GUIDE_Z, r0, -99, 99))
-            E[f"guide_bearing_{nm}"] = ring_y(2.6, 5.5, 44.5, 49.5)
-            hw = cyl_y(xg, GUIDE_Z, 2.45, *sorted((sg * 41.0, sg * 59.5)))                      # M5 x 16, under-head at 43.5
-            hw = hw.union(cyl_y(xg, GUIDE_Z, 4.75, *sorted((sg * 40.75, sg * 43.5))))           # button head
-            hw = hw.union(ring_y(2.4, 4.5, 43.5, 44.5)).union(ring_y(2.4, 4.5, 49.5, 50.5))      # DIN 433 washers
-            E[f"guide_bolt_{nm}"] = hw.union(ring_y(2.4, 4.0, 53.8, 58.5))                      # nyloc (as its inscribed circle)
     E["shaft_feed"] = cyl_y(FEED_X, FEED_Z, 2.5, -58, 62.5 + 12)
     E["shaft_exit"] = cyl_y(EXIT_X, EXIT_Z, 2.5, -58, 58)
     E["shaft_track"] = cyl_y(DRIVE_X, PUL_Z, 2.5, -WALL_OUT, WALL_OUT + 2.5 + 12)
@@ -84,7 +73,5 @@ def extras():
         E[f"v_servo_tab_{i}"] = box(x0 + SERVO_TOP_X + 3.5, x0 + SERVO_TOP_X + 6.0, ys - 5.75, ys + 5.75, zcs - 16.25, zcs + 16.25)
     for y in (-RAIL_Y, RAIL_Y):
         E[f"rail_{int(y)}"] = box(0, SCAN_X1 if y < 0 else LENGTH - 4.0, y - 10, y + 10, 0, RAIL_Z)
-    if TAKEUP:      # the front rail stops at the scan module: a 55 mm piece of its own under the take-up module's front foot
-        E["rail_tu"] = box(TU_X0, TU_X0 + TU_L, -RAIL_Y - 10, -RAIL_Y + 10, 0, RAIL_Z)
     E["rail2"] = box(BIN_X[0] - PITCH / 2, END_X0, RAIL2_Y - 10, RAIL2_Y + 10, 0, RAIL_Z)
     return E

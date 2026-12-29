@@ -1730,7 +1730,7 @@ PRINTED = {
     "back_panel":      (back_panel, "PLA matte black", "Outside face down. Covers a bin module's back window."),
     "back_panel_hub":  (lambda: back_panel(hub=True), "PLA matte black", "Outside face down. Bin module 2's panel: carries the bin hub boards."),
     "bin":             (bin_box, "PLA", "Open side up, 2 walls, 10% infill. ~5 h each."),
-    "end_side_front":  (lambda: end_side(-1).union(print_skin_end_front()), "PETG", "On its outer face (flat). No supports. A 0.2 mm skin closes the shaft hole at the bottom of the bearing seat (it gives the printer a bridge to start the hole on): cut it out with a hobby knife before pressing the 625 bearing in."),
+    "end_side_front":  (lambda: end_side(-1).union(print_skin_end_front()), "PETG", "On its outer face (flat). No supports. A 0.2 mm skin closes both shaft holes at the bottom of their bearing seats (it gives the printer a bridge to start the hole on): cut it out of the hole you use (inner = 3 bins, outer = 10 bins) with a hobby knife before pressing the 625 bearing in."),
     "end_side_back":   (lambda: end_side(1), "PETG", "UPRIGHT (foot down). Tree supports under the strip over the ramp flange. Tall on a narrow foot: 8 mm brim + glue stick, long edge front-to-back on the bed (the Neptune's bed moves front-to-back), outer walls at 80 mm/s or less for the top half."),
     "end_cap":         (end_cap, "PETG", "Flat outside face down, the three ribs standing up. No supports."),
     "end_ramp":        (end_ramp, "PETG", "Ramp face DOWN on the smooth side, tree supports under the flange."),

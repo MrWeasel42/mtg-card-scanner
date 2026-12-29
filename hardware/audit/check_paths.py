@@ -65,10 +65,10 @@ def run():
     sweep("hub panel+boards through the window (+y)", ["hub_pca9685", "hub_mcp23017", "hub_tca9548a_1", "hub_tca9548a_2", "hub_reg_3v3", "back_panel_1"], (0, 1, 0), 40, ["bin_side_back_1", "bin_side_front_1", "tie_bar_1", "tie_bar_2", "door_1", "servo_1"])
     sweep("bin slides in from the front", ["bin_0"], (0, -1, 0), 130, b0 + ["door_0", "servo_0", "servo_link_0", "horn_0", "beam_tx_0", "beam_rx_0", "tof_0", "back_panel_0"])
     # --- end module
-    end = ["end_side_back", "end_side_front", "tie_bar_8"]
+    end = ["end_side_back", "end_side_front", "tie_bar_9"]
     sweep("end-module drive shaft from the back (+y)", ["shaft_track"], (0, 1, 0), 150, end + ["drive_f", "drive_b"])
     sweep("end-module drive shaft from the back, pulleys NOT yet placed", ["shaft_track"], (0, 1, 0), 150, end)
-    sweep("end cap onto the end (+x)", ["end_cap"], (1, 0, 0), 50, end + ["end_ramp", "drive_f", "drive_b", "shaft_track", "bin_8"])
+    sweep("end cap onto the end (+x)", ["end_cap"], (1, 0, 0), 50, end + ["end_ramp", "drive_f", "drive_b", "shaft_track", "bin_9"])
     sweep("end ramp up from below", ["end_ramp"], (0, 0, 1), 40, end)
     # --- screen pod
     sweep("pod cover onto the cradle (-y)", ["pod_cover", "pod_standoff"], (0, -1, 0), 60, ["screen_cradle", "screen_block", "conv5"])

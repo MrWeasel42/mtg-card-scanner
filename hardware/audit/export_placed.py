@@ -1,6 +1,6 @@
 import sys, os, json
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cad"))
-os.environ.setdefault("SORTER_BINS", "9")
+os.environ.setdefault("SORTER_BINS", "10")
 import cadquery as cq
 from sorter import *
 import bought as B

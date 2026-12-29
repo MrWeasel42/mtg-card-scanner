@@ -126,22 +126,11 @@
    "frm": "end module back (NEMA 17)",
    "to": "SKR Pico Y driver",
    "route": "down the end module -> back channel -> back window -> tray",
-   "run": 1553,
-   "need": 1790,
+   "run": 1703,
+   "need": 1960,
    "have": 2000,
    "use": "its 1 m cable + a 1 m 4-pin stepper extension (BUY)",
    "stage": "A"
-  },
-  {
-   "cable": "Take-up motor",
-   "frm": "take-up module back (NEMA 17)",
-   "to": "SKR Pico Y driver",
-   "route": "down the take-up module -> back channel -> back window -> tray",
-   "run": 1633,
-   "need": 1880,
-   "have": 2000,
-   "use": "its 1 m cable + a 1 m 4-pin stepper extension (BUY)",
-   "stage": "B"
   },
   {
    "cable": "Card-clear sensor (TCRT5000)",
@@ -573,14 +562,58 @@
    "stage": "B"
   },
   {
+   "cable": "Door servo, bin 9",
+   "frm": "inside bin module 9, under the back strip",
+   "to": "PCA9685 channel 8",
+   "route": "down through the module's window -> back channel -> hub",
+   "run": 1093,
+   "need": 1260,
+   "have": 1750,
+   "use": "servo's 25 cm lead + 150 cm servo extension",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam emitter, bin 9",
+   "frm": "back pocket at the bin mouth",
+   "to": "3.3 V + GND (hub)",
+   "route": "in through its lead slot -> window -> channel -> hub",
+   "run": 1078,
+   "need": 1240,
+   "have": 1250,
+   "use": "its 25 cm leads + 100 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
+   "cable": "Beam receiver, bin 9",
+   "frm": "front pocket at the bin mouth",
+   "to": "MCP23017 GPB0 + 3.3 V/GND (hub)",
+   "route": "in through its lead slot -> under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 1207,
+   "need": 1390,
+   "have": 1750,
+   "use": "its 25 cm leads + 150 cm servo extension (Dupont crimped on the leads)",
+   "stage": "B"
+  },
+  {
    "cable": "Bin-level sensor (VL53L1X), bin 9",
    "frm": "pocket under the front strip",
    "to": "TCA9548A 2 channel 0 (SD/SC) + 3.3 V/GND",
    "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
-   "run": 1223,
+   "run": 1226,
    "need": 1410,
    "have": 1500,
    "use": "4 Dupont jumpers, 3 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
+   "stage": "B"
+  },
+  {
+   "cable": "Bin-level sensor (VL53L1X), bin 10",
+   "frm": "pocket under the front strip",
+   "to": "TCA9548A 2 channel 1 (SD/SC) + 3.3 V/GND",
+   "route": "under the front strip -> along the tie bar -> window -> channel -> hub",
+   "run": 1345,
+   "need": 1550,
+   "have": 2000,
+   "use": "4 Dupont jumpers, 4 x 50 cm chained (headers soldered on the carrier: VIN, GND, SDA, SCL)",
    "stage": "A"
   }
  ],
@@ -605,10 +638,5 @@
   "shaft_pressure": 40.0,
   "idler_stub_b": 23.2
  },
- "takeup": {
-  "module_l": 55.3,
-  "a_dx": -57.5,
-  "a_dy": -4.6,
-  "foot_rail": 55
- }
+ "drive_inner_dx": -38.0
 }

@@ -1,7 +1,7 @@
-# Card sorter hardware (9 bins)
+# Card sorter hardware (10 bins)
 
 - `cad/sorter.py`: parametric CadQuery model of every printed part. `python sorter.py` regenerates `stl/` and `step/`.
-  It draws the 9-bin machine; `SORTER_BINS=3 python fitcheck.py` checks the 3-bin test build.
+  It draws the 10-bin machine; `SORTER_BINS=3 python fitcheck.py` checks the 3-bin test build.
 - `stl/`, `step/`: print files and editable solids. What to print, how many and in which order: [PRINT_PLAN.md](PRINT_PLAN.md).
 - [ASSEMBLY.md](ASSEMBLY.md): putting it together piece by piece (the steps that must come first are marked).
 - [WIRING.md](WIRING.md): every cable, where it goes and how long it is.
@@ -12,8 +12,8 @@
 - [PRINT_SETUP.md](PRINT_SETUP.md): printer tune-up, the fresh OrcaSlicer profiles, the calibration order and the test prints (fit-test pieces in `stl/test_sections/`).
 
 Machine coordinates: X along the card path, Y across (front = -Y), Z up. Card floor at Z = 205 mm (8.1 in).
-Length 1.47 m (58 in) with 9 bins. Build order: the 3-bin raw-card machine first (feeder, scanner, bin modules 1-2,
-end module), then bin modules 3-8 slot in between module 2 and the end module, then the sleeved towers.
+Length 1.63 m (64.1 in) with 10 bins. Build order: the 3-bin raw-card machine first (feeder, scanner, bin modules 1-2,
+end module), then bin modules 3-9 slot in between module 2 and the end module, then the sleeved towers.
 
 ![machine](renders/asm_iso.png)
 

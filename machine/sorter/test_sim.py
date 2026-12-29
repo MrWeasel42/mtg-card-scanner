@@ -42,9 +42,13 @@ def test_nine_bins():
 
 def test_ten_bins_on_the_3000_belt():
     cfg = dict(CFG, bins=dict(CFG["bins"], in_use=10), track=dict(BELT_3000))
-    m, s = make(60, cfg=cfg, pc_=pc.SimPc(bins_in_use=10))
+    class EveryBin(pc.SimPc):                                  # one card for each bin in turn
+        def identify(self, jpeg):
+            r = super().identify(jpeg)
+            return dict(r, bin=(self.n - 1) % 10 + 1)
+    m, s = make(60, cfg=cfg, pc_=EveryBin(bins_in_use=10))
     s.run()
-    assert sum(s.bin_counts.values()) == 60 and len(s.bin_counts) == 10 and s.bin_counts[9] > 0 and s.bin_counts[10] > 0
+    assert s.bin_counts == {n: 6 for n in range(1, 11)}
 
 def test_every_door_has_its_own_servo_channel_and_beam_pin():
     d = CFG["doors"]["servos"]

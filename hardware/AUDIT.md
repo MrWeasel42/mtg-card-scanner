@@ -124,6 +124,13 @@ longer reports a fake 120 mm overhang.
     snap it out before the servo goes in. `insert_walls.py` checks the servo pilots on that solid 3/4 (the body side
     can't be thicker than the servo's own tab).
 
+36. **10 bins on straight 3000 mm belts (Dec 29):** the belts are 72 mm (2.8 in) longer than a plain 10-bin loop, so the end
+    module is 38 mm (1.5 in) longer and its walls have two sets of shaft and motor holes: inner = the 3-bin machine's 1220 mm
+    belts, outer = 10 bins. This replaces the bolt-on take-up module (guide wheels, sliding idlers, card stop). The end cap's
+    three ribs stop a card that overshoots the ramp. The start sliders take up 2997 to 3011 mm of belt; spare joint plates
+    (`joint_plate_plus2`, `joint_plate_plus4`) add 4 or 8 mm if the prints come out short. Bin 9's beam receiver is on
+    the MCP23017's second port (GPB0), which the sorter software didn't read before. `cad/end_checks.py` checks both setups.
+
 ## What the simulation can't prove (check on the prototype)
 
 * Feeding: friction of the O-rings vs the gate pad, and how the stack weight behaves near empty.

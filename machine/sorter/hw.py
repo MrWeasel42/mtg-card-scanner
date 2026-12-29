@@ -280,7 +280,7 @@ class SimMachine:
         self.fed = 0
         self.light = 0.0
         self.doors: dict[int, bool] = {}
-        self.levels = [250] * 9
+        self.levels = [250] * 10
         self.tower = "raw"
         self.log: list[str] = []
 

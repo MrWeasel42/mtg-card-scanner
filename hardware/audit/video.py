@@ -23,7 +23,7 @@ class Film:
         for n in ("led_channel_f", "led_channel_b"):
             sc.add(n, trimesh.load(os.path.join(PL, n + ".stl")), kind="led")
         self.fm = fin_meshes()
-        self.nf = int(round(LOOP / PITCH))
+        self.nf = int(round(BELT_LEN / CLEAT_PITCH))
         for k in range(self.nf):
             for sg in (1, -1):
                 sc.add(f"fin_{sg}_{k}", self.fm[sg], kind="fin")
@@ -64,7 +64,7 @@ class Film:
     def set_fins(self, s):
         for k in range(self.nf):
             for sg in (1, -1):
-                self.sc.move(f"fin_{sg}_{k}", fin_pose(s + k * PITCH))
+                self.sc.move(f"fin_{sg}_{k}", fin_pose(s + k * CLEAT_PITCH))
     def show_card(self, kind, M):
         for k, names in self.cards.items():
             for n in names:
