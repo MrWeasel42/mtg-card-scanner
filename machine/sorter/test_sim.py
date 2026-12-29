@@ -55,6 +55,12 @@ def test_every_door_has_its_own_servo_channel_and_beam_pin():
     assert [x["bin"] for x in d] == list(range(1, CFG["bins"]["max"]))
     assert len({x["channel"] for x in d}) == len({x["beam_pin"] for x in d}) == len(d)
 
+def test_end_bin_level_sensor_keeps_its_channel():
+    import hw
+    m = [0x71, 0x72]
+    assert hw.level_channels(m, 3, 10) == [(0x71, 0), (0x71, 1), (0x72, 1)]
+    assert hw.level_channels(m, 10, 10) == [(0x71, i) for i in range(8)] + [(0x72, 0), (0x72, 1)]
+
 def test_beam_of_bin_9_is_on_port_b():
     class Bus:
         regs = {0x12: 0xFF, 0x13: 0xFF}

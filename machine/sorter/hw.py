@@ -126,9 +126,15 @@ class Beams:
 
 
 # ------------------------------------------------------------------------------------------------ bin levels
+def level_channels(muxes, in_use: int, most: int) -> list[tuple[int, int]]:
+    """(switch, channel) of each bin in use. The end bin keeps its cable however many modules sit before it, so its
+    sensor is always on the last bin's channel (bin 10: switch 2 channel 1), also on the 3-bin build."""
+    return [(muxes[i // 8], i % 8) for i in [*range(in_use - 1), max(in_use, most) - 1]]
+
+
 class Levels:
     """One VL53L1X per bin, each alone on a channel of the hub's TCA9548A I2C switches, so they all keep address
-    0x29 (no XSHUT wires). Bin 1-8: switch 1 (0x71) channels 0-7; bins 9-10: switch 2 (0x72) channels 0-1."""
+    0x29 (no XSHUT wires). Bin 1-8: switch 1 (0x71) channels 0-7; bin 9 and the end bin: switch 2 (0x72) channels 0-1."""
 
     def __init__(self, cfg: dict, bins: int | None = None):
         import VL53L1X
@@ -136,7 +142,7 @@ class Levels:
         self.bus = SMBus(1)
         self.muxes = [int(a) for a in cfg["hub"].get("tca9548a", [0x71, 0x72])]
         n = int(bins or cfg["bins"]["in_use"])
-        self.chan = [(self.muxes[i // 8], i % 8) for i in range(n)]
+        self.chan = level_channels(self.muxes, n, int(cfg["bins"]["max"]))
         self.tofs = []
         for mux, ch in self.chan:
             self._select(mux, ch)
