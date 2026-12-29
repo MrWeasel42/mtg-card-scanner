@@ -30,8 +30,8 @@ def gap_x(x):
     for i in range(BINS - 1):
         x0 = BIN_X[i] - PITCH / 2; xs += [x0 + PITCH / 3, x0 + 2 * PITCH / 3]
     xs += [END_X0 + END_L / 3, END_X0 + 2 * END_L / 3]
-    if TAKEUP:
-        xs += [TU_X0 + TU_L / 3, TU_X0 + 2 * TU_L / 3]
+    if EXTEND:
+        xs += [EX_X0 + EX_L / 3, EX_X0 + 2 * EX_L / 3]
     return min(xs, key=lambda g: abs(g - x))
 def down_window(x, z_from):
     """Inside a bin module, down the back wall's inner face into its window, then out into the channel."""
@@ -98,7 +98,7 @@ def runs():
     gx = gap_x(xe)
     tm = [(xe, 120, ze - 25), (gx, 70, 70), (gx, CH_Y, CH_Z), BACK_CH(BAY_BACK[0]), BAY_BACK, SKR]
     have = 1000 + (1000 if L(tm) * 1.15 <= 2000 else 2000)
-    mod_nm = "take-up module" if TAKEUP else "end module"
+    mod_nm = "end extension" if EXTEND else "end module"
     add("Track motor", f"{mod_nm} back (NEMA 17)", "SKR Pico Y driver", f"down the {mod_nm} -> back channel -> back window -> tray",
         tm, have, f"its 1 m cable + a {(have - 1000) / 1000:.0f} m 4-pin stepper extension (BUY)")
     add("Card-clear sensor (TCRT5000)", "under the floor at the feeder exit", "SKR X-STOP (3.3 V, GND, signal)", "inside the feeder base",
