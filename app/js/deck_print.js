@@ -61,13 +61,20 @@ async function resPick(id) {
     if (resDeck() !== did) return null;
     if (!ps.length) { toast("Couldn't load the printings. Try again in a moment."); return null; }
     const v = await pickPrinting(ps, now.id, x => money(Cards.price(x, resFin(c, did, x)))), p = v && ps.find(x => x.id === v); if (!p) return null;
-    const row = resRow(c, did), d = Store.get("decks", did), fin = resFin(c, did, p); (DV.cards = DV.cards || new Map()).set(p.id, p);
+    const row = resRow(c, did), d = Store.get("decks", did); (DV.cards = DV.cards || new Map()).set(p.id, p);
     if (!row) PRINT_PICK.set(did + "|" + c.id, p);
-    else if (row.card_id !== p.id) {
-      const one = CMD_FMTS.includes(d?.format) && copyLimit({ name: c.name, type_line: c.typeLine }, c) === 1;
-      const n = await howMany(row, `${p.setCode} #${p.number}`, one ? [] : [["add", "Add 1 more, this printing", icon("add")]]); if (!n) return null;
-      resPicked(c, did, n === "add" ? deckAdd(did, p, 1, DV.board, fin) : deckSet(row, { card_id: p.id }, n));
-      if (n === "add") toast(`Added ${c.name} (${p.setCode} #${p.number})`); else toast(`${d?.name || "The deck"} now uses ${p.setCode} #${p.number}`); }
+    else {
+      const one = CMD_FMTS.includes(d?.format) && copyLimit({ name: c.name, type_line: c.typeLine }, c) === 1, same = row.card_id === p.id, title = `${p.setCode} #${p.number}`;
+      // one more: normal or foil is picked right here, so it goes in the way you have it
+      const fins = FINISHES.filter(([f]) => p.finishes?.length ? p.finishes.includes(f) : f === "nonfoil"), price = f => { const v = Cards.price(p, f); return v == null ? "" : ` <small class="muted">· ${money(v)}</small>`; };
+      const adds = one ? [] : fins.map(([f, l]) => ["add:" + f, `Add 1 more, ${l.toLowerCase()}${price(f)}`, icon("add")]);
+      if (same && !adds.length) return p;
+      const n = same ? await pick(title, adds, "") : await howMany(row, title, adds); if (!n) return null;
+      const more = String(n).startsWith("add:") ? n.slice(4) : null;
+      resPicked(c, did, more ? deckAdd(did, p, 1, DV.board, more) : deckSet(row, { card_id: p.id }, n));
+      toast(more ? `Added ${c.name} (${title}${more === "nonfoil" ? "" : ", " + more})` : `${d?.name || "The deck"} now uses ${title}`);
+      if (route.v === "deck") legalityBarRefresh();
+    }
     resPaint(id); return p;
   } finally { resPick.busy = false; }
 }

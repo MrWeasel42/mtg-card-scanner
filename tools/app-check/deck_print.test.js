@@ -78,7 +78,7 @@ test("Some copies of a stack can change; matching copies stack again", async () 
   assert.equal(lines(run), "std nonfoil x4"); assert.equal(run(`deckCards("D")[0].category`), "Ramp");
 });
 test("From the search: add one of another printing, then + and − work on that one", async () => {
-  const { run } = app(); await four(run); run("pick = async () => 'add'");
+  const { run } = app(); await four(run); run("pick = async () => 'add:nonfoil'");
   await run("resPick('found')"); assert.equal(lines(run), "fancy nonfoil x1,std nonfoil x4");
   await run("resQty('found', 1)"); assert.equal(lines(run), "fancy nonfoil x2,std nonfoil x4");
   await run("resQty('found', -1)"); await run("resQty('found', -1)"); assert.equal(lines(run), "std nonfoil x4");
@@ -91,4 +91,11 @@ test("Split lines share the copies you own, own printing first", async () => {
   const { run } = app(); await four(run); run(`deckSet(Store.get("deck_cards", "L"), { card_id: "fancy" }, 2); Store.save("items", { id: "i", card_id: "fancy", name: "Sol Ring", qty: 3, finish: "nonfoil" });`);
   const own = () => run(`deckCards("D").map(c => c.card_id + lineOwn(Store.get("decks", "D"), c)).sort().join()`);
   assert.equal(own(), "fancy2,std1"); assert.equal(run(`deckCards("D").map(c => cardStatus(Store.get("decks", "D"), c).freeN).sort().join()`), "1,2");
+});
+test("One more of a printing: normal or foil is picked before it's added, for the printing in the deck too", async () => {
+  const { run } = app(); await four(run); run("var asked; pick = async (t, items) => { asked = items.map(x => x[0]).join(); return 'add:foil'; }");
+  await run("resPick('found')"); assert.equal(run("asked"), "add:nonfoil,add:foil,1,2,3,4"); assert.equal(lines(run), "fancy foil x1,std nonfoil x4");
+  await run("resQty('found', 1)"); assert.equal(lines(run), "fancy foil x2,std nonfoil x4");
+  run("pick = async (t, items) => { asked = items.map(x => x[0]).join(); return 'add:nonfoil'; }");
+  await run("resPick('found')"); assert.equal(run("asked"), "add:nonfoil,add:foil"); assert.equal(lines(run), "fancy foil x2,fancy nonfoil x1,std nonfoil x4");
 });
