@@ -146,7 +146,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         showCount()
         setContentView(root)
         showWhere()
-        if (toPc) sender.start()
+        if (toPc) { hint.text = "The PC reads each card. Review them there."; sender.start() }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars()); v.setPadding(b.left, b.top, b.right, b.bottom); insets
         }
