@@ -16,7 +16,6 @@ class CardMatcher private constructor(private val ctx: Context) {
     private val catalog = Catalog.get(ctx)
     private val names = HashMap<String, String>()            // normalized name or face -> the card's full name
     private val byPrefix = HashMap<String, MutableList<String>>()
-    private val sets = HashSet<String>()
     private var loaded = false
 
     private fun load() {
@@ -32,15 +31,15 @@ class CardMatcher private constructor(private val ctx: Context) {
                 }
             }
         }
-        db.rawQuery("SELECT DISTINCT set_code FROM cards", null).use { c -> while (c.moveToNext()) sets.add(c.getString(0).uppercase()) }
         loaded = true
     }
 
-    /** lines: the card's text lines, top to bottom. */
-    fun match(lines: List<String>): Match? {
+    /** lines: the card's text lines, top to bottom. small: the bottom left corner, read again bigger. */
+    fun match(lines: List<String>, small: List<String> = emptyList()): Match? {
         if (lines.isEmpty()) return null
         load()
-        return if (loaded) matchOffline(lines) else matchOnline(lines)
+        val co = CollectorLine.read(small + lines.takeLast(6))
+        return if (loaded) matchOffline(lines, co) else matchOnline(lines, co)
     }
 
     private fun findName(lines: List<String>): String? {
@@ -59,43 +58,30 @@ class CardMatcher private constructor(private val ctx: Context) {
         return null
     }
 
-    private data class Coll(val set: String?, val num: String?)
-    private fun collector(lines: List<String>): Coll {
-        val bottom = lines.takeLast(6).joinToString(" ").uppercase()
-        val num = Regex("""(?<!\d)(\d{1,4})\s*/\s*\d{1,4}""").find(bottom)?.groupValues?.get(1)
-            ?: Regex("""\b[CURMLSTPB]\s+(\d{3,4})\b""").find(bottom)?.groupValues?.get(1)
-            ?: Regex("""\b(\d{3,4})\s+[CURMLSTPB]\b""").find(bottom)?.groupValues?.get(1)
-        val set = Regex("""\b([A-Z0-9]{3,5})\b""").findAll(bottom).map { it.value }.firstOrNull { it in sets && it != "EN" && !it.all(Char::isDigit) }
-        return Coll(set, num?.trimStart('0')?.ifEmpty { "0" })
-    }
-
-    private fun matchOffline(lines: List<String>): Match? {
+    private fun matchOffline(lines: List<String>, co: CollectorLine.Read): Match? {
         val name = findName(lines) ?: return null
-        val co = collector(lines)
-        val rows = catalog.query("SELECT id, name, set_code, collector_number, price_usd, released_at, promo_types FROM cards WHERE (name = ? OR name LIKE ?) AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('art_series','token_back')) ORDER BY released_at DESC",
+        val rows = catalog.query("SELECT id, name, set_code, collector_number, COALESCE(price_usd, price_usd_foil, price_usd_etched) AS price, finishes, promo_types FROM cards WHERE (name = ? OR name LIKE ?) AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('art_series','token_back')) ORDER BY released_at DESC",
             arrayOf(name, "$name // %"))
         if (rows.length() == 0) return null
         val all = (0 until rows.length()).map { rows.getJSONObject(it) }
-        fun num(o: JSONObject) = o.getString("collector_number").trimStart('0')
-        val pick = all.firstOrNull { co.set != null && co.num != null && it.getString("set_code").equals(co.set, true) && num(it) == co.num }?.let { it to true }
-            ?: co.num?.let { n -> all.filter { num(it) == n } }?.takeIf { it.size == 1 }?.let { it[0] to true }
-            ?: co.set?.let { s -> all.firstOrNull { it.getString("set_code").equals(s, true) } }?.let { it to false }
-            ?: ((all.firstOrNull { it.optString("promo_types").isEmpty() } ?: all[0]) to (all.size == 1))
-        val o = pick.first
+        val pick = CollectorLine.pick(all.map { o ->
+            CollectorLine.Printing(o.getString("set_code"), o.getString("collector_number"), o.optString("promo_types").isEmpty() && "nonfoil" in o.optString("finishes"))
+        }, co)
+        val o = all[pick.first]
         return Match(o.getString("id"), o.getString("name"), o.getString("set_code").uppercase(), o.getString("collector_number"),
-            if (o.isNull("price_usd")) null else o.getDouble("price_usd"), pick.second)
+            if (o.isNull("price")) null else o.getDouble("price"), pick.second)
     }
 
     private val online = HashMap<String, Match?>()
-    private fun matchOnline(lines: List<String>): Match? {
+    private fun matchOnline(lines: List<String>, co: CollectorLine.Read): Match? {
         val cand = lines.take(3).firstOrNull { l -> l.count { it.isLetter() } >= 3 } ?: return null
-        val co = collector(lines)
-        val key = norm(cand) + "|" + co.set + "|" + co.num
+        val set = co.sets.firstOrNull()?.lowercase(); val num = co.numbers.firstOrNull()
+        val key = norm(cand) + "|" + set + "|" + num
         if (online.containsKey(key)) return online[key]
         val m = try {
             val j = JSONObject(String(NativeBridge.fetch("https://api.scryfall.com/cards/named?fuzzy=" + URLEncoder.encode(cand, "UTF-8"))))
             var card = j
-            if (co.set != null && co.num != null) try { card = JSONObject(String(NativeBridge.fetch("https://api.scryfall.com/cards/${co.set.lowercase()}/${co.num}"))).takeIf { it.optString("name") == j.optString("name") } ?: j } catch (_: Exception) {}
+            if (set != null && num != null) try { card = JSONObject(String(NativeBridge.fetch("https://api.scryfall.com/cards/$set/$num"))).takeIf { it.optString("name") == j.optString("name") } ?: j } catch (_: Exception) {}
             Match(card.getString("id"), card.getString("name"), card.getString("set").uppercase(), card.getString("collector_number"),
                 card.optJSONObject("prices")?.optString("usd")?.toDoubleOrNull(), card !== j)
         } catch (_: Exception) { null }

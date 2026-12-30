@@ -56,6 +56,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")       // on-phone OCR for the card scanner (offline)
     implementation("com.google.mlkit:genai-prompt:1.0.0")            // Gemini Nano (AICore) for rules answers
+    testImplementation("junit:junit:4.13.2")
 }
 
 // The app's screens are the shared web app in /app (the same code as the web site), bundled into the APK.
