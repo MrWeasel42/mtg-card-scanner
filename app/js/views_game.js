@@ -209,7 +209,7 @@ V.trade = () => {
   const missing = TR.sides.flat().filter(x => trPrice(x) == null).length;
   const col = i => `<div class="trcol">${TR.sides[i].map((x, k) => { const p = trPrice(x); return `<div class="trline" onclick="tradePop(${i},${k})"><div class="thumb" style="background-image:url('${esc(x.c.image)}')"></div>
       <div class="grow" style="min-width:0"><div class="n">${esc(x.c.name)}${x.finish !== "nonfoil" ? ` <span class="fbadge">F</span>` : ""}</div><div class="s">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)}${x.check ? ` <span class="warn">check</span>` : ""}</div>
-        <div class="p">${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div>${tradeOld(x) && (TF.failed || TF.tried.has(x.c.id)) ? `<div class="s" style="color:var(--warn, #f0b429)">${tradeAge(x)}</div>` : ""}</div></div>`; }).join("")}
+        <div class="p">${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div>${tradeOld(x) && (TF.failed || TF.tried.has(x.c.id)) ? `<div class="s" style="color:var(--gold)">${tradeAge(x)}</div>` : ""}</div></div>`; }).join("")}
       ${+TR.cash[i] ? `<div class="trline cash">${icon("cart", "s")} Cash: <b>${trMoney(+TR.cash[i])}</b></div>` : ""}
       ${!TR.sides[i].length && !+TR.cash[i] ? `<div class="muted" style="text-align:center;padding:30px 8px">No cards yet.<br>Search or scan below.</div>` : ""}</div>`;
   return `<div class="trade">
