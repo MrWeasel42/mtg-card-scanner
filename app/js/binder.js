@@ -7,7 +7,8 @@
    The layout is folders.page_opts: { layout, set, sort, dir, split }; split = every copy gets a pocket of its own. */
 "use strict";
 
-const bkOpts = f => ({ layout: "sort", sort: "set", dir: "asc", ...(f.page_opts || {}) });
+/** A trade binder is a mix of everything, so its cards stay where you put them unless you pick another layout. */
+const bkOpts = f => ({ layout: f.kind === "trade" ? "hand" : "sort", sort: "set", dir: "asc", ...(f.page_opts || {}) });
 const pkNumber = i => { const n = parseInt(String(i.number || "").replace(/^\D+/, ""), 10); return n > 0 ? n : null; };
 const setInfo = code => (SETS_LIST || []).find(s => s.code === (code || "").toUpperCase());
 /** Which card is in front: the one you put there, then foils, then the most valuable. */
@@ -53,7 +54,8 @@ const bkRoom = () => ($("main")?.clientWidth || innerWidth) - 24;
 const bkTwo = f => bkRoom() >= 700 && bkRoom() >= 2 * bkPageW(POCKET_COLS[f.pockets], 84) + 28;
 const bkSpread = p => (p + 1) >> 1;                                         // page 1 is spread 0, pages 2 and 3 are spread 1
 function bkState(f, matches) {
-  const m = bkMap(f), per = f.pockets, pages = Math.max(1, Math.ceil(m.n / per) + (m.n % per === 0 && bkOpts(f).layout === "hand" ? 1 : 0));
+  const m = bkMap(f), per = f.pockets; let pages = Math.max(1, Math.ceil(m.n / per) + (m.n % per === 0 && bkOpts(f).layout === "hand" ? 1 : 0));
+  if (pkOpen()) pages = Math.max(pages, Math.floor(PF.s / per) + 1);
   if (IB.show) { const s = m.slots.get(IB.show); if (s != null) IB.page = Math.floor(s / per); IB.show = null; }
   const total = new Set([...m.at.values()].flat().map(i => i.id)).size, filtering = !!IB.q || matches.length !== total, hit = new Set(matches.map(i => i.id));
   const found = filtering ? [...new Set([...m.at].filter(([, xs]) => xs.some(i => hit.has(i.id))).map(([s]) => Math.floor(s / per)))].sort((a, b) => a - b) : [];
@@ -71,7 +73,7 @@ function bkPage(p, S) {
   if (p < 0 || p >= S.pages) return `<div class="bpage lining"></div>`;
   const o = bkOpts(S.f), inSet = o.layout === "set" && setInfo(o.set)?.n || 0, cols = POCKET_COLS[S.per] || 3;
   return `<div class="bpage" style="grid-template-columns:repeat(${cols},1fr)">${Array.from({ length: S.per }, (_, k) => { const s = p * S.per + k, xs = S.m.at.get(s);
-    return `<div class="pk ${xs ? "f" : ""}" onclick="pkTap(event,${s})" ${xs ? "" : `title="${IB.place ? "Put it here" : "Add a card to this pocket"}"`}>${xs ? pkCards(xs, S) : `<span class="pke">${s < inSet ? "#" + (s + 1) : ""}<b>+</b></span>`}</div>`; }).join("")}
+    return `<div class="pk ${xs ? "f" : ""} ${pkOpen() && PF.s === s ? "aim" : ""}" data-pk="${s}" onclick="pkTap(event,${s})" ${xs ? "" : `title="${IB.place ? "Put it here" : "Add a card to this pocket"}"`}>${xs ? pkCards(xs, S) + (IB.place || IB.sel ? "" : `<button class="pka" title="Add more cards to this pocket">${icon("add")}</button>`) : `<span class="pke">${s < inSet ? "#" + (s + 1) : ""}<b>+</b></span>`}</div>`; }).join("")}
     <div class="pno">Page ${p + 1}</div></div>`;
 }
 const bkSides = S => S.shown.map((p, k) => `<div class="bkp ${S.two ? k ? "r" : "l" : "one"}">${bkPage(p, S)}</div>`).join("");
@@ -142,9 +144,11 @@ document.addEventListener("keydown", e => {
 /** A tap on a pocket: open the card you tapped, add one to an empty pocket, or drop the card you're moving. */
 function pkTap(e, s) {
   if (IB.place) return pkDrop(s);
+  if (pkOpen()) return pkFill(s);
+  if (e.target.closest(".pka")) return pkFill(s);
   const c = e.target.closest("[data-item]"); if (c) return itemTap(c);
   if (IB.sel || Date.now() - DSEL.endedAt < 500) return;
-  pkAdd(s);
+  pkFill(s);
 }
 /** Where a line would be if you hadn't picked its pocket: in a set binder, its number. */
 const pkAuto = (f, i) => { const o = bkOpts(f), n = pkNumber(i); return o.layout === "set" && n && (i.set_code || "").toUpperCase() === (o.set || "").toUpperCase() ? n - 1 : null; };
@@ -154,18 +158,153 @@ const pkFor = (f, i, s) => s == null || pkAuto(f, i) === s ? null : pkVal(f.id, 
 function pkHold(f, s, but = null) { for (const x of new Set(bkMap(f).at.get(s) || [])) if (x.id !== but && pkSlot(x) == null && pkAuto(f, x) !== s) Store.save("items", { ...x, pocket: pkVal(f.id, s) }); }
 /** A line about to be saved with a chosen pocket: makes room for it, and returns what to save as its pocket. */
 function pkPut(i) { const f = Store.get("folders", i.folder_id), s = f?.pockets ? pkSlot(i) : null; if (s == null) return null; pkHold(f, s, i.id); return pkFor(f, i, s); }
-/** Add a card to pocket s. In a set binder an empty pocket already knows its card. */
-async function pkAdd(s, any = false) {
-  const f = Store.get("folders", IB.key); if (!f) return;
-  const o = bkOpts(f), here = bkMap(f).at.get(s), title = `Add to ${bkWhere(f, s)}`;
-  const added = i => { IB.show = i.id; bkPaint(); };
-  const form = (c, back) => addSheet(c, { folder: f.id, dest: isWish({ folder_id: f.id }) ? "wishlist" : "collection", pocket: s, back, added, dock: true, top: `<div class="row" style="margin:0 0 12px;gap:8px"><span class="muted grow">${title[0].toUpperCase() + title.slice(1)}</span><button class="btn text small" data-a="other">A different card</button></div>`, other: () => pkAdd(s, true) });
-  if (!any) {
-    const known = here?.[0]?.card_id, inSet = o.layout === "set" && s < (setInfo(o.set)?.n || 0);
-    if (known || inSet) { const c = await (known ? Cards.get(known) : Cards.printingAt(o.set, String(s + 1))).catch(() => null); if (route.v !== "folder" || IB.key !== f.id) return; if (c) return form(c); if (inSet) toast(`Couldn't look up ${o.set.toUpperCase()} #${s + 1}. Pick the card yourself.`); }
-  }
-  cardFind({ title, dock: true, onPick: c => form(c), more: (c, back) => form(c, back) });
+// ---- filling a pocket: a panel beside the pages that stays open while you add card after card
+/** What the panel shows. s: the pocket; src: "new" cards or "own" ones moved here; q, res: the search; prints: one card's
+    printings { c, ps, q }; pick: the line tapped in the pocket; undo: takes back the last add. */
+const PF = { s: null, src: "new", q: "", res: [], tip: [], prints: null, pick: null, undo: null, said: "", seq: 0 };
+const pkMouse = () => !!window.matchMedia?.("(hover: hover)").matches;
+const pkOpen = () => !!$("#sheet.tray");
+const pkLines = (f, s) => [...new Set(bkMap(f).at.get(s) || [])];
+/** The next pocket with nothing in it after s. */
+function pkNextFree(f, s = -1) { const at = bkMap(f).at; do s++; while (at.has(s)); return s; }
+/** One new copy of card c in pocket s of binder f. Returns its line. */
+function pkNew(f, s, c, finish = quickFinish(c)) {
+  const wish = isWish({ folder_id: f.id }), line = addCopies(c, { finish, folder_id: f.id, pocket: pkPut(itemFromCard(c, { folder_id: f.id, pocket: pkVal(f.id, s) })) });
+  PF.undo = () => { const now = Store.get("items", line.id); if (now) now.qty > 1 ? Store.save("items", { ...now, qty: now.qty - 1 }) : Store.remove("items", now.id); };
+  PF.said = `${c.name}${finish === "nonfoil" ? "" : ` (${finish})`} added${wish ? " to the wishlist" : ""}`; return line;
 }
+/** One copy you already have, moved to pocket s of binder f. The rest of its line stays where it is. */
+function pkTake(f, s, i) {
+  const from = { folder_id: i.folder_id || null, prev_folder_id: i.prev_folder_id || null, pocket: i.pocket || null, pocket_pos: i.pocket_pos ?? null }, same = i.folder_id === f.id;
+  pkHold(f, s, i.id);
+  const line = itemSet(i, { folder_id: f.id, prev_folder_id: same ? from.prev_folder_id : from.folder_id, pocket: pkFor(f, { ...i, folder_id: f.id }, s), pocket_pos: null }, 1);
+  PF.undo = () => { const now = Store.get("items", line.id); if (now) itemSet(now, from, 1); };
+  PF.said = `${i.name} moved here from ${same ? "another pocket" : folderName(from.folder_id) || "your collection"}`; return line;
+}
+/** Cards you own that match q, best match first, cards in decks last. */
+function pkOwned(f, s, q) {
+  if (q.trim().length < 2) return [];
+  const was = [IB.q, IB.f, IB.fs, IB.sort, IB.dir, IB.close]; IB.q = q; IB.f = IF_DEFAULT(); IB.fs = null; IB.sort = "price"; IB.dir = "desc";
+  const here = new Set(pkLines(f, s).map(i => i.id)), deck = i => Store.get("folders", i.folder_id)?.kind === "deckbox", rows = ibRows("all").filter(i => !here.has(i.id));
+  [IB.q, IB.f, IB.fs, IB.sort, IB.dir, IB.close] = was;
+  return [...rows.filter(i => !deck(i)), ...rows.filter(deck)].slice(0, 60);
+}
+/** Open the panel on pocket s, or point it at another pocket. */
+function pkFill(s) {
+  const f = Store.get("folders", IB.key); if (!f?.pockets || s < 0) return;
+  const wish = isWish({ folder_id: f.id }), moved = PF.s !== s || PF.f !== f.id;
+  if (PF.f !== f.id) try { PF.src = localStorage.getItem("pkSrc") === "own" ? "own" : "new"; } catch { /* private window */ }
+  if (wish) PF.src = "new";
+  if (moved) Object.assign(PF, { f: f.id, s, q: "", res: [], tip: [], lost: false, prints: null, pick: null, undo: null, said: "" });
+  IB.page = Math.floor(s / f.pockets); PF.seq++;
+  let d = $("#sheet.tray");
+  if (!d) {
+    d = sheet(`<div id="pf"></div>`, pkClick, { dock: true, back: pkDone }); d.classList.add("tray");
+    d.addEventListener("input", e => { if (e.target.id === "pfq") { PF.q = e.target.value; pkSearch(); } if (e.target.id === "pfp") { PF.prints.q = e.target.value; pkList(); } });
+    d.addEventListener("keydown", e => { if (e.key !== "Enter" || !e.target.matches("#pfq,#pfp")) return; e.preventDefault(); PF.enter = e.shiftKey ? "foil" : "any"; pkEnter(); });
+  }
+  pkDraw(); bkPaint(); pkSee(); if (moved) pkTips(f, s);
+}
+function pkDone() { closeSheet(); PF.s = null; redraw(); }
+/** On a phone the panel covers the bottom half: bring the pocket up from under it. */
+function pkSee() {
+  const el = $(".pk.aim"), box = $("#sheet.tray .box"); if (!el || !box || innerWidth >= 900) return;
+  const r = el.getBoundingClientRect(), top = ($("header.appbar")?.offsetHeight || 0) + 8, end = box.getBoundingClientRect().top - 8;
+  if (r.bottom > end) scrollBy(0, r.bottom - end); else if (r.top < top) scrollBy(0, r.top - top);
+}
+/** Before you type: the card this pocket is for in a set binder, or another copy of what's in it. */
+async function pkTips(f, s) {
+  const o = bkOpts(f), ids = [...new Set(pkLines(f, s).map(i => i.card_id))].slice(0, 6), inSet = o.layout === "set" && s < (setInfo(o.set)?.n || 0);
+  const cs = await Promise.all([...(inSet && !ids.length ? [Cards.printingAt(o.set, String(s + 1))] : []), ...ids.map(id => Cards.get(id))].map(p => p.catch(() => null)));
+  if (PF.s !== s || PF.f !== f.id) return; PF.tip = cs.filter(Boolean); if (pkOpen() && !PF.q && !PF.prints) pkList();
+}
+const pkBtns = c => FINISHES.filter(([k]) => !c.finishes?.length ? k !== "etched" : c.finishes.includes(k)).map(([k, l]) => `<button class="pfa ${k}" data-add="${esc(c.id)}" data-fin="${k}" title="Add a ${k === "nonfoil" ? "normal" : k} copy to this pocket">${icon("add", "s")}<span>${k === "nonfoil" ? "" : `${l} `}${Cards.price(c, k) == null ? k === "nonfoil" ? "Add" : "" : money(Cards.price(c, k))}</span></button>`).join("");
+const pkRow = c => `<div class="li pfr" data-c="${esc(c.id)}"><div class="thumb" style="background-image:url('${esc(c.image || cardImg(c.id))}')"></div>
+  <div class="grow"><div class="t1">${esc(c.name)}</div>${altTag(c)}<div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())} #${esc(c.number)} ${ownMark(c)}</div>
+    <div class="pfl"><button class="chip" data-prints="${esc(c.id)}">Printings</button><button class="chip" data-more="${esc(c.id)}" title="Condition, how many, what you paid, the day you got it…">Details</button></div></div><div class="pfb">${pkBtns(c)}</div></div>`;
+const pkTile = c => `<div class="pft"><div class="img" style="background-image:url('${esc(c.image || cardImg(c.id))}')" title="${esc(c.setName || c.setCode)}"></div><div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())} #${esc(c.number)}</div><div class="pfb">${pkBtns(c)}</div><button class="chip" data-more="${esc(c.id)}">Details</button></div>`;
+function pkOwnRow(i) {
+  const f = Store.get("folders", i.folder_id), at = i.folder_id === PF.f ? bkWhere(f, pkOf(i)) : f ? f.name : "Not in a binder";
+  return `<div class="li pfr" data-take="${i.id}"><div class="thumb" style="background-image:url('${cardImg(i.card_id)}')"></div><div class="grow"><div class="t1">${esc(i.name)}${i.finish === "nonfoil" ? "" : ` <span class="fbadge">${i.finish === "etched" ? "E" : "F"}</span>`}</div>
+    <div class="t2">${setIcon(i.set_code)} ${esc((i.set_code || "").toUpperCase())} #${esc(i.number)} · ${COND_SHORT[i.condition] || ""} · ${money(i.price)}</div><div class="t2">${i.qty > 1 ? `${i.qty} ` : ""}in ${esc(at)}${f?.kind === "deckbox" ? " (deck)" : ""}</div></div><button class="btn tonal small">Move here</button></div>`;
+}
+/** The whole panel. The search box is drawn again only here, so typing is never interrupted. */
+function pkDraw() {
+  const box = $("#pf"), f = Store.get("folders", PF.f); if (!box || !f) return;
+  const w = bkWhere(f, PF.s), wish = isWish({ folder_id: f.id });
+  box.innerHTML = `<div class="pfh"><div class="row" style="gap:4px"><button class="ib" data-step="-1" ${PF.s ? "" : "disabled"} title="The pocket before this one"><span class="flipx">${icon("chev")}</span></button><b class="grow" style="text-align:center">${w[0].toUpperCase() + w.slice(1)}</b><button class="ib" data-step="1" title="The next pocket">${icon("chev")}</button></div>
+      <div id="pfin"></div>
+      ${PF.prints ? `<div class="row" style="gap:6px;margin-top:8px"><button class="ib" data-unprint="1" title="Back to the search">${icon("back")}</button><b class="grow">${esc(PF.prints.c.name)}</b></div><div class="searchbar"><input id="pfp" placeholder="Set name, code or number" autocomplete="off" value="${esc(PF.prints.q)}"></div>`
+        : `${wish ? "" : `<div class="seg pfs"><button class="${PF.src === "new" ? "on" : ""}" data-src="new">Add new cards</button><button class="${PF.src === "own" ? "on" : ""}" data-src="own">Move cards I own</button></div>`}
+      <div class="searchbar">${icon("search")}<input id="pfq" placeholder="Card name" autocomplete="off" enterkeyhint="search" value="${esc(PF.q)}"><button class="ib" data-clear="1" title="Clear">${icon("close")}</button></div>`}</div>
+    <div id="pfr"></div>
+    <div class="pff"><button class="btn tonal grow" data-free="1">Next empty pocket ${icon("chev", "s")}</button><button class="btn primary" data-done="1">Done</button></div>`;
+  pkStrip(); pkList();
+  if (pkMouse()) setTimeout(() => { const i = $("#pfp") || $("#pfq"); i?.focus(); i?.select(); }, 30);
+}
+/** What's in the pocket now, front first. */
+function pkStrip() {
+  const el = $("#pfin"), f = Store.get("folders", PF.f); if (!el || !f) return;
+  const xs = pkLines(f, PF.s), on = xs.find(i => i.id === PF.pick);
+  el.innerHTML = `<div class="pfin">${xs.map(i => `<button class="pfi ${i.id === PF.pick ? "on" : ""}" data-line="${i.id}" title="${esc(i.name)}" style="background-image:url('${cardImg(i.card_id)}')">${i.finish === "nonfoil" ? "" : `<span class="fl">${i.finish === "etched" ? "E" : "F"}</span>`}${i.qty > 1 ? `<span class="n">×${i.qty}</span>` : ""}</button>`).join("") || `<span class="muted small">Nothing in this pocket yet.</span>`}</div>
+    ${on ? `<div class="row pfact"><span class="grow small">${esc(on.name)}</span>${xs[0] !== on ? `<button class="chip" data-front="1">Put in front</button>` : ""}<button class="chip" data-edit="1">Edit</button></div>`
+      : PF.undo ? `<div class="row pfact"><span class="grow small good">${esc(PF.said)}</span><button class="chip" data-undo="1">Undo</button></div>` : ""}`;
+  const h = $(".pfh"); h.style.setProperty("--pfh", h.offsetHeight + "px");      // on a phone only the search box stays put while the list scrolls
+}
+function pkList() {
+  const el = $("#pfr"), f = Store.get("folders", PF.f); if (!el || !f) return;
+  const p = PF.prints;
+  if (p) { const hits = p.ps ? filterPrints(p.q.trim(), p.ps) : [];
+    el.innerHTML = !p.ps || (!hits.length && Cards._more.has(p.ps)) ? `<div class="empty"><span class="spinner"></span></div>` : hits.length ? `<div class="pftiles">${hits.slice(0, 120).map(pkTile).join("")}</div>${hits.length > 120 ? `<div class="muted small" style="padding:10px 4px">${hits.length - 120} more. Type a set to narrow it down.</div>` : ""}` : `<div class="empty">No printing found.</div>`; return; }
+  const q = PF.q.trim();
+  if (PF.src === "own") { const rows = pkOwned(f, PF.s, q); el.innerHTML = rows.length ? `<div class="divs">${rows.map(pkOwnRow).join("")}</div>` : q.length < 2 ? `<div class="muted small pfhint">Type a card's name to find it in your boxes and binders. Moving a card takes one copy and leaves the rest.</div>` : `<div class="empty">You don't have a card like that.</div>`; return; }
+  const cs = q.length < 2 ? PF.tip : PF.res;
+  el.innerHTML = PF.wait && q.length >= 2 && !cs.length ? `<div class="empty"><span class="spinner"></span></div>` : cs.length ? `<div class="divs">${cs.map(pkRow).join("")}</div>`
+    : q.length < 2 ? `<div class="muted small pfhint">Type a card name, then tap a price to add it. Add a set or number for one printing, like <b>sol ring c21</b>.${!pkMouse() ? "" : `<br><br>On a keyboard, Enter adds the first card and Shift+Enter adds it in foil.`}</div>`
+    : PF.lost ? LOST.html("pkSearch()") : `<div class="empty">No cards found.</div>`;
+}
+/** Look up what's typed. Every row shows the printing its buttons add. */
+function pkSearch() {
+  clearTimeout(PF.t); PF.enter = null; const my = ++PF.seq, q = PF.q.trim();
+  if (PF.src === "own") { PF.t = setTimeout(() => { if (my === PF.seq) { pkList(); PF.done = q; pkEnter(); } }, 120); return; }
+  if (q.length < 2) { PF.res = []; return pkList(); }
+  PF.wait = true;
+  PF.t = setTimeout(async () => {
+    const live = () => my === PF.seq && pkOpen(); let res = await cardNameSearch(q, 30, "", "", live); if (!live()) return;
+    const lost = res.lost, usual = c => !wantsPrint(q) && !ASKED.has(c);
+    await Cards.standards(res.filter(usual).slice(0, 15)).catch(() => {}); if (!live()) return;
+    PF.wait = false; PF.lost = lost; PF.res = res.map(c => usual(c) && Cards.stdKnown(c) || c); PF.done = q; pkList(); pkEnter();
+  }, 220);
+  if (!PF.res.length) pkList();
+}
+/** Enter adds the first result, once the results are for what's typed. */
+function pkEnter() {
+  if (!PF.enter || !pkOpen()) return; const foil = PF.enter === "foil", el = $("#pfr");
+  if (!PF.prints && PF.q.trim().length >= 2 && PF.done !== PF.q.trim()) return;
+  PF.enter = null; const first = PF.src === "own" && !PF.prints ? el.querySelector("[data-take]") : foil ? el.querySelector(".pfb")?.querySelector(".foil,.etched") : el.querySelector("[data-add]"); first?.click();
+}
+const pkCard = id => [...(PF.prints?.ps || []), ...PF.res, ...PF.tip].find(c => c.id === id);
+function pkClick(e) {
+  const t = e.target.closest("button,[data-take]"), f = Store.get("folders", PF.f); if (!t || !f) return; const a = t.dataset;
+  const put = line => { PF.pick = null; IB.show = line?.id || null; redrawBehind(); pkStrip(); pkSee(); const i = $("#pfp") || $("#pfq"); if (document.activeElement === i || pkMouse()) { i?.focus(); i?.select(); } };
+  if (a.done) return pkDone();
+  if (a.step) return pkFill(PF.s + +a.step);
+  if (a.free) return pkFill(pkNextFree(f, PF.s));
+  if (a.add) { const c = pkCard(a.add); if (!c) return; put(pkNew(f, PF.s, c, a.fin)); t.classList.add("did"); setTimeout(() => t.classList.remove("did"), 700); return; }
+  if (a.take) { const i = Store.get("items", a.take); if (i) { put(pkTake(f, PF.s, i)); pkList(); } return; }
+  if (a.undo) { PF.undo?.(); PF.undo = null; put(null); if (PF.src === "own") pkList(); return; }
+  if (a.line) { PF.pick = PF.pick === a.line ? null : a.line; return pkStrip(); }
+  if (a.front) { pkFront(f, PF.s, PF.pick); return put(Store.get("items", PF.pick)); }
+  if (a.edit) { const s = PF.s; return editItem(PF.pick, null, () => { PF.pick = null; PF.undo = null; pkFill(s); }); }
+  if (a.src) { PF.src = a.src; try { localStorage.setItem("pkSrc", a.src); } catch { /* full */ } pkDraw(); if (PF.q) pkSearch(); return; }
+  if (a.clear) { PF.q = ""; PF.res = []; PF.seq++; return pkDraw(); }
+  if (a.unprint) { PF.prints = null; return pkDraw(); }
+  if (a.more) { const c = pkCard(a.more), s = PF.s; return addSheet(c, { folder: f.id, dest: isWish({ folder_id: f.id }) ? "wishlist" : "collection", pocket: s, dock: true, back: () => pkFill(s), added: i => { IB.show = i.id; PF.undo = null; } }); }
+  if (a.prints) { const c = pkCard(a.prints), p = PF.prints = { c, ps: null, q: "" }, draw = () => { if (PF.prints !== p || !pkOpen()) return false; pkList(); };
+    pkDraw(); Cards.printings(c).catch(() => []).then(ps => { p.ps = ps; draw(); if (Cards._more.has(ps)) Cards.morePrintings(ps, draw).catch(() => {}); }); }
+}
+/** Line id goes in front of the others in pocket s. */
+function pkFront(f, s, id) { const i = Store.get("items", id); if (i) Store.save("items", { ...i, pocket_pos: Math.min(...pkLines(f, s).map(x => x.pocket_pos || 0)) - 1 }); }
 /** Drop the card being moved in pocket s: one copy, on top of whatever is there. */
 function pkDrop(s) {
   const i = Store.get("items", IB.place), f = Store.get("folders", IB.key); IB.place = null; if (!i || !f) return bkPaint();
@@ -183,8 +322,8 @@ async function pkMenu(id) {
   const k = await menu(`${bkWhere(f, s)[0].toUpperCase() + bkWhere(f, s).slice(1)}`, [["add", "add", "Add a card to this pocket"], ...(lines.length > 1 && lines[0].id !== id ? [["front", "up", "Put it in front"]] : []), ["move", "swap", "Move it to another pocket"], ...(pkSlot(i) != null && bkOpts(f).layout !== "hand" ? [["auto", "sync", "Back to its usual pocket"]] : [])]);
   if (!k) return; cardPopClose(true);
   if (route.v !== "folder" || IB.key !== f.id) { go("folder", f.id); IB.mode = "pages"; IB.show = id; redraw(); }
-  if (k === "add") return pkAdd(s);
-  if (k === "front") Store.save("items", { ...i, pocket_pos: Math.min(...lines.map(x => x.pocket_pos || 0)) - 1 });
+  if (k === "add") return pkFill(s);
+  if (k === "front") pkFront(f, s, id);
   else if (k === "auto") Store.save("items", { ...i, pocket: null, pocket_pos: null });
   else if (k === "move") IB.place = id;
   IB.show = k === "move" ? null : id; redraw();

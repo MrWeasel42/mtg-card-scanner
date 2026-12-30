@@ -74,3 +74,26 @@ test("a deck: one copy changes, never the rest, unless you tap the offer", () =>
 test("scan list and trades: one copy splits off", () => {
   const { json } = app(); assert.deepEqual(json(`(() => { const l = [{ n: "a", qty: 3 }, { n: "b", qty: 1 }], k = splitOne(l, 0); l[k].f = 1; return [k, l, splitOne(l, 2)]; })()`), [1, [{ n: "a", qty: 2 }, { n: "a", qty: 1, f: 1 }, { n: "b", qty: 1 }], 2]);
 });
+test("filling one pocket with different cards, printings and finishes, one after another", () => {
+  const { run, look, rows } = app({ layout: "hand" });
+  run(`var f = Store.get("folders", F); pkNew(f, 4, card(1)); pkNew(f, 4, card(50, "MH3"), "foil"); pkNew(f, 4, card(7, "C21")); pkNew(f, 4, card(1))`);
+  assert.deepEqual(look(), { 4: ["MH350F", "C217", "LTR1", "LTR1"] });           // foil first, then by price; the same card stacks
+  run(`PF.undo()`); assert.deepEqual(look(), { 4: ["MH350F", "C217", "LTR1"] });
+  run(`pkNew(f, pkNextFree(f, 3), card(2)); pkNew(f, pkNextFree(f, 4), card(3))`); assert.deepEqual(look(), { 4: ["MH350F", "C217", "LTR1"], 5: ["LTR2"], 6: ["LTR3"] });
+  run(`pkFront(f, 4, Store.rows("items").find(i => i.set_code === "C21").id)`); assert.equal(look()[4][0], "C217"); assert.equal(rows("items").length, 5);
+});
+test("filling a pocket works in a sorted and in a set binder too", () => {
+  for (const o of [{}, SET]) { const { run, look } = app(o); run(`var f = Store.get("folders", F); add(1); add(2); pkNew(f, 1, card(9, "MH3")); pkNew(f, 1, card(8, "C21"))`); assert.deepEqual(look()[1].sort(), ["C218", "LTR2", "MH39"]); assert.deepEqual(look()[0], ["LTR1"]); }
+});
+test("moving a card you own into a pocket takes one copy, and Undo puts it back", () => {
+  const { run, look, json, rows } = app({ layout: "hand" });
+  run(`var f = Store.get("folders", F), B = Store.save("folders", { name: "Blue box", kind: "box" }).id, D = Store.save("folders", { name: "Sauron", kind: "deckbox" }).id;
+    addCopies(card(5), { folder_id: D }); var b = addCopies(card(5), { qty: 3, folder_id: B, note: "x" })`);
+  assert.deepEqual(json(`pkOwned(f, 2, "card ltr5").map(i => i.folder_id === B)`), [true, false]);        // cards in a deck come last
+  run(`pkTake(f, 2, b)`); assert.deepEqual(look(), { 2: ["LTR5"] }); assert.equal(json(`Store.get("items", b.id).qty`), 2);
+  assert.equal(json(`Store.rows("items").find(i => i.folder_id === F).note`), "x");
+  run(`PF.undo()`); assert.deepEqual(look(), {}); assert.equal(json(`Store.get("items", b.id).qty`), 3); assert.equal(rows("items").length, 2);
+});
+test("a trade binder keeps cards where you put them, unless you choose otherwise", () => {
+  const { json } = app(); assert.equal(json(`bkOpts({ kind: "trade" }).layout`), "hand"); assert.equal(json(`bkOpts({ kind: "trade", page_opts: { layout: "sort" } }).layout`), "sort"); assert.equal(json(`bkOpts({ kind: "binder" }).layout`), "sort");
+});
