@@ -22,6 +22,7 @@
 - **Card data.** Cards aren't stored in Supabase.
   - The phone downloads the sorter's `catalog.sqlite` from the `catalog-latest` release (rebuilt from Scryfall). That gives offline search, prices, rules text, rulings and token links.
   - The web app uses Scryfall's API.
+  - The web app's pages inside the Windows app search the card database on that PC (`PcCatalog`, answered by `CatalogQuery.cs`). Scryfall is asked only for cards newer than the database, searches it can't do, the set list, and the collection's daily prices.
   - Library rows keep a small copy of each card's name, set, type and price, so lists show without a lookup.
 
 ## Phone-app internals

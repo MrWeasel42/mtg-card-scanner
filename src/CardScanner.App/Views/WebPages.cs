@@ -9,12 +9,14 @@ namespace CardScanner.App.Views;
 
 /// <summary>
 /// Shows the web app with WebView2 (the Edge engine that comes with Windows). Only the web app's own site opens in here;
-/// every other link goes to the normal browser. The site gets no access to this PC.
+/// every other link goes to the normal browser. The site gets no access to this PC, apart from
+/// searching the card database (read only), so card searches don't need Scryfall.
 /// </summary>
 public sealed class WebPages(WebAppViewModel vm) : NativeControlHost
 {
     private CoreWebView2Controller? _controller;
     private bool _gone;
+    private const string CatalogAddress = WebAppViewModel.Site + "/pc-catalog";
 
     protected override IPlatformHandle CreateNativeControlCore(IPlatformHandle parent)
     {
@@ -46,7 +48,10 @@ public sealed class WebPages(WebAppViewModel vm) : NativeControlHost
             web.Settings.IsStatusBarEnabled = false;
             web.Settings.AreDevToolsEnabled = false;
             // the web app checks this: no life counter, and signing in and out is this app's job
-            await web.AddScriptToExecuteOnDocumentCreatedAsync("window.WINAPP = true;");
+            await web.AddScriptToExecuteOnDocumentCreatedAsync("window.WINAPP = true;" + CatalogScript);
+            web.AddWebResourceRequestedFilter(CatalogAddress, CoreWebView2WebResourceContext.All);
+            web.WebResourceRequested += (_, e) => _ = AnswerAsync(env, e);
+            if (vm.SkipSignIn) web.NavigationCompleted += (_, _) => _ = CheckAsync();
             web.NavigationStarting += (_, e) =>
             {
                 if (IsOurs(e.Uri) || e.Uri == "about:blank") return;
@@ -67,6 +72,53 @@ public sealed class WebPages(WebAppViewModel vm) : NativeControlHost
             vm.Problem = "This PC is missing Microsoft's WebView2, which shows these pages. It's a small, free download; then start this app again.";
         }
         catch (Exception ex) { Log.Error("Web pages", ex); vm.Problem = "The pages couldn't be opened: " + ex.Message; }
+    }
+
+    /// <summary>What the pages call. It waits for the answer, like the phone app's does. The request never leaves this PC:
+    /// AnswerAsync answers it.</summary>
+    private const string CatalogScript = $$"""
+        if (window === top && location.origin === '{{WebAppViewModel.Site}}') window.PcCatalog = { sql(q, args) {
+            const x = new XMLHttpRequest(); x.open('POST', '{{CatalogAddress}}', false); x.send(JSON.stringify({ q, args }));
+            if (x.status !== 200) throw new Error('card database: ' + x.status);
+            return x.responseText;
+        } };
+        """;
+
+    private async Task AnswerAsync(CoreWebView2Environment env, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        using var deferral = e.GetDeferral();
+        byte[]? rows = null;
+        try
+        {
+            if (OnSite && e.Request.Method == "POST" && e.Request.Content is { } body)
+            {
+                var asked = new MemoryStream();
+                await body.CopyToAsync(asked);                       // WebView2's own stream: only on this thread
+                asked.Position = 0;
+                rows = await Task.Run(() => vm.Catalog.Answer(asked));
+            }
+        }
+        catch (Exception ex) { Log.Error("Card database for the web pages", ex); }
+        try
+        {
+            e.Response = rows is null ? env.CreateWebResourceResponse(null, 503, "No card database", "Cache-Control: no-store")
+                : env.CreateWebResourceResponse(new MemoryStream(rows), 200, "OK", "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store");
+        }
+        catch (Exception ex) { if (!_gone) Log.Error("Card database for the web pages", ex); }
+    }
+
+    /// <summary>For the build's own check (--show-web-pages): do the pages get answers from the card database?</summary>
+    private async Task CheckAsync()
+    {
+        try
+        {
+            var said = await _controller!.CoreWebView2.ExecuteScriptAsync("""
+                (() => { try { const t = performance.now(), n = JSON.parse(PcCatalog.sql("SELECT COUNT(*) AS n FROM cards WHERE name LIKE ?", '["%street w%"]'))[0].n, all = JSON.parse(PcCatalog.sql("SELECT * FROM cards LIMIT ?", "[2000]")).length;
+                    return `found ${n}, read ${all} in ${Math.round(performance.now() - t)} ms, pages use it: ${typeof Cards !== "undefined" && Cards.offline()}`; } catch (e) { return "failed: " + e.message; } })()
+                """);
+            await File.WriteAllTextAsync(Path.Combine(Log.Paths.LogsDir, "web-check.txt"), said);
+        }
+        catch (Exception ex) { Log.Error("Web pages check", ex); }
     }
 
     private static bool IsOurs(string address) =>

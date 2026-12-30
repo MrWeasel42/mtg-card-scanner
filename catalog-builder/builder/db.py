@@ -15,6 +15,7 @@ CARD_COLUMNS = [
     "cmc", "reserved", "legal", "back_of",
     "game_changer", "banned", "frame_effects", "mana_cost", "oracle_text", "power", "toughness", "loyalty",
     "keywords", "tokens", "edhrec_rank", "flavor_name",
+    "artist", "price_eur", "price_eur_foil", "legal_more",
 ]
 
 SCHEMA = f"""

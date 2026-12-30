@@ -131,7 +131,7 @@ async function refreshPrices(force = false) {
     const items = Store.rows("items"); const ids = [...new Set(items.map(i => i.card_id).filter(Boolean))];
     let changed = 0, missed = false;
     for (let k = 0; k < ids.length; k += 750) {
-      const m = await Cards.getMany(ids.slice(k, k + 750)); ibKeep(m); if (m.failed.length) missed = true;
+      const m = await Cards.getMany(ids.slice(k, k + 750), { today: true }); ibKeep(m); if (m.failed.length) missed = true;
       for (const i of items) { const c = m.get(i.card_id); if (!c) continue; const p = Cards.price(c, i.finish);
         if (p != null && i.price !== p) { Store.save("items", { ...i, price_prev: i.price ?? p, price: p, price_at: new Date().toISOString() }); changed++; } }
     }
@@ -180,7 +180,7 @@ async function ibLoadCards(items) {
     for (const s of ibInSets()) { const r = await Cards.search(`s:${s}`, { limit: 3000 }).catch(() => null); if (r) INSET.set(s, new Set(r.map(c => c.name))); else lost = items.length; }
     let need = [...new Set(items.map(i => i.card_id).filter(id => id && !IBC.has(id)))];
     IB.loading = need.length; IB.failed = lost;
-    if (!Cards.offline()) {                                                            // looked up in the last week: kept on the device
+    if (Cards.keeps()) {                                                            // looked up in the last week: kept on the device
       const kept = await Store.cacheGetMany(need.map(id => "cd:" + id)), old = Date.now() - 7 * 864e5;
       for (const [k, v] of kept) if (v.t > old) IBC.set(k.slice(3), v.c);
       need = need.filter(id => !IBC.has(id)); IB.loading = need.length; if (kept.size && need.length) show();
@@ -199,7 +199,7 @@ const IB_KEEP = ["name", "typeLine", "oracleText", "manaCost", "manaValue", "pow
 function ibKeep(m) {
   const out = [];
   for (const [id, c] of m) { const s = {}; for (const k of IB_KEEP) s[k] = c[k]; IBC.set(id, s); out.push(["cd:" + id, { t: Date.now(), c: s }]); }
-  if (out.length && !Cards.offline()) Store.cacheSetMany(out);
+  if (out.length && Cards.keeps()) Store.cacheSetMany(out);
 }
 /** "Reprint" set filters need to know which cards were in that set. */
 const ibInSets = () => [...ibQuery().matchAll(/(?:^|\s)-?in:(\S+)/g)].map(m => m[1].toLowerCase()).filter(s => !INSET.has(s));

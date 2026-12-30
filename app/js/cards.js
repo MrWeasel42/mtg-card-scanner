@@ -1,15 +1,40 @@
 /* Card data. On the phone it comes from the offline card catalog (the same catalog.sqlite the sorter uses, kept on
    the phone by the native side), so search, prices and rules text work with no signal. On the web (or before the
-   phone has the catalog) it comes from Scryfall's API. Every card is the same shape either way. */
+   phone has the catalog) it comes from Scryfall's API. Every card is the same shape either way.
+   Inside the Windows app it comes from the card database on that PC (PCCAT). That one is a week old at most times, so on
+   the PC Scryfall is still asked for what the database can't know: cards newer than it, searches it can't do (understood),
+   and the once-a-day prices of the collection. */
 "use strict";
 
 const SCRY = "https://api.scryfall.com";
 const DFC = ["transform", "modal_dfc", "reversible_card", "double_faced_token", "art_series", "battle"];
 
+/** One word of a search: text, "quoted text", or key:value. */
+const SEARCH_WORD = /-?\w+(?::|<=|>=|!=|=|<|>)"[^"]*"|-?\w+(?::|<=|>=|!=|=|<|>)\S+|"[^"]*"|\S+/g;
+/** The formats every card database has legality for. Newer ones have the rest too (legal_more). */
+const CATALOG_FMTS = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper"];
+/** Is the card legal there, as far as we know? A card from an older database (legalPart) can't say for the other formats. */
+const legalIn = (c, f) => !!c.legal?.includes(f) || (!!c.legalPart && !CATALOG_FMTS.includes(f) && !c.banned?.includes(f));
+/** is:… in the card database. */
+const CATALOG_IS = { gamechanger: "game_changer = 1", reserved: "reserved = 1", dfc: "layout IN ('transform','modal_dfc','double_faced_token','reversible_card')",
+  commander: "(type_line LIKE '%Legendary%Creature%' OR oracle_text LIKE '%can be your commander%')", foil: "',' || finishes || ',' LIKE '%,foil,%'",
+  token: "layout IN ('token','double_faced_token')", funny: "set_type = 'funny'", nonfoil: "finishes LIKE '%nonfoil%'", etched: "finishes LIKE '%etched%'",
+  promo: "(promo_types IS NOT NULL AND promo_types != '')", legal: "(legal IS NOT NULL AND legal != '')" };
+/** The database's promo_types also marks cards that aren't promos: Universes Beyond (all of Lord of the Rings) and Final Fantasy's game numbers. */
+const promoTypes = s => (s || "").split(",").some(x => x && !/^(universesbeyond|ff[ivx]+)$/.test(x));
 const STD_Q = "game:paper is:default -is:promo -set:sld -set:plst -set:30a -set:sum -set:ced -set:cei -border:borderless -border:gold -is:full lang:en";
 const Cards = {
-  offline() { return PHONE && NativeBridge.catalogReady && NativeBridge.catalogReady() === "true"; },
+  offline() { return PCCAT ? this.pcReady() : PHONE && NativeBridge.catalogReady && NativeBridge.catalogReady() === "true"; },
+  _pc: null, _pcAt: 0,
+  /** Can the PC's card database be used? When not (still downloading, or it failed) ask again in 10 seconds, and use Scryfall meanwhile. */
+  pcReady() {
+    if (this._pc || Date.now() - this._pcAt < 1e4) return !!this._pc;
+    this._pcAt = Date.now();
+    try { this._pc = new Set(JSON.parse(PCCAT.sql("SELECT name FROM pragma_table_info('cards')", "[]")).map(r => r.name)); if (!this._pc.has("oracle_text")) this._pc = null; } catch { this._pc = null; }
+    return !!this._pc;
+  },
   sql(q, args = []) {
+    if (PCCAT) { try { return JSON.parse(PCCAT.sql(q, JSON.stringify(args))); } catch (e) { this._pc = null; this._pcAt = Date.now(); throw e; } }      // a failed lookup isn't "no cards"
     try { return JSON.parse(NativeBridge.sql(q, JSON.stringify(args))); } catch (e) { console.warn("sql", e, q); return []; }
   },
   fromRow(r) {
@@ -21,8 +46,8 @@ const Cards = {
       oracleText: r.oracle_text || "", power: r.power, toughness: r.toughness, loyalty: r.loyalty, layout: r.layout,
       prices: { usd: r.price_usd, usd_foil: r.price_usd_foil, usd_etched: r.price_usd_etched, eur: r.price_eur ?? null, eur_foil: r.price_eur_foil ?? null, tix: r.price_tix ?? null }, image,
       imageBack: DFC.includes(r.layout) && image.includes("/front/") ? image.replace("/front/", "/back/") : null,
-      legal: list(r.legal), banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
-      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: !!r.promo_types, altName: r.flavor_name || "" };
+      legal: [...list(r.legal), ...list(r.legal_more)], legalPart: r.legal_more === undefined, banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
+      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: promoTypes(r.promo_types), edhrecRank: r.edhrec_rank, artist: r.artist, altName: r.flavor_name || "" };
   },
   fromScryfall(c) {
     const f0 = (c.card_faces || [])[0] || {}, f1 = (c.card_faces || [])[1] || {};
@@ -77,7 +102,10 @@ const Cards = {
       unique = one result per card name. sort: name | usd | cmc | released | rarity | set. */
   async search(q, { unique = true, limit = 175, sort = "name", dir = "asc", live = null } = {}) {
     q = (q || "").trim(); if (!q) return [];
-    if (this.offline()) return this.searchOffline(q, unique, limit, sort, dir);
+    if (this.local(q)) { const res = this.searchOffline(q, unique, limit, sort, dir); return PCCAT && res.length < limit ? this.withNewer(q, res, live) : res; }
+    return this.online(q, { unique, limit, sort, dir, live });
+  },
+  async online(q, { unique = true, limit = 175, sort = "name", dir = "asc", live = null } = {}) {
     q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
     const order = sort === "set" ? "set" : sort;
     const out = [];
@@ -97,10 +125,55 @@ const Cards = {
     return out.slice(0, limit);
   },
   _pages: new Map(),
+  /** Should this search use the card database kept on the device? */
+  local(q) { return this.offline() && (!PCCAT || this.understood(q)); },
+  /** Can the card database do this search the way Scryfall would? If not, the PC asks Scryfall. */
+  understood(q) {
+    const num = /^\d+(\.\d+)?$/, col = c => !!this._pc?.has(c);
+    return (q.match(SEARCH_WORD) || []).every((w, i, all) => {
+      const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
+      if (!m) return !/^[-(!]|\)$/.test(w) && !(/^(or|and)$/i.test(w) && /^-?\w+[:<>=!]/.test(all[i - 1] || ""));      // "fire and ice" is a name, "t:elf or t:goblin" isn't
+      const k = m[2].toLowerCase(), v = m[4].replace(/"/g, "").toLowerCase(), plain = m[3] === ":" || m[3] === "=";
+      if (["mv", "cmc", "pow", "power", "tou", "toughness", "loy", "usd"].includes(k)) return num.test(v);
+      if (["c", "color", "id", "ci", "identity"].includes(k)) return m[3] !== "!=" && m[3] !== "<" && m[3] !== ">" && /^([wubrg]+|c)$/.test(v);
+      if (k === "name") return plain && v.startsWith("/^");
+      if (k === "r" || k === "rarity") return /^(c|u|r|m|s|b|common|uncommon|rare|mythic|special|bonus)$/.test(v);
+      if (!plain) return false;
+      if (["t", "type", "s", "set", "e", "cn", "number", "layout"].includes(k)) return !v.startsWith("/");
+      if (k === "o" || k === "oracle") return !v.startsWith("/");
+      if (k === "m" || k === "mana") return /^(\{[^}]+\})+$/.test(v);
+      if (["f", "format", "legal"].includes(k)) return CATALOG_FMTS.includes(v) || col("legal_more");
+      if (k === "banned") return true;
+      if (k === "is") return !!CATALOG_IS[v] && v !== "promo";
+      if (k === "lang" || k === "language") return v === "en";             // it only has English cards, and the few that come in no other language
+      if (k === "a" || k === "artist") return col("artist");
+      return false;
+    });
+  },
+  _newer: null, _newerAt: 0, _new: new Map(),
+  async loadNewer() {
+    if (this._newer || !this.offline() || Date.now() - this._newerAt < 6e4) return; this._newerAt = Date.now();
+    try { const had = new Set(await this.names()), all = await this.onlineNames(false); if (all.length && had.size) this._newer = all.filter(n => !had.has(n)); } catch { /* the next search tries again */ }
+  },
+  /** Are looked-up cards kept in the browser too? Not where the whole card database already is, except on the PC: these copies have today's prices. */
+  keeps() { return !this.offline() || !!PCCAT; },
+  /** Cards that came out after the PC's card database was made: names Scryfall has and the database doesn't. Only when the
+      typed text fits one of those is Scryfall asked, once for each. */
+  async withNewer(q, res, live = null) {
+    const words = q.match(SEARCH_WORD) || [], txt = words.filter(w => !/^-?\w+(:|<=|>=|!=|=|<|>)/.test(w)).join(" "); if (normName(txt).length < 3) return res;
+    if (!this._newer) { this.loadNewer(); return res; }                     // this search doesn't wait for the list
+    const names = this._newer.filter(n => nameHas(n, txt)).slice(0, 40), ask = names.filter(n => !this._new.has(n));
+    if (ask.length) {
+      const got = await this.online(`(${ask.map(n => `!"${n.replace(/"/g, "")}"`).join(" or ")})`, { live }).catch(() => null);
+      if (got) for (const n of ask) this._new.set(n, got.find(c => c.name === n) || null);
+    }
+    const rest = words.filter(w => /^-?\w+(:|<=|>=|!=|=|<|>)/.test(w)).join(" "), more = names.map(n => this._new.get(n)).filter(c => c && cardMatches(c, rest));
+    return more.length ? [...res, ...more] : res;
+  },
   /** The cards with these exact names that also pass the other filters in the query (rest). */
   async byNames(names, rest = "", { unique = true, sort = "name", dir = "asc", live = null } = {}) {
     if (!names.length) return [];
-    if (this.offline()) return this.searchOffline(rest, unique, 175, sort, dir, names);
+    if (this.local(rest)) return this.searchOffline(rest, unique, 175, sort, dir, names);
     return this.search(`(${names.map(n => `!"${n.replace(/"/g, "")}"`).join(" or ")}) ${rest}`.trim(), { unique, limit: 175, sort, dir, live });
   },
   _names: null,
@@ -108,12 +181,15 @@ const Cards = {
   async names() {
     if (this._names) return this._names;
     if (this.offline()) { const ns = this.sql("SELECT DISTINCT name FROM cards WHERE lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))").map(r => r.name); if (ns.length) this._names = ns; return ns; }
+    return this.onlineNames();
+  },
+  async onlineNames(keep = true) {
     return this._namesBusy = this._namesBusy || (async () => {
       try {
         const old = await Store.cacheGet("cardnames");
-        if (old && Date.now() - old.t < 3 * 864e5) return this._names = old.names;
+        if (old && Date.now() - old.t < 3 * 864e5) return keep ? this._names = old.names : old.names;
         const d = await this.api("/catalog/card-names").catch(() => null);
-        if (d?.data?.length) { Store.cacheSet("cardnames", { t: Date.now(), names: d.data }); return this._names = d.data; }
+        if (d?.data?.length) { Store.cacheSet("cardnames", { t: Date.now(), names: d.data }); return keep ? this._names = d.data : d.data; }
         return old?.names || [];
       } finally { this._namesBusy = null; }
     })();
@@ -134,14 +210,14 @@ const Cards = {
   /** These exact printings (from alts()), as cards, when they pass the other filters in the query (rest). */
   async byAlts(alts, rest = "", { sort = "name", dir = "asc", live = null } = {}) {
     if (!alts.length) return [];
-    if (this.offline()) return this.searchOffline(rest, false, 175, sort, dir, null, alts.map(a => a.id));
+    if (this.local(rest)) return this.searchOffline(rest, false, 175, sort, dir, null, alts.map(a => a.id));
     const out = [];
     for (let i = 0; i < alts.length; i += 20) out.push(...await this.search(`(${alts.slice(i, i + 20).map(a => `(s:${a.setCode.toLowerCase()} cn:"${a.number}")`).join(" or ")}) ${rest}`.trim(), { unique: false, limit: 175, sort, dir, live }));
     return out;
   },
   searchOffline(q, unique, limit, sort = "name", dir = "asc", names = null, ids = null) {
     const where = ["(layout IS NULL OR layout NOT IN ('token_back','art_series'))", "lang = 'en'"], args = [];
-    const words = q.match(/-?\w+(?::|<=|>=|!=|=|<|>)"[^"]*"|-?\w+(?::|<=|>=|!=|=|<|>)\S+|"[^"]*"|\S+/g) || [];
+    const words = q.match(SEARCH_WORD) || [];
     const CMP = { ":": "=", "=": "=", "<": "<", ">": ">", "<=": "<=", ">=": ">=", "!=": "!=" };
     const RANK = "(CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END)";
     for (let w of words) {
@@ -174,20 +250,18 @@ const Cards = {
         else cond = has.join(" AND ") || "1";
         where.push(`${n}(${cond})`);
       }
-      else if (k === "f" || k === "format" || k === "legal") { where.push(`${n}(legal LIKE ?)`); args.push(`%${v.toLowerCase()}%`); }
+      else if (k === "f" || k === "format" || k === "legal") { where.push(`${n}(',' || coalesce(legal, '') || ',' ${this._pc?.has("legal_more") ? "|| coalesce(legal_more, '') || ',' " : ""}LIKE ?)`); args.push(`%,${v.toLowerCase()},%`); }
       else if (k === "banned") { where.push(`${n}(banned LIKE ?)`); args.push(`%${v.toLowerCase()}%`); }
       else if (k === "is") {
-        const f = { gamechanger: "game_changer = 1", reserved: "reserved = 1", dfc: "layout IN ('transform','modal_dfc','double_faced_token','reversible_card')",
-          commander: "(type_line LIKE '%Legendary%Creature%' OR oracle_text LIKE '%can be your commander%')", foil: "finishes LIKE '%foil%'",
-          token: "layout IN ('token','double_faced_token')", funny: "set_type = 'funny'", nonfoil: "finishes LIKE '%nonfoil%'", etched: "finishes LIKE '%etched%'",
-          promo: "(promo_types IS NOT NULL AND promo_types != '')", legal: "(legal IS NOT NULL AND legal != '')" }[v];
+        const f = CATALOG_IS[v];
         if (f) where.push(`${n}(${f})`);
       }
       else if (k === "lang" || k === "language") { where[1] = v === "any" ? "1" : "lang = ?"; if (v !== "any") args.unshift(v); }
       else if (k === "layout") { where.push(`${n}(layout = ?)`); args.push(v); }
-      else if (k === "a" || k === "artist") { /* not in the offline catalog */ }
+      else if (k === "a" || k === "artist") { if (this._pc?.has("artist")) { where.push(`${n}(artist LIKE ?)`); args.push(`%${v}%`); } /* else: not in this catalog */ }
       else { where.push("name LIKE ?"); args.push(`%${w}%`); }
     }
+    if (PCCAT && !unique) where[1] = "1";                                // every printing, with the few that never came out in English (NEO's Japanese basics), like Scryfall
     if (ids) { where[1] = "1"; where.push(`id IN (${ids.map(() => "?").join(",")})`); args.push(...ids); }      // some only exist in Japanese
     if (names) { where.push(`name IN (${names.map(() => "?").join(",")})`); args.push(...names); }
     const ord = { name: "name", usd: "price_usd", cmc: "cmc", released: "released_at", rarity: RANK, set: "set_code, CAST(collector_number AS INTEGER), collector_number" }[sort] || "name";
@@ -207,7 +281,7 @@ const Cards = {
     if (!id) return null;
     const mem = this._mem.get(id); if (mem) return mem;
     let c = null;
-    if (this.offline()) { const r = this.sql("SELECT * FROM cards WHERE id = ?", [id])[0]; c = r && this.fromRow(r); }
+    if (this.offline()) { try { const r = this.sql("SELECT * FROM cards WHERE id = ?", [id])[0]; c = r && this.fromRow(r); } catch { /* ask Scryfall */ } }
     if (!c) { const cached = await Store.cacheGet("card:" + id); if (cached && Date.now() - cached.t < 864e5) c = cached.c; }
     if (!c && navigator.onLine !== false) { const d = await this.api(`/cards/${id}`).catch(() => null); c = d && this.fromScryfall(d); if (c) Store.cacheSet("card:" + id, { t: Date.now(), c }); }
     if (c) this._mem.set(id, c);
@@ -216,14 +290,15 @@ const Cards = {
   _mem: new Map(),
   /** Many cards at once (deck stats, collection pricing): Scryfall's collection endpoint, 75 a call. The map's .failed
       lists ids that couldn't be looked up (no connection…), as opposed to ids Scryfall doesn't know. */
-  async getMany(ids) {
+  async getMany(ids, { today = false } = {}) {
     ids = [...new Set(ids.filter(Boolean))];
     const out = new Map(), need = []; out.failed = [];
-    for (const id of ids) { const m = this._mem.get(id); if (m) out.set(id, m); else need.push(id); }
-    if (this.offline() && need.length) {
+    for (const id of ids) { const m = this._mem.get(id); if (m && !(today && PCCAT)) out.set(id, m); else need.push(id); }
+    if (this.offline() && need.length && !(today && PCCAT)) {          // today: with today's prices, not the PC database's
       for (let i = 0; i < need.length; i += 400) {
         const part = need.slice(i, i + 400);
-        for (const r of this.sql(`SELECT * FROM cards WHERE id IN (${part.map(() => "?").join(",")})`, part)) { const c = this.fromRow(r); this._mem.set(c.id, c); out.set(c.id, c); }
+        let rows = []; try { rows = this.sql(`SELECT * FROM cards WHERE id IN (${part.map(() => "?").join(",")})`, part); } catch { break; }      // the rest from Scryfall
+        for (const r of rows) { const c = this.fromRow(r); this._mem.set(c.id, c); out.set(c.id, c); }
       }
     }
     const still = need.filter(id => !out.has(id));
@@ -246,6 +321,7 @@ const Cards = {
       if (r) return this.fromRow(r);
       const same = normName(name) && (await this.names()).find(n => nameRank(name, n) < 1);      // the same name typed without its apostrophe or accents
       if (same) return this.searchOffline("", true, 1, "name", "asc", [same])[0];
+      if (PCCAT && this._new.get(name)) return this._new.get(name);
     }
     const d = await this.api(`/cards/named?fuzzy=${encodeURIComponent(name)}`, undefined, { live }).catch(() => null);
     const c = d && this.fromScryfall(d);
@@ -264,10 +340,11 @@ const Cards = {
     let best = null;
     try {
       if (this.offline()) {
-        const r = this.sql(`SELECT * FROM cards WHERE name = ? AND lang = 'en' AND (promo_types IS NULL OR promo_types = '') AND lower(set_code) NOT IN ('sld','sldc','slc','slp','plst','plist','30a','sum','ced','cei','ptc')
-            AND NOT (length(set_code) = 4 AND lower(substr(set_code, 1, 1)) IN ('p','f','w','o')) AND collector_number NOT GLOB '*[^0-9]*' AND (layout IS NULL OR layout NOT IN ('token','art_series'))
-            ORDER BY (price_usd IS NULL), price_usd ASC, released_at DESC LIMIT 1`, [c.name])[0];
-        best = r && this.fromRow(r);
+        const r = this.sql(`SELECT id, promo_types FROM cards WHERE name = ? AND lang = 'en' AND lower(set_code) NOT IN ('sld','sldc','slc','slp','plst','plist','30a','sum','ced','cei','ptc')
+            AND NOT (length(set_code) = 4 AND lower(substr(set_code, 1, 1)) IN ('p','f','w','o')) AND coalesce(border_color, '') NOT IN ('borderless','gold')
+            AND coalesce(full_art, 0) = 0 AND coalesce(frame_effects, '') NOT LIKE '%showcase%' AND coalesce(frame_effects, '') NOT LIKE '%extendedart%' AND coalesce(frame_effects, '') NOT LIKE '%shatteredglass%' AND collector_number NOT GLOB '*[^0-9]*' AND (layout IS NULL OR layout NOT IN ('token','art_series'))
+            ORDER BY (price_usd IS NULL), price_usd ASC, released_at DESC`, [c.name]).find(x => !promoTypes(x.promo_types));
+        best = r ? this.fromRow(this.sql("SELECT * FROM cards WHERE id = ?", [r.id])[0]) : null;
       } else {
         const q = `${this.one(c)} ${STD_Q}`;
         const d = await this.api(`/cards/search?unique=prints&order=usd&dir=asc&q=${encodeURIComponent(q)}`).catch(() => null);
@@ -293,7 +370,7 @@ const Cards = {
   /** Every paper printing of a card, newest first (online-only ones just when there's nothing else). Takes the card, or a name when that's all there is. */
   async printings(card) {
     const c = typeof card === "string" ? { name: card } : card;
-    if (this.offline()) return this.sql("SELECT * FROM cards WHERE name = ? ORDER BY released_at DESC", [c.name]).map(r => this.fromRow(r));
+    if (this.offline()) { const ps = this.sql("SELECT * FROM cards WHERE name = ? ORDER BY released_at DESC", [c.name]).map(r => this.fromRow(r)); if (ps.length || !PCCAT) return ps; }
     let d = null;
     for (const q of [this.one(c) + " game:paper", this.one(c)]) { d = await this.api(`/cards/search?unique=prints&order=released&q=${encodeURIComponent(q)}`).catch(() => null); if (d?.data?.length) break; }
     const ps = this.sameName(c.name, (d?.data || []).map(x => this.fromScryfall(x)));
@@ -314,15 +391,16 @@ const Cards = {
     return run();
   },
   async printingAt(setCode, number) {
-    if (this.offline()) { const r = this.sql("SELECT * FROM cards WHERE set_code = ? AND (collector_number = ? OR ltrim(collector_number,'0') = ?) LIMIT 1", [setCode.toLowerCase(), number, String(number).replace(/^0+/, "")])[0]; return r && this.fromRow(r); }
+    if (this.offline()) { const r = this.sql("SELECT * FROM cards WHERE set_code = ? AND (collector_number = ? OR ltrim(collector_number,'0') = ?) LIMIT 1", [setCode.toLowerCase(), number, String(number).replace(/^0+/, "")])[0]; if (r || !PCCAT) return r && this.fromRow(r); }
     const d = await this.api(`/cards/${setCode.toLowerCase()}/${encodeURIComponent(String(number).replace(/^0+/, ""))}`).catch(() => null);
     return d && this.fromScryfall(d);
   },
   async sets() {
     if (this._sets) return this._sets;
-    if (this.offline()) this._sets = this.sql("SELECT set_code AS code, MAX(set_name) AS name, MAX(set_type) AS type, MIN(released_at) AS released, COUNT(*) AS n FROM cards WHERE lang = 'en' GROUP BY set_code ORDER BY MIN(released_at) DESC")
+    const d = this.offline() && !PCCAT ? null : await this.api("/sets").catch(() => null);      // the PC asks Scryfall once: its list has the icons, and which set belongs to which
+    if (this.offline() && !d) this._sets = this.sql("SELECT set_code AS code, MAX(set_name) AS name, MAX(set_type) AS type, MIN(released_at) AS released, COUNT(*) AS n FROM cards WHERE lang = 'en' GROUP BY set_code ORDER BY MIN(released_at) DESC")
       .map(s => ({ ...s, code: s.code.toUpperCase() }));
-    else { const d = await this.api("/sets").catch(() => null); this._sets = (d?.data || []).filter(s => !s.digital && s.card_count).map(s => ({ code: s.code.toUpperCase(), name: s.name, type: s.set_type, released: s.released_at, n: s.card_count, icon: s.icon_svg_uri, parent: s.parent_set_code ? s.parent_set_code.toUpperCase() : null })); }
+    else { this._sets = (d?.data || []).filter(s => !s.digital && s.card_count).map(s => ({ code: s.code.toUpperCase(), name: s.name, type: s.set_type, released: s.released_at, n: s.card_count, icon: s.icon_svg_uri, parent: s.parent_set_code ? s.parent_set_code.toUpperCase() : null })); }
     // offline catalog has no parent links: tokens/promos/commander sets hang under their main set (TLTR, PLTR -> LTR)
     const codes = new Set(this._sets.map(s => s.code));
     for (const s of this._sets) if (s.parent === undefined) s.parent = s.code.length > 3 && /^[TPAF]/.test(s.code) && codes.has(s.code.slice(1)) ? s.code.slice(1) : null;
@@ -569,7 +647,7 @@ const ASKED = new WeakSet();
 async function askedPrints(q, rest = "", live = null) {
   if (!/\S\s+\S/.test(q.trim())) return [];
   for (const r of setReadings(q, await Cards.sets().catch(() => [])).slice(0, 3)) {
-    const codes = r.sets.map(s => s.toLowerCase()), set = !codes.length ? "" : Cards.offline() ? `set:${codes.join(",")}` : `(${codes.map(s => "set:" + s).join(" or ")})`;
+    const codes = r.sets.map(s => s.toLowerCase()), set = !codes.length ? "" : Cards.local(rest) ? `set:${codes.join(",")}` : `(${codes.map(s => "set:" + s).join(" or ")})`;
     const res = await Cards.search([r.name, set, r.number && `cn:${r.number}`, rest].filter(Boolean).join(" "), { unique: false, sort: "set", limit: 175, live }).catch(() => []);
     if (res.length) { res.forEach(c => ASKED.add(c)); return rankByName(r.name, res); }
   }

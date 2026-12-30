@@ -79,7 +79,7 @@ async function swOwned(d, cs, skip) {
   }
   const good = c => c && (Cards.offline() || c.edhrecRank !== undefined), keep = (id, c) => { if (good(c)) SWC.set(id, c); };      // looked up before play ranks were kept: look it up again
   let need = [...ids.values()].filter(id => { if (!SWC.has(id)) keep(id, IBC.get(id)); return !SWC.has(id) && IBC.get(id) !== null; });
-  if (need.length && !Cards.offline()) {
+  if (need.length && Cards.keeps()) {
     const kept = await Store.cacheGetMany(need.map(id => "cd:" + id)), old = Date.now() - 60 * 864e5;
     for (const [k, v] of kept) if (v.t > old) keep(k.slice(3), v.c);
     need = need.filter(id => !SWC.has(id));
@@ -214,7 +214,7 @@ async function swRun(d, cs) {
     const gcN = cs.filter(c => c.board !== "maybe" && gcCategory(c.name)).length, gcOk = B === 5 || (B === 4 && (G.p ?? 0) >= 6.5 && gcN < 6);
     const fits = c => { const t = (c.oracleText || "").toLowerCase();
       return !inDeck.has(c.name) && !isGimmick(c) && !isType(c, /Land/) && !/Conspiracy|Vanguard|Plane |Scheme|Dungeon/.test(c.typeLine || "") && (poison || !POISON_RE.test(t))
-        && (!fmt || !c.legal || c.legal.includes(fmt)) && (ci == null || [...(c.colorIdentity || "")].every(x => ci.includes(x))) && (gcOk || !gcCategory(c.name))
+        && (!fmt || !c.legal || legalIn(c, fmt)) && (ci == null || [...(c.colorIdentity || "")].every(x => ci.includes(x))) && (gcOk || !gcCategory(c.name))
         && (B >= 4 || (!/takes? an extra turn/.test(t) && !twoCard.has(c.name))) && (B === 5 || !/(destroy|exile) all lands|each player sacrifices [^.]*lands/.test(t)); };
     const add = (c, how) => { if (!pool.has(c.name) && fits(c)) pool.set(c.name, { ...c, ...how }); };
     for (const c of cs.filter(c => c.board === "maybe")) { const cd = DV.cards.get(c.card_id); if (cd) add(cd, { maybe: true, own: ownedCount(cd.name) > 0 }); }

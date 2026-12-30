@@ -51,6 +51,6 @@ test("Collection searches find the copy with that name on it, and only that copy
 });
 test("Phone's offline search looks the printings up by id", async () => {
   const { run } = app(); run(`Cards.offline = () => true; Cards.sql = (q, a) => { globalThis.SQL = [q, a]; return []; };`);
-  await run(`Cards.byAlts([{ id: "x1" }, { id: "x2" }], "f:commander")`); assert.match(run("SQL[0]"), /id IN \(\?,\?\)/); assert.deepEqual(plain(run("SQL[1].slice(0, 3)")), ["%commander%", "x1", "x2"]);
+  await run(`Cards.byAlts([{ id: "x1" }, { id: "x2" }], "f:commander")`); assert.match(run("SQL[0]"), /id IN \(\?,\?\)/); assert.deepEqual(plain(run("SQL[1].slice(0, 3)")), ["%,commander,%", "x1", "x2"]);
 });
 test("Choose a printing can be narrowed by the alternate name", () => { const { run } = app(); assert.equal(run(`filterPrints("barrow", ALL.slice(0, 4)).length`), 3); });

@@ -109,6 +109,10 @@ jobs:
           $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bmp.Save("$PWD\screenshot-web.png")
           Stop-Process -Id $p.Id -Force
+          # the pages search the card database on the PC (not Scryfall)
+          $said = Join-Path $env:LOCALAPPDATA "MTGCardScanner\Logs\web-check.txt"
+          if (Test-Path $said) { "Card database in the pages: $(Get-Content $said)" } else { Write-Error "The pages didn't report on the card database"; exit 1 }
+          if ((Test-Path (Join-Path $env:LOCALAPPDATA "MTGCardScanner\catalog\catalog.sqlite")) -and (Get-Content $said) -notmatch "found [1-9]") { Write-Error "The pages can't search the card database"; exit 1 }
           if (Test-Path $log) { Get-Content $log; Write-Error "App logged errors"; exit 1 }
 
       - uses: actions/upload-artifact@v4

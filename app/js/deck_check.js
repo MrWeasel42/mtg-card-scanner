@@ -49,7 +49,7 @@ function deckProblems(d, cs) {
   const play = cs.filter(c => c.board === "main" || c.board === "commander"), cmds = cs.filter(c => c.board === "commander");
   for (const c of play) { const cd = get(c); if (!cd || !checkLegal) continue;
     if (cd.banned?.includes(fmt)) add(c, `Banned in ${fmtLabel(fmt)}`);
-    else if (cd.legal?.length && !cd.legal.includes(fmt)) add(c, `Not legal in ${fmtLabel(fmt)}`); }
+    else if (cd.legal?.length && !legalIn(cd, fmt)) add(c, `Not legal in ${fmtLabel(fmt)}`); }
   if (isCmd || ["standard", "pioneer", "modern", "legacy", "vintage", "pauper"].includes(fmt)) {
     const byName = new Map(); for (const c of play) (byName.get(c.name) || byName.set(c.name, []).get(c.name)).push(c);
     for (const [name, rows] of byName) { const n = rows.reduce((t, c) => t + c.qty, 0), cd = rows.map(get).find(Boolean), one = copyLimit(rows[0], cd); if (one == null) continue;

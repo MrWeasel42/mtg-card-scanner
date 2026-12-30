@@ -16,6 +16,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public AppPaths Paths { get; } = Log.Paths;
     private readonly CatalogUpdater _updater;
     private Recognizer? _recognizer;
+    /// <summary>The card database, for the web app's pages.</summary>
+    internal CatalogQuery PagesCatalog { get; }
 
     [ObservableProperty] private object? _currentPage;
     [ObservableProperty] private string _catalogText = "Snap it. Scan it. Sort it.";
@@ -52,6 +54,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel()
     {
         _updater = new CatalogUpdater(Paths);
+        PagesCatalog = new CatalogQuery(Paths.Database);
         Setup = new SetupViewModel(this);
         DataMigration.Run(Paths);
         Cloud = new CloudLink(Paths);
@@ -210,6 +213,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             var progress = new Progress<DownloadProgress>(p => Setup.Report(p));
             await Task.Run(() => _updater.UpdateAsync(progress, beforeSwap: ReleaseCatalogAsync));
+            PagesCatalog.Resume();
             UpdateAvailable = false;
             await LoadAndShowMainAsync();
         }
@@ -218,6 +222,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             Log.Error("Catalog download", ex);
             Setup.Fail("Couldn't download the card database. Check your internet connection and try again.\n\n" + ex.Message);
         }
+        finally { PagesCatalog.Resume(); }
     }
 
     /// <summary>Close the catalog files so the updater can replace them (the main page is reloaded afterwards).</summary>
@@ -226,6 +231,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var old = _recognizer;
         _recognizer = null;
         old?.Dispose();
+        PagesCatalog.Pause();
         return Task.CompletedTask;
     }
 
@@ -309,5 +315,5 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void Dispose() { Scan?.FlushSessionCards(); PhoneLink.Instance.Stop(); _recognizer?.Dispose(); }
+    public void Dispose() { Scan?.FlushSessionCards(); PhoneLink.Instance.Stop(); _recognizer?.Dispose(); PagesCatalog.Dispose(); }
 }

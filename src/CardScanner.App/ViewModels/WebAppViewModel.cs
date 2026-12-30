@@ -13,6 +13,7 @@ public sealed partial class WebAppViewModel : ObservableObject
     public const string Site = "https://schmidt-tcg.vercel.app";
     private readonly MainViewModel _main;
     public CloudLink Cloud { get; }
+    internal Core.Catalog.CatalogQuery Catalog => _main.PagesCatalog;
 
     [ObservableProperty] private string _title = "";
     /// <summary>Why the pages can't be shown; blank when they can.</summary>

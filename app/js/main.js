@@ -2,7 +2,7 @@
 "use strict";
 (async () => {
   try { await Store.open(); } catch (e) { console.warn("store", e); }
-  Sync.init(); Cards.alts(); setTimeout(() => Cards.names(), 1500);
+  Sync.init(); Cards.alts(); setTimeout(() => { Cards.names(); if (PCCAT) Cards.loadNewer(); }, 1500);
   const { data } = await Sync.sb.auth.getSession();
   Sync.user = data?.session?.user || null;
   if (Store.meta.lastSync) Sync.last = new Date(Store.meta.lastSync);

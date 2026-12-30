@@ -294,6 +294,12 @@ def to_record(card: dict, languages: set[str] = LANGUAGES, english_sets: set[str
                                                 if p.get("component") == "token"]) else None,
         "edhrec_rank": card.get("edhrec_rank"),
         "flavor_name": alt_name(card) or None,
+        # for the card pages in the web app (inside the Windows and phone apps)
+        "artist": card.get("artist") or front.get("artist"),
+        "price_eur": _price(prices, "eur"),
+        "price_eur_foil": _price(prices, "eur_foil"),
+        # the other formats, apart from "legal": that one is searched for "standard", which "standardbrawl" would match
+        "legal_more": ",".join(f for f, v in (card.get("legalities") or {}).items() if f not in LEGAL_FORMATS and v in ("legal", "restricted")),
     }
 
 
