@@ -210,4 +210,5 @@ def test_a_graded_card_comes_in_keeps_its_price_and_never_joins_a_plain_copy():
         assert inv.query({"special": "graded"})["cards"] == slab[0]["qty"] and inv.query({"q": "Lightning Bolt"})["lines"] == 2
         assert all(k["name"] != "Lightning Bolt" or k["price"] != 450 for p in inventory.build_packs(inv, {"special": "graded"}, 1, {"any": 1})["packs"] for k in p["cards"])
     assert cloud.grade_text({"co": "BGS", "g": "10", "tier": "black"}) == "BGS 10 Black Label" and cloud.grade_text(None) is None
+    assert cloud.grade_text({"co": "TAG", "g": "10", "est": {"v": 9}}) == "TAG 10 (est. price)" and cloud.grade_text({"co": "TAG", "g": "10", "est": {"v": 9}, "my": 5}) == "TAG 10"
     assert cloud.grade_text({"co": "PSA", "g": "A"}) == "PSA Authentic"

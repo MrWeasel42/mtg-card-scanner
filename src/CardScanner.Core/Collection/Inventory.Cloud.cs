@@ -196,7 +196,8 @@ public sealed partial class Inventory
         if (grade is not JsonObject g || (string?)g["co"] is not { Length: > 0 } company) return null;
         string number = g["g"]?.ToString() ?? "", tier = g["tier"]?.ToString() ?? "", cert = g["cert"]?.ToString() ?? "";
         return $"{company} {(number == "A" ? "Authentic" : number.Length > 0 ? number : "?")}" +
-               (tier == "black" ? " Black Label" : tier == "pristine" ? " Pristine" : "") + (cert.Length > 0 ? " #" + cert : "");
+               (tier == "black" ? " Black Label" : tier == "pristine" ? " Pristine" : "") + (cert.Length > 0 ? " #" + cert : "") +
+               (g["est"] is not null && g["v"] is null && g["my"] is null ? " (est. price)" : "");
     }
 
     /// <summary>Away longer than the cloud keeps deletes: lines the cloud no longer has go, except this PC's own changes

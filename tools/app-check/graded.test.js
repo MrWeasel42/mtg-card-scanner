@@ -99,12 +99,39 @@ test("a grade comes back from an exported file", () => {
   const a = app(); assert.deepEqual(J(a.run(`gradeFrom("cgc", "10 Pristine", "42")`)), { co: "CGC", g: "10", tier: "pristine", cert: "42", my: null }); assert.equal(a.run(`gradeFrom("", "10")`), null);
   assert.equal(a.run(`gradeFrom("BGS", gradeText({ co: "BGS", g: "10", tier: "black" }).slice(4)).tier`), "black");
 });
-test("no finished sale: what sellers ask is shown, and never becomes the price", async () => {
-  const { salesByGrade, asksByGrade } = await import("../../supabase/functions/graded-cards/parse.js"), now = Date.parse("2026-12-30T12:00:00Z");
-  const rec = (price, date, x = {}) => ({ price, date, listing_type: "fixed", title: "2024 MTG BLOOMBURROW #343 LUMRA PSA 10", ...x });
-  const data = { graded: [{ company_name: "PSA", grades: [{ grade_value: "10", records: [rec(2250, "2026-10-27"), rec(3000, "2026-09-14"), rec(1725, "2026-08-31"), rec(9, "2025-01-01")] }] }, { company_name: "CGC", grades: [{ grade_value: "AU", records: [rec(780, "2026-10-26", { listing_type: "auction", title: "CGC AUTH" })] }] }] };
-  assert.deepEqual(Object.keys(salesByGrade(data, "foil", now)), ["CGC|A|"]); assert.deepEqual(asksByGrade(data, "foil", now), { "PSA|10|": { v: 2250, n: 3, to: "2026-10-27" } });
-  const a = app(); a.run(`addCopies(L, { finish: "foil", marks: { grade: TAG() } }); ANSWER = { rows: { "lum|foil": { at: "2026-12-30T00:00:00Z", s: { asks: { "PSA|10|": { v: 2250, n: 3, to: "2026-10-27" }, "PSA|9|": { v: 900, n: 1, to: "2026-10-27" } } } } } }`);
-  await a.run(`gradedRefresh()`); assert.equal(a.rows()[0].price, 250);
-  const t = a.run(`gradeSales(Store.rows("items")[0])`); assert.match(t, /2,?250.*PSA 10 \(3 listings\)/); assert.ok(!t.includes("PSA 9"));
+test("asking prices are never sales, and foil has to be said when the printing has other finishes", async () => {
+  const { salesByGrade, asksByGrade } = await parse, r = (price, date, x = {}) => ({ price, date, listing_type: "fixed", title: "2024 MTG BLOOMBURROW #343 LUMRA PSA 10", ...x });
+  const data = { graded: [{ company_name: "PSA", grades: [{ grade_value: "10", records: [r(2250, "2026-10-27"), r(3000, "2026-10-14"), r(1725, "2026-08-31"), r(9, "2025-01-01")] }] }, { company_name: "CGC", grades: [{ grade_value: "AU", records: [r(780, "2026-10-26", { listing_type: "auction", title: "CGC AUTH" })] }] }] };
+  assert.deepEqual(Object.keys(salesByGrade(data, "foil", NOW)), ["CGC|A|"]); assert.deepEqual(asksByGrade(data, "foil", NOW), { "PSA|10|": { v: 2625, n: 2, to: "2026-10-27" } });
+  assert.deepEqual(asksByGrade(data, "foil", NOW, false), {});
+});
+test("a sale CardSight never tied to the card is found by its title, and nothing else is", async () => {
+  const { withTitles, titleQuery, salesByGrade } = await parse, L = { name: "Lumra, Bellow of the Woods", number: "343", set: "Bloomburrow" }, r = (title, o = {}) => ({ price: 1175, date: "2026-11-13", listing_type: "auction", title, ...o });
+  assert.equal(titleQuery(L), "Lumra bloomburrow 343"); assert.equal(titleQuery({ name: "Underground Sea", number: "290", set: "Revised Edition", alone: true }), "Underground Sea revised");
+  const real = "2024 MTG BLOOMBURROW #343 LUMRA BELLOW/WOODS ANIME BORDERLESS-RAISED FOIL PSA 10", kept = (xs, c = L, own = null) => withTitles(own, xs, c, "id").graded.map(g => `${g.company_name} ${g.grades[0].grade_value}`);
+  assert.deepEqual(kept([r(real), r(real)]), ["PSA 10"]);                                                         // the same one twice counts once
+  assert.equal(salesByGrade(withTitles(null, [r(real)], L, "id"), "foil", NOW)["PSA|10|"].v, 1175);
+  assert.deepEqual(kept([r(real.replace("343", "183")), r(real.replace("PSA 10", "NM")), r(real.replace("BLOOMBURROW", "FOUNDATIONS")), r(real.replace("LUMRA", "MABEL")), r("Signed " + real), r(real, { matched_card: { card_id: "another" } })]), []);
+  assert.deepEqual(kept([r(real, { matched_card: { card_id: "id" } })], L, { graded: [{ company_name: "PSA", grades: [{ grade_value: "10", records: [r(real)] }] }] }), ["PSA 10"]);
+  const sea = { name: "Underground Sea", number: "290", set: "Revised Edition" }, t = [r("1994 Magic MTG Revised Edition Underground Sea BGS 9 Mint (03)"), r("PSA 9 Tundra Revised 1994 MTG"), r("Foreign Underground Sea Revised PSA 8")];
+  assert.deepEqual(kept(t, sea), []); assert.deepEqual(kept(t, { ...sea, alone: true }), ["BGS 9"]);               // no number in the title: fine only when the set has one printing
+});
+test("no sales of that grade: an estimate from the rest of the graded market, with its range, marked as one", async () => {
+  const a = app(), S = v => JSON.stringify(v), est = (s, g, raw) => J(a.run(`gradeEst(${S(s)}, ${S(g)}, ${raw ?? null})`)), T10 = { co: "TAG", g: "10", tier: "" };
+  const market = { "PSA|10|": { v: 1175, n: 1, last: [[1175, "2026-11-13", "x"]] }, asks: { "PSA|10|": { v: 2250, n: 5 }, "CGC|10|": { v: 2000, n: 1 }, "CGC|10|pristine": { v: 3500, n: 1 } } };
+  assert.deepEqual(est(market, T10), { v: 1690, lo: 1175, hi: 2250, s: 1, a: 6, who: ["PSA 10", "CGC 10"], by: "same" });
+  assert.deepEqual(est({ asks: market.asks }, T10), { v: 2210, lo: 2000, hi: 2250, s: 0, a: 6, who: ["PSA 10", "CGC 10"], by: "same" });
+  assert.equal(est({ "PSA|10|": { v: 1200, n: 3 }, asks: market.asks }, T10).v, 1200);                             // enough real sales: asking prices don't count
+  assert.deepEqual([est({ "PSA|9|": { v: 100, n: 3 }, "PSA|10|": { v: 300, n: 3 } }, { co: "BGS", g: "9.5", tier: "" })].map(e => [e.v, e.by])[0], [200, "between"]);
+  assert.deepEqual([est({ "PSA|9|": { v: 100, n: 1 } }, T10, 250)].map(e => [e.v, e.by])[0], [250, "least"]);      // a 10 isn't worth less than a 9, or than no grade
+  assert.equal(est({ "PSA|10|": { v: 300, n: 3 } }, { co: "PSA", g: "7", tier: "" }), null); assert.equal(est({}, T10), null);
+  a.run(`IBC.set("lum", L); addCopies(L, { finish: "foil", marks: { grade: TAG() } }); ANSWER = { rows: { "lum|foil": { at: "2026-12-30T00:00:00Z", s: ${S(market)} } } }`);
+  await a.run(`gradedRefresh()`); let r = a.rows()[0]; assert.equal(r.price, 1690); assert.equal(a.run(`dayMove(Store.rows("items")[0])`), 0);
+  assert.match(a.run(`gradeNote(Store.rows("items")[0].grade)`), /^Estimate, range \$1,?175\.00 to \$2,?250\.00\. No TAG 10 sales in the past year, so it's based on 1 sale and 6 asking prices of PSA 10 and CGC 10\.$/);
+  const form = a.run(`cardForm(Store.rows("items")[0], { cond: true, raw: gradeRaw(Store.rows("items")[0]), price: 1690, img: "", id: "lum", name: "x", set: "BLB", number: "343", dest: "", folders: [] })`);
+  assert.match(form, /~\$1,?690\.00/); assert.match(form, /Ungraded: \$250\.00/); assert.match(a.run(`gradeSales(Store.rows("items")[0])`), /PSA 10 sold.*1,?175/);
+  await a.run(`refreshPrices(true)`); assert.equal(a.rows()[0].price, 1690);
+  a.run(`Store.meta.gradedDay = ""; ANSWER.rows["lum|foil"].s["TAG|10|"] = { v: 1800, n: 1, from: "2026-12-29", to: "2026-12-29", last: [] }`);      // a real sale takes over
+  await a.run(`gradedRefresh()`); r = a.rows()[0]; assert.equal(r.price, 1800); assert.equal(r.grade.est, undefined); assert.equal(a.run(`dayMove(Store.rows("items")[0])`), 0);
+  assert.equal(a.run(`gradeNow({ ...Store.rows("items")[0], card_id: "lum2" }, Store.rows("items")[0]).v`), undefined);                                 // another printing: not its sales
 });

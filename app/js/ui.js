@@ -71,7 +71,7 @@ function go(v, arg = null, push = true) {
 }
 function back() { const r = history_.pop(); if (r) { route = r; location.hash = r.arg ? `${r.v}/${encodeURIComponent(r.arg)}` : r.v; draw(); } else go("home", null, false); }
 function draw() {
-  if (!Sync.user && route.v !== "login") return drawShell(V.login(), "login");
+  if (!Sync.user && !["login", "shared"].includes(route.v)) return drawShell(V.login(), "login");
   let html;
   try { html = V[route.v] ? V[route.v](route.arg) : V.home(); }
   catch (e) { console.error(e); drawShell(brokenHtml(), route.v); if (e instanceof ReferenceError) mendApp(); return; }
@@ -104,7 +104,7 @@ const NAV = () => PHONE
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export" };
-const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
 function drawShell(body, v) {
@@ -131,7 +131,7 @@ if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(Native
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
   const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? syncBad() : "";
-  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "opened"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
+  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "shared", "opened"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
 });
 window.addEventListener("hashchange", () => {
   const [v, a] = location.hash.slice(1).split("/"); const arg = a ? decodeURIComponent(a) : null;
@@ -320,7 +320,8 @@ const MARKS = [["signed", "Signed"], ["altered", "Altered"], ["misprint", "Mispr
 const marksOf = x => ({ altered: !!x.altered, misprint: !!x.misprint, signed: !!x.signed, signed_by: x.signed ? (x.signed_by || "").trim() : "" });
 const sameMarks = (a, b) => { if (a.grade || b.grade) return false; const x = marksOf(a), y = marksOf(b); return x.altered === y.altered && x.misprint === y.misprint && x.signed === y.signed && x.signed_by.toLowerCase() === y.signed_by.toLowerCase(); };
 const isSpecial = i => !!(i.signed || i.altered || i.misprint || i.grade);
-// ---- graded cards: items.grade = {co, g, tier, cert, v, n, from, to, at, my}. Every slab is its own line: no two are the same.
+// ---- graded cards: items.grade = {co, g, tier, cert, v, n, from, to, at, my, est}. est = an estimate, while there are no sales (gradeEst).
+//       Every slab is its own line: no two are the same.
 const GRADERS = ["PSA", "BGS", "CGC", "TAG", "SGC", "ACE"];
 /** The grades a company gives, as [value, name]. "10|pristine" = a 10 above its normal 10. */
 function gradeList(co, now = "") {
@@ -333,8 +334,10 @@ const gradeVal = g => g ? g.g + (g.tier ? "|" + g.tier : "") : "";
 const gradeKey = g => g ? `${g.co}|${g.g}|${g.tier || ""}` : "";
 /** "TAG 10", "BGS 10 Black Label", "PSA Authentic". */
 const gradeText = g => !g ? "" : `${g.co} ${g.g === "A" ? "Authentic" : g.g || "?"}${g.tier ? ` ${g.tier === "black" ? "Black Label" : "Pristine"}` : ""}`;
-/** What a slab is worth: the value you typed, else the recent average for that grade. null = neither is known. */
-const gradeWorth = g => g?.my ?? g?.v ?? null;
+/** What a slab is worth: the value you typed, else the recent average for that grade, else an estimate. null = none is known. */
+const gradeWorth = g => g?.my ?? g?.v ?? g?.est?.v ?? null;
+const isEst = g => !!g && g.my == null && g.v == null && g.est?.v != null;
+const gradeBare = g => ({ co: g.co, g: g.g, tier: g.tier || "", cert: g.cert || "", my: g.my ?? null });
 /** The price of a collection line: a slab's own price; without one, what the card sells for ungraded. */
 const linePrice = (i, c) => gradeWorth(i.grade) ?? copyPrice(c, i.finish, i.grade ? "Near Mint" : i.condition, i.lang);
 /** Where its price comes from, in words. */
@@ -342,6 +345,11 @@ function gradeNote(g) {
   if (!g) return ""; const day = d => dayText(String(d).slice(0, 10));
   if (g.my != null) return "Your own value for it";
   if (g.v != null) return g.n === 1 ? `Only 1 recent ${gradeText(g)} sale: ${day(g.to)}` : `Average of the last ${g.n} ${gradeText(g)} sales, ${day(g.from)} to ${day(g.to)}`;
+  if (isEst(g)) {
+    const e = g.est, n = (k, one, many) => k ? `${k} ${k === 1 ? one : many}` : "", from = [n(e.s, "sale", "sales"), n(e.a, "asking price", "asking prices")].filter(Boolean).join(" and "), who = e.who.length > 1 ? e.who.slice(0, -1).join(", ") + " and " + e.who[e.who.length - 1] : e.who[0];
+    const range = e.by === "least" ? `Estimate: at least ${money(e.v)}.` : e.lo < e.hi ? `Estimate, range ${money(e.lo)} to ${money(e.hi)}.` : "Estimate.";
+    return `${range} No ${gradeText(g)} sales in the past year, so it's based on ${from} of ${who}.`;
+  }
   return g.at ? `No ${gradeText(g)} sales found in the past year. This is the ungraded price.` : "No graded price yet. This is the ungraded price.";
 }
 /** Its page at the grading company, for the ones whose address is known. */
@@ -353,11 +361,11 @@ function gradeHtml(st) {
     <div class="chips center" style="margin-top:10px">${[...GRADERS, ...(g.co && !GRADERS.includes(g.co) ? [g.co] : [])].map(c => `<button class="chip ${g.co === c ? "on" : ""}" data-gco="${esc(c)}">${esc(c)}</button>`).join("")}</div>
     <div class="row" style="gap:10px;margin-top:10px"><label class="f grow" style="flex-basis:0;min-width:0"><span>Grade</span><select id="gr_g">${gradeList(g.co, gradeVal(g)).map(([k, l]) => `<option value="${esc(k)}" ${gradeVal(g) === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
       <label class="f grow" style="flex-basis:0;min-width:0"><span>Cert number</span><input id="gr_c" autocomplete="off" value="${esc(g.cert || "")}"></label></div>
-    <label class="f"><span>My own value <small class="muted">(leave empty to use recent sales)</small></span><input id="gr_my" inputmode="decimal" value="${g.my == null ? "" : (+g.my).toFixed(2)}"></label>
+    <label class="f"><span>My own value <small class="muted">(leave empty to use the market)</small></span><input id="gr_my" inputmode="decimal" value="${g.my == null ? "" : (+g.my).toFixed(2)}"></label>
     ${certUrl(g) ? `<a class="btn text small" style="padding:0" href="${esc(certUrl(g))}" target="_blank" rel="noopener">See this cert at ${esc(g.co)} ›</a>` : ""}`;
 }
 /** Another company or grade: the old one's sales don't count for it. */
-function gradeSet(g, to) { const next = { ...g, ...to }; return gradeKey(next) === gradeKey(g) ? next : { co: next.co, g: next.g, tier: next.tier || "", cert: next.cert || "", my: next.my ?? null }; }
+function gradeSet(g, to) { const next = { ...g, ...to }; return gradeKey(next) === gradeKey(g) ? next : gradeBare(next); }
 function gradeRead(st) {
   const s = $("#gr_g"), c = $("#gr_c"), my = $("#gr_my"); if (!st.grade || !s) return;
   const [g, tier = ""] = s.value.split("|"), mine = my ? dollars(my.value) : null;
@@ -457,7 +465,7 @@ function cardForm(st, o) {
   return `${o.top || ""}<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" ${o.page ? `data-a="card" title="See the card big, with every version, rulings and prices"` : ""}><div class="img" style="background-image:url('${esc(o.img)}')"></div></div>
       <div class="grow" style="min-width:0"><div style="font-size:20px;font-weight:600">${esc(o.name)}</div>
         <button class="drop-btn" style="max-width:100%;height:42px;font-size:15px;padding:0 12px;margin:6px 0 8px" data-a="print" title="Choose a different printing">${setIcon(o.set)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(o.setName || o.set)}</span><span class="ps" style="flex:none">#${esc(o.number)}</span><span class="caret"></span></button>
-        <div id="ei_pr" style="font-size:22px">${money(o.price)}</div>${o.cond && st.grade ? `<div class="muted small">${esc(gradeNote(st.grade))}</div>` : o.cond && isPlayed(st) ? `<div class="muted small">${esc(condNote(o.id, st.finish, st.condition, st.lang))}</div>` : ""}
+        <div id="ei_pr" style="font-size:22px">${o.cond && isEst(st.grade) ? "~" : ""}${money(o.price)}</div>${o.cond && st.grade ? `${gradeWorth(st.grade) != null ? `<div id="ei_raw" style="font-size:15px">Ungraded: ${money(o.raw)}</div>` : ""}<div class="muted small">${esc(gradeNote(st.grade))}</div>` : o.cond && isPlayed(st) ? `<div class="muted small">${esc(condNote(o.id, st.finish, st.condition, st.lang))}</div>` : ""}
         <div class="muted small" id="ei_mk" style="margin-top:2px">${marketLine(o.c)}</div>${o.own ? `<div style="margin-top:6px">${o.own}</div>` : ""}${o.info || ""}
         ${o.page ? `<button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button>` : ""}</div></div>
     ${o.acts?.length ? `<div class="cfacts">${o.acts.map(([k, ic, l, tip]) => `<button class="chip" data-a="${k}" ${tip ? `title="${esc(tip)}"` : ""}>${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}
@@ -542,7 +550,7 @@ function addSheet(c, preset = {}) {
     grade: preset.grade || null, tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null, prints: null };
   Cards.printings(c).then(p => { st.prints = p; }).catch(() => {});
   const body = () => { const c = st.c, wish = st.dest === "wishlist", cond = preset.noDest ? !!preset.condition : st.dest !== "deck";
-    return cardForm(st, { id: c.id, name: c.name, set: c.setCode, setName: c.setName, number: c.number, img: c.image, c, price: cond ? linePrice(st.dest === "collection" ? st : { ...st, grade: null }, c) : Cards.price(c, st.finish), cond,
+    return cardForm(st, { id: c.id, name: c.name, set: c.setCode, setName: c.setName, number: c.number, img: c.image, c, raw: copyPrice(c, st.finish, "Near Mint", st.lang), price: cond ? linePrice(st.dest === "collection" ? st : { ...st, grade: null }, c) : Cards.price(c, st.finish), cond,
       say: preset.say, own: ownMark(c, st.finish), page: !preset.noDest && !preset.back && route.v !== "card", dest: preset.noDest ? "" : st.dest,
       folders: folders().filter(f => f.kind !== "deckfolder" && (f.kind === "wishlist") === wish), folderLabel: wish ? "Wishlist" : "Binder or box", noFolder: wish ? "Wishlist" : "None (just the collection)",
       decks: Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name)),
