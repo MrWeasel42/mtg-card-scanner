@@ -27,11 +27,14 @@ function valueSeries() {
 const dayNum = d => Date.parse(d + "T00:00Z") / 864e5, dayOf = n => new Date(n * 864e5).toISOString().slice(0, 10);
 /** Cards count from the day you got them (acquired_at), not the day they were typed in. The saved points don't have them yet
     on those days, so they're added here, and the chart starts at the oldest such day. Nobody stores what a card was worth on
-    a day in the past, so it's an estimate: a straight line from what you paid to today's price. Those points have est: true. */
+    a day in the past, so it's an estimate: a straight line from what it was worth when you got it (gotWorth) to today's price. Those points have est: true. */
 function valueBackfill(s) {
   const today = localDay(), first = s.length ? s[0].day : today;
   const own = Store.rows("items").filter(i => i.acquired_at && !isWant(i)).map(i => { const at = i.added_at || i.created_at, added = at ? localDay(new Date(at)) : today, now = i.price ?? i.purchase_price ?? 0;
-    return { got: i.acquired_at, added, a: dayNum(i.acquired_at), b: dayNum(added), qty: i.qty, now, paid: i.purchase_price ?? now }; }).filter(o => o.got < o.added);
+    return { got: i.acquired_at, added, a: dayNum(i.acquired_at), b: dayNum(added), qty: i.qty, now, paid: gotWorth(i) }; });
+  for (const t of logs("trade")) for (const x of t.data?.give || []) for (const o of x.lots || []) if (o.got)      // traded away since: you still had them back then
+    own.push({ got: o.got, added: o.added, a: dayNum(o.got), b: dayNum(o.added), qty: o.qty, now: o.price ?? o.start ?? 0, paid: o.start ?? 0 });
+  own.splice(0, own.length, ...own.filter(o => o.got < o.added));
   if (!own.length) return s;
   const plus = (day, all) => { const n = dayNum(day); let v = 0, c = 0;
     for (const o of own) if (o.got <= day && (all || day < o.added)) { v += (o.paid + (o.now - o.paid) * Math.min(1, (n - o.a) / (o.b - o.a))) * o.qty; c += o.qty; }
@@ -299,9 +302,10 @@ function packsCsv() {
 }
 
 // ------------------------------------------------------------------------------------------------ trade history
-function tradeRecord() {
-  const side = s => TR.sides[s].map(x => ({ card_id: x.c.id, name: x.c.name, set: x.c.setCode, number: x.c.number, finish: x.finish, qty: x.qty, price: trPrice(x) }));
-  Store.save("logs", { kind: "trade", day: localDay(), data: { at: nowIso(), names: [...TR.names], give: side(0), get: side(1), cash: [+TR.cash[0] || 0, +TR.cash[1] || 0], src: TR.src, give_total: trSide(0), get_total: trSide(1) } });
+/** lots: what left the collection for each card you gave (tradeTake), kept with the trade. */
+function tradeRecord(lots = []) {
+  const side = s => TR.sides[s].map((x, k) => ({ ...(s === 0 && lots[k]?.length ? { lots: lots[k] } : {}), card_id: x.c.id, name: x.c.name, set: x.c.setCode, number: x.c.number, finish: x.finish, qty: x.qty, price: trPrice(x) }));
+  return Store.save("logs", { kind: "trade", day: localDay(), data: { at: nowIso(), names: [...TR.names], give: side(0), get: side(1), cash: [+TR.cash[0] || 0, +TR.cash[1] || 0], src: TR.src, give_total: trSide(0), get_total: trSide(1) } });
 }
 V.trades = () => {
   const ts = logs("trade").sort((a, b) => (b.data?.at || "").localeCompare(a.data?.at || ""));
@@ -318,8 +322,9 @@ function tradeShow(id) {
   const t = Store.get("logs", id); if (!t) return; const d = t.data, cur = d.src === "cm" ? "€" : "$";
   const side = (xs, cash) => `<div class="divs">` + xs.map(x => `<div class="row" style="padding:4px 0"><div class="grow">${x.qty}× ${esc(x.name)} <span class="muted small">${esc(x.set || "")}${x.finish !== "nonfoil" ? " · foil" : ""}</span></div><div>${x.price == null ? "–" : cur + (x.price * x.qty).toFixed(2)}</div></div>`).join("") + (cash ? `<div class="row"><div class="grow">Cash</div><div>${cur}${cash.toFixed(2)}</div></div>` : "") + `</div>`;
   sheet(`<div class="shead" style="margin:-14px -18px 10px">${new Date(d.at).toLocaleString()}</div>
-    <div class="hd">${esc(d.names?.[0] || "You")} gave · ${cur}${(d.give_total || 0).toFixed(2)}</div>${side(d.give, d.cash?.[0])}
-    <div class="hd">${esc(d.names?.[1] || "They")} gave · ${cur}${(d.get_total || 0).toFixed(2)}</div>${side(d.get, d.cash?.[1])}
+    <div class="hd">${d.names?.[0] && d.names[0] !== "You give" ? `${esc(d.names[0])} gave` : "You gave"} · ${cur}${(d.give_total || 0).toFixed(2)}</div>${side(d.give, d.cash?.[0])}
+    <div class="hd">${d.names?.[1] && d.names[1] !== "You get" ? `${esc(d.names[1])} gave` : "You got"} · ${cur}${(d.get_total || 0).toFixed(2)}</div>${side(d.get, d.cash?.[1])}
+    ${tradeCost(d) != null ? `<p class="muted" style="margin:12px 0 0">What you gave had cost you ${money(tradeCost(d))}, so you're ${upBy((d.get_total || 0) - tradeCost(d))} on real money spent.</p>` : ""}
     <div class="row" style="margin-top:16px"><button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn primary" data-a="x">Close</button></div>`,
   async e => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "x") closeSheet(); if (a === "del" && await confirmBox("Delete this trade from the history?", "Your collection isn't changed.", "Delete")) { Store.remove("logs", id); closeSheet(); redraw(); } });
 }
