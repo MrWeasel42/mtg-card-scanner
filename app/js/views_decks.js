@@ -13,7 +13,9 @@ const typeOf = tl => { const front = (tl || "").split(" // ")[0]; return TYPE_OR
 const deckCards = id => Store.rows("deck_cards").filter(c => c.deck_id === id);
 function ownedCount(name) { return Store.byName(name).filter(i => !isWant(i)).reduce((t, i) => t + i.qty, 0); }
 const fmtLabel = f => f ? f[0].toUpperCase() + f.slice(1) : "";
-const deckTarget = d => ["commander", "oathbreaker"].includes(d.format) ? 100 : d.format === "brawl" ? 60 : 60;
+/** Cards in a full deck. Commander and Brawl: exactly 100 (Brawl here is Scryfall's "brawl", not the 60-card Standard Brawl).
+    Oathbreaker: exactly 60, with the oathbreaker and signature spell. The rest: at least 60. */
+const deckTarget = d => ["commander", "brawl"].includes(d.format) ? 100 : 60;
 
 /** Add a card to a deck. With a finish, it's exactly this printing in that finish, and other printings keep their own
     line; without one, a copy of a card that's already there joins its line. */
