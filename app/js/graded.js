@@ -34,8 +34,17 @@ async function gradedRefresh(ids = null) {
     if (n && ["collection", "folder", "home"].includes(route.v) && !$("#sheet")) redraw();
   } catch (e) { console.warn("graded prices", e); }
 }
+/** No finished sale of this grade: what sellers ask for it, or for the same grade from the other companies. Only shown, never the price. */
+function gradeAsks(i) {
+  const row = i.grade && Store.meta.gradedSales?.[i.card_id + "|" + i.finish]?.s; if (!row?.asks || row[gradeKey(i.grade)]) return "";
+  const own = row.asks[gradeKey(i.grade)], [, g, tier] = gradeKey(i.grade).split("|");
+  const xs = own ? [[gradeKey(i.grade), own]] : Object.entries(row.asks).filter(([k]) => { const p = k.split("|"); return p[1] === g && p[2] === tier; }).sort((a, b) => b[1].n - a[1].n).slice(0, 3);
+  if (!xs.length) return "";
+  return `<div class="muted small" style="margin-top:4px">Sellers ask about ${xs.map(([k, a]) => { const [co, n, t] = k.split("|"); return `${money(a.v)} for ${esc(gradeText({ co, g: n, tier: t }))} (${a.n} listing${a.n === 1 ? "" : "s"})`; }).join(", ")}. Asking prices aren't sales, so they don't count in the price.</div>`;
+}
 /** On the edit screen: the sales behind a slab's price. */
 function gradeSales(i) {
+  const asks = gradeAsks(i); if (asks) return asks;
   const s = i.grade && Store.meta.gradedSales?.[i.card_id + "|" + i.finish]?.s?.[gradeKey(i.grade)]; if (!s?.last?.length) return "";
   return `<details class="small" style="margin-top:4px"><summary style="cursor:pointer">Latest sales</summary>${s.last.map(([p, d]) => `<div class="row" style="gap:10px"><span class="muted grow">${esc(dayText(d))}</span><b>${money(p)}</b></div>`).join("")}</details>`;
 }

@@ -99,3 +99,12 @@ test("a grade comes back from an exported file", () => {
   const a = app(); assert.deepEqual(J(a.run(`gradeFrom("cgc", "10 Pristine", "42")`)), { co: "CGC", g: "10", tier: "pristine", cert: "42", my: null }); assert.equal(a.run(`gradeFrom("", "10")`), null);
   assert.equal(a.run(`gradeFrom("BGS", gradeText({ co: "BGS", g: "10", tier: "black" }).slice(4)).tier`), "black");
 });
+test("no finished sale: what sellers ask is shown, and never becomes the price", async () => {
+  const { salesByGrade, asksByGrade } = await import("../../supabase/functions/graded-cards/parse.js"), now = Date.parse("2026-12-30T12:00:00Z");
+  const rec = (price, date, x = {}) => ({ price, date, listing_type: "fixed", title: "2024 MTG BLOOMBURROW #343 LUMRA PSA 10", ...x });
+  const data = { graded: [{ company_name: "PSA", grades: [{ grade_value: "10", records: [rec(2250, "2026-10-27"), rec(3000, "2026-09-14"), rec(1725, "2026-08-31"), rec(9, "2025-01-01")] }] }, { company_name: "CGC", grades: [{ grade_value: "AU", records: [rec(780, "2026-10-26", { listing_type: "auction", title: "CGC AUTH" })] }] }] };
+  assert.deepEqual(Object.keys(salesByGrade(data, "foil", now)), ["CGC|A|"]); assert.deepEqual(asksByGrade(data, "foil", now), { "PSA|10|": { v: 2250, n: 3, to: "2026-10-27" } });
+  const a = app(); a.run(`addCopies(L, { finish: "foil", marks: { grade: TAG() } }); ANSWER = { rows: { "lum|foil": { at: "2026-12-30T00:00:00Z", s: { asks: { "PSA|10|": { v: 2250, n: 3, to: "2026-10-27" }, "PSA|9|": { v: 900, n: 1, to: "2026-10-27" } } } } } }`);
+  await a.run(`gradedRefresh()`); assert.equal(a.rows()[0].price, 250);
+  const t = a.run(`gradeSales(Store.rows("items")[0])`); assert.match(t, /2,?250.*PSA 10 \(3 listings\)/); assert.ok(!t.includes("PSA 9"));
+});

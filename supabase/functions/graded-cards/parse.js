@@ -15,7 +15,7 @@ export function company(s) {
 export const tier = s => /black\s*label|\bblack\b/i.test(s || "") ? "black" : /pristine/i.test(s || "") ? "pristine" : "";
 /** What a "10" without another word on it is. A plain BGS 10 is always a Pristine. */
 export const tierOf = (co, g, words) => +g !== 10 || !["BGS", "CGC", "SGC", "TAG"].includes(co) ? "" : tier(words) || (co === "BGS" ? "pristine" : "");
-const gradeOf = s => (String(s || "").match(/\d+(?:\.5)?/) || [])[0] || (/auth/i.test(s || "") ? "A" : "");
+const gradeOf = s => (String(s || "").match(/\d+(?:\.5)?/) || [])[0] || (/auth|^\s*au?\s*$/i.test(s || "") ? "A" : "");
 
 const DAY = 864e5, day = s => String(s || "").slice(0, 10);
 /** The recent average: every sale of the last 90 days (the newest 10 at most). None that recent: the last 3 of the past year. */
@@ -41,6 +41,19 @@ export function salesByGrade(data, finish = "nonfoil", now = Date.now()) {
     (by[k] || (by[k] = [])).push({ p: r.price, d: day(r.date), t: String(r.title || "").slice(0, 120) });
   }
   const out = {}; for (const k in by) { const a = average(by[k], now); if (a) out[k] = a; }
+  return out;
+}
+
+/** What sellers ask for each grade (Buy It Now), shown when a grade has no finished sale. The middle one of the newest 10 of the past
+ *  year, so one dreamer doesn't move it. Never used as a price: {"PSA|10|": {v, n, to}}. */
+export function asksByGrade(data, finish = "nonfoil", now = Date.now()) {
+  const by = {}, out = {};
+  for (const c of data?.graded || []) for (const g of c.grades || []) for (const r of g.records || []) {
+    if (r.listing_type !== "fixed" || !(r.price > 0) || !(Date.parse(r.date) > now - 365 * DAY) || !finishFits(r, finish)) continue;
+    const co = company(c.company_name), n = gradeOf(g.grade_value); if (!n) continue;
+    const k = `${co}|${n}|${tierOf(co, n, `${g.grade_value} ${r.title || ""}`)}`; (by[k] || (by[k] = [])).push({ p: r.price, d: day(r.date) });
+  }
+  for (const k in by) { const xs = by[k].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 10), ps = xs.map(x => x.p).sort((a, b) => a - b), m = ps.length >> 1; out[k] = { v: ps.length % 2 ? ps[m] : (ps[m - 1] + ps[m]) / 2, n: ps.length, to: xs[0].d }; }
   return out;
 }
 
