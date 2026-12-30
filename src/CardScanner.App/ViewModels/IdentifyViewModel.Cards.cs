@@ -98,6 +98,8 @@ public partial class IdentifyViewModel
         now.SignedBy = old.SignedBy;
         now.Bin = old.Bin;
         now.BinText = old.BinText;
+        now.FromPhone = old.FromPhone;
+        now.NeedsLook = old.NeedsLook;
         now.SessionId = old.SessionId;
         now.Committed = old.Committed;
         if (old.Result is { } a && now.Result is { } b) b.Folder = a.Folder;

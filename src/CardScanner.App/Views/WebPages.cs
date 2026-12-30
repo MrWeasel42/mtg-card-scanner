@@ -58,6 +58,8 @@ public sealed class WebPages(WebAppViewModel vm) : NativeControlHost
                 e.Cancel = true;
                 WebAppViewModel.OpenLink(e.Uri);
             };
+            // the one thing the pages tell this app: a scan session's cards went into the collection (or were taken out again)
+            web.WebMessageReceived += (_, e) => { if (IsOurs(e.Source)) vm.Said(e.WebMessageAsJson); };
             web.NewWindowRequested += (_, e) => { e.Handled = true; WebAppViewModel.OpenLink(e.Uri); };
             web.PermissionRequested += (_, e) =>
                 e.State = IsOurs(e.Uri) && e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
@@ -151,7 +153,9 @@ public sealed class WebPages(WebAppViewModel vm) : NativeControlHost
     public async Task GoAsync()
     {
         if (_controller is null) return;                             // still starting: it opens the asked page itself
-        if (OnSite && vm.Problem.Length == 0) await RunAsync($"go({JsonSerializer.Serialize(vm.Route)}); Sync.run();");
+        var at = vm.Route.Split('/', 2);                            // "page" or "page/what it shows"
+        var page = string.Join(", ", at.Select((p, i) => JsonSerializer.Serialize(i == 0 ? p : Uri.UnescapeDataString(p))));
+        if (OnSite && vm.Problem.Length == 0) await RunAsync($"go({page}); Sync.run();");
         else await LoadAsync();
         _controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
     }

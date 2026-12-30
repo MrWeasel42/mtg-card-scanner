@@ -102,6 +102,22 @@ function scanUndo(u, isNew) {
   if (isNew) { for (const c of deckCards(u.deck.id)) Store.remove("deck_cards", c.id); Store.remove("decks", u.deck.id); }
 }
 
+// ---- a scan session from the Windows app (the phone as its camera, or the sorter): "Put in a deck" there opens #fromscan/<cards>
+/** { s: the session there, c: [[printing, copies, finish, condition, sure, marks?]] } (IdentifyViewModel.Deck.cs) */
+async function scanFrom(arg) {
+  let o; try { o = JSON.parse(arg); } catch { o = null; }
+  const rows = (Array.isArray(o?.c) ? o.c : []).filter(r => Array.isArray(r) && r[0]), m = rows.length ? await Cards.getMany(rows.map(r => r[0])).catch(() => new Map()) : new Map();
+  if (route.v !== "fromscan" || route.arg !== arg) return;                                             // you went somewhere else meanwhile
+  const got = rows.filter(r => m.has(r[0])), lost = scanSum(rows, r => m.has(r[0]) ? 0 : +r[1] || 1);
+  if (!got.length) { go("decks", null, false); return toast(rows.length ? "Those cards couldn't be looked up. Check the connection and try again." : "No cards came over.", 5000); }
+  SC.list = got.map(([id, qty, finish, condition, sure, marks]) => ({ c: m.get(id), qty: Math.max(1, +qty || 1), finish: finish || "nonfoil", condition: COND_SHORT[condition] ? condition : "Near Mint", lang: "en", sure: !!sure, finSure: true, ...(marks ? marksOf(marks) : {}) }));
+  Object.assign(SC, { from: String(o.s || ""), dest: "deck", deck: "new" });
+  go("scan", null, false); scanCommitSheet();
+  if (lost) toast(`${lost} card${lost === 1 ? "" : "s"} couldn't be looked up and ${lost === 1 ? "isn't" : "aren't"} on this list.`, 6000);
+}
+V.fromscan = () => `<p class="muted" style="text-align:center;padding:60px 20px"><span class="spinner"></span><br><br>Getting your scanned cards…</p>`;
+V.fromscan.after = scanFrom;
+
 /** Scans the camera wasn't sure of: each has to be fixed or OK'd before anything is added. */
 const scanUnsure = () => SC.list.filter(x => !x.sure);
 function scanUnsureHtml() {
@@ -156,17 +172,17 @@ function scanDeckHtml(cards, st) {
 
 /** Add the scans to the deck (and its box and the collection), then say what happened. */
 function scanDeckGo(cards, st) {
-  const isNew = scanNew(), own = scanOwn(), was = SC.list, fmt = scanFormat(st), cmd = scanCmd(cards, st), n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const isNew = scanNew(), own = scanOwn(), was = SC.list, from = SC.from, fmt = scanFormat(st), cmd = scanCmd(cards, st), n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   const P = own ? scanPlan(scanDeck()?.id, was, cards, st) : scanListPlan(was);
   const d = isNew ? Store.save("decks", { name: scanName(cards, st), format: fmt, built: own }) : scanDeck();
   const r = scanRun(d.id, P, { own, fmt, cmd, cards: cards || new Map() }), lead = CMD_FMTS.includes(fmt) && !deckCards(d.id).some(c => c.board === "commander");
-  SC.list = []; SC.deck = d.id; if (isNew) SC.own = { ...SC.own, new: undefined, [d.id]: own }; snapValue(); redraw();
+  SC.list = []; SC.from = ""; if (own) scanTell(from, true); SC.deck = d.id; if (isNew) SC.own = { ...SC.own, new: undefined, [d.id]: own }; snapValue(); redraw();
   const need = own && !isNew ? buildLines(d.id, cards).reduce((t, l) => t + l.short, 0) : 0, nothing = !r.added && !r.pulled && !r.listed;
   sheet(`<h2 style="margin-top:0">${nothing ? "Nothing new to add" : isNew ? `${esc(d.name)} is ready` : `Added to ${esc(d.name)}`}</h2><p class="muted">${[!own ? `${n(r.listed, "card", "cards")} added to the deck list.` : "", r.added ? `${n(r.added, "new card", "new cards")} added to your collection, in the deck box.` : "", r.pulled ? `${n(r.pulled, "card", "cards")} you already had moved into the deck box.` : "", r.dup ? `${n(r.dup, "card was", "cards were")} already in the deck box.` : "",
       cmd.length ? `Commander: ${cmd.map(esc).join(" & ")}.` : lead ? "No commander picked yet: open the deck, tap the card and move it to Commander." : "", need ? `${n(need, "card", "cards")} on the list ${need === 1 ? "isn't" : "aren't"} in the deck box yet.` : own && !isNew ? "Every card on the list is in the deck box." : ""].filter(Boolean).join(" ")}</p>
     <div class="row wrap" style="justify-content:flex-end"><button class="btn text" data-a="undo">Undo</button>${own && !d.built ? `<button class="btn text" data-a="build">Mark as built</button>` : ""}<button class="btn text" data-a="deck">Open the deck</button><button class="btn primary" data-a="ok">Done</button></div>`, e => {
     const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return; closeSheet();
-    if (a === "undo") { scanUndo(r.undo, isNew); if (isNew) { SC.deck = "new"; SC.own = { ...SC.own, new: own }; } SC.list = [...was, ...SC.list]; snapValue(); toast("Undone: the cards are back on the scan list."); redraw(); }
+    if (a === "undo") { scanUndo(r.undo, isNew); if (isNew) { SC.deck = "new"; SC.own = { ...SC.own, new: own }; } SC.list = [...was, ...SC.list]; SC.from = from; if (own) scanTell(from, false); snapValue(); toast("Undone: the cards are back on the scan list."); redraw(); }
     else if (a === "deck") go("deck", d.id);
     else if (a === "build") deckBuild(d.id);
   });

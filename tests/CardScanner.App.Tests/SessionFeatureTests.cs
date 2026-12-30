@@ -88,6 +88,72 @@ public class SessionFeatureTests
     }
 
     [AvaloniaFact]
+    public async Task Phone_scans_have_no_bins_whatever_the_bin_setup_says()
+    {
+        var scan = NewScan();
+        Notices.Shown.Clear();
+        var bins = PriceBins();
+        bins.ConditionPricing = true; bins.DefaultCondition = "Damaged"; bins.AlertAbove = 1; bins.Watch = "Opt";
+        scan.Settings.Bins = bins; scan.Settings.CatalogMode = false;
+        async Task<JsonElement> Ask(string path, string agent = "phone")
+        {
+            var (code, body) = await scan.HandlePhoneRequestAsync(new PhoneLink.Request("POST", path, new Dictionary<string, string> { ["User-Agent"] = agent }, [], "phone"));
+            Assert.Equal(200, code);
+            return JsonSerializer.SerializeToElement(body);
+        }
+        async Task<JsonElement> Send(ResultItemViewModel item, string agent = "phone") => JsonSerializer.SerializeToElement(
+            (await scan.AddPhoneScanAsync(item, "none.jpg", new PhoneLink.Request("POST", "/api/scan", new Dictionary<string, string> { ["User-Agent"] = agent }, [], "phone", "same=hold"))).Item2);
+
+        Assert.Equal(("Catalog", 0), (await Ask("/api/session/start")) is var st ? (st.GetProperty("mode").GetString(), st.GetProperty("binsInUse").GetInt32()) : default);
+        Assert.False(scan.SessionHasBins);
+        Assert.Empty(scan.BinTiles);
+        var opt = await Send(Scanned(scan, "Opt", 10));
+        Assert.Equal((0, "", false), (opt.GetProperty("bin").GetInt32(), opt.GetProperty("binLabel").GetString(), opt.GetProperty("flagged").GetBoolean()));
+        var item = scan.Results[0];
+        Assert.Equal(("Near Mint", 10m, null, true), (item.Condition, item.Price, item.Bin, string.IsNullOrEmpty(item.BinText)));
+        Assert.Empty(Notices.Shown);
+        Assert.True((await Send(Scanned(scan, "Shock", 1, pinned: false))).GetProperty("flagged").GetBoolean());       // still has to be looked at
+        Assert.Contains("(1)", scan.FlaggedLabel);
+        Assert.DoesNotContain("scan only", scan.SessionTitle);
+        scan.StopSessionCommand.Execute(null);
+        scan.FinishSessionCommand.Execute(null);
+
+        // a session started here for the sorter: the phone may join, its cards still have no bin; the sorter's own do
+        Start(scan, PriceBins());
+        Assert.Equal(0, (await Send(Scanned(scan, "Opt", 10))).GetProperty("bin").GetInt32());
+        Assert.Equal(2, (await Send(Scanned(scan, "Shock", 10), "Python-urllib/3.11")).GetProperty("bin").GetInt32());
+        scan.StopSessionCommand.Execute(null);
+        scan.FinishSessionCommand.Execute(null);
+        await Ask("/api/session/start", "Python-urllib/3.11");
+        Assert.True(scan.SessionHasBins);
+        Notices.Shown.Clear();
+    }
+
+    [AvaloniaFact]
+    public void A_finished_scan_goes_to_the_deck_page_and_isnt_added_to_the_collection_twice()
+    {
+        var scan = NewScan();
+        string? route = null;
+        scan.RequestWeb = (r, _) => route = r;
+        Start(scan, PriceBins());
+        foreach (var x in new[] { Scanned(scan, "Forest", 1), Scanned(scan, "Forest", 1), Scanned(scan, "Opt", 2, pinned: false), Scanned(scan, "Oops", 2) }) scan.Insert(x);
+        scan.Results[0].Verdict = Verdict.NotListed;                    // "Oops" is wrong: left out
+        var folder = Directory.GetDirectories(scan.ExportFolder).Single();
+        scan.StopSessionCommand.Execute(null);
+        Assert.True(scan.CanToDeck);
+        scan.FinishToDeckCommand.Execute(null);
+        Assert.False(scan.SessionActive);
+        Assert.StartsWith("fromscan/", route);
+        var o = JsonDocument.Parse(Uri.UnescapeDataString(route!["fromscan/".Length..])).RootElement;
+        Assert.Equal(["Forest-id 2 1", "Opt-id 1 0"], o.GetProperty("c").EnumerateArray().Select(r => $"{r[0]} {r[1]} {r[4]}"));
+        var id = o.GetProperty("s").GetString()!;
+        int In() => scan.CardsOf(folder)!.Count(c => c.Committed);
+        scan.DeckAdded("someone else's", true); Assert.Equal(0, In());
+        scan.DeckAdded(id, true); Assert.Equal(3, In());
+        scan.DeckAdded(id, false); Assert.Equal(0, In());               // Undo there
+    }
+
+    [AvaloniaFact]
     public void Run_options_decide_the_price_the_bin_and_the_alerts()
     {
         var scan = NewScan();

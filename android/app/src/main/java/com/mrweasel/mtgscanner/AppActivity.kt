@@ -5,6 +5,9 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -12,12 +15,15 @@ import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import org.json.JSONObject
+import java.io.File
 
 /**
  * Schmidt TCG: the phone app. Its screens are the shared web app, loaded live from https://schmidt-tcg.vercel.app so
@@ -35,6 +41,40 @@ class AppActivity : AppCompatActivity() {
         val json = r.data?.getStringExtra(ScanActivity.RESULT) ?: return@registerForActivityResult
         r.data?.getStringExtra(ScanActivity.OPTIONS)?.let { send("scanSettings", it) }
         send("scan", json)
+    }
+
+    // A page asks for a picture (a photo of a graded card: the camera or one from the phone) or a file. The page always gets an
+    // answer, also when nothing was picked, or it could never ask again.
+    private var pictureAsk: ValueCallback<Array<Uri>>? = null
+    private var photo: File? = null
+    private val pictureLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val taken = photo?.takeIf { it.length() > 0 }
+        val uri = if (r.resultCode != RESULT_OK) null else r.data?.data ?: taken?.let { fileUri(it) }
+        pictureAsk?.onReceiveValue(if (uri != null) arrayOf(uri) else null)
+        pictureAsk = null
+    }
+    private val cameraAllowed = registerForActivityResult(ActivityResultContracts.RequestPermission()) { openPictures(it) }
+    private fun fileUri(f: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+    private fun openFiles() {
+        photo = null
+        try { pictureLauncher.launch(Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")) }
+        catch (_: Exception) { pictureAsk?.onReceiveValue(null); pictureAsk = null }
+    }
+    private fun openPictures(camera: Boolean) {
+        try {
+            val dir = File(cacheDir, "exports").apply { mkdirs() }
+            dir.listFiles { f -> f.name.startsWith("photo-") }?.forEach { it.delete() }          // the ones from before
+            photo = if (camera) File(dir, "photo-${System.currentTimeMillis()}.jpg") else null
+            val pick = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+            val chooser = Intent.createChooser(pick, "Photo of the card")
+            photo?.let {
+                val take = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, fileUri(it))
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                take.clipData = android.content.ClipData.newRawUri("", fileUri(it))
+                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(take))
+            }
+            pictureLauncher.launch(chooser)
+        } catch (_: Exception) { pictureAsk?.onReceiveValue(null); pictureAsk = null }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -88,6 +128,17 @@ class AppActivity : AppCompatActivity() {
                 if (trustedHost(u.host)) return false
                 startActivity(Intent(Intent.ACTION_VIEW, u))      // TCGplayer etc. open in the browser; only our own pages
                 return true                                       // stay in the app, so only they can use NativeBridge
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, answer: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                if (!trusted) return false
+                pictureAsk?.onReceiveValue(null)
+                pictureAsk = answer
+                if (params.acceptTypes.none { it.startsWith("image/") }) openFiles()      // a CSV to import
+                else if (ContextCompat.checkSelfPermission(this@AppActivity, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) openPictures(true)
+                else cameraAllowed.launch(android.Manifest.permission.CAMERA)
+                return true
             }
         }
         bridge = NativeBridge(this)

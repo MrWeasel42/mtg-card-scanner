@@ -107,3 +107,16 @@ test("Nothing can be added until a deck is chosen and every flagged card is fixe
   const a = dress(app([], [], [["Opt", "X-1", 1, "nonfoil", { sure: false }]])); a.run(`SC.deck = ""`); assert.equal(a.run("scanDeckWait()"), "Choose a deck");
   a.run(`SC.deck = "new"`); assert.equal(a.run("scanDeckWait()"), "Check the cards above"); assert.match(a.run("scanDeckHtml(undefined, ST)"), /Looks right/); a.run("SC.list[0].sure = true"); assert.equal(a.run("scanDeckWait()"), "");
 });
+test("A session from the Windows app opens the deck sheet, and the app hears when its cards are in the collection", async () => {
+  const a = dress(app([], [], [])), { run, j } = a;
+  run(`var said = [], opened = 0; window.chrome = { webview: { postMessage: m => said.push(m) } }; scanCommitSheet = () => opened++; toast = () => {}; draw = () => {}; closeViewer = () => {};
+    var all = new Map([["L-1", { ...card("Lumra", "L-1"), typeLine: "Legendary Creature", colorIdentity: "G" }], ["F-1", { ...card("Forest", "F-1"), typeLine: "Basic Land", colorIdentity: "G" }]]); Cards.getMany = async ids => new Map(ids.filter(i => all.has(i)).map(i => [i, all.get(i)]));
+    var ARG = JSON.stringify({ s: "S1", c: [["L-1", 1, "foil", "Near Mint", 1], ["F-1", 9, "nonfoil", "Lightly Played", 0, { signed: true, signed_by: "Rob" }], ["gone", 1, "nonfoil", "Near Mint", 1]] }); route = { v: "fromscan", arg: ARG };`);
+  await run("scanFrom(ARG)");
+  assert.deepEqual(j("SC.list.map(x => [x.c.name, x.qty, x.finish, x.condition, x.sure, !!x.signed])"), [["Lumra", 1, "foil", "Near Mint", true, false], ["Forest", 9, "nonfoil", "Lightly Played", false, true]]);
+  assert.deepEqual(j("[opened, SC.dest, scanNew(), route.v, scanUnsure().length]"), [1, "deck", true, "scan", 1]);
+  run(`ST.name = "Bears"; scanDeckGo(undefined, ST)`);
+  assert.deepEqual(j("said"), [{ scans: "S1", added: true }]);
+  assert.deepEqual(j(`(d => [d.name, d.built, deckCards(d.id).map(c => [c.name, c.qty])])(Store.rows("decks").find(d => d.name === "Bears"))`), ["Bears", true, [["Lumra", 1], ["Forest", 9]]]);
+  assert.equal(j("SC.from"), ""); run(`tap("undo")`); assert.deepEqual(j("[said[1], SC.from, SC.list.length]"), [{ scans: "S1", added: false }, "S1", 2]);
+});

@@ -335,6 +335,10 @@ public partial class ResultItemViewModel : ObservableObject
     [ObservableProperty] private string _condition = "Near Mint";
     /// <summary>The condition picked on the phone while scanning; null = the session's default.</summary>
     internal string? PhoneCondition { get; set; }
+    /// <summary>Held up to the phone's camera, not run through the sorter: it has no bin.</summary>
+    internal bool FromPhone { get; set; }
+    /// <summary>Needed a look when it came in (not sure of the printing or the finish).</summary>
+    internal bool NeedsLook { get; set; }
     [ObservableProperty] private bool _altered;
     [ObservableProperty] private bool _misprint;
     [ObservableProperty] private bool _signed;

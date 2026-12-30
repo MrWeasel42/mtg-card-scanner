@@ -32,6 +32,8 @@ public sealed class SessionRecord
     public List<string> SetLock { get; set; } = [];
     /// <summary>Scanned for a friend: the cards go to their account, never into this collection.</summary>
     public FriendRecord? Friend { get; set; }
+    /// <summary>Started from the phone's camera: no sorter, so no bins either.</summary>
+    public bool Phone { get; set; }
 }
 
 /// <summary>One bin's tile in the session panel.</summary>
@@ -58,6 +60,8 @@ public partial class IdentifyViewModel
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowStartSession), nameof(SessionRunning))] private bool _sessionActive;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowStartSession), nameof(SessionRunning))] private bool _sessionReviewing;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(PauseLabel))] private bool _sessionPaused;
+    /// <summary>Bins are shown for this session (not when it only holds the phone's scans).</summary>
+    [ObservableProperty] private bool _sessionHasBins = true;
     [ObservableProperty] private string _sessionTitle = "";
     [ObservableProperty] private string _sessionStats = "";
     [ObservableProperty] private string _flaggedLabel = "";
@@ -175,9 +179,32 @@ public partial class IdentifyViewModel
         SessionPaused = false;
         SessionReviewing = false;
         SessionActive = true;
+        SessionHasBins = true;
         ExportText = "";
         SaveSession();
         UpdateSessionText();
+    }
+
+    /// <summary>The phone's camera is not the sorter: its session has no bins, whatever the bin setup says.</summary>
+    private void BeginPhoneSession()
+    {
+        BeginSession($"Phone scan {DateTime.Now:MMM d, h:mm tt}", catalog: true, new BinSetup { ScanOnly = true });
+        _session!.Phone = true;
+        SessionHasBins = false;
+        BinTiles.Clear();
+        SaveSession();
+        UpdateSessionText();
+    }
+
+    /// <summary>The sorter's own computer uses the same requests; its cards do drop into bins (machine/sorter/pc.py).</summary>
+    private static bool FromSorter(PhoneLink.Request req) =>
+        req.Headers.FirstOrDefault(h => h.Key.Equals("User-Agent", StringComparison.OrdinalIgnoreCase)).Value?.StartsWith("Python") == true;
+
+    /// <summary>Joins or starts a session for whoever asked.</summary>
+    private void BeginAsked(PhoneLink.Request req)
+    {
+        if (FromSorter(req)) BeginSession($"Phone scan {DateTime.Now:MMM d, h:mm tt}", _settings.CatalogMode, _settings.Bins);
+        else BeginPhoneSession();
     }
 
     // ---- used by the Home and Settings pages ----
@@ -212,6 +239,18 @@ public partial class IdentifyViewModel
     private void AddToSession(ResultItemViewModel item)
     {
         if (_session is null) return;
+        if (item.FromPhone || _session.Phone)
+        {
+            // held up to the phone, not run through the sorter: no bin, and none of the bin setup's prices or alerts
+            item.Condition = item.PhoneCondition ?? "Near Mint";
+            item.NeedsLook = FlagWhy(item, _session.Catalog) is not null;
+            item.SessionId = _session.Id;
+            if (item.Result is { } pr) pr.Folder = _session.Name;
+            _sessionItems.Add(item);
+            _session.Cards = _sessionItems.Count;
+            Recount();
+            return;
+        }
         item.Setup = _session.Bins;
         item.Condition = item.PhoneCondition ?? RunOptions.DefaultCondition(_session.Bins);
         var choice = ChooseBin(item);
@@ -219,6 +258,7 @@ public partial class IdentifyViewModel
             foreach (var a in RunOptions.Alerts(_session.Bins, found.Name, item.Price, choice, BinNow()))
                 Notices.Raise(_settings, a.Kind, a.Text, _session.Name);
         item.Bin = choice;
+        item.NeedsLook = choice.WantedBin == 0;
         item.SessionId = _session.Id;
         item.BinText = choice.WantedBin == 0 ? $"→ Bin {choice.Bin} · Flagged ({choice.Reason})"
                      : choice.Rerouted ? $"→ Bin {choice.Bin} · {choice.Label} ({choice.Reason})"
@@ -295,7 +335,7 @@ public partial class IdentifyViewModel
         if (_session is null) return;
         var counts = _sessionItems.Where(i => i.Bin is not null).GroupBy(i => i.Bin!.Bin).ToDictionary(g => g.Key, g => g.Count());
         _session.BinCounts = counts;
-        _session.Flagged = _sessionItems.Count(i => i.Bin?.WantedBin == 0);
+        _session.Flagged = _sessionItems.Count(i => i.NeedsLook);
         var now = BinNow();
         var rules = _session.Bins.EffectiveRules();
         foreach (var t in BinTiles)
@@ -312,9 +352,9 @@ public partial class IdentifyViewModel
         if (_session is null) return;
         var mins = Math.Max(0.5, (DateTime.Now - _session.Started).TotalMinutes);
         int n = _sessionItems.Count;
-        int open = _sessionItems.Count(i => i.Bin?.WantedBin == 0 && i.Verdict == Verdict.None);
+        int open = _sessionItems.Count(i => i.NeedsLook && i.Verdict == Verdict.None);
         SessionTitle = $"{(_session.Catalog ? "📋 Catalog" : "🗂 Sort")} · {_session.Name}" +
-            (_session.SetLock.Count > 0 ? $" · 🔒 {string.Join(", ", _session.SetLock.Select(x => x.ToUpperInvariant()))}" : "") + (_session.Bins.ScanOnly ? " · scan only" : "") + (SessionPaused ? " · paused" : "") +
+            (_session.SetLock.Count > 0 ? $" · 🔒 {string.Join(", ", _session.SetLock.Select(x => x.ToUpperInvariant()))}" : "") + (_session.Bins.ScanOnly && !_session.Phone ? " · scan only" : "") + (SessionPaused ? " · paused" : "") +
                        (SessionReviewing ? " · stopped" : "");
         SessionStats = $"{n} card{(n == 1 ? "" : "s")} · {n / mins:0.0} per minute" +
                        (_session.NoCardPhotos > 0 ? $" · {_session.NoCardPhotos} photo{(_session.NoCardPhotos == 1 ? "" : "s")} with no card skipped" : "");
@@ -349,11 +389,13 @@ public partial class IdentifyViewModel
         SessionReviewing = true;
         SessionPaused = false;
         Filter = ReviewFilter.Queue;
+        OnPropertyChanged(nameof(CanToDeck));
         UpdateSessionText();
     }
 
-    [RelayCommand]
-    private void FinishSession()
+    [RelayCommand] private void FinishSession() => Finish(showFolder: true);
+
+    private void Finish(bool showFolder)
     {
         if (_session is null) return;
         _session.Ended = DateTime.Now;
@@ -363,7 +405,7 @@ public partial class IdentifyViewModel
         SessionCardsChanged();
         FlushSessionCards();
         Notices.Raise(_settings, "done", $"Session finished: {_session.Name} ({_sessionItems.Count} cards)", _session.Name);
-        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{_sessionDir}\"") { UseShellExecute = true }); }
+        try { if (showFolder) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{_sessionDir}\"") { UseShellExecute = true }); }
         catch (Exception ex) { Log.Error("Open session folder", ex); }
         SessionActive = false;
         SessionReviewing = false;
@@ -459,12 +501,12 @@ public partial class IdentifyViewModel
         session = _session?.Name ?? "",
         mode = _session is null ? "" : _session.Catalog ? "Catalog" : "Sort",
         count = _sessionItems.Count,
-        bins = _session is null ? new List<string>() : BinSorter.BinLabels(_session.Bins),
-        binsInUse = _session?.Bins.BinsInUse ?? 0,
+        bins = _session is null || !SessionHasBins ? new List<string>() : BinSorter.BinLabels(_session.Bins),
+        binsInUse = SessionHasBins ? _session?.Bins.BinsInUse ?? 0 : 0,
     };
 
     /// <summary>Requests from the phone or the machine. Runs off the UI thread; anything touching the page runs on it.</summary>
-    private async Task<(int, object)> HandlePhoneRequestAsync(PhoneLink.Request req)
+    internal async Task<(int, object)> HandlePhoneRequestAsync(PhoneLink.Request req)
     {
         var ui = Avalonia.Threading.Dispatcher.UIThread;
         if (await HandleMachineRequestAsync(req) is { } machineReply) return machineReply;
@@ -474,11 +516,11 @@ public partial class IdentifyViewModel
             case "/api/session/start":
                 await ui.InvokeAsync(() =>
                 {
-                    // join a running session; otherwise start one with the last setup
+                    // join a running session; otherwise start one (the sorter: with the last setup; the phone: without bins)
                     if (!SessionActive || SessionReviewing)
                     {
                         if (SessionReviewing) FinishSession();
-                        BeginSession($"Phone scan {DateTime.Now:MMM d, h:mm tt}", _settings.CatalogMode, _settings.Bins);
+                        BeginAsked(req);
                     }
                     SessionPaused = false;
                     UpdateSessionText();
@@ -487,7 +529,7 @@ public partial class IdentifyViewModel
             case "/api/session/resume":
                 await ui.InvokeAsync(() =>
                 {
-                    if (!SessionActive) BeginSession($"Phone scan {DateTime.Now:MMM d, h:mm tt}", _settings.CatalogMode, _settings.Bins);
+                    if (!SessionActive) BeginAsked(req);
                     SessionPaused = false;
                     UpdateSessionText();
                 });
@@ -509,7 +551,7 @@ public partial class IdentifyViewModel
         var (stop, paused, active) = await ui.InvokeAsync(() => (_stopRequested || SessionReviewing, SessionPaused, SessionActive));
         if (stop && active) return (409, new { ok = false, stop = true, error = "Scanning was stopped on the PC." });
         if (paused) return (409, new { ok = false, paused = true, error = "Paused on the PC." });
-        if (!active) await ui.InvokeAsync(() => BeginSession($"Phone scan {DateTime.Now:MMM d, h:mm tt}", _settings.CatalogMode, _settings.Bins));
+        if (!active) await ui.InvokeAsync(() => BeginAsked(req));
 
         var dir = Path.Combine(_paths.PhonePhotosDir, DateTime.Now.ToString("yyyy-MM-dd"));
         Directory.CreateDirectory(dir);
@@ -525,16 +567,26 @@ public partial class IdentifyViewModel
     ///   condition=LP    the condition picked on the phone (NM, LP, MP, HP, DMG)</summary>
     internal async Task<(int, object)> AddPhoneScanAsync(ResultItemViewModel item, string file, PhoneLink.Request req)
     {
+        item.FromPhone = !FromSorter(req);
         var card = item.ShownCard;
         var r = item.Result;
         // No card: nothing read and nothing pinned. Don't fill the review list with photos of the desk.
         bool noCard = card is null || r is null ||
-                      (!item.IsPinned && string.IsNullOrWhiteSpace(r.NameRead) && string.IsNullOrWhiteSpace(r.Collector.Raw));
+                      (!item.IsPinned && r.NothingRead && !r.LooksLikeACard);
         if (noCard)
         {
             if (_session is not null) { _session.NoCardPhotos++; UpdateSessionText(); }
-            try { File.Delete(file); } catch { }
-            var fb = _session?.Bins.FlaggedBin ?? 0;
+            try                                         // kept apart, to see why when it was a card after all
+            {
+                if (File.Exists(file))
+                {
+                    var aside = Path.Combine(Path.GetDirectoryName(file)!, "No card found");
+                    Directory.CreateDirectory(aside);
+                    File.Move(file, Path.Combine(aside, Path.GetFileName(file)), true);
+                }
+            }
+            catch (Exception ex) { Log.Error("Set a photo without a card aside", ex); }
+            var fb = item.FromPhone ? 0 : _session?.Bins.FlaggedBin ?? 0;
             return (200, new { ok = false, noCard = true, error = "No card found in the photo.", bin = fb, binLabel = "No card", paused = SessionPaused, stop = _stopRequested });
         }
         // Let the straighten, ★/• and card-detail checks finish first: they can pin the card or settle its
@@ -582,7 +634,7 @@ public partial class IdentifyViewModel
             binLabel = b is null ? "" : b.WantedBin == 0 ? "Flagged" : b.Label,
             binWanted = b?.WantedBin ?? 0,
             binReason = b?.Reason,
-            flagged = b?.WantedBin == 0,
+            flagged = item.NeedsLook,
             paused = SessionPaused,
             stop = _stopRequested,
         });

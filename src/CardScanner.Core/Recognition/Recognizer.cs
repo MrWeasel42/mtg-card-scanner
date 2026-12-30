@@ -49,6 +49,12 @@ public sealed class RecognitionResult
 
     public Candidate? Best => Candidates.FirstOrDefault();
 
+    /// <summary>No name, no small print, and nothing else settled it.</summary>
+    public bool NothingRead => !Pinned && string.IsNullOrWhiteSpace(NameRead) && string.IsNullOrWhiteSpace(Collector.Raw);
+    /// <summary>The photo still clearly looks like its best match, so there is a card in it: one to review, not an empty photo
+    /// (Measured on real scans: photos without a card stay under 0.4, even the art alone gets 0.57 or more.)</summary>
+    public bool LooksLikeACard => Best is { ImageSimilarity: >= 0.60f };
+
     /// <summary>How far ahead the best match is of the best match with a *different* name.</summary>
     public float NameMargin
     {
@@ -186,18 +192,49 @@ public sealed partial class Recognizer : IDisposable
         using var photo = Cv2.ImRead(path, ImreadModes.Color); // applies phone rotation (EXIF)
         if (photo.Empty())
             throw new InvalidDataException($"Couldn't open {Path.GetFileName(path)}. If it's an iPhone HEIC photo, save it as JPG.");
-        var result = Identify(photo, Path.GetFileName(path), topK, forceUpsideDown);
+        var name = Path.GetFileName(path);
+        RecognitionResult result;
+        if (PhoneCorners(photo, name) is { } corners)
+        {
+            // The phone has already laid the card flat: looking for its edges again can only lose something (it often took
+            // the card's own frame, cutting off the number). Only when that doesn't settle it, look for the card ourselves.
+            result = Identify(photo, name, topK, forceUpsideDown, corners);
+            if (!result.Pinned && Identify(photo, name, topK, forceUpsideDown) is { CardOutlineFound: true } own && Better(own, result)) result = own;
+            // Nothing read at all: once more the other way up before giving up on it.
+            if (result.NothingRead && forceUpsideDown is null && Identify(photo, name, topK, !result.UpsideDown, corners) is { NothingRead: false } turned) result = turned;
+        }
+        else result = Identify(photo, name, topK, forceUpsideDown);
         result.Folder = Path.GetFileName(Path.GetDirectoryName(Path.GetFullPath(path))) ?? "";
         result.FilePath = Path.GetFullPath(path);
         return result;
     }
 
+    /// <summary>How much of the table the phone app leaves around a card it has laid flat, per side (see picture() in ScanActivity.kt).</summary>
+    private const float PhoneMargin = 0.08f;
+
+    /// <summary>Where the card is in a picture the phone app has laid flat, or null for any other photo.</summary>
+    internal static Point2f[]? PhoneCorners(Mat photo, string name)
+    {
+        // Those have exactly a card's shape; a camera's own pictures are 4:3 or 16:9.
+        if (!name.StartsWith("phone_", StringComparison.OrdinalIgnoreCase) || photo.Height != photo.Width * 88 / 63) return null;
+        float x = photo.Width * PhoneMargin / (1 + 2 * PhoneMargin), y = photo.Height * PhoneMargin / (1 + 2 * PhoneMargin);
+        return [new(x, y), new(photo.Width - 1 - x, y), new(photo.Width - 1 - x, photo.Height - 1 - y), new(x, photo.Height - 1 - y)];
+    }
+
+    /// <summary>Two readings of one photo: the settled one, else the one that looks most like its answer.</summary>
+    private static bool Better(RecognitionResult a, RecognitionResult b)
+    {
+        if (a.Pinned != b.Pinned) return a.Pinned;
+        return (a.Best?.Score ?? 0) > (b.Best?.Score ?? 0);
+    }
+
     private sealed record NameHit(string Key, double Score, string Raw, int View);
 
-    public RecognitionResult Identify(Mat photo, string source, int topK = 8, bool? forceUpsideDown = null)
+    public RecognitionResult Identify(Mat photo, string source, int topK = 8, bool? forceUpsideDown = null, Point2f[]? corners = null)
     {
         var sw = Stopwatch.StartNew();
-        using var detected = CardDetector.Detect(photo);
+        using var detected = corners is null ? CardDetector.Detect(photo)
+            : new DetectedCard { Card = new Mat(), Corners = corners, Method = "phone" };
 
         // High-resolution straightened card for reading text; normal size for the picture match.
         using var hiUp = detected.Found

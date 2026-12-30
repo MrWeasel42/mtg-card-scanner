@@ -46,6 +46,19 @@ public sealed partial class WebAppViewModel : ObservableObject
         RouteAsked?.Invoke();
     }
 
+    /// <summary>A page's message: { scans: session id, added: true / false } (see scanTell in views_game.js). Anything else is ignored.</summary>
+    internal void Said(string json)
+    {
+        try
+        {
+            using var d = System.Text.Json.JsonDocument.Parse(json);
+            if (d.RootElement is { ValueKind: System.Text.Json.JsonValueKind.Object } o && o.TryGetProperty("scans", out var s) && o.TryGetProperty("added", out var a)
+                && s.ValueKind == System.Text.Json.JsonValueKind.String && a.ValueKind is System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False)
+                _main.Scan?.DeckAdded(s.GetString()!, a.GetBoolean());
+        }
+        catch (Exception ex) { Log.Error("Message from the web pages", ex); }
+    }
+
     [RelayCommand] private void Back() => _main.GoBack();
     [RelayCommand] private void OpenInBrowser() => OpenLink($"{Site}/#{Route}");
     [RelayCommand] private void GetRuntime() => OpenLink("https://developer.microsoft.com/microsoft-edge/webview2/consumer/");

@@ -34,6 +34,7 @@ public partial class HistoryViewModel : ObservableObject
     [ObservableProperty] private string _maxPriceText = "";
     [ObservableProperty] private bool _canMark;
     [ObservableProperty] private bool _canAdd;
+    [ObservableProperty] private bool _canDeck;
     [ObservableProperty] private string _cannotAddText = "";
     [ObservableProperty] private string _store = "";
     [ObservableProperty] private string _location = "";
@@ -186,6 +187,7 @@ public partial class HistoryViewModel : ObservableObject
         CanMark = cards is not null;
         var friend = s.Record.Friend;
         CanAdd = cards is not null && s.Record.Catalog && friend is null;
+        CanDeck = cards is { Count: > 0 } && friend is null;
         CanSend = cards is not null && friend is { TokenLocked.Length: > 0 };
         FriendText = friend is null ? "" : $"Scanned for {friend.Email}. " + (friend.SentAt is { } at ? $"{friend.Sent} cards sent {at:MMM d, h:mm tt}." : "Not sent yet.")
                    + (!CanSend ? " They're signed out here." : "");
@@ -250,6 +252,15 @@ public partial class HistoryViewModel : ObservableObject
         }
         catch (Exception ex) { Log.Error("Add to collection", ex); Note = "Couldn't add them: " + ex.Message; }
         ShowDetails(s);
+    }
+
+    /// <summary>The session's cards as a new deck, or into one you have.</summary>
+    [RelayCommand]
+    private void PutInDeck()
+    {
+        if (Selected is not { } s) return;
+        if (Scan.IsOpenSession(s.Folder)) { Note = "This session is still open: finish it on the Scan page first."; return; }
+        if (!Scan.SendToDeck(s.Folder, s.Record)) Note = "This session has no cards for a deck.";
     }
 
     /// <summary>The web app's page of opened packs and boxes: start one there, or see how one did.</summary>

@@ -68,6 +68,7 @@ class PcScanTest {
     private val here = Quad(floatArrayOf(.1f, .9f, .9f, .1f), floatArrayOf(.2f, .2f, .8f, .8f))
     private val w = 400; private val h = 600
     private val frame = CameraFrame(ByteArray(w * h) { 76 }, w, 1, ByteArray(w * h / 4) { 85 }, ByteArray(w * h / 4) { 255.toByte() }, w / 2, 1, 0, 0, w, h, 0)
+    private val other = CameraFrame(ByteArray(w * h) { 120 }, w, 1, ByteArray(w * h / 4) { 85 }, ByteArray(w * h / 4) { 200.toByte() }, w / 2, 1, 0, 0, w, h, 0)     // the next copy
     private val card = Quad(floatArrayOf(60f, 340f, 340f, 60f), floatArrayOf(100f, 100f, 491f, 491f))
 
     private fun open(options: String = """{"to":"pc"}""", at: String = pc.host): ScanActivity {
@@ -79,7 +80,8 @@ class PcScanTest {
         val end = System.currentTimeMillis() + 15_000
         while (!ok()) { if (System.currentTimeMillis() > end) throw AssertionError("never: $what; the PC saw ${pc.log}"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(10) }
     }
-    private fun ScanActivity.see(m: CardMatcher.Match?, times: Int = 1, at: Quad? = if (m == null) null else here) = repeat(times) { onRead(m, at, ScanActivity.Shot(frame, card)) }
+    private fun ScanActivity.see(m: CardMatcher.Match?, times: Int = 1, at: Quad? = if (m == null) null else here, look: CameraFrame = frame) =
+        repeat(times) { onRead(m, at, ScanActivity.Shot(look, if (at == null) null else card)) }
     private fun texts(v: View): List<TextView> = if (v is ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else listOfNotNull(v as? TextView)
     private fun ScanActivity.all() = texts(findViewById(android.R.id.content))
     private fun ScanActivity.says(t: String) = all().any { t in it.text }
@@ -100,8 +102,12 @@ class PcScanTest {
         a.shoot("pc-card")
         a.see(null, 5); a.see(ring, 10)                         // the same card again
         assertTrue(a.says("again?")); assertEquals(1, pc.pictures.size); a.shoot("pc-again")
-        a.press("+ Another copy"); until("second copy") { pc.list.size == 2 }
-        assertTrue(pc.log.last().contains("same=add"))
+        a.press("+ Another copy"); assertEquals("a new picture first", 1, pc.pictures.size)
+        a.see(ring, 4, look = other); until("second copy") { pc.list.size == 2 }
+        assertTrue(pc.log.last().contains("same=add")); assertEquals("one tap, one copy", 2, pc.pictures.size)
+        assertTrue("each copy has its own picture", !pc.pictures[0].contentEquals(pc.pictures[1]))
+        a.press("+ Another copy"); a.see(null, 12); assertTrue(a.says("No card in view")); a.see(ring, 3); assertEquals(2, pc.pictures.size)
+        a.see(null, 5)
         pc.next = "Armix"; a.see(armix, 10); until("next card") { a.says("✓ Armix") }
         a.press("Undo"); until("undone") { pc.list.size == 2 && a.says("Removed") }
         a.press("Done"); until("closed") { a.isFinishing }
@@ -114,7 +120,8 @@ class PcScanTest {
         assertEquals(1, pc.pictures.size)
         a.see(null, 4); a.see(null, 20, here); until("held") { a.says("Sol Ring again?") }     // only the PC knows it's the same one
         assertEquals(1, pc.list.size)
-        a.press("+ Another copy"); until("second copy") { pc.list.size == 2 }
+        a.press("+ Another copy"); a.see(null, 5, here, other); until("second copy") { pc.list.size == 2 }
+        assertTrue(!pc.pictures[1].contentEquals(pc.pictures[2]))
     }
 
     @Test fun olderPcAppsDontGetRepeatsEither() {
