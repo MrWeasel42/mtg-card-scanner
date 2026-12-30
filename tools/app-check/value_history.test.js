@@ -1,0 +1,37 @@
+/* The value chart counts a card from the day you got it, not the day it was added.  node --test tools/app-check/ */
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+const JS = path.join(__dirname, "../../app/js");
+function app(items, points) {
+  const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : k === "querySelectorAll" ? () => [] : el, apply: () => el, set: () => true });
+  const doc = { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el };
+  const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
+    crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
+  ctx.window = ctx;
+  for (const f of ["core", "cards", "ui", "cardpop", "views_library", "views_extra"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  Object.assign(ctx, { ITEMS: items, POINTS: points });
+  const run = code => vm.runInContext(code, ctx);
+  run(`ITEMS.forEach((i, k) => Store.data.items.set("i" + k, { id: "i" + k, name: "Card " + k, qty: 1, ...i }));
+    POINTS.forEach(([day, value, cards], k) => Store.data.logs.set("l" + k, { id: "l" + k, kind: "value", day, data: { value, cards }, updated_at: day }));`);
+  return { run, series: () => JSON.parse(JSON.stringify(run("valueSeries()"))) };
+}
+const DUAL = { price: 600, purchase_price: 300, acquired_at: "2025-12-22", added_at: "2026-12-30T15:00:00Z" };
+const POINTS = [["2026-12-15", 1000, 10], ["2026-12-24", 1100, 10], ["2026-12-30", 1700, 11]];
+test("a card you got a year ago starts the chart that day, at what you paid", () => {
+  const s = app([DUAL], POINTS).series();
+  assert.deepEqual(s[0], { day: "2025-12-22", v: 300, n: 1, est: true });
+  assert.ok(s.every((p, i) => !i || p.day > s[i - 1].day));
+  const mid = s.find(p => p.day >= "2026-06-22"); assert.ok(mid.v > 440 && mid.v < 460, String(mid.v));
+});
+test("saved points from before it was added get it too; later ones aren't counted twice", () => {
+  const s = app([DUAL], POINTS).series(), at = d => s.find(p => p.day === d);
+  assert.ok(at("2026-12-24").v > 1690 && at("2026-12-24").v < 1700); assert.equal(at("2026-12-24").n, 11);
+  assert.deepEqual(at("2026-12-30"), { day: "2026-12-30", v: 1700, n: 11 });
+});
+test("no dates, or a date after it was added: the saved points stay as they are", () => {
+  assert.deepEqual(app([{ price: 5, added_at: "2026-12-20T15:00:00Z" }, { ...DUAL, acquired_at: "2027-01-02" }], POINTS).series().map(p => [p.day, p.v]), POINTS.map(p => [p[0], p[1]]));
+});
+test("the chart draws the estimate dashed and never makes a broken line", () => {
+  const { run } = app([DUAL], POINTS); run(`VH.range = "all"`);
+  const h = run("valueChart()"); assert.match(h, /stroke-dasharray/); assert.match(h, /Dec 22, 2025/); assert.doesNotMatch(h, /NaN|Infinity/);
+});

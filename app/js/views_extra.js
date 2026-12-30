@@ -21,7 +21,25 @@ function snapValue() {
 function valueSeries() {
   const m = new Map();
   for (const l of logs("value").sort((a, b) => (a.updated_at || "").localeCompare(b.updated_at || ""))) m.set(l.day, l.data || {});
-  return [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, d]) => ({ day, v: d.value || 0, n: d.cards || 0 }));
+  const s = [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([day, d]) => ({ day, v: d.value || 0, n: d.cards || 0 }));
+  return valueBackfill(s);
+}
+const dayNum = d => Date.parse(d + "T00:00Z") / 864e5, dayOf = n => new Date(n * 864e5).toISOString().slice(0, 10);
+/** Cards count from the day you got them (acquired_at), not the day they were typed in. The saved points don't have them yet
+    on those days, so they're added here, and the chart starts at the oldest such day. Nobody stores what a card was worth on
+    a day in the past, so it's an estimate: a straight line from what you paid to today's price. Those points have est: true. */
+function valueBackfill(s) {
+  const today = localDay(), first = s.length ? s[0].day : today;
+  const own = Store.rows("items").filter(i => i.acquired_at && !isWant(i)).map(i => { const at = i.added_at || i.created_at, added = at ? localDay(new Date(at)) : today, now = i.price ?? i.purchase_price ?? 0;
+    return { got: i.acquired_at, added, a: dayNum(i.acquired_at), b: dayNum(added), qty: i.qty, now, paid: i.purchase_price ?? now }; }).filter(o => o.got < o.added);
+  if (!own.length) return s;
+  const plus = (day, all) => { const n = dayNum(day); let v = 0, c = 0;
+    for (const o of own) if (o.got <= day && (all || day < o.added)) { v += (o.paid + (o.now - o.paid) * Math.min(1, (n - o.a) / (o.b - o.a))) * o.qty; c += o.qty; }
+    return { v, c }; };
+  const old = own.filter(o => o.got < first), days = new Set(old.map(o => o.got));
+  if (old.length) { const from = Math.min(...old.map(o => o.a)), to = dayNum(first), step = Math.max(7, Math.ceil((to - from) / 100)); for (let n = from; n < to; n += step) days.add(dayOf(n)); }
+  const before = [...days].sort().map(day => { const p = plus(day, true); return { day, v: p.v, n: p.c, est: true }; });
+  return [...before, ...s.map(x => { const p = plus(x.day, false); return p.c ? { day: x.day, v: x.v + p.v, n: x.n + p.c, est: true } : x; })];
 }
 let VH = { range: lsGet("vhRange", "3m") };
 function vhRange(r) { VH.range = r; lsSet("vhRange", r); redraw(); }
@@ -32,15 +50,17 @@ function valueChart() {
   const chips = `<div class="chips" style="margin:0">${[["1m", "1M"], ["3m", "3M"], ["1y", "1Y"], ["all", "All"]].map(([k, l]) => `<button class="chip ${VH.range === k ? "on" : ""}" onclick="vhRange('${k}')">${l}</button>`).join("")}</div>`;
   if (s.length < 2) return `<div class="card-s"><div class="row"><div class="t grow" style="margin:0">Value history</div></div><div class="muted" style="margin-top:6px">The chart starts today: there's a point every day the app updates prices, so check back tomorrow.</div></div>`;
   const W = 320, H = 110, P = 4, vs = s.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
-  const x = i => P + (W - 2 * P) * i / (s.length - 1), y = v => H - P - (H - 2 * P) * (v - lo) / span;
-  const line = s.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
-  const ch = s.at(-1).v - s[0].v, pc = s[0].v ? ch / s[0].v * 100 : 0, md = d => new Date(d + "T12:00").toLocaleDateString([], { month: "short", day: "numeric" });
+  const t0 = dayNum(s[0].day), t1 = dayNum(s.at(-1).day), x = i => P + (W - 2 * P) * (dayNum(s[i].day) - t0) / (t1 - t0), y = v => H - P - (H - 2 * P) * (v - lo) / span;
+  const path = (a, b) => s.slice(a, b + 1).map((p, i) => `${i ? "L" : "M"}${x(a + i).toFixed(1)},${y(p.v).toFixed(1)}`).join(""), line = path(0, s.length - 1), est = s.findLastIndex(p => p.est);
+  const ch = s.at(-1).v - s[0].v, pc = s[0].v ? ch / s[0].v * 100 : 0, yr = s[0].day.slice(0, 4) !== s.at(-1).day.slice(0, 4), md = d => new Date(d + "T12:00").toLocaleDateString([], { month: "short", day: "numeric", ...(yr ? { year: "numeric" } : {}) });
   return `<div class="card-s"><div class="row" style="align-items:flex-start"><div class="grow"><div class="t" style="margin:0">Value history</div>
       <div class="${ch >= 0 ? "good" : "bad"}" style="font-weight:600">${ch >= 0 ? "+" : "−"}$${Math.abs(ch).toFixed(2)} (${ch >= 0 ? "+" : "−"}${Math.abs(pc).toFixed(1)}%)</div></div>${chips}</div>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;margin-top:8px;display:block">
       <path d="${line}L${x(s.length - 1).toFixed(1)},${H}L${x(0).toFixed(1)},${H}Z" fill="var(--teal)" opacity=".14"/>
-      <path d="${line}" fill="none" stroke="var(--teal)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
-    <div class="row muted small" style="margin-top:4px"><span class="grow">${md(s[0].day)} · ${moneyK(s[0].v)}</span><span>high ${moneyK(hi)} · low ${moneyK(lo)}</span><span class="grow" style="text-align:right">${md(s.at(-1).day)} · ${moneyK(s.at(-1).v)}</span></div></div>`;
+      ${est >= 0 ? `<path d="${path(0, est)}" fill="none" stroke="var(--teal)" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : ""}
+      ${est < s.length - 1 ? `<path d="${path(Math.max(0, est), s.length - 1)}" fill="none" stroke="var(--teal)" stroke-width="2" vector-effect="non-scaling-stroke"/>` : ""}</svg>
+    <div class="row muted small" style="margin-top:4px"><span class="grow">${md(s[0].day)} · ${moneyK(s[0].v)}</span><span>high ${moneyK(hi)} · low ${moneyK(lo)}</span><span class="grow" style="text-align:right">${md(s.at(-1).day)} · ${moneyK(s.at(-1).v)}</span></div>
+    ${est >= 0 ? `<div class="muted small" style="margin-top:4px">Dashed: estimated for cards you had before adding them here, from what you paid to today's price.</div>` : ""}</div>`;
 }
 
 // ------------------------------------------------------------------------------------------------ price alerts
