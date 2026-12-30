@@ -102,6 +102,30 @@
               <TextBlock Text="Home" />
             </StackPanel>
           </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=search}" Command="{Binding NavCommand}" CommandParameter="search">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.search}" /></Border>
+              <TextBlock Text="Search" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=library}" Command="{Binding NavCommand}" CommandParameter="library">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.collection}" /></Border>
+              <TextBlock Text="Library" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=collection}" Command="{Binding NavCommand}" CommandParameter="collection" IsVisible="{Binding CollectionShown}">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.inbox}" /></Border>
+              <TextBlock Text="Collection" />
+            </StackPanel>
+          </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=decks}" Command="{Binding NavCommand}" CommandParameter="decks">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.decks}" /></Border>
+              <TextBlock Text="Decks" />
+            </StackPanel>
+          </Button>
           <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=scan}" Command="{Binding NavCommand}" CommandParameter="scan">
             <StackPanel Spacing="3">
               <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.camera}" /></Border>
@@ -112,30 +136,6 @@
             <StackPanel Spacing="3">
               <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.box}" /></Border>
               <TextBlock Text="Sorter" />
-            </StackPanel>
-          </Button>
-          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=collection}" Command="{Binding NavCommand}" CommandParameter="collection" IsVisible="{Binding CollectionShown}">
-            <StackPanel Spacing="3">
-              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.inbox}" /></Border>
-              <TextBlock Text="Collection" />
-            </StackPanel>
-          </Button>
-          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=library}" Command="{Binding NavCommand}" CommandParameter="library">
-            <StackPanel Spacing="3">
-              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.collection}" /></Border>
-              <TextBlock Text="Library" />
-            </StackPanel>
-          </Button>
-          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=decks}" Command="{Binding NavCommand}" CommandParameter="decks">
-            <StackPanel Spacing="3">
-              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.decks}" /></Border>
-              <TextBlock Text="Decks" />
-            </StackPanel>
-          </Button>
-          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=search}" Command="{Binding NavCommand}" CommandParameter="search">
-            <StackPanel Spacing="3">
-              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.search}" /></Border>
-              <TextBlock Text="Search" />
             </StackPanel>
           </Button>
           <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=trade}" Command="{Binding NavCommand}" CommandParameter="trade">
