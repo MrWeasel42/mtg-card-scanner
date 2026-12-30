@@ -73,3 +73,9 @@ test("Fine tune ranks what feeds the picks above the rest, and the focus card is
   const cuts = json(`(() => { const cs = deckCards("D"), d = Store.get("decks", "D"), R = deckRead(cs), F = ftRead(R), G = { p: 4, tags: [] }; return swPlan({ R, F, G, BAL: ftBalance(d, cs, G, 2), pool: [], target: 10, combo: new Set(), kept: new Set() }).deck.filter(x => x.safe).map(x => x.name); })()`);
   assert.ok(cuts.includes("Nazgûl"));
 });
+test("every theme in the Add list can be picked and shown, found in the deck or not", async () => {
+  const { run, json, picks, tell } = app(), ids = json("[...THEMES, ...ASK_THEMES].map(t => t.id)");
+  for (const id of [...ids, "type:Goblin", "card:Lord of the Nazgûl"]) { run("goalReset()"); run(`goalSet(${JSON.stringify(id)}, "sub")`); assert.ok(picks().sub.includes(id), id);
+    assert.ok(run(`goalCard(Store.get("decks", "D"), goalRead())`).length > 100); assert.ok(json(`deckPlan(goalRead(), goalPicks(goalRead())).lines`).length > 4); assert.ok(json(`goalQs(goalPicks(goalRead()))`).length); run("ftRead(goalRead())"); }
+  run("goalReset()"); assert.deepEqual((await tell("mill is the main theme")).lines, ["Main theme: Mill"]); assert.deepEqual(picks().main, ["mill"]);
+});

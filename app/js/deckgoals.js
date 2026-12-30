@@ -108,7 +108,7 @@ function themeStat(R, th) {
 function goalTheme(R, id) {
   const have = R.themes.find(t => t.th.id === id); if (have) return have;
   R.made ||= new Map(); if (R.made.has(id)) return R.made.get(id);
-  const [k, v] = [id.slice(0, 5), id.slice(5)]; let th = THEME_BY[id];
+  const [k, v] = [id.slice(0, 5), id.slice(5)]; let th = THEME_BY[id] || ASK_THEMES.find(t => t.id === id);
   if (k === "type:") th = typalTheme(v);
   if (k === "card:") { const row = R.rows.find(r => r.c.name === v); th = row && cardTheme(row, R); }
   const e = th ? themeStat(R, th) : null; R.made.set(id, e); return e;
