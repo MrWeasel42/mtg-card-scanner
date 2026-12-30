@@ -15,11 +15,23 @@ function ownedCount(name) { return Store.byName(name).filter(i => !isWant(i)).re
 const fmtLabel = f => f ? f[0].toUpperCase() + f.slice(1) : "";
 const deckTarget = d => ["commander", "oathbreaker"].includes(d.format) ? 100 : d.format === "brawl" ? 60 : 60;
 
-function deckAdd(deckId, c, qty = 1, board = "main") {
-  const same = deckCards(deckId).find(x => x.name === c.name && x.board === board);
+/** Add a card to a deck. With a finish, it's exactly this printing in that finish, and other printings keep their own
+    line; without one, a copy of a card that's already there joins its line. */
+function deckAdd(deckId, c, qty = 1, board = "main", finish = null) {
+  const same = deckCards(deckId).find(x => x.name === c.name && x.board === board && (!finish || (x.card_id === c.id && rowFin(x, c) === finish)));
   if (same) return Store.save("deck_cards", { ...same, qty: same.qty + qty });
-  return Store.save("deck_cards", { deck_id: deckId, card_id: c.id, name: c.name, qty, board, mana_value: c.manaValue ?? null, type_line: c.typeLine || "", colors: c.colorIdentity || c.colors || "" });
+  return Store.save("deck_cards", { ...(finish ? { finish } : {}), deck_id: deckId, card_id: c.id, name: c.name, qty, board, mana_value: c.manaValue ?? null, type_line: c.typeLine || "", colors: c.colorIdentity || c.colors || "" });
 }
+/** The finish of a deck line: what was picked if that printing comes in it, else normal (or foil for foil-only cards). */
+const rowFin = (row, cd) => row?.finish && (!cd?.finishes?.length || cd.finishes.includes(row.finish)) ? row.finish : quickFinish(cd || {});
+const rowPrice = c => { const cd = DV.cards?.get(c.card_id); return Cards.price(cd, rowFin(c, cd)); };
+const finBadge = f => f && f !== "nonfoil" ? `<span class="fbadge" title="${f === "etched" ? "Etched foil" : "Foil"}">${f === "etched" ? "E" : "F"}</span>` : "";
+/** The Normal / Foil button (attrs: what tapping it does). A printing that comes one way just says which. */
+function finChip(cd, fin, attrs) {
+  const many = (cd?.finishes || []).length > 1; if (!many && fin === "nonfoil") return "";
+  return `<button class="finb ${fin === "nonfoil" ? "" : "on"}" ${many ? attrs : "disabled"} title="${many ? "Switch between normal and foil" : "This printing only comes in foil"}">${FINISHES.find(f => f[0] === fin)?.[1] || "Normal"}</button>`;
+}
+const nextFin = (cd, fin) => { const fs = FINISHES.map(f => f[0]).filter(f => cd?.finishes?.includes(f)); return fs.length ? fs[(fs.indexOf(fin) + 1) % fs.length] : fin; };
 function deckInfo(d) {
   const cs = deckCards(d.id), cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main" || c.board === "commander");
   const art = d.cover_card_id || cmd[0]?.card_id || [...main].sort((a, b) => (b.mana_value || 0) - (a.mana_value || 0))[0]?.card_id || "";
@@ -206,9 +218,9 @@ function deckRefresh() {
   legalityBarRefresh();
 }
 function deckLine(c, cmdRow = false) {
-  const cd = DV.cards.get(c.card_id), pr = Cards.price(cd);
+  const cd = DV.cards.get(c.card_id), pr = rowPrice(c);
   return `<div class="dline ${DV.probs?.cards.has(c.id) ? "hasprob" : ""}"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="deckPeek('${c.id}')">${probBadge(c.id)}${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
-    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div>${probLine(c.id)}</div>
+    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${finBadge(rowFin(c, cd))}${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div>${copyTag(c.name, cd)}${probLine(c.id)}</div>
     <div class="qc">${(cmdRow && c.qty < 2) || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)" title="One less">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)" title="One more">${icon("add")}</button></div>`}
       ${whereChip(Store.get("decks", DV.id), c)}</div></div>`;
 }
@@ -224,8 +236,8 @@ function deckGroups(list) {
 }
 const GROUP_ICON = { Creatures: "creature", Planeswalkers: "planeswalker", Battles: "battle", Instants: "instant", Sorceries: "sorcery", Artifacts: "artifact", Enchantments: "enchantment", Lands: "land", Commander: "commander", Sideboard: "multiple", Considering: "multiple" };
 function deckListTab(d, cs) {
-  const srt = (a, b) => DV.sort === "mv" ? (a.mana_value ?? 99) - (b.mana_value ?? 99) || a.name.localeCompare(b.name) : DV.sort === "price" ? (Cards.price(DV.cards.get(b.card_id)) || 0) - (Cards.price(DV.cards.get(a.card_id)) || 0) : a.name.localeCompare(b.name);
-  const value = xs => xs.reduce((t, c) => t + (Cards.price(DV.cards.get(c.card_id)) || 0) * c.qty, 0);
+  const srt = (a, b) => DV.sort === "mv" ? (a.mana_value ?? 99) - (b.mana_value ?? 99) || a.name.localeCompare(b.name) : DV.sort === "price" ? (rowPrice(b) || 0) - (rowPrice(a) || 0) : a.name.localeCompare(b.name);
+  const value = xs => xs.reduce((t, c) => t + (rowPrice(c) || 0) * c.qty, 0);
   const head = (title, xs, plus = "") => `<div class="grp">${GROUP_ICON[title] ? `<i class="ms ms-${GROUP_ICON[title]}"></i>` : `<i class="ms ms-multiple"></i>`}<div class="t">${esc(title)}</div>${plus || `<div class="r">${xs.reduce((t, c) => t + c.qty, 0)} card${xs.reduce((t, c) => t + c.qty, 0) === 1 ? "" : "s"}<br>${moneyK(value(xs))}</div>`}</div>`;
   const bar = `<div class="sbar" style="margin:10px 0"><div class="searchbar">${icon("search")}<input id="dq" placeholder="${DV.board === "commander" ? "Search for your commander" : "Add cards"}" value="${esc(DV.q)}" autocomplete="off" enterkeyhint="search"><button class="ib" id="dqx" title="Clear the search" ${DV.q ? "" : "hidden"} onclick="DV.q='';DV.res=null;$('#dq').value='';this.hidden=true;deckRefresh();$('#dq').focus()">${icon("close")}</button>
       <button class="ib f" onclick="deckFilterOpen('${d.id}')" title="Search with filters">${icon("filter")}</button></div>
@@ -234,7 +246,7 @@ function deckListTab(d, cs) {
     const r = DV.res;
     return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Only show cards I own">Collection</button><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
       ${r?.close ? closeNote(DV.q) : ""}${r ? r.map(c => `<div class="dline">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
-        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${resPrint(c)}</div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
+        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${copyTag(c.name, c)}${resPrint(c)}</div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);
   const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format), groups = deckGroups(main), extra = [["side", "Sideboard"], ["maybe", "Considering"]].map(([k, l]) => [l, cs.filter(c => c.board === k).sort(srt)]);
@@ -256,17 +268,18 @@ async function deckGroupSort() {
 function deckQty(id, d) { const c = Store.get("deck_cards", id); const q = c.qty + d; if (q <= 0) Store.remove("deck_cards", id); else Store.save("deck_cards", { ...c, qty: q }); redraw(); }
 async function deckLineMenu(id) {
   const c = Store.get("deck_cards", id); if (!c) return;
-  const k = await menu(c.name, [["card", "info", "Card page"], ["print", "swap", "Change printing"], ...BOARDS.filter(([b]) => b !== c.board).map(([b, l]) => ["b:" + b, "decks", "Move to " + l]),
+  const k = await menu(c.name, [["card", "info", "Card page"], ["print", "swap", "Change printing"], ...((DV.cards?.get(c.card_id)?.finishes || []).length > 1 ? [["fin", "star", `Make it ${{ nonfoil: "normal", foil: "foil", etched: "etched foil" }[nextFin(DV.cards.get(c.card_id), rowFin(c, DV.cards.get(c.card_id)))]}`]] : []), ...BOARDS.filter(([b]) => b !== c.board).map(([b, l]) => ["b:" + b, "decks", "Move to " + l]),
     ["cover", "star", "Use as deck image"], ["own", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["rm", "trash", "Remove", "bad"]]);
   if (!k) return;
   if (k.startsWith("b:")) Store.save("deck_cards", { ...c, board: k.slice(2) });
   else if (k === "rm") Store.remove("deck_cards", id);
+  else if (k === "fin") { const cd = DV.cards.get(c.card_id); Store.save("deck_cards", { ...c, finish: nextFin(cd, rowFin(c, cd)) }); }
   else if (k === "card") return go("card", c.card_id);
   else if (k === "cover") Store.save("decks", { ...Store.get("decks", c.deck_id), cover_card_id: c.card_id });
-  else if (k === "own" || k === "wish") { const cd = await Cards.get(c.card_id); if (cd) addSheet(cd, { dest: k === "wish" ? "wishlist" : "collection" }); return; }
+  else if (k === "own" || k === "wish") { const cd = await Cards.get(c.card_id); if (cd) addSheet(cd, { dest: k === "wish" ? "wishlist" : "collection", finish: rowFin(c, cd) }); return; }
   else if (k === "print") {
     const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name);
-    const v = await pickPrinting(ps, c.card_id);
+    const v = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))));
     if (v) Store.save("deck_cards", { ...c, card_id: v });
   }
   redraw();
@@ -274,7 +287,7 @@ async function deckLineMenu(id) {
 function deckText(d, arena) {
   const cs = deckCards(d.id);
   return BOARDS.map(([k, l]) => { const xs = cs.filter(c => c.board === k); if (!xs.length) return "";
-    return (arena ? (k === "commander" ? "Commander\n" : k === "main" ? "Deck\n" : k === "side" ? "\nSideboard\n" : "") : (k === "main" ? "" : `\n${k === "maybe" ? "Maybeboard" : l}\n`)) + xs.map(c => { const cd = DV.cards?.get(c.card_id); return `${c.qty} ${c.name}${cd && !arena ? ` (${cd.setCode}) ${cd.number}` : ""}`; }).join("\n"); }).filter(Boolean).join("\n").trim();
+    return (arena ? (k === "commander" ? "Commander\n" : k === "main" ? "Deck\n" : k === "side" ? "\nSideboard\n" : "") : (k === "main" ? "" : `\n${k === "maybe" ? "Maybeboard" : l}\n`)) + xs.map(c => { const cd = DV.cards?.get(c.card_id); return `${c.qty} ${c.name}${cd && !arena ? ` (${cd.setCode}) ${cd.number}${{ foil: " *F*", etched: " *E*" }[rowFin(c, cd)] || ""}` : ""}`; }).join("\n"); }).filter(Boolean).join("\n").trim();
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
@@ -379,8 +392,8 @@ function deckInfoTab(d, cs) {
   const main = cs.filter(c => c.board === "main" || c.board === "commander"), get = c => DV.cards.get(c.card_id), counted = cs.filter(c => c.board !== "maybe");
   const gc = main.filter(c => get(c)?.gameChanger);
   const sum = f => counted.reduce((t, c) => t + (f(get(c)) || 0) * c.qty, 0);
-  const market = sum(cd => Cards.price(cd)), foil = sum(cd => cd?.prices?.usd_foil ?? Cards.price(cd)), eur = sum(cd => cd?.prices?.eur);
-  const rows = counted.map(c => ({ c, own: ownedCount(c.name) })), miss = rows.filter(r => r.own < r.c.qty), missCost = miss.reduce((t, r) => t + (Cards.price(get(r.c)) || 0) * (r.c.qty - r.own), 0);
+  const market = counted.reduce((t, c) => t + (rowPrice(c) || 0) * c.qty, 0), foil = sum(cd => cd?.prices?.usd_foil ?? Cards.price(cd)), eur = sum(cd => cd?.prices?.eur);
+  const rows = counted.map(c => ({ c, own: ownedCount(c.name) })), miss = rows.filter(r => r.own < r.c.qty), missCost = miss.reduce((t, r) => t + (rowPrice(r.c) || 0) * (r.c.qty - r.own), 0);
   const isCmd = ["commander", "brawl", "oathbreaker"].includes(d.format);
   const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
   return `<div style="margin-top:12px">
@@ -395,7 +408,7 @@ function deckInfoTab(d, cs) {
       ${miss.length ? `<div class="row center" style="margin-top:14px;gap:10px"><button class="btn tonal" onclick="buyMissing('${d.id}')">${icon("cart")} Buy missing</button><button class="btn outline" onclick="wishAllMissing('${d.id}')">${icon("wish")} Wishlist missing</button></div>
       <div class="row center" style="margin-top:10px"><button class="btn outline" onclick="deckToCollection('${d.id}')">${icon("libadd")} I have these: add to my collection</button></div>` : ""}</div>
     <div class="card-s"><div class="t" style="position:relative">Notes <button class="ib" style="position:absolute;right:-6px;top:-8px" onclick="deckNotes('${d.id}')" title="Edit the notes">${icon("edit")}</button></div><div style="white-space:pre-wrap;font-size:16px">${d.description ? esc(d.description) : `<span class="muted">Strategy, win conditions, combos to remember…</span>`}</div></div>
-    ${miss.length ? `<div class="card-s"><div class="t">Missing</div><div class="divs">${miss.map(r => `<div class="row" style="padding:6px 0"><div class="grow">${r.c.qty - r.own}× ${esc(r.c.name)}</div><div class="muted">${money(Cards.price(get(r.c)))}</div><button class="ib" onclick="wishMissing('${r.c.id}',${r.c.qty - r.own})" title="Add to my wishlist">${icon("wish", "s")}</button></div>`).join("")}</div></div>` : ""}
+    ${miss.length ? `<div class="card-s"><div class="t">Missing</div><div class="divs">${miss.map(r => `<div class="row" style="padding:6px 0"><div class="grow">${r.c.qty - r.own}× ${esc(r.c.name)}</div><div class="muted">${money(rowPrice(r.c))}</div><button class="ib" onclick="wishMissing('${r.c.id}',${r.c.qty - r.own})" title="Add to my wishlist">${icon("wish", "s")}</button></div>`).join("")}</div></div>` : ""}
     </div>`;
 }
 async function deckNotes(id) { const d = Store.get("decks", id); const t = await askLong("Notes", d.description || ""); if (t != null) { Store.save("decks", { ...d, description: t }); redraw(); } }
@@ -421,10 +434,11 @@ async function importDeckList(deckId, text, opts = {}) {
     if (/^(name|about|description)\b/i.test(s) && !/^\d/.test(s)) continue;
     let b = board; if (/^SB:\s*/i.test(s)) { b = "side"; s = s.replace(/^SB:\s*/i, ""); }
     if (/\*CMDR\*/i.test(s)) { b = "commander"; marked = true; s = s.replace(/\*CMDR\*/i, ""); }
+    const foil = /\*F\*/i.test(s) ? "foil" : /\*E\*/i.test(s) ? "etched" : null;
     const tags = [...s.matchAll(/#!?([^#]+?)(?=\s+#|\s*$)/g)].map(m => m[1].trim()).filter(Boolean);
-    s = s.replace(/\s#.*$/, "").replace(/\*[A-Z]+\*/g, "").replace(/\s\^[^^]*\^/g, "").trim();
+    s = s.replace(/\s#.*$/, "").replace(/\*[A-Z]+\*/gi, "").replace(/\s\^[^^]*\^/g, "").trim();
     const m = s.match(/^(\d+)x?\s+(.+?)(?:\s+[(\[]([A-Za-z0-9]{2,6})[)\]]\s*([\w★\-]+)?)?\s*$/) || ["", "1", s];
-    lines.push({ qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], board: b, block, tags });
+    lines.push({ qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], board: b, block, tags, foil });
   }
   for (const l of lines) { if (l.board === "tokens") l.board = "maybe"; if (!o.prints) l.set = l.num = undefined; if (!o.tags) l.tags = []; }
   const missed = await importResolve(lines);
@@ -440,9 +454,11 @@ async function importDeckList(deckId, text, opts = {}) {
   }
   // left-out boards go after the commander check (MTGO lists keep the commander in the sideboard)
   for (let i = found.length - 1; i >= 0; i--) if ((found[i].board === "side" && !o.side) || (found[i].board === "maybe" && !o.maybe)) found.splice(i, 1);
+  // foil when the list says so (and the card it found comes that way); a list that names printings keeps each on its own line
+  const lineFin = l => l.foil && l.c.finishes?.includes(l.foil) ? l.foil : l.foil && l.c.finishes?.includes("foil") ? "foil" : l.set && l.num ? quickFinish(l.c) : null;
   let n = 0;
   for (const l of found) {
-    const row = deckAdd(deckId, l.c, l.qty, l.board); n += l.qty;
+    const row = deckAdd(deckId, l.c, l.qty, l.board, lineFin(l)); n += l.qty;
     l.tags = l.tags.filter(t => !/^(commander|commanders|maybeboard|sideboard)$/i.test(t));
     if (l.tags.length && row) Store.save("deck_cards", { ...row, category: [...new Set([...(row.category || "").split(",").filter(Boolean), ...l.tags])].join(",") });
   }
@@ -491,10 +507,10 @@ function askLong(title, value = "") {
     e => { const b = e.target.closest("[data-a]"); if (!b) return; const v = $("#al").value; closeSheet(); ok(b.dataset.a === "1" ? v : null); }));
 }
 
-async function wishMissing(dcId, n) { const dc = Store.get("deck_cards", dcId); const c = await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: n, folder_id: wishFolder() }); toast(`Wishlisted ${c.name}`); } }
+async function wishMissing(dcId, n) { const dc = Store.get("deck_cards", dcId); const c = await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: n, finish: rowFin(dc, c), folder_id: wishFolder() }); toast(`Wishlisted ${c.name}`); } }
 async function wishAllMissing(deckId) {
   const f = wishFolder(); let n = 0;
-  for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = dc.qty - ownedCount(dc.name); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, folder_id: f }); n++; } } }
+  for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = dc.qty - ownedCount(dc.name); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, finish: rowFin(dc, c), folder_id: f }); n++; } } }
   toast(`Added ${n} cards to your wishlist.`);
 }
 

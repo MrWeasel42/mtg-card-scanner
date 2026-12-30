@@ -94,16 +94,16 @@ function viewCard(c, finish = "nonfoil", list = null) {
   cardPop({ list: cards.map(x => ({ key: x.id, img: x.image || cardImg(x.id), back: x.imageBack || null })), index: idx,
     panel: id => { const x = byKey.get(id), own = ownedCount(x.name);
       return `<div class="pk-n">${esc(x.name)}</div><div class="pk-set">${setIcon(x.setCode)} ${esc(x.setName || x.setCode)} <span class="muted">#${esc(x.number || "")}</span></div>
-        <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}</div>
+        <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}${copyText(x.name, x) ? popChip(copyText(x.name, x)) : ""}</div>
         <div class="pk-s">${popMoney(Cards.price(x, finish), null)}${x.prices?.usd_foil && finish === "nonfoil" ? ` <span class="warn" style="margin-left:10px">foil ${money(x.prices.usd_foil)}</span>` : ""}</div>
         ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to a deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ...(route.v === "card" && route.arg === x.id ? [] : [["card", "info", "Card page: every version, rulings and prices"]])])}`; },
     act: (a, v, id) => cardAct(a, byKey.get(id)) });
 }
 /** What the popup's buttons do for a card that isn't one of yours. */
-function cardAct(a, x) {
+function cardAct(a, x, finish) {
   if (a === "share") { const url = `https://scryfall.com/card/${x.setCode.toLowerCase()}/${x.number}`; if (navigator.share) navigator.share({ title: x.name, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast("Link copied"); } }
   else if (a === "card") { cardPopClose(true); go("card", x.id); }
-  else { cardPopClose(true); addSheet(x, { dest: a === "deck" ? "deck" : a === "wish" ? "wishlist" : "collection" }); }
+  else { cardPopClose(true); addSheet(x, { dest: a === "deck" ? "deck" : a === "wish" ? "wishlist" : "collection", finish }); }
 }
 function closeViewer() { $("#viewer")?.remove(); if (CPOP) cardPopClose(true); }
 

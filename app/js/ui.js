@@ -324,7 +324,7 @@ function wishFolder() { return folders("wishlist")[0]?.id || Store.save("folders
     preset.back: opened from a card search; back returns there, and so does adding. preset.added(item): a line was added. */
 function addSheet(c, preset = {}) {
   const fs = folders().filter(f => f.kind !== "deckfolder"), decks = Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name));
-  const st = { c, qty: 1, finish: c.finishes?.includes("nonfoil") || !c.finishes?.length ? "nonfoil" : c.finishes[0], condition: "Near Mint", dest: preset.dest || "collection", folder: preset.folder || "", deck: preset.deck || "", prints: null };
+  const st = { c, qty: 1, finish: preset.finish && (!c.finishes?.length || c.finishes.includes(preset.finish)) ? preset.finish : quickFinish(c), condition: "Near Mint", dest: preset.dest || "collection", folder: preset.folder || "", deck: preset.deck || "", prints: null };
   Cards.printings(c).then(p => { st.prints = p; }).catch(() => {});
   const body = () => { const c = st.c, fins = FINISHES.filter(([k]) => !c.finishes?.length || c.finishes.includes(k));
     return `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}
@@ -359,7 +359,7 @@ function addSheet(c, preset = {}) {
       if (st.dest === "deck") {
         let id = st.deck;
         if (id === "new" || !id) { const n = await ask("New deck name"); if (!n) return; id = Store.save("decks", { name: n, format: "commander" }).id; }
-        deckAdd(id, c, st.qty); toast(`Added to ${Store.get("decks", id).name}`);
+        deckAdd(id, c, st.qty, "main", st.finish); toast(`Added to ${Store.get("decks", id).name}`);
       } else {
         let fid = st.folder;
         if (fid === "new") { const n = await ask(st.dest === "wishlist" ? "New wishlist name" : "New binder name"); if (!n) return; fid = Store.save("folders", { name: n, kind: st.dest === "wishlist" ? "wishlist" : "binder" }).id; }

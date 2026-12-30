@@ -5,6 +5,7 @@
 
 /** Printings picked by hand, by deck + search result, so they stay picked while you keep searching. */
 const PRINT_PICK = new Map();
+const FIN_PICK = new Map();
 const resDeck = () => route.v === "dsearch" ? route.arg : DV.id;
 const resList = () => (route.v === "dsearch" ? SR.res : DV.res) || [];
 /** Is this result already the printing you mean (the search named a set or number, or it's the copy you own)? */
@@ -15,15 +16,22 @@ function resCard(c, did = resDeck()) {
   const row = ASKED.has(c) ? null : resRows(c, did)[0];
   return (row && DV.cards?.get(row.card_id)) || PRINT_PICK.get(did + "|" + c.id) || (!resExact(c) && Cards.stdKnown(c)) || c;
 }
-const resArt = (c, illegal = false) => { const p = resCard(c), pr = Cards.price(p); resWant(c);
+/** The finish that goes with it: the deck line's, else the one you picked, else normal when it comes that way. */
+function resFin(c, did = resDeck(), p = resCard(c, did)) {
+  const row = ASKED.has(c) ? null : resRows(c, did)[0];
+  return rowFin(row || { finish: FIN_PICK.get(did + "|" + c.id) || (route.v === "deck" && DV.fromColl && DV.q.trim() ? ownFin(p) : null) }, p);
+}
+/** Searching your collection: foil when that's how you own it. */
+const ownFin = p => { const xs = Store.byName(p.name).filter(i => i.card_id === p.id && !isWant(i)); return xs.length && xs.every(i => i.finish !== "nonfoil") ? xs[0].finish : null; };
+const resArt = (c, illegal = false) => { const p = resCard(c), pr = Cards.price(p, resFin(c)); resWant(c);
   return `<div class="art full" data-ra="${c.id}" data-bad="${illegal ? 1 : ""}" style="background-image:url('${esc(p.image || cardImg(p.id))}')" onclick="event.stopPropagation();resView('${c.id}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${illegal ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>`; };
 /** The printing button: "Commander Masters #400 ▾". */
 const printLabel = p => `${setIcon(p.setCode)}<span class="sn">${esc(p.setName || p.setCode)}</span><span class="sc">${esc((p.setCode || "").toUpperCase())}</span><span class="no">#${esc(p.number || "")}</span>${icon("caret", "s")}`;
-const resPrint = c => `<div><button class="rprint" data-rp="${c.id}" title="Choose a printing" onclick="event.stopPropagation();resPick('${c.id}')">${printLabel(resCard(c))}</button></div>`;
+const resPrint = c => `<div class="rpr" data-rp="${c.id}"><button class="rprint" title="Choose a printing" onclick="event.stopPropagation();resPick('${c.id}')">${printLabel(resCard(c))}</button>${finChip(resCard(c), resFin(c), `onclick="event.stopPropagation();resFoil('${c.id}')"`)}</div>`;
 /** Redraw one result where it stands, so the list and the keyboard stay put. */
 function resPaint(id) {
   const c = resList().find(x => x.id === id); if (!c) return;
-  const swap = (sel, html) => $$(`main [${sel}="${id}"]`).forEach(o => { const t = document.createElement("div"); t.innerHTML = html(o); const n = t.firstElementChild; o.replaceWith(n.matches(`[${sel}]`) ? n : n.firstElementChild); });
+  const swap = (sel, html) => $$(`main [${sel}="${id}"]`).forEach(o => { const t = document.createElement("div"); t.innerHTML = html(o); o.replaceWith(t.firstElementChild); });
   swap("data-ra", o => resArt(c, !!o.dataset.bad)); swap("data-rp", () => resPrint(c)); swap("data-rq", () => resCtl(c, resDeck()));
 }
 
@@ -46,12 +54,19 @@ async function resPick(id) {
     const now = resCard(c, did), ps = await Cards.printings(now).catch(() => []);
     if (resDeck() !== did) return null;
     if (!ps.length) { toast("Couldn't load the printings. Try again in a moment."); return null; }
-    const v = await pickPrinting(ps, now.id), p = v && ps.find(x => x.id === v); if (!p) return null;
+    const v = await pickPrinting(ps, now.id, x => money(Cards.price(x, resFin(c, did, x)))), p = v && ps.find(x => x.id === v); if (!p) return null;
     PRINT_PICK.set(did + "|" + c.id, p); (DV.cards = DV.cards || new Map()).set(p.id, p);
     const row = resRows(c, did)[0];
     if (row && row.card_id !== p.id) { Store.save("deck_cards", { ...row, card_id: p.id }); toast(`${Store.get("decks", did)?.name || "The deck"} now uses ${p.setCode} #${p.number}`); }
     resPaint(id); return p;
   } finally { resPick.busy = false; }
+}
+/** Normal <-> foil (etched too, when the printing has it), before or after it's in the deck. */
+function resFoil(id) {
+  const did = resDeck(), c = resList().find(x => x.id === id); if (!c) return;
+  const p = resCard(c, did), fin = nextFin(p, resFin(c, did, p)), row = ASKED.has(c) ? null : resRows(c, did)[0];
+  FIN_PICK.set(did + "|" + c.id, fin); if (row) Store.save("deck_cards", { ...row, finish: fin });
+  resPaint(id);
 }
 /** The printing + adds for a result. */
 const resToAdd = async (c, q) => { const p = PRINT_PICK.get(resDeck() + "|" + c.id) || (resExact(c) ? c : await pickPrint(c, q)); (DV.cards = DV.cards || new Map()).set(p.id, p); return p; };
@@ -66,15 +81,16 @@ function resView(id) {
     panel: k => { const x = byId.get(k), p = resCard(x, did), n = resRows(x, did).reduce((t, r) => t + r.qty, 0), d = Store.get("decks", did); resWant(x);
       const to = DV.board === "main" ? d?.name || "deck" : BOARDS.find(b => b[0] === DV.board)[1];
       return `<div class="pk-n">${esc(p.name)}</div>
-        <div class="pk-print"><button class="rprint" data-a="print" title="Choose a printing">${printLabel(p)}</button></div>
-        <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${ownedCount(p.name)}`, "", "", OWN_TIP(ownedCount(p.name)))}</div>
-        <div class="pk-s">${popMoney(Cards.price(p), null)}${p.prices?.usd_foil && p.finishes?.includes("nonfoil") ? ` <span class="warn" style="margin-left:10px">foil ${money(p.prices.usd_foil)}</span>` : ""}</div>
+        <div class="pk-print"><button class="rprint" data-a="print" title="Choose a printing">${printLabel(p)}</button>${finChip(p, resFin(x, did, p), `data-a="fin"`)}</div>
+        <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${ownedCount(p.name)}`, "", "", OWN_TIP(ownedCount(p.name)))}${copyText(p.name, p) ? popChip(copyText(p.name, p)) : ""}</div>
+        <div class="pk-s">${popMoney(Cards.price(p, resFin(x, did, p)), null)}${p.prices?.usd_foil && resFin(x, did, p) === "nonfoil" && p.finishes?.includes("nonfoil") ? ` <span class="warn" style="margin-left:10px">foil ${money(p.prices.usd_foil)}</span>` : ""}</div>
         <div class="pk-add">${n ? `<span class="muted">In ${esc(to)}</span>${popQty(n)}` : `<button class="btn primary" data-a="qty" data-v="1">${icon("add")} Add to ${esc(to)}</button>`}</div>
         ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to another deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["card", "info", "Card page: every version, rulings and prices"]])}`; },
     act: async (a, v, k) => { const x = byId.get(k), p = resCard(x, did);
       if (a === "qty") { const was = DV.board; await resQty(k, +v); if (was !== DV.board) return cardPopClose(); cardPopPanelRes(); }      // commander picked: back to the deck
       else if (a === "print") { await resPick(k); cardPopPanelRes(); }
-      else cardAct(a, p); },
+      else if (a === "fin") { resFoil(k); cardPopPanelRes(); }
+      else cardAct(a, p, resFin(x, did, p)); },
     onClose: () => { if (["deck", "dsearch"].includes(route.v)) redrawBehind(); } });
 }
 /** Refresh the popup's panel and picture after the printing changed. */

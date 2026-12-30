@@ -5,14 +5,26 @@ IC.warn = "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
 const CMD_FMTS = ["commander", "brawl", "oathbreaker"];
 const COLOR_NAME = { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" };
 const NUM_WORD = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
-/** How many copies a deck may have of a card (Seven Dwarves, Relentless Rats, basics…). */
+/** Every card whose own text lets a deck run more than the usual number (Scryfall o:"a deck can have", Dec 2026).
+    New ones are picked up from their text; this list covers a card whose text hasn't loaded yet. */
+const COPY_CARDS = new Map([["Nazgûl", 9], ["Seven Dwarves", 7], ...["Cid, Timeless Artificer", "Dragon's Approach", "Hare Apparent", "Persistent Petitioners", "Rat Colony",
+  "Relentless Rats", "Shadowborn Apostle", "Slime Against Humanity", "Sphinx's Approach", "Tempest Hawk", "Templar Knight"].map(n => [n, Infinity])]);
+/** The card's own copy rule: Infinity, a number, or null when it has none. "Search your library for any number of
+    cards named..." (Legion Conquistador, Squadron Hawk) isn't one. */
+function ownLimit(name, cd) {
+  const t = cd?.oracleText || "";
+  if (/a deck can have any number of cards named/i.test(t)) return Infinity;
+  const m = t.match(/a deck can have up to (\w+) cards named/i); if (m) { const n = NUM_WORD[m[1].toLowerCase()] || +m[1]; if (n) return n; }
+  return COPY_CARDS.get(name) ?? null;
+}
+/** How many copies a singleton deck may have of a card. null = can't tell yet, the card's text hasn't loaded. */
 function copyLimit(dc, cd) {
   if (isBasic(dc) || /Basic/.test(cd?.typeLine || "")) return Infinity;
-  const t = cd?.oracleText || "";
-  if (/any number of cards named/i.test(t)) return Infinity;
-  const m = t.match(/up to (\w+) cards named/i); if (m) return NUM_WORD[m[1].toLowerCase()] || +m[1] || 1;
-  return 1;
+  return ownLimit(dc.name, cd) ?? (cd ? 1 : null);
 }
+/** "Up to 9 per deck" / "Any number per deck" on the cards that break the usual limit, "" on the rest. */
+const copyText = (name, cd) => { const n = ownLimit(name, cd); return n == null ? "" : n === Infinity ? "Any number per deck" : `Up to ${n} per deck`; };
+const copyTag = (name, cd) => { const t = copyText(name, cd); return t ? `<div class="copyn">${icon("decks", "s")} ${t}</div>` : ""; };
 const frontType = cd => (cd?.typeLine || "").split(" // ")[0];
 function canLead(cd, fmt) {
   const t = frontType(cd), o = cd?.oracleText || "";
@@ -40,8 +52,9 @@ function deckProblems(d, cs) {
     else if (cd.legal?.length && !cd.legal.includes(fmt)) add(c, `Not legal in ${fmtLabel(fmt)}`); }
   if (isCmd || ["standard", "pioneer", "modern", "legacy", "vintage", "pauper"].includes(fmt)) {
     const byName = new Map(); for (const c of play) (byName.get(c.name) || byName.set(c.name, []).get(c.name)).push(c);
-    for (const [, rows] of byName) { const n = rows.reduce((t, c) => t + c.qty, 0), lim = copyLimit(rows[0], get(rows[0])) === Infinity ? Infinity : isCmd ? copyLimit(rows[0], get(rows[0])) : Math.max(4, copyLimit(rows[0], get(rows[0])));
-      if (n > lim) rows.forEach(c => add(c, isCmd ? `${n} copies: ${fmtLabel(fmt)} allows ${lim === 1 ? "only 1" : lim}` : `${n} copies: max ${lim}`)); }
+    for (const [name, rows] of byName) { const n = rows.reduce((t, c) => t + c.qty, 0), cd = rows.map(get).find(Boolean), one = copyLimit(rows[0], cd); if (one == null) continue;
+      const lim = isCmd ? one : Math.max(4, one);
+      if (n > lim) rows.forEach(c => add(c, ownLimit(name, cd) != null ? `${n} copies: a deck can have up to ${lim}` : isCmd ? `${n} copies: ${fmtLabel(fmt)} allows only 1` : `${n} copies: max ${lim}`)); }
   }
   if (isCmd && cmds.length) {
     const cds = cmds.map(get);
@@ -88,8 +101,13 @@ function legalityBar(d) {
 /** After a change that only swaps part of the page (adding from the search box). */
 function legalityBarRefresh() {
   const o = $("#dlegal"), d = Store.get("decks", DV.id); if (!o || !d) return;
-  DV.probs = deckProblems(d, deckCards(d.id)); o.outerHTML = legalityBar(d);
+  const cs = deckCards(d.id); DV.probs = deckProblems(d, cs); o.outerHTML = legalityBar(d);
+  // a card added a moment ago may not have its text yet: load it, then check again (once per card)
+  const need = cs.map(c => c.card_id).filter(id => id && !DV.cards?.has(id) && !LEGAL_ASKED.has(id)); if (!need.length) return;
+  need.forEach(id => LEGAL_ASKED.add(id));
+  Cards.getMany(need).then(m => { DV.cards = DV.cards || new Map(); for (const [k, v] of m) DV.cards.set(k, v); if (m.size && route.v === "deck" && DV.id === d.id) legalityBarRefresh(); }).catch(() => need.forEach(id => LEGAL_ASKED.delete(id)));
 }
+const LEGAL_ASKED = new Set();
 
 // ------------------------------------------------------------------------------------------------ deck card popup (shared cardPop)
 function deckPeek(dcId) {
@@ -103,10 +121,10 @@ function peekPanel(id) {
   const cd = DV.cards?.get(c.card_id), own = ownedCount(c.name), probs = DV.probs?.cards.get(id) || [];
   const boards = [["commander", `<i class="ms ms-commander"></i>`], ["main", "Mainboard"], ["side", "SB"], ["maybe", "Considering"]];
   return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${c.qty}× ${esc(c.name)}${gcCategory(c.name) ? ` <span class="tag gold" style="margin:0">GC</span>` : ""}</div>
-      <div class="pk-set">${cd ? setIcon(cd.setCode) + " " + esc(cd.setName || cd.setCode) + ` <span class="muted">#${esc(cd.number || "")}</span>` : ""}</div></div>
+      <div class="pk-print">${cd ? `<button class="rprint" data-a="print" title="Choose a printing">${printLabel(cd)}</button>${finChip(cd, rowFin(c, cd), `data-a="fin"`)}` : ""}</div></div>
       ${DV.locked ? "" : popQty(c.qty)}</div>
-    <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}</div>
-    <div class="pk-s" style="margin-top:6px">${popMoney(Cards.price(cd), null)}</div>
+    <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}${copyText(c.name, cd) ? popChip(copyText(c.name, cd)) : ""}</div>
+    <div class="pk-s" style="margin-top:6px">${popMoney(rowPrice(c), null)}</div>
     ${probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join("")}
     <div class="pk-boards">${boards.map(([k, l]) => `<button class="chip ${c.board === k ? "on" : ""}" data-a="board" data-v="${k}" title="Move to ${BOARDS.find(b => b[0] === k)?.[1] || k}">${l}</button>`).join("")}</div>
     ${popActs([["print", "swap", "Change printing"], ["own", "libadd", "Add to collection"], ["card", "info", "Card page: every version, rulings and prices"], ["more", "more", "More: tags, move, wishlist…"], ["rm", "trash", "Remove from deck", "danger"]])}`;
@@ -120,9 +138,10 @@ async function peekAct(a, v, id) {
     Store.save("deck_cards", { ...c, qty: q }); afterDeckChange(); }
   else if (a === "board") { if (v !== c.board) { Store.save("deck_cards", { ...c, board: v }); afterDeckChange(); } }
   else if (a === "card") { cardPopClose(true); return go("card", c.card_id); }
-  else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection" }); } return; }
+  else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection", finish: rowFin(c, cd) }); } return; }
   else if (a === "more") { cardPopClose(true); return deckLineMenu(id); }
-  else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id);
+  else if (a === "fin") { const cd = DV.cards?.get(c.card_id); Store.save("deck_cards", { ...c, finish: nextFin(cd, rowFin(c, cd)) }); afterDeckChange(); }
+  else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))));
     if (nv) { Store.save("deck_cards", { ...c, card_id: nv }); const cd = await Cards.get(nv); if (cd) DV.cards.set(nv, cd); cardPopImg(id, cardImg(nv, "normal"), cd?.imageBack || null); afterDeckChange(); } }
   cardPopPanel();
 }
@@ -166,7 +185,7 @@ function deckResults(d) {
   const inDeck = new Map(); for (const c of deckCards(d.id)) inDeck.set(c.name, (inDeck.get(c.name) || 0) + c.qty);
   return r.map(c => { const n = inDeck.get(c.name);
     return `<div class="dline" onclick="resView('${c.id}')">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
-      <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${resPrint(c)}${n ? `<div class="muted small indeck" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
+      <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${copyTag(c.name, c)}${resPrint(c)}${n ? `<div class="muted small indeck" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
       <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("");
 }
 async function dsAdd(cardId) {
@@ -189,7 +208,7 @@ async function resQty(cardId, d) {
   let c = (route.v === "dsearch" ? SR.res : DV.res)?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
   const rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
   const was = DV.board;
-  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; const p = await resToAdd(c, q); deckAdd(did, p, 1, was); toast(`Added ${c.name} (${p.setCode} #${p.number})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
+  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; const p = await resToAdd(c, q); const fin = resFin(c, did, p); deckAdd(did, p, 1, was, fin); toast(`Added ${c.name} (${p.setCode} #${p.number}${fin === "nonfoil" ? "" : ", " + fin})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
   else if (rows.length) { const r = rows[rows.length - 1]; if (r.qty > 1) Store.save("deck_cards", { ...r, qty: r.qty - 1 }); else Store.remove("deck_cards", r.id); }
   if (was === "commander" && d > 0 && !rows.length) {            // commander picked: back to adding the 99
     DV.board = "main"; if (DV.fs) DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");
