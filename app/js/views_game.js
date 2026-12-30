@@ -130,12 +130,17 @@ async function pcType() {
 }
 function scanToSet(k) { try { localStorage.setItem("scanTo", k); } catch { /* full */ } redraw(); }
 function startPcScan() { if (NativeBridge.scanToPc) { SC.target = null; NativeBridge.scanStart(scanSettingsOut("pc")); } else NativeBridge.openPcLink(); }
+/** Fix a scan: the count is of the printing and finish on screen, among your scans. */
 async function scanFix(i, back = null) {
-  const x = SC.list[i];
-  addSheet(x.c, { noDest: true, addLabel: "Save", back, finish: x.finish, qty: 1, say: x.qty > 1 ? `Changes 1 of the ${x.qty} copies. Raise the number to change more.` : "Raise the number to add a copy. What you change then goes on the new one only.",
-    done: (c2, st) => { const to = { c: c2, qty: st.qty, finish: st.finish, sure: true, finSure: true };
-      if (st.qty > x.qty) SC.list.splice(SC.list.indexOf(x) + 1, 0, { ...x, ...to, qty: st.qty - x.qty });      // more than there were: the scanned ones stay as they are
-      else if (x.qty > st.qty) { x.qty -= st.qty; SC.list.splice(SC.list.indexOf(x) + 1, 0, { ...x, ...to }); } else Object.assign(x, to); redraw(); } });
+  const x = SC.list[i], rows = [x, ...SC.list.filter(y => y !== x && y.c.name === x.c.name)];
+  addSheet(x.c, { noDest: true, addLabel: "Save", back, rows: rows.map(y => ({ x: y, c: y.c, qty: y.qty, finish: y.finish })), save: es => {
+    const after = (y, n) => SC.list.splice(SC.list.indexOf(y) + 1, 0, n);
+    for (const e of es.filter(e => !e.row && e.st.qty > 0)) { const to = { c: e.st.c, finish: e.st.finish, sure: true, finSure: true }; let left = e.st.qty, line = null;
+      for (const { e: from, n } of e.from) { const y = from.row.x; left -= n; if (y.qty > n) { y.qty -= n; after(y, line = { ...y, ...to, qty: n }); } else { from.row.x = { ...y, qty: 0 }; line = Object.assign(y, to); } }
+      if (line) line.qty += left; else after(SC.list.includes(x) ? x : SC.list[0], { ...x, ...to, qty: left }); }
+    for (const e of es.filter(e => e.row)) { const y = e.row.x; if (!SC.list.includes(y)) { if (e.st.qty) SC.list.unshift({ ...y, qty: e.st.qty }); continue; }
+      if (e.seen) y.sure = y.finSure = true; y.qty = e.st.qty; if (!y.qty) SC.list.splice(SC.list.indexOf(y), 1); }
+    redraw(); } });
 }
 /** The pack or box scans go into, while it's still being filled. */
 const scanBox = () => { const l = openedLog(SC.box); return l && !l.data.done ? l : null; };

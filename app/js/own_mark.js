@@ -37,11 +37,11 @@ function ownTip(o) {
   return o.state === "wait" ? "Your library is still loading" : "You don't own this card in any printing";
 }
 /** Where your copies of this very printing are: [{ fid, label, icon, deck, qty, fins }]. On a deck's page its own box
-    comes first; then free copies, then ones in other decks. skip: an item id to leave out. */
+    comes first; then free copies, then ones in other decks. skip: an item id to leave out, or a Set of them. */
 function ownPlaces(c, skip = null) {
   const m = new Map(), key = cardKey(c), here = route.v === "deck" ? route.arg : null;
   for (const i of Store.byName(c.name)) {
-    if (i.id === skip || isWant(i) || !isPrint(i, c, key)) continue;
+    if (i.id === skip || skip?.has?.(i.id) || isWant(i) || !isPrint(i, c, key)) continue;
     const f = i.folder_id && Store.get("folders", i.folder_id), fid = f ? f.id : ""; let e = m.get(fid);
     if (!e) { const deck = boxDeck(fid) || null; m.set(fid, e = { fid, deck, at: !deck ? 1 : deck.id === here ? 0 : 2, qty: 0, fins: new Map(), icon: deck ? "decks" : f ? KIND_ICON[f.kind] || "inbox" : "checkc", label: !f ? "" : !deck ? f.name : deck.id === here ? "This deck's box" : `${deck.name} (deck)` }); }
     const fin = i.finish || "nonfoil"; e.qty += i.qty; e.fins.set(fin, (e.fins.get(fin) || 0) + i.qty);

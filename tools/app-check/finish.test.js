@@ -27,7 +27,7 @@ const settle = () => new Promise(r => setTimeout(r, 20));
 
 test("Foil to normal: the normal price, on the sheet and saved, and no fake price drop in the movers", async () => {
   const { run, line } = app();
-  await run(`tap({ fin: "nonfoil" })`); assert.match(run("box.innerHTML"), /\$0\.31/);
+  await run(`tap({ fin: "nonfoil" })`); assert.match(run("box.innerHTML"), /\$0\.31/); await run(`tap({ swap: "1" })`); assert.match(run("box.innerHTML"), /\$0\.31/);
   await run(`tap({ a: "save" })`); const i = line();
   assert.deepEqual([i.finish, i.price, i.price_prev, i.price_at], ["nonfoil", 0.31, null, null]);
 });
@@ -38,11 +38,11 @@ test("Same finish: the price stays as it was", async () => {
 });
 test("Card not looked up yet: filled in once it is", async () => {
   const { run, line } = app({ known: false });
-  await run(`tap({ fin: "nonfoil" })`); await run(`tap({ a: "save" })`); await settle();
+  await run(`tap({ fin: "nonfoil" })`); await run(`tap({ swap: "1" })`); await run(`tap({ a: "save" })`); await settle();
   assert.equal(line().price, 0.31);
 });
 test("No signal: blank, never the foil price, and today's price refresh runs again", async () => {
   const { run, line } = app({ known: false, signal: false });
-  await run(`tap({ fin: "nonfoil" })`); await run(`tap({ a: "save" })`); await settle();
+  await run(`tap({ fin: "nonfoil" })`); await run(`tap({ swap: "1" })`); await run(`tap({ a: "save" })`); await settle();
   assert.equal(line().price, null); assert.equal(run("Store.meta.priceDay"), "");
 });

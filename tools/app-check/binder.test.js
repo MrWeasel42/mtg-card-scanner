@@ -97,3 +97,15 @@ test("moving a card you own into a pocket takes one copy, and Undo puts it back"
 test("a trade binder keeps cards where you put them, unless you choose otherwise", () => {
   const { json } = app(); assert.equal(json(`bkOpts({ kind: "trade" }).layout`), "hand"); assert.equal(json(`bkOpts({ kind: "trade", page_opts: { layout: "sort" } }).layout`), "sort"); assert.equal(json(`bkOpts({ kind: "binder" }).layout`), "sort");
 });
+// ---- a binder for one set, or for any cards (Eric, Dec 30)
+test("set to any cards and back: nothing moves, nothing is lost, and a pocket picked by hand stays picked", () => {
+  const { run, look, json } = app(SET); run(`add(1); add(2); var x = add(5); Store.save("items", { ...x, pocket: pkVal(F, 0) })`); const before = look();
+  run(`bkSave(F, { layout: "hand" }, 12)`); assert.deepEqual(look(), before); assert.equal(json(`bkStray(F, { layout: "set", set: "LTR" })`), 0);
+  run(`bkSave(F, { layout: "set", set: "LTR" }, 12)`); assert.deepEqual(look(), before); assert.equal(json(`Store.rows("items").filter(i => i.pocket).length`), 1);
+});
+test("a mixed binder turned into a set binder: asks, then either leaves cards or moves them to their numbers; Undo", () => {
+  const { run, look, json } = app({ layout: "hand" }); run(`toastAct = (t, l, f) => { undo = f; }; var undo; for (const [n, s] of [[5, 0], [3, 1], [2, 1]]) Store.save("items", { ...add(n), pocket: pkVal(F, s) })`); const before = look();
+  const to = `{ layout: "set", set: "LTR" }`; assert.equal(json(`bkStray(F, ${to})`), 2);
+  run(`bkSave(F, ${to}, 12)`); assert.deepEqual(look(), before); run("undo()"); assert.deepEqual(look(), before); assert.equal(json(`bkOpts(Store.get("folders", F)).layout`), "hand");
+  run(`bkSave(F, ${to}, 12, true)`); assert.deepEqual(Object.keys(look()), ["1", "2", "4"]); run("undo()"); assert.deepEqual(look(), before);
+});

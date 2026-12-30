@@ -459,7 +459,8 @@ const formFinishes = (c, now) => FINISHES.filter(([k]) => !c?.finishes?.length |
 const marketLine = c => c ? `Market ${money(c.prices?.usd)} · <span class="warn">Foil ${money(c.prices?.usd_foil)}</span>${c.prices?.usd_etched != null ? ` · Etched ${money(c.prices.usd_etched)}` : ""} · €${c.prices?.eur != null ? Number(c.prices.eur).toFixed(2) : "–"}` : "";
 /** o: id, name, set, setName, number, img = the card; c = its looked-up data, if there; price; top (tabs), own, page (link to the
     card page); dest "collection" | "wishlist" | "deck" | "line" (a card in a deck) | "" (only which copy, for scans, trades and
-    boxes); cond; folders; info: more about this copy; acts [[key, icon, label]]: what else you can do with it; buttons. */
+    boxes); cond; folders; info: more about this copy; acts [[key, icon, label]]: what else you can do with it; buttons;
+    count: how many of each kind there are (cfView). */
 function cardForm(st, o) {
   const mine = o.dest === "collection", wish = o.dest === "wishlist", fins = formFinishes(o.c, st.finish);
   return `${o.top || ""}<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" ${o.page ? `data-a="card" title="See the card big, with every version, rulings and prices"` : ""}><div class="img" style="background-image:url('${esc(o.img)}')"></div></div>
@@ -469,14 +470,13 @@ function cardForm(st, o) {
         <div class="muted small" id="ei_mk" style="margin-top:2px">${marketLine(o.c)}</div>${o.own ? `<div style="margin-top:6px">${o.own}</div>` : ""}${o.info || ""}
         ${o.page ? `<button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button>` : ""}</div></div>
     ${o.acts?.length ? `<div class="cfacts">${o.acts.map(([k, ic, l, tip]) => `<button class="chip" data-a="${k}" ${tip ? `title="${esc(tip)}"` : ""}>${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}
-    ${mine && st.grade ? `<div class="muted small" style="text-align:center;margin:14px 0">1 graded copy, on its own line</div>` : `<div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>`}
+    ${cfCountHtml(st, o, fins, mine && !!st.grade)}
     ${o.copies > 1 && !(mine && st.grade) ? `<div class="seg copies"><button class="${o.all ? "" : "on"}" data-copies="1">Change just 1 copy</button><button class="${o.all ? "on" : ""}" data-copies="all">Change all ${o.copies}</button></div>` : ""}${o.say ? `<div class="muted small" style="text-align:center;margin-top:12px">${o.say}</div>` : ""}
-    <div class="row center wrap" style="gap:10px;margin-top:14px"><div class="seg">${fins.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
-      ${o.cond && !(mine && st.grade) ? `<div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}</div>
+    ${o.cond && !(mine && st.grade) ? `<div class="row center" style="margin-top:14px"><div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>` : ""}
     ${mine ? marksHtml(st) + gradeHtml(st) : ""}
     ${o.dest === "line" ? `<div class="f" style="margin:16px 0 14px"><span>Part of the deck</span><div class="chips" style="margin-top:6px">${o.boards.map(([k, l]) => `<button class="chip ${st.board === k ? "on" : ""}" data-board="${k}">${l}</button>`).join("")}</div></div>
       <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc((st.tags || []).join(", "))}"></label>` : ""}
-    ${o.dest === "deck" ? `<label class="f" style="margin-top:14px"><span>Deck</span><select id="ei_d">${o.decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new" ${st.deck === "new" ? "selected" : ""}>＋ New deck…</option></select></label>` : ""}
+    ${o.dest === "deck" ? `<label class="f" style="margin-top:14px"><span>Deck</span><select id="ei_d" onchange="$('#sheet')?._moved?.()">${o.decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new" ${st.deck === "new" ? "selected" : ""}>＋ New deck…</option></select></label>` : ""}
     ${mine || wish ? `<label class="f" style="margin-top:14px"><span>${o.folderLabel}</span><select id="ei_f" onchange="cfPocket(this.value)"><option value="">${o.noFolder}</option>${o.folders.map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)}${wish && !o.edit ? "" : ` · ${KIND_LABEL[f.kind]}`}</option>`).join("")}<option value="new" ${st.folder_id === "new" ? "selected" : ""}>＋ New…</option></select></label>${cfPocketHtml(st)}` : ""}
     ${mine ? `<div class="f" style="margin:4px 0 14px"><span>How I got it</span><div class="chips" style="margin-top:6px">${HOWS.map(([k, l]) => `<button class="chip ${st.acquired_how === k ? "on" : ""}" data-how="${k}">${l}</button>`).join("")}</div></div>
       <div class="row" style="gap:10px;align-items:stretch">${st.acquired_how === "gift" ? "" : `<label class="f grow" style="flex-basis:0;min-width:0"><span>${paidLabel(st)}</span><input id="ei_pp" inputmode="decimal" value="${paidShown(st)}"></label>`}<label class="f grow" style="flex-basis:0;min-width:0"><span>Date I got it</span><input id="ei_got" type="date" style="color-scheme:dark" value="${esc(st.acquired_at || "")}"></label></div>` : ""}
@@ -486,13 +486,24 @@ function cardForm(st, o) {
     ${o.foot ? `<div class="muted small">${o.foot}</div>` : ""}
     <div class="row cfbtns">${o.buttons}</div>`;
 }
+/** The finishes with how many there are of each, then - and + for the one that's picked. Picking a finish only shows those copies:
+    nothing you have turns into it. */
+function cfCountHtml(st, o, fins, slab) {
+  const v = o.count, n = v.num(st.finish);
+  return `<div class="row center" style="margin-top:16px"><div class="seg fins">${fins.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}" title="Show the ${ownFinName(k)} copies of this printing">${l} <b>${v.num(k)}</b></button>`).join("")}</div></div>
+    ${slab ? `<div class="muted small" style="text-align:center;margin:14px 0">1 graded copy, on its own line</div>` : `<div class="row center" style="margin:10px 0 2px"><button class="ib" data-q="-1" title="One less" ${v.least >= n ? "disabled" : ""}>${icon("remove")}</button><span class="cfn">${n}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>`}
+    ${v.note ? `<div class="small cfnote ${v.warn ? "warn" : "muted"}">${v.note}</div>` : ""}
+    ${v.swap ? `<div class="chips center" style="margin-top:8px"><button class="chip" data-swap="1" title="For a copy that was entered wrong: it keeps its price, date and notes">${icon("swap", "s")} ${v.swap}</button></div>` : ""}
+    ${v.lines.length ? `<div class="chips center" style="margin-top:10px">${v.lines.map(([k, l, on]) => `<button class="chip ${on ? "on" : ""}" data-go="${k}">${l}</button>`).join("")}</div>` : ""}
+    ${v.also.length ? `<div class="chips center" style="margin-top:10px"><span class="muted small" style="align-self:center">Also ${v.where || "here"}:</span>${v.also.map(([k, l]) => `<button class="chip" data-go="${k}">${l}</button>`).join("")}</div>` : ""}`;
+}
 /** Page and pocket, for a binder with pages. Empty = the binder decides. */
 function cfPocketHtml(st) {
   const per = Store.get("folders", st.folder_id)?.pockets || 0, s = per ? pkSlot(st) : null;
   return `<div id="ei_pkt" class="row" style="gap:10px;margin-bottom:4px" ${per ? "" : "hidden"}><label class="f grow" style="flex-basis:0;min-width:0"><span>Binder page</span><input id="ei_pg" inputmode="numeric" placeholder="Automatic" value="${s == null ? "" : Math.floor(s / per) + 1}"></label>
     <label class="f grow" style="flex-basis:0;min-width:0"><span>Pocket <small class="muted">(1 = top left)</small></span><input id="ei_pk" inputmode="numeric" placeholder="Automatic" value="${s == null ? "" : s % per + 1}"></label></div>`;
 }
-function cfPocket(folder) { const r = $("#ei_pkt"); if (!r) return; r.hidden = !Store.get("folders", folder)?.pockets; $("#ei_pg").value = $("#ei_pk").value = ""; }
+function cfPocket(folder) { const r = $("#ei_pkt"); if (!r) return; r.hidden = !Store.get("folders", folder)?.pockets; $("#ei_pg").value = $("#ei_pk").value = ""; $("#sheet")?._moved?.(); }
 /** The page and pocket typed in, as items.pocket. A page alone means its first pocket. */
 function cfPocketRead(st) {
   const pg = $("#ei_pg"), pk = $("#ei_pk"); if (!pg || !pk) return;
@@ -506,17 +517,60 @@ function cardFormRead(st) {
   val("ei_t", v => st.tags = v.split(",").map(x => x.trim()).filter(Boolean)); val("ei_n", v => st.note = v); val("ei_l", v => st.lang = (v.trim() || "en").toLowerCase());
   val("ei_pp", v => { if (v.trim() !== paidShown(st)) st.purchase_price = dollars(v); }); val("ei_got", v => st.acquired_at = dayRead(v)); val("ei_al", v => st.alert_price = dollars(v));
 }
-/** Raising the count on the edit screen adds copies. What you change then goes on the new ones: the copies you have stay as
-    they are. What you paid and when belongs to one copy, so those boxes start empty for the new ones. */
+// ---- the count is about the printing and finish on screen, so each kind of copy has a draft of its own
+/* The form works on a list of drafts, one for each line in this spot (a pocket, a box, a deck…) and one for each kind you add.
+   { row: the line it's for, or null; st: what's filled in, st.qty = how many there will be; from: [{ e, n }] copies switched to
+   this kind from another draft; out: copies switched away from it; src: the draft you came from; all; seen: st when it opened }. */
+const cfDraft = (row, st) => ({ row, st, from: [], out: 0, src: null, all: !(row?.qty > 1), seen: null });
+const cfKey = st => `${st.card_id}|${st.finish}`;
+const cfNum = (es, key) => es.reduce((t, e) => t + (cfKey(e.st) === key ? e.st.qty : 0), 0);
+/** Copies of its line that are still this kind. */
+const cfBase = e => (e.row?.qty || 0) - e.out;
+/** Show another kind of copy. to: { card_id, finish… }. fresh(to): the draft for a kind there is none of, at 0. */
+function cfGo(es, cur, to, fresh) {
+  const key = cfKey({ ...cur.st, ...to }); if (key === cfKey(cur.st)) return cur;
+  const src = cfBase(cur) > 0 && cur.st.qty > 0 ? cur : cur.src, blank = !cur.row && !cur.from.length && !cur.st.qty;
+  let hit = es.filter(e => cfKey(e.st) === key).sort((a, b) => (b.st.qty > 0) - (a.st.qty > 0))[0];
+  if (!hit) { hit = cfDraft(null, { ...fresh(to), ...(blank ? cfTyped(cur.st) : {}) }); es.push(hit); }      // what you filled in before picking stays
+  if (blank) es.splice(es.indexOf(cur), 1);
+  if (hit !== src) hit.src = src; return hit;
+}
+const cfTyped = ({ card_id, finish, c, name, set_code, set_name, number, rarity, type_line, mana_value, colors, lang, price, pocket, pocket_pos, qty, id, ...rest }) => rest;
+/** − and +. Down past a copy you just switched gives it back. Returns the draft to show. */
+function cfStep(es, e, q) {
+  if (q > 0) { e.st.qty++; return e; }
+  if (!e.st.qty) { const o = es.find(x => x !== e && cfKey(x.st) === cfKey(e.st) && x.st.qty > 0); if (!o) return e; e = o; }
+  const sw = e.from.at(-1); if (sw && e.st.qty <= e.from.reduce((t, x) => t + x.n, 0)) { sw.e.out--; sw.e.st.qty++; if (!--sw.n) e.from.pop(); }
+  e.st.qty--; return e;
+}
+const cfCanSwap = e => !e.row && (e.from.length || !e.st.qty) && !!e.src && cfBase(e.src) > 0 && e.src.st.qty > 0;
+/** One copy you have becomes the kind on screen, with everything you filled in about it. own: the fields that say which kind. */
+function cfSwap(e, own) {
+  const s = e.src; if (!e.from.length) { const { id, updated_at, _dirty, restored_at, ...rest } = s.st; e.st = { ...rest, ...Object.fromEntries(own.map(k => [k, e.st[k]])), qty: 0 }; e.seen = null; }
+  const f = e.from.find(x => x.e === s); if (f) f.n++; else e.from.push({ e: s, n: 1 }); s.out++; s.st.qty--; e.st.qty++;
+}
+/** What the form shows about the counts. where: "in this pocket"; have(finish): copies there that aren't drafts (when adding). */
+function cfView(es, e, { where = "", label = () => "", print = st => "#" + st.number, have = () => 0, gone = "out of your collection" } = {}) {
+  const st = e.st, key = cfKey(st), num = f => have(f) + cfNum(es, `${st.card_id}|${f}`), n = num(st.finish), fin = f => FINISHES.find(x => x[0] === f)?.[1] || f, less = cfBase(e) - st.qty;
+  const mine = es.filter(x => cfKey(x.st) === key && (x.row || x.st.qty)), other = new Map(); es.forEach((x, k) => { if (x.st.card_id !== st.card_id && (x.st.qty || cfBase(x) > 0) && !other.has(cfKey(x.st))) other.set(cfKey(x.st), k); });
+  const src = e.src?.st, diff = src && src.card_id !== st.card_id;
+  return { num, where, least: have(st.finish), warn: e.row && less > 0,
+    note: e.row && less > 0 ? `Save takes ${less > 1 ? `${less} copies` : "1 copy"} ${gone}.` : e.from.length ? `Switched from ${diff ? esc(print(src)) + " " : ""}${ownFinName(src.finish)}. Tap − to switch back.` : !n ? `${where ? `None ${where}. ` : ""}Tap + to add one.` : "",
+    swap: cfCanSwap(e) ? `Change ${src.qty > 1 ? "1 of my" : "my"} ${diff ? esc(print(src)) + " " : ""}${ownFinName(src.finish)} cop${src.qty > 1 ? "ies" : "y"} to ${diff ? "this printing" : ownFinName(st.finish)}` : "",
+    lines: mine.length > 1 ? mine.slice(0, 12).map(x => [es.indexOf(x), `${x.st.qty}× ${label(x.st)}`, x === e]) : [],
+    also: [...other].slice(0, 12).map(([k, j]) => [j, `${esc(print(es[j].st))} ${fin(es[j].st.finish)} <b>${cfNum(es, k)}</b>`]) };
+}
+/** Raising the count adds copies. What you change then goes on the new ones: the copies you have stay as they are. What you paid
+    and when belongs to one copy, so those boxes start empty for the new ones. */
 const OWN_COPY = ["purchase_price", "acquired_at", "acquired_how", "acquired_ref", "acquired_value"];
-const cfAdding = (st, i) => st.qty > i.qty;
-function cfCount(st, i, was) { const now = cfAdding(st, i); if (now !== was) for (const k of OWN_COPY) { if (now && (st[k] ?? null) === (i[k] ?? null)) st[k] = null; else if (!now && st[k] == null) st[k] = i[k]; } }
-const cfAddSay = (st, i) => { const n = st.qty - i.qty; return n > 0 ? `Adding ${n} more. What you change below goes on the new ${n > 1 ? "copies" : "copy"} only; the ${i.qty > 1 ? `${i.qty} you have stay` : "one you have stays"} the same.` : ""; };
-/** The taps both screens share: quantity, finish, condition, marks, how you got it. True when it was one of them. */
-async function cardFormTap(t, st, cardId, least) {
-  const { q, fin, cond, how, mark, board, grade, gco } = t.dataset; if (!q && !fin && !cond && !how && !mark && !board && !grade && !gco) return false;
+const cfAdding = e => !!e.row && cfBase(e) > 0 && e.st.qty > cfBase(e);
+function cfCount(e, was) { const now = cfAdding(e), { st, row: i } = e; if (i && now !== was) for (const k of OWN_COPY) { if (now && (st[k] ?? null) === (i[k] ?? null)) st[k] = null; else if (!now && st[k] == null) st[k] = i[k]; } }
+const cfAddSay = e => { const have = cfBase(e), n = e.st.qty - have; return cfAdding(e) ? `Adding ${n} more. What you change below goes on the new ${n > 1 ? "copies" : "copy"} only; the ${have > 1 ? `${have} you have stay` : "one you have stays"} the same.` : ""; };
+/** The taps every screen shares: condition, marks, how you got it. (− + and the finish: cfStep, cfGo.) True when it was one of them. */
+async function cardFormTap(t, st, cardId) {
+  const { cond, how, mark, board, grade, gco } = t.dataset; if (!cond && !how && !mark && !board && !grade && !gco) return false;
   cardFormRead(st);
-  if (grade || gco) gradeTap(t, st); else if (q) st.qty = Math.max(least, st.qty + +q); else if (fin) st.finish = fin; else if (cond) st.condition = cond; else if (board) st.board = board; else if (how) st.acquired_how = st.acquired_how === how ? null : how;
+  if (grade || gco) { gradeTap(t, st); if (st.grade && !st.qty) st.qty = 1; } else if (cond) st.condition = cond; else if (board) st.board = board; else if (how) st.acquired_how = st.acquired_how === how ? null : how;
   else { await marksTap(mark, st, cardId); if ($("#mk_by")) cardFormRead(st); }
   return true;
 }
@@ -548,53 +602,73 @@ async function cardFormFolder(st, wish) {
 }
 
 /** Add a card: its printing, finish, quantity, and where it goes: the collection (with how you got it, what you paid…), a
-    wishlist, or a deck. preset.done(c, st) replaces the default add. preset.back: opened from a card search; back returns
-    there, and so does adding. preset.added(item): a line was added. */
+    wishlist, or a deck. The count starts at what's there already (0 when it's not): nothing is added until you tap +.
+    preset.done(c, st) replaces the default add, once for each kind. preset.back: opened from a card search; back returns
+    there, and so does adding. preset.added(item): a line was added. preset.rows: [{ c, qty, finish, x }], the first one on
+    screen: these are edited, and preset.save(drafts) saves them (a scan that was read wrong). */
 function addSheet(c, preset = {}) {
-  const st = { c, qty: preset.qty || 1, finish: preset.finish && (!c.finishes?.length || c.finishes.includes(preset.finish)) ? preset.finish : quickFinish(c), condition: preset.condition || "Near Mint", dest: preset.dest || "collection", folder_id: preset.folder || null, deck: preset.deck || "",
+  const okFin = (c, f) => f && (!c.finishes?.length || c.finishes.includes(f)) ? f : quickFinish(c), edit = !!preset.rows;
+  const blank = (c, finish) => ({ c, card_id: c.id, number: c.number, set_code: c.setCode, qty: 0, finish: okFin(c, finish), condition: preset.condition || "Near Mint", dest: preset.dest || "collection", folder_id: preset.folder || null, deck: preset.deck || "",
     pocket: preset.folder && preset.pocket != null ? pkVal(preset.folder, preset.pocket) : null,
-    grade: preset.grade || null, tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null, prints: null };
-  Cards.printings(c).then(p => { st.prints = p; }).catch(() => {});
-  const body = () => { const c = st.c, wish = st.dest === "wishlist", cond = preset.noDest ? !!preset.condition : st.dest !== "deck";
+    grade: null, tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null });
+  const es = edit ? preset.rows.map(r => cfDraft(r, { ...blank(r.c, r.finish), qty: r.qty })) : [cfDraft(null, { ...blank(c, preset.finish), grade: preset.grade || null, qty: preset.grade ? 1 : 0 })];
+  let e = es[0], st = e.st, prints = null; Cards.printings(c).then(p => { prints = p; }).catch(() => {});
+  const SHARED = ["dest", "folder_id", "deck", "pocket"], put = n => { if (n !== e) for (const k of SHARED) n.st[k] = st[k]; e = n; st = n.st; };
+  const show = to => put(cfGo(es, e, to, t => { const n = { ...st, ...blank(t.c || st.c, t.finish || st.finish), ...Object.fromEntries([...SHARED, "condition", "tags", "acquired_how", "acquired_at"].map(k => [k, st[k]])) }; return n; }));
+  /** Copies already where this one is going. */
+  const spot = () => { if (preset.noDest) return { rows: [], where: "" };
+    if (st.dest === "deck") { const d = Store.get("decks", st.deck); return { rows: d ? deckCards(d.id).filter(r => r.board === "main" && r.card_id === st.card_id).map(r => ({ qty: r.qty, finish: rowFin(r, st.c) })) : [], where: d ? "in this deck" : "" }; }
+    const wish = st.dest === "wishlist", f = Store.get("folders", st.folder_id || (wish && folders("wishlist")[0]?.id)), s = f?.pockets ? pkSlot({ ...st, folder_id: f.id }) : null, only = s != null && new Set(pkLines(f, s).map(i => i.id));
+    return { rows: wish && !f ? [] : Store.byName(st.c.name).filter(i => i.card_id === st.card_id && (i.folder_id || null) === (f?.id || null) && (!only || only.has(i.id))), where: only ? "in this pocket" : f ? `in ${esc(f.name)}` : "" }; };
+  const total = () => es.reduce((t, x) => t + (st.dest === "collection" && !preset.noDest && x.st.grade ? 1 : x.st.qty), 0);
+  const body = () => { const c = st.c, wish = st.dest === "wishlist", cond = preset.noDest ? !!preset.condition : st.dest !== "deck", at = spot(), n = total();
     return cardForm(st, { id: c.id, name: c.name, set: c.setCode, setName: c.setName, number: c.number, img: c.image, c, raw: copyPrice(c, st.finish, "Near Mint", st.lang), price: cond ? linePrice(st.dest === "collection" ? st : { ...st, grade: null }, c) : Cards.price(c, st.finish), cond,
+      count: cfView(es, e, { where: at.where, have: f => at.rows.reduce((t, r) => t + (r.finish === f ? r.qty : 0), 0), print: x => `${x.set_code} #${x.number}`, gone: "off the list" }),
       say: preset.say, own: ownMark(c, st.finish), page: !preset.noDest && !preset.back && route.v !== "card", dest: preset.noDest ? "" : st.dest,
       folders: folders().filter(f => f.kind !== "deckfolder" && (f.kind === "wishlist") === wish), folderLabel: wish ? "Wishlist" : "Binder or box", noFolder: wish ? "Wishlist" : "None (just the collection)",
       decks: Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name)),
       top: `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.top || ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}`,
-      buttons: `<span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="add" style="min-width:130px">${icon("add")} ${preset.addLabel || "Add"}</button>` }); };
-  const d = sheet(body(), async e => {
-    const t = e.target.closest("button,[data-a]"); if (!t) return;
-    const a = t.dataset.a, draw = () => { d.querySelector(".box").innerHTML = body(); }, again = () => { sheetAgain(d); draw(); };
-    if (await cardFormTap(t, st, st.c.id, 1)) { if (document.body.contains(d)) draw(); return; }
+      buttons: `<span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="add" style="min-width:130px" ${edit || n ? "" : `disabled title="Tap + first"`}>${edit ? "" : icon("add")} ${preset.addLabel || "Add"}${!edit && n > 1 ? ` ${n}` : ""}</button>` }); };
+  const d = sheet(body(), async ev => {
+    const t = ev.target.closest("button,[data-a]"); if (!t) return;
+    const a = t.dataset.a, again = () => { sheetAgain(d); draw(); };
+    if (t.dataset.q || t.dataset.fin || t.dataset.go || t.dataset.swap) { cardFormRead(st);
+      if (t.dataset.q) put(cfStep(es, e, +t.dataset.q)); else if (t.dataset.fin) show({ finish: t.dataset.fin }); else if (t.dataset.go) put(es[+t.dataset.go]); else { cfSwap(e, ["c", "card_id", "number", "set_code", "finish", "lang"]); st = e.st; } return draw(); }
+    if (await cardFormTap(t, st, st.c.id)) { if (document.body.contains(d)) draw(); return; }
     if (t.dataset.dest) { cardFormRead(st); st.dest = t.dataset.dest; st.folder_id = null; return draw(); }
     if (a === "x") return sheetBack();
     if (a === "card") { closeSheet(); return go("card", st.c.id); }
     if (a === "other") return preset.other?.();
     if (a === "print") {
-      cardFormRead(st); const ps = st.prints || await Cards.printings(st.c).catch(() => []); if (!document.body.contains(d)) return;
+      cardFormRead(st); const ps = prints || await Cards.printings(st.c).catch(() => []); if (!document.body.contains(d)) return;
       const v = await pickPrinting(ps, st.c.id, undefined, { dock: preset.dock }), n = v && ps.find(x => x.id === v);
-      if (n) { if (st.lang === (st.c.lang || "en")) st.lang = n.lang || "en"; st.c = n; if (n.finishes?.length && !n.finishes.includes(st.finish)) st.finish = n.finishes[0]; }
+      if (n) show({ c: n, card_id: n.id, finish: okFin(n, st.finish) });
       return again();
     }
-    if (a !== "add") return;
-    cardFormRead(st); const c = st.c;
-    if (preset.done) { closeSheet(); preset.done(c, st); return preset.back?.(); }
+    if (a !== "add" || (!edit && !total())) return;
+    cardFormRead(st);
+    if (edit) { closeSheet(); e.seen = "saved"; preset.save(es); return preset.back?.(); }
+    const adds = es.filter(x => x.st.qty > 0).map(x => { for (const k of SHARED) x.st[k] = st[k]; return x.st; });
+    if (preset.done) { closeSheet(); for (const x of adds) preset.done(x.c, x); return preset.back?.(); }
     if (st.dest === "deck") {
       let id = st.deck;
       if (id === "new" || !id) { const n = await ask("New deck name"); if (!n) return again(); id = Store.save("decks", { name: n, format: "commander" }).id; }
-      closeSheet(); deckAdd(id, c, st.qty, "main", st.finish); toast(`Added to ${Store.get("decks", id).name}`);
+      closeSheet(); for (const x of adds) deckAdd(id, x.c, x.qty, "main", x.finish); toast(`Added to ${Store.get("decks", id).name}`);
     } else {
       const wish = st.dest === "wishlist"; if (!await cardFormFolder(st, wish)) return again();
-      closeSheet(); const fid = st.folder_id || (wish ? wishFolder() : null);
-      const line = addCopies(c, { pocket: pkPut(itemFromCard(c, { folder_id: fid, pocket: st.pocket })), qty: st.grade && !wish ? 1 : st.qty, finish: st.finish, condition: st.condition, folder_id: fid, lang: st.lang, note: st.note.trim(), tags: st.tags,
-        ...(wish ? { alert_price: st.alert_price } : { marks: st, acquired_at: st.acquired_at, got: { acquired_how: st.acquired_how, purchase_price: st.acquired_how === "gift" ? null : st.purchase_price } }) });
-      if (line.grade) gradedRefresh([line.id]);
-      toast(`Added ${st.grade && !wish ? `${gradeText(st.grade)} ` : `${st.qty}× `}${c.name}${fid ? " to " + folderName(fid) : ""}`);
+      closeSheet(); const fid = st.folder_id || (wish ? wishFolder() : null); let line;
+      for (const x of adds) {
+        line = addCopies(x.c, { pocket: pkPut(itemFromCard(x.c, { folder_id: fid, pocket: st.pocket })), qty: x.grade && !wish ? 1 : x.qty, finish: x.finish, condition: x.condition, folder_id: fid, lang: x.lang, note: x.note.trim(), tags: x.tags,
+          ...(wish ? { alert_price: x.alert_price } : { marks: x, acquired_at: x.acquired_at, got: { acquired_how: x.acquired_how, purchase_price: x.acquired_how === "gift" ? null : x.purchase_price } }) });
+        if (line.grade) gradedRefresh([line.id]);
+      }
+      toast(`Added ${adds.map(x => `${x.grade && !wish ? `${gradeText(x.grade)} ` : `${x.qty}× `}${x.c.name}${adds.length > 1 ? ` (${ownFinName(x.finish)})` : ""}`).join(", ")}${fid ? " to " + folderName(fid) : ""}`);
       preset.added?.(line);
     }
     if (preset.back) { preset.back(); return redrawBehind(!!preset.dock); }
     if (["card", "collection", "folder", "deck"].includes(route.v)) redraw();
   }, { back: preset.back, dock: preset.dock });
+  const draw = () => { d.querySelector(".box").innerHTML = body(); }; d._moved = () => { cardFormRead(st); draw(); };      // another binder or deck: other counts
 }
 /** A card row: thumbnail, name + mana cost, type, set line, price. */
 function cardRow(c, { qty = null, end = null, onclick = null, sub = null } = {}) {

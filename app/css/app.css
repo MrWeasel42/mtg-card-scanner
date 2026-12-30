@@ -816,3 +816,7 @@ body:has(#sheet.tray) .pk.aim { box-shadow: 0 0 0 3px var(--teal), 0 0 16px var(
 .pff { position: sticky; bottom: calc(-18px - var(--sab)); z-index: 3; display: flex; gap: 10px; background: var(--sheet); padding: 10px 0 calc(14px + var(--sab)); margin-bottom: calc(-18px - var(--sab)); }
 .pka { position: absolute; right: 4%; bottom: 4%; z-index: 13; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--teal); color: #04201c; display: grid; place-items: center; cursor: pointer; } .pka .i { width: 18px; height: 18px; }
 @media (hover: hover) { .pka { opacity: 0; } .pk:hover .pka, .pka:focus-visible { opacity: 1; } } @media (hover: none) { .pka { opacity: .85; width: 22px; height: 22px; } }
+/* the count on the card form: how many of the printing and finish on screen */
+.cfn { font-size: 26px; min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; } .ib[data-q]:disabled { opacity: .3; }
+.seg.fins button b { display: inline-block; min-width: 22px; margin-left: 6px; padding: 1px 6px; border-radius: 9px; background: rgba(128, 128, 128, .22); font-variant-numeric: tabular-nums; }
+.cfnote { text-align: center; min-height: 20px; }

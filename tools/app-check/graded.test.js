@@ -128,7 +128,7 @@ test("no sales of that grade: an estimate from the rest of the graded market, wi
   a.run(`IBC.set("lum", L); addCopies(L, { finish: "foil", marks: { grade: TAG() } }); ANSWER = { rows: { "lum|foil": { at: "2026-12-30T00:00:00Z", s: ${S(market)} } } }`);
   await a.run(`gradedRefresh()`); let r = a.rows()[0]; assert.equal(r.price, 1690); assert.equal(a.run(`dayMove(Store.rows("items")[0])`), 0);
   assert.match(a.run(`gradeNote(Store.rows("items")[0].grade)`), /^Estimate, range \$1,?175\.00 to \$2,?250\.00\. No TAG 10 sales in the past year, so it's based on 1 sale and 6 asking prices of PSA 10 and CGC 10\.$/);
-  const form = a.run(`cardForm(Store.rows("items")[0], { cond: true, raw: gradeRaw(Store.rows("items")[0]), price: 1690, img: "", id: "lum", name: "x", set: "BLB", number: "343", dest: "", folders: [] })`);
+  const form = a.run(`cardForm(Store.rows("items")[0], { cond: true, raw: gradeRaw(Store.rows("items")[0]), price: 1690, img: "", id: "lum", name: "x", set: "BLB", number: "343", dest: "", folders: [], count: cfView([], cfDraft(null, Store.rows("items")[0])) })`);
   assert.match(form, /~\$1,?690\.00/); assert.match(form, /Ungraded: \$250\.00/); assert.match(a.run(`gradeSales(Store.rows("items")[0])`), /PSA 10 sold.*1,?175/);
   await a.run(`refreshPrices(true)`); assert.equal(a.rows()[0].price, 1690);
   a.run(`Store.meta.gradedDay = ""; ANSWER.rows["lum|foil"].s["TAG|10|"] = { v: 1800, n: 1, from: "2026-12-29", to: "2026-12-29", last: [] }`);      // a real sale takes over

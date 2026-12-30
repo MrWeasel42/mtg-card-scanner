@@ -4,7 +4,8 @@
    sort  sorted, one after the other, no gaps
    hand  cards stay in the pocket you put them in; new ones take the next empty pocket
    In all three, a card put in a chosen pocket (items.pocket, see pkSlot in ui.js) stays in it.
-   The layout is folders.page_opts: { layout, set, sort, dir, split }; split = every copy gets a pocket of its own. */
+   The layout is folders.page_opts: { layout, set, sort, dir, split, kept }; split = every copy gets a pocket of its own;
+   kept = { set, at }: the pockets picked by hand in a set binder, remembered while it's set to any cards (bkSave). */
 "use strict";
 
 /** A trade binder is a mix of everything, so its cards stay where you put them unless you pick another layout. */
@@ -80,12 +81,12 @@ const bkSides = S => S.shown.map((p, k) => `<div class="bkp ${S.two ? k ? "r" : 
 function bkInner(S) {
   const { f, m, pages, shown, found, two } = S, o = bkOpts(f), real = shown.filter(p => p >= 0 && p < pages), first = two ? bkSpread(IB.page) <= 0 : IB.page <= 0, last = two ? bkSpread(IB.page) >= bkSpread(pages - 1) : IB.page >= pages - 1;
   const filled = m.at.size;
-  const how = o.layout === "set" ? `${esc((o.set || "").toUpperCase())}: a pocket for every number` : o.layout === "hand" ? "Cards stay where you put them" : `Sorted by ${esc((IB_SORTS.find(s => s[0] === o.sort) || ["", "set"])[1].toLowerCase())}`;
+  const how = o.layout === "set" ? `${esc((o.set || "").toUpperCase())} set` : o.layout === "hand" ? "Any cards" : `Any cards, by ${esc((IB_SORTS.find(s => s[0] === o.sort) || ["", "set"])[1].toLowerCase())}`;
   const mv = IB.place && Store.get("items", IB.place);
   return `${mv ? `<div class="bkmove">${icon("collection", "s")}<span class="grow">Tap the pocket for <b>${esc(mv.name)}</b>. Turn pages if you need to.</span><button class="btn text small" onclick="IB.place=null;bkPaint()">Cancel</button></div>` : ""}
     ${S.filtering ? `<div class="chips center" style="margin:4px 0 8px">${found.length ? `<span class="muted small" style="align-self:center">Found on page${found.length > 1 ? "s" : ""}:</span>${found.slice(0, 30).map(p => `<button class="chip ${shown.includes(p) ? "on" : ""}" onclick="bkGo(${p})">${p + 1}</button>`).join("")}` : `<span class="muted">No pockets match.</span>`}</div>` : ""}
     <div class="bk ${two ? "two" : ""}" id="bk"><button class="bkturn prev" ${first ? "disabled" : ""} onclick="bkTurn(-1)" title="Previous page (←)">${icon("chev")}</button><div class="bki">${bkSides(S)}</div><button class="bkturn next" ${last ? "disabled" : ""} onclick="bkTurn(1)" title="Next page (→)">${icon("chev")}</button></div>
-    <div class="pnav"><span class="muted small bkcap">${how}</span><input type="range" min="0" max="${two ? bkSpread(pages - 1) : pages - 1}" value="${two ? bkSpread(IB.page) : IB.page}" aria-label="Page" oninput="bkSlide(+this.value)"><span class="muted small bkcap">${real.length > 1 ? "Pages" : "Page"} ${real.map(p => p + 1).join("–")} of ${pages} · ${filled.toLocaleString()} filled</span></div>`;
+    <div class="pnav"><span class="bkcap"><button class="chip" onclick="bkLayout()" title="A specific set, or any card in any pocket">${icon("book", "s")} ${how} <span class="caret"></span></button></span><input type="range" min="0" max="${two ? bkSpread(pages - 1) : pages - 1}" value="${two ? bkSpread(IB.page) : IB.page}" aria-label="Page" oninput="bkSlide(+this.value)"><span class="muted small bkcap">${real.length > 1 ? "Pages" : "Page"} ${real.map(p => p + 1).join("–")} of ${pages} · ${filled.toLocaleString()} filled</span></div>`;
 }
 /** The binder view of a folder, called while the page is drawn. */
 function pagesView(key, f, matches) {
@@ -116,7 +117,7 @@ const bkGo = p => { IB.page = p; bkPaint(); };
 function bkSlide(v) {
   IB.page = IB.two ? Math.max(0, 2 * v - 1) : v; const f = Store.get("folders", IB.key), t = document.createElement("div"); t.innerHTML = bkInner(bkState(f, ibRows(IB.key)));
   $("#bk .bki").replaceWith(t.querySelector(".bki")); $$("#bk .bkturn").forEach((b, k) => { b.disabled = t.querySelectorAll(".bkturn")[k].disabled; });
-  $$("#bkwrap .bkcap").forEach((c, k) => { c.textContent = t.querySelectorAll(".bkcap")[k].textContent; });
+  $$("#bkwrap .bkcap").forEach((c, k) => { c.innerHTML = t.querySelectorAll(".bkcap")[k].innerHTML; });
 }
 /** Turn one page: a sheet with the old page on one side and the new page on the other swings over the spine. */
 function bkTurn(d) {
@@ -337,38 +338,60 @@ function bkPin() {
 // ------------------------------------------------------------------------------------------------ how the binder is laid out
 /** The set most of a binder's cards are from. */
 function bkMainSet(f) { const n = new Map(); for (const i of Store.rows("items")) if (i.folder_id === f.id && i.set_code) { const k = i.set_code.toUpperCase(); n.set(k, (n.get(k) || 0) + i.qty); } return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] || ""; }
+const bkOpt = (on, k, t, sub) => `<button class="bkopt ${on ? "on" : ""}" data-l="${k}"><b>${t}</b><span>${sub}</span></button>`;
+const bkSetBox = v => `<label class="f" style="margin:4px 0 12px"><span>Set</span><input id="bl_set" list="bl_sets" autocomplete="off" value="${esc(v)}" placeholder="Set code or name"><datalist id="bl_sets">${(SETS_LIST || []).map(s => `<option value="${esc(s.code)}">${esc(s.name)}</option>`).join("")}</datalist></label>`;
+/** What a binder is for: one set, or anything. */
+const bkKinds = (layout, set) => `${bkOpt(layout === "set", "set", "A specific set", "Every number has its own pocket, with gaps for the cards you're missing. You can still put any card in any pocket.")}
+    ${layout === "set" ? bkSetBox(set) : ""}
+    ${bkOpt(layout === "hand", "hand", "Any cards", "You choose what goes in each pocket, and it stays there.")}`;
+/** The set code typed as a code or a name; "" when there's no such set. */
+function bkSetRead(v) { const q = v.trim().toLowerCase(), l = SETS_LIST || []; if (!q) return "";
+  return (l.find(x => x.code.toLowerCase() === q) || l.find(x => x.name.toLowerCase() === q) || l.find(x => x.name.toLowerCase().includes(q)))?.code || (SETS_LIST ? "" : v.trim().toUpperCase()); }
 async function bkLayout(id = IB.key) {
   const f0 = Store.get("folders", id); if (!f0) return;
   if (!SETS_LIST) SETS_LIST = await Cards.sets().catch(() => null);
   const st = { ...bkOpts(f0), pockets: f0.pockets || 9 }; st.set = st.set || bkMainSet(f0);
-  const opt = (k, t, sub) => `<button class="bkopt ${st.layout === k ? "on" : ""}" data-l="${k}"><b>${t}</b><span>${sub}</span></button>`;
-  const body = () => `<div class="shead" style="margin:-14px -18px 14px">Binder pages</div>
-    <div class="chips">${POCKETS.map(([n, l]) => `<button class="chip ${st.pockets === +n ? "on" : ""}" data-p="${n}">${+n ? l : "No pages"}</button>`).join("")}</div>
-    ${st.pockets ? `<div class="hd" style="margin-top:16px">Which pocket a card goes in</div>
-    ${opt("set", "A pocket for every collector number", "For collecting a set: cards you don't have leave a gap.")}
-    ${st.layout === "set" ? `<label class="f" style="margin:4px 0 12px"><span>Set</span><input id="bl_set" list="bl_sets" autocomplete="off" value="${esc(st.set)}" placeholder="Set code or name"><datalist id="bl_sets">${(SETS_LIST || []).map(s => `<option value="${esc(s.code)}">${esc(s.name)}</option>`).join("")}</datalist></label>` : ""}
-    ${opt("hand", "Where I put it", "Cards stay in their pocket. New ones take the next empty pocket, or the one you tap.")}
-    ${opt("sort", "Sorted, no gaps", "One after the other; everything shifts over when you add a card.")}
+  const body = () => `<div class="shead" style="margin:-14px -18px 14px">What this binder is for</div>
+    ${st.pockets ? `${bkKinds(st.layout, st.set)}
+    ${bkOpt(st.layout === "sort", "sort", "Any cards, kept sorted", "One after the other with no gaps; everything shifts over when you add a card.")}
     ${st.layout === "sort" ? `<div class="chips" style="margin:4px 0 12px">${IB_SORTS.filter(([k]) => !["edited", "printed", "change"].includes(k)).map(([k, l]) => `<button class="chip ${st.sort === k ? "on" : ""}" data-s="${k}">${l}${st.sort === k ? st.dir === "asc" ? " ↑" : " ↓" : ""}</button>`).join("")}</div>` : ""}
     ${st.layout === "set" ? "" : `<label class="row" style="gap:10px;margin-top:12px;cursor:pointer"><input type="checkbox" style="width:auto" id="bl_split" ${st.split ? "" : "checked"}><span>Copies of the same card share a pocket</span></label>`}` : ""}
+    <div class="hd" style="margin-top:16px">Pockets on a page</div><div class="chips">${POCKETS.map(([n, l]) => `<button class="chip ${st.pockets === +n ? "on" : ""}" data-p="${n}">${+n ? l : "No pages"}</button>`).join("")}</div>
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="ok">Save</button></div>`;
   const read = () => { const s = $("#bl_set"), c = $("#bl_split"); if (s) st.set = s.value.trim(); if (c) st.split = !c.checked; };
-  const d = sheet(body(), e => {
+  const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return; read(); const { l, p, s, a } = t.dataset;
     if (a === "x") return closeSheet();
     if (l) st.layout = l; if (p) st.pockets = +p;
     if (s) { if (st.sort === s) st.dir = st.dir === "asc" ? "desc" : "asc"; else { st.sort = s; st.dir = ["name", "number", "set", "color", "mv"].includes(s) ? "asc" : "desc"; } }
     if (a !== "ok") { d.querySelector(".box").innerHTML = body(); return; }
     if (!st.pockets) { closeSheet(); Store.save("folders", { ...Store.get("folders", id), pockets: null }); IB.key = null; return redraw(); }
-    let set = null;
-    if (st.layout === "set") { const q = st.set.toLowerCase(), hit = (SETS_LIST || []).find(x => x.code.toLowerCase() === q) || (SETS_LIST || []).find(x => x.name.toLowerCase() === q) || (q && (SETS_LIST || []).find(x => x.name.toLowerCase().includes(q)));
-      set = hit?.code || (!SETS_LIST && st.set.toUpperCase()); if (!set) return toast("Which set? Type its code, like LTR, or its name."); }
-    closeSheet(); bkSave(id, { layout: st.layout, ...(set ? { set } : {}), sort: st.sort, dir: st.dir, ...(st.split && !set ? { split: true } : {}) }, st.pockets);
+    const set = st.layout === "set" ? bkSetRead(st.set) : null; if (set === "") return toast("Which set? Type its code, like LTR, or its name.");
+    const opts = { layout: st.layout, ...(set ? { set } : {}), sort: st.sort, dir: st.dir, ...(st.split && !set ? { split: true } : {}) }, n = bkStray(id, opts); closeSheet();
+    let tidy = false;
+    if (n) { const v = await pick(`${n} card${n === 1 ? " is" : "s are"} in ${n === 1 ? "a pocket" : "pockets"} you picked`, [["tidy", set ? `Move the ${esc(set)} cards to their numbers <small class="muted">· other cards go on pages after the set</small>` : "Sort them in with the rest"], ["keep", "Leave them where they are"]], "", { back: true }); if (!v) return bkLayout(id); tidy = v === "tidy"; }
+    bkSave(id, opts, st.pockets, tidy);
   });
 }
-/** Switching to "where I put it" starts from how the binder looks now. */
-function bkSave(id, opts, pockets) {
-  const f = Store.get("folders", id);
-  if (opts.layout === "hand" && f.pockets && bkOpts(f).layout !== "hand") { const m = bkMap(f); for (const i of new Set([...m.at.values()].flat())) if (pkSlot(i) == null && !(opts.split && i.qty > 1)) Store.save("items", { ...i, pocket: pkVal(id, m.slots.get(i.id)) }); }
+/** Cards that sit in a pocket somebody picked, that the new layout would put somewhere else. Nothing to ask when only the
+    page size or the same layout is saved again. */
+function bkStray(id, opts) {
+  const f = Store.get("folders", id), o = bkOpts(f); if (!f.pockets || opts.layout === "hand" || (o.layout === opts.layout && (o.set || "") === (opts.set || o.set || ""))) return 0;
+  const to = { ...f, page_opts: opts }; return bkPicked(f).filter(i => !bkKept(o, opts, i) && pkAuto(to, i) !== pkSlot(i)).length;
+}
+const bkPicked = f => Store.rows("items").filter(i => i.folder_id === f.id && pkSlot(i) != null);
+/** Was this card's pocket picked by hand the last time the binder was for this set? */
+const bkKept = (o, opts, i) => opts.layout === "set" && o.kept?.set === opts.set && o.kept.at?.[i.id] === pkSlot(i);
+/** Change what a binder is for. No card leaves it. To "any cards": everything stays in the pocket it's in now. To a set, or
+    sorted: cards in picked pockets stay in them, or with tidy they go where the new layout puts them. Offers Undo. */
+function bkSave(id, opts, pockets, tidy = false) {
+  const f = Store.get("folders", id), o = bkOpts(f), was = new Map(), move = (i, pocket) => { was.set(i.id, [i.pocket ?? null, i.pocket_pos ?? null]); Store.save("items", { ...i, pocket }); };
+  if (o.kept && opts.layout !== "set") opts = { ...opts, kept: o.kept };
+  if (o.layout === "set" && opts.layout !== "set") opts = { ...opts, kept: { set: o.set, at: Object.fromEntries(bkPicked(f).slice(0, 500).map(i => [i.id, pkSlot(i)])) } };
+  if (opts.layout === "hand" && f.pockets && o.layout !== "hand") { const m = bkMap(f); for (const i of new Set([...m.at.values()].flat())) if (pkSlot(i) == null && !(opts.split && i.qty > 1)) move(i, pkVal(id, m.slots.get(i.id))); }
+  else if (opts.layout !== "hand") { const to = { ...f, page_opts: opts }; for (const i of bkPicked(f)) if (pkAuto(to, i) === pkSlot(i) || (tidy && !bkKept(o, opts, i))) move(i, null); }
   Store.save("folders", { ...f, pockets, page_opts: opts }); IB.paged = true; IB.mode = "pages"; IB.page = 0; redraw();
+  if (o.layout !== opts.layout || (o.set || "") !== (opts.set || o.set || "")) toastAct(opts.layout === "set" ? `This binder is for ${opts.set} now.` : "This binder takes any cards now.", "Undo", () => {
+    for (const [k, [pocket, pocket_pos]] of was) { const i = Store.get("items", k); if (i) Store.save("items", { ...i, pocket, pocket_pos }); }
+    const now = Store.get("folders", id); if (now) Store.save("folders", { ...now, pockets: f.pockets ?? null, page_opts: f.page_opts ?? null }); redraw(); });
 }
