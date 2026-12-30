@@ -281,6 +281,7 @@ label.f { display: block; margin-bottom: 12px; } label.f > span { display: block
 .camzone .go svg { width: 44px; height: 44px; }
 .camzone .defs { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); background: #000a; border-radius: 30px; display: flex; overflow: hidden; }
 .camzone .defs button { background: none; border: 0; color: var(--soft); padding: 14px 20px; font-size: 18px; font-weight: 600; cursor: pointer; }
+.camzone:has(.scanto) { flex-direction: column; gap: 12px; padding-top: calc(var(--sat) + 70px); } .camzone .scanto { background: #0009; } .camzone .scanto button { color: #fff; } .camzone .scanto button.on { color: var(--teal3); } .camzone .scanto button { height: 36px; } .camzone .scantip { max-width: 360px; text-align: center; padding: 0 12px; color: #cfd6d4; }
 .scansheet { background: var(--s1); margin: -24px -12px 0; border-radius: 30px 30px 0 0; padding: 14px 12px; min-height: 40vh; position: relative; }
 .scansheet .bigc { text-align: center; padding: 40px 0; } .scansheet .bigc b { display: block; font-size: 30px; margin-top: 10px; }
 

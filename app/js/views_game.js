@@ -49,7 +49,7 @@ V.scan = arg => {
   const n = SC.list.reduce((t, x) => t + x.qty, 0), box = SC.dest === "opened" && scanBox();
   return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
       <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()" title="Scan settings: finish, condition, language…">${icon("settings")}</button></div>
-      ${PHONE ? `<button class="go" onclick="startScan()">${icon("camera")}Scan</button>` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
+      ${PHONE ? `<button class="go" onclick="${scanTo() === "pc" ? "startPcScan()" : "startScan()"}">${icon("camera")}Scan</button>${scanPcCan() ? `<div class="seg scanto">${[["phone", "On this phone"], ["pc", "On my PC"]].map(([k, l]) => `<button class="${scanTo() === k ? "on" : ""}" onclick="scanToSet('${k}')">${l}</button>`).join("")}</div>` : ""}${scanTo() === "pc" ? `<div class="muted small scantip">The Windows app reads each picture and you review there. PC app: Settings → Phone link on, same Wi-Fi.</div>` : ""}` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
 </div>
     <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()" title="Add a card by name">${icon("add")}</button></div>
       ${box ? `<div class="row" style="margin:12px 2px 4px;gap:10px"><button class="btn text grow" style="justify-content:flex-start;text-align:left;padding:0" onclick="go('opened','${box.id}')" title="Open its page">${icon("box", "s")} Scanning into: ${esc(box.data.name)}</button><button class="ib" onclick="SC.box='';SC.dest='collection';redraw()" title="Stop scanning into it">${icon("close")}</button></div>` : ""}
@@ -82,6 +82,11 @@ async function scanAddName(name, picked) {
   const c0 = picked || await Cards.named(name); if (!c0) return toast("Card not found."); const c = await pickPrint(c0, name);
   addSheet(c, { noDest: true, addLabel: "Add to scans", done: (c2, st) => { SC.list.unshift({ c: c2, qty: st.qty, finish: st.finish, condition: SC.condition, lang: SC.lang, sure: true, finSure: true }); redraw(); } });
 }
+/* Scan with the phone's camera, review on the PC: the native screen sends each picture to the Windows app over the home network. */
+const scanPcCan = () => PHONE && !!NativeBridge.openPcLink;
+const scanTo = () => { try { return scanPcCan() && localStorage.getItem("scanTo") === "pc" ? "pc" : "phone"; } catch { return "phone"; } };
+function scanToSet(k) { try { localStorage.setItem("scanTo", k); } catch { /* full */ } redraw(); }
+function startPcScan() { NativeBridge.openPcLink(); }
 function startScan(target = null) { SC.target = target; NativeBridge.scanStart(Cards.offline() ? "offline" : "online"); }
 async function scanFix(i, back = null) {
   const x = SC.list[i];
