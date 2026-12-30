@@ -46,6 +46,7 @@ const Cards = {
     if (/^\/cards\/(search|named|random|collection)\b/.test(path)) {
       const at = Math.max(Date.now(), this._next); this._next = at + 500;
       if (at > Date.now()) await new Promise(r => setTimeout(r, at - Date.now()));
+      if (this._blocked > Date.now()) throw new Error("Scryfall: 429");      // still shut out: asking again only makes it longer
     }
     const r = await fetch(SCRY + path, opts);
     if (r.status === 404) return null;
@@ -438,6 +439,12 @@ async function closeCards(q, rest = "", opts = {}) {
   const at = new Map(names.map((n, i) => [n, i])), cs = await Cards.byNames(names, rest, opts).catch(() => []);
   return cs.map((c, i) => [at.get(c.name) ?? 99, i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
+/** A search that couldn't be looked up (Scryfall said to slow down, no connection) isn't "0 cards": say so, and ask again
+    by itself, less often each time. LOST.is(lost, again) after every search; again() has to check that it's still wanted. */
+const LOST = { t: null, n: 0,
+  is(lost, again) { clearTimeout(this.t); if (!lost) { this.n = 0; return; }
+    const wait = [3, 6, 12, 35][this.n++] || 60; this.t = setTimeout(again, Math.max(wait * 1e3, Cards._blocked - Date.now() + 500)); },
+  html: retry => `<div class="empty">${icon("warn")}Couldn't look that up just now. It'll try again by itself.<div style="margin-top:14px"><button class="btn tonal small" onclick="LOST.n=0;${retry}">Try again</button></div></div>` };
 /** Said above results that only almost match what was typed. */
 const closeNote = q => `<div class="count closenote">Nothing matches "${esc((q || "").trim())}". Showing the closest names.</div>`;
 /** Best match first. Used by EVERY card search box; works on cards and collection lines. Equal matches keep the order
@@ -510,6 +517,7 @@ async function cardNameSearch(q, limit = 40, fmt = "", extra = "") {
   if (plainText(q) && !res.some(c => nameRank(q, c.name) < 2)) res = [...await askedPrints(q, rest), ...res];
   if (plainText(q) && !res.length && !lost) { res = await closeCards(q, rest); close = res.length > 0; }
   res = res.filter(legal).slice(0, limit); res.close = close;           // close: only almost what was typed
+  res.lost = lost && !res.length;                                       // lost: the lookup failed, so nothing is known
   return res;
 }
 /** A search that asks for specific printings (set, number, frame, artist…): keep the printing it found. */

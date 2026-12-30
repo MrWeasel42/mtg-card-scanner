@@ -225,12 +225,15 @@ V.deck.after = () => {
 /** The format deck searches are limited to ("" for casual/cube). */
 const deckFmt = () => { const f = Store.get("decks", DV.id)?.format; return f && !["casual", "cube"].includes(f) ? f : ""; };
 async function deckSearch() {
-  const q = DV.q.trim(); if (!q) { DV.res = null; return deckRefresh(); }
+  const q = DV.q.trim(), seq = DV.seq = (DV.seq || 0) + 1; if (!q) { DV.res = null; return deckRefresh(); }
+  let res;
   if (DV.fromColl) { const mine = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && !mine.has(it.name)) mine.set(it.name, it.card_id);
     let hits = [...mine.keys()].filter(n => n.toLowerCase().includes(q.toLowerCase()) || nameHas(n, q)); const close = hits.length ? [] : closeNames(q, [...mine.keys()]); if (close.length) hits = close;
-    const m = await Cards.getMany(hits.map(n => mine.get(n))), cs = [...m.values()]; DV.res = (close.length ? cs.sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name)) : rankByName(q, cs)).filter(c => (!deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())) && (!deckColorQ() || cardMatches(c, deckColorQ()))); DV.res.close = close.length > 0 && DV.res.length > 0; }
-  else DV.res = await cardNameSearch(q, 60, deckFmt(), deckColorQ());
-  if (route.v === "deck" && DV.q.trim() === q) deckRefresh();
+    const m = await Cards.getMany(hits.map(n => mine.get(n))), cs = [...m.values()]; res = (close.length ? cs.sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name)) : rankByName(q, cs)).filter(c => (!deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())) && (!deckColorQ() || cardMatches(c, deckColorQ()))); res.close = close.length > 0 && res.length > 0; res.lost = !res.length && m.failed?.length > 0; }
+  else res = await cardNameSearch(q, 60, deckFmt(), deckColorQ());
+  if (seq !== DV.seq || DV.q.trim() !== q) return;                      // typed on since: a slow answer must not replace the newer one
+  const id = DV.id; LOST.is(res.lost, () => { if (seq === DV.seq && route.v === "deck" && DV.id === id && DV.q.trim() === q) deckSearch(); });
+  DV.res = res; if (route.v === "deck") deckRefresh();
 }
 /** Swap in just the list under the search box, so typing keeps its text box (rebuilding the page dropped the keyboard). */
 function deckRefresh() {
@@ -266,8 +269,8 @@ function deckListTab(d, cs) {
       <button class="ib sq ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Only cards I own: ${DV.fromColl ? "on" : "off"}">${icon("inbox")}</button><button class="ib sq" onclick="deckBoard()" title="Which part of the deck cards are added to (now: ${BOARDS.find(b => b[0] === DV.board)[1]})">${icon("caret")}</button></div>`;
   if (DV.q.trim()) {
     const r = DV.res;
-    return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Only show cards I own">Collection</button><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
-      ${r?.close ? closeNote(DV.q) : ""}${r ? r.map(c => `<div class="dline">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
+    return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r && !r.lost ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Only show cards I own">Collection</button><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
+      ${r?.close ? closeNote(DV.q) : ""}${r?.lost ? LOST.html("deckSearch()") : r ? r.map(c => `<div class="dline">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
         <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${copyTag(c.name, c)}${resPrint(c)}</div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);

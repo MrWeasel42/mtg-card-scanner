@@ -65,6 +65,7 @@ function resultsBlock() {
   if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
   const owned = ownedMap();
   const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>` + (SR.close && r.length ? closeNote(SR.close) : "");
+  if (!r.length && SR.lost) return fl + LOST.html("runSearch()");
   if (!r.length) return fl + head + `<div class="empty">${icon("search")}No cards found.</div>`;
   return fl + head + (SR.view === "grid" ? `<div class="grid">${r.map(c => cardTile(c, owned.get(c.name))).join("")}</div>`
     : `<div class="list plain">${r.map(c => resultRow(c, owned.get(c.name))).join("")}</div>`);
@@ -102,7 +103,7 @@ async function runSearch() {
   const q = searchQuery(); if (!q && !(FS.ncol[0] > 0 || FS.ncol[1] < 5)) { SR.res = null; SR.showRes = false; redraw(); return; }
   const seq = ++SR.seq; SR.busy = true; if (!SR.res) redraw();
   let res = [], lost = false, close = false;
-  try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175 }); } catch (e) { lost = true; toast(String(e.message || e)); }
+  try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175 }); } catch { lost = true; }
   if (seq !== SR.seq) return;
   const cut = res.length >= 175, [lo, hi] = FS.ncol, ncolOk = c => { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; return n >= lo && n <= hi; };
   res = res.filter(ncolOk);
@@ -113,6 +114,7 @@ async function runSearch() {
     res = res.filter(ncolOk);
     if (!res.length && !lost) { res = (await closeCards(txt, rest, { unique: F.unique, sort: F.sort, dir: F.dir })).filter(ncolOk); if (seq !== SR.seq) return; close = res.length > 0; }
   }
+  SR.lost = lost && !res.length; const at = route.v, sr = SR; LOST.is(SR.lost, () => { if (SR === sr && seq === SR.seq && route.v === at) runSearch(); });
   SR.close = close ? txt : ""; SR.res = res; SR.busy = false; redraw();
 }
 
