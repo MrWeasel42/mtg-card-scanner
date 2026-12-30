@@ -93,10 +93,10 @@ function resView(id) {
       const to = DV.board === "main" ? d?.name || "deck" : BOARDS.find(b => b[0] === DV.board)[1];
       return `<div class="pk-n">${esc(p.name)}</div>
         <div class="pk-print"><button class="rprint" data-a="print" title="Choose a printing">${printLabel(p)}</button>${finChip(p, resFin(x, did, p), `data-a="fin"`)}</div>
-        <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${ownedCount(p.name)}`)}${copyText(p.name, p) ? popChip(copyText(p.name, p)) : ""}</div>
+        <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${ownedCount(p.name)}`, "", "", OWN_TIP(ownedCount(p.name)))}${copyText(p.name, p) ? popChip(copyText(p.name, p)) : ""}</div>
         <div class="pk-s">${popMoney(Cards.price(p, resFin(x, did, p)), null)}${p.prices?.usd_foil && resFin(x, did, p) === "nonfoil" && p.finishes?.includes("nonfoil") ? ` <span class="warn" style="margin-left:10px">foil ${money(p.prices.usd_foil)}</span>` : ""}</div>
         <div class="pk-add">${n ? `<span class="muted">In ${esc(to)}</span>${popQty(n)}` : `<button class="btn primary" data-a="qty" data-v="1">${icon("add")} Add to ${esc(to)}</button>`}</div>
-        ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to another deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["card", "info", "Card page"]])}`; },
+        ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to another deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["card", "info", "Card page: every version, rulings and prices"]])}`; },
     act: async (a, v, k) => { const x = byId.get(k), p = resCard(x, did);
       if (a === "qty") { const was = DV.board; await resQty(k, +v); if (was !== DV.board) return cardPopClose(); cardPopPanelRes(); }      // commander picked: back to the deck
       else if (a === "print") { await resPick(k); cardPopPanelRes(); }

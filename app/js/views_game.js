@@ -48,16 +48,16 @@ V.scan = arg => {
   if (arg && arg.startsWith("deck:") && !SC.deck) { SC.dest = "deck"; SC.deck = arg.slice(5); }
   const n = SC.list.reduce((t, x) => t + x.qty, 0), owned = SC.opt.showOwned ? ownedMap() : null;
   return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
-      <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()">${icon("settings")}</button></div>
+      <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()" title="Scan settings: finish, condition, language…">${icon("settings")}</button></div>
       ${PHONE ? `<button class="go" onclick="startScan()">${icon("camera")}Scan</button>` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
 </div>
-    <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()">${icon("add")}</button></div>
+    <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()" title="Add a card by name">${icon("add")}</button></div>
       ${!n ? `<div class="bigc"><img src="img/logo-card.png" alt="" style="height:96px;width:auto;opacity:.9;margin-bottom:8px"><b>0 cards scanned</b></div>`
         : `<div class="row" style="margin:8px 2px"><div class="grow muted">${n} card${n === 1 ? "" : "s"} scanned</div><button class="btn text danger" onclick="scanClear()">Clear</button><button class="btn tonal small" onclick="scanCommitSheet()">${icon("check", "s")} Add all</button></div>
           ${SC.list.map((x, i) => { const p = Cards.price(x.c, x.finish); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="scanPop(${i})">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
             <div class="info" onclick="scanPop(${i})"><div class="n">${esc(x.c.name)}</div><div class="muted" style="margin-top:2px">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)} · ${COND_SHORT[x.condition] || ""}${x.lang !== "en" ? " · " + esc(x.lang.toUpperCase()) : ""}</div>
               ${x.sure ? "" : `<span class="tag gold" style="margin-top:4px">check printing</span>`}${owned?.get(x.c.name) ? `<span class="ownchip ok" style="margin-top:4px">${icon("inbox", "s")} own ${owned.get(x.c.name)}</span>` : ""}</div>
-            <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)">${icon("add")}</button></div></div></div>`; }).join("")}`}
+            <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)" title="One less">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)" title="One more">${icon("add")}</button></div></div></div>`; }).join("")}`}
       <div style="height:30px"></div></div>`;
 };
 V.scan.after = () => {};
@@ -216,11 +216,11 @@ V.trade = () => {
     <div class="trhead"><div>${esc(TR.names[0])}<span>${TR.sides[0].reduce((t, x) => t + x.qty, 0)} cards</span></div><div>${esc(TR.names[1])}<span>${TR.sides[1].reduce((t, x) => t + x.qty, 0)} cards</span></div></div>
     <div class="trcols">${col(0)}<div class="trdiv"></div>${col(1)}</div>
     <div class="trfoot">
-      <div class="trside"><div class="row center" style="gap:8px"><button class="fab mini" style="margin:0" onclick="tradeSearch(0)">${icon("add")}</button>${PHONE ? `<button class="fab mini" style="margin:0" onclick="startScan('trade:0')">${icon("camera")}</button>` : ""}</div><div class="tot">${trMoney(a)}</div></div>
-      <div class="trmid"><button class="chip" onclick="tradeSource()">${esc(TR.src === "cm" ? "EUR" : "USD")} ${icon("caret", "s")}</button>
+      <div class="trside"><div class="row center" style="gap:8px"><button class="fab mini" style="margin:0" onclick="tradeSearch(0)" title="Add a card to ${esc(TR.names[0])}">${icon("add")}</button>${PHONE ? `<button class="fab mini" style="margin:0" onclick="startScan('trade:0')" title="Scan a card for ${esc(TR.names[0])}">${icon("camera")}</button>` : ""}</div><div class="tot">${trMoney(a)}</div></div>
+      <div class="trmid"><button class="chip" onclick="tradeSource()" title="Which prices to use: TCGplayer or Cardmarket">${esc(TR.src === "cm" ? "EUR" : "USD")} ${icon("caret", "s")}</button>
         <div class="dv ${Math.abs(diff) < 0.005 ? "" : diff > 0 ? "good" : "bad"}">${Math.abs(diff) < 0.005 ? "=" : `${diff > 0 ? "▲" : "▼"} ${trMoney(Math.abs(diff))}`}</div>
-        <button class="btn tonal small" onclick="tradeSource()">${TR.src === "cm" ? "CARDMARKET" : "MARKET"}</button></div>
-      <div class="trside"><div class="row center" style="gap:8px"><button class="fab mini" style="margin:0" onclick="tradeSearch(1)">${icon("add")}</button>${PHONE ? `<button class="fab mini" style="margin:0" onclick="startScan('trade:1')">${icon("camera")}</button>` : ""}</div><div class="tot">${trMoney(b)}</div></div>
+        <button class="btn tonal small" onclick="tradeSource()" title="Which prices to use: TCGplayer or Cardmarket">${TR.src === "cm" ? "CARDMARKET" : "MARKET"}</button></div>
+      <div class="trside"><div class="row center" style="gap:8px"><button class="fab mini" style="margin:0" onclick="tradeSearch(1)" title="Add a card to ${esc(TR.names[1])}">${icon("add")}</button>${PHONE ? `<button class="fab mini" style="margin:0" onclick="startScan('trade:1')" title="Scan a card for ${esc(TR.names[1])}">${icon("camera")}</button>` : ""}</div><div class="tot">${trMoney(b)}</div></div>
     </div>
     <div class="row" style="gap:14px;margin:10px 0"><label class="f grow" style="margin:0"><span>Cash you add</span><input inputmode="decimal" placeholder="0" value="${+TR.cash[0] || ""}" onchange="TR.cash[0]=parseFloat(this.value)||0;tradeSave();redraw()"></label>
       <label class="f grow" style="margin:0"><span>Cash they add</span><input inputmode="decimal" placeholder="0" value="${+TR.cash[1] || ""}" onchange="TR.cash[1]=parseFloat(this.value)||0;tradeSave();redraw()"></label></div>
@@ -231,7 +231,7 @@ V.trade = () => {
     <div style="height:20px"></div></div>`;
 };
 V.trade.title = () => `Trade<span class="sub">${TR.src === "cm" ? "Cardmarket prices" : "TCGplayer prices"}</span>`;
-V.trade.actions = () => `<button class="ib" onclick="go('trades')" title="Trade history">${icon("history")}</button><button class="ib" onclick="tradeNames()">${icon("edit")}</button>`;
+V.trade.actions = () => `<button class="ib" onclick="go('trades')" title="Trade history">${icon("history")}</button><button class="ib" onclick="tradeNames()" title="Change the two names">${icon("edit")}</button>`;
 async function tradeSource() {
   const v = await pick("Price source", TR_SRC.map(([k, l]) => [k, l]), TR.src); if (!v) return;
   TR.src = v; tradeSave(); redraw(); if (v === "cm") tradeFillEur();

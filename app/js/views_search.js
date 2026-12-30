@@ -39,17 +39,17 @@ function searchQuery(F = FS, text = SR.q) {
 }
 const filtersActive = () => searchQuery().replace(SR.q.trim(), "").trim() || FS.ncol[0] > 0 || FS.ncol[1] < 5;
 function addFilter(sec, label, q) { FS.added = FS.added.filter(f => f.q !== q); FS.added.push({ sec, label, q }); redraw(); }
-const addedChips = sec => { const xs = FS.added.map((f, i) => [f, i]).filter(([f]) => f.sec === sec); return xs.length ? `<div class="added">${xs.map(([f, i]) => `<button class="chip on" onclick="FS.added.splice(${i},1);redraw()">${esc(f.label)} <span class="x">✕</span></button>`).join("")}</div>` : ""; };
+const addedChips = sec => { const xs = FS.added.map((f, i) => [f, i]).filter(([f]) => f.sec === sec); return xs.length ? `<div class="added">${xs.map(([f, i]) => `<button class="chip on" onclick="FS.added.splice(${i},1);redraw()" title="Remove this filter">${esc(f.label)} <span class="x">✕</span></button>`).join("")}</div>` : ""; };
 
 V.search = () => {
   if (FS !== SEARCH_FS) FS = SEARCH_FS; if (typeof DSR !== "undefined" && SR === DSR && MAIN_SR) SR = MAIN_SR;
   const sets = SR.tab === "sets", val = sets ? SR.setq : SR.q, res = !sets && (SR.showRes || SR.q.trim());
   const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${sets ? "Search sets" : "Search cards"}" value="${esc(val)}" autocomplete="off" enterkeyhint="search">
-        ${val ? `<button class="ib" onclick="${sets ? "SR.setq=''" : "SR.q='';SR.res=null;SR.showRes=false"};redraw()">${icon("close")}</button>` : ""}</div>
-        ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;SR.qkeep=SR.q;redraw()">${icon("filter")}</button><button class="ib" onclick="SR.view=SR.view==='grid'?'list':'grid';redraw()">${icon(SR.view === "grid" ? "list" : "grid")}</button>` : ""}</div>
+        ${val ? `<button class="ib" onclick="${sets ? "SR.setq=''" : "SR.q='';SR.res=null;SR.showRes=false"};redraw()" title="Clear the search">${icon("close")}</button>` : ""}</div>
+        ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;SR.qkeep=SR.q;redraw()" title="Filter by color, type, price…">${icon("filter")}</button><button class="ib" onclick="SR.view=SR.view==='grid'?'list':'grid';redraw()" title="${SR.view === "grid" ? "Show as a list" : "Show as a grid"}">${icon(SR.view === "grid" ? "list" : "grid")}</button>` : ""}</div>
       <div class="tabbar"><button class="${!sets ? "on" : ""}" onclick="SR.tab='cards';redraw()">${icon("decks")} Cards</button><button class="${sets ? "on" : ""}" onclick="SR.tab='sets';redraw()">${icon("box")} Sets</button></div></div>`;
-  if (sets) return bar + setsTab() + `<div class="fabs"><button class="fab" onclick="$('#sq').focus()">${icon("search")}</button></div>`;
-  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()">${icon("search")}</button>` : `<button class="fab wide" onclick="SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
+  if (sets) return bar + setsTab() + `<div class="fabs"><button class="fab" onclick="$('#sq').focus()" title="Back to the search box">${icon("search")}</button></div>`;
+  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `<button class="fab wide" onclick="SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
 };
 V.search.after = () => {
   const i = $("#sq"); let t;
@@ -118,12 +118,12 @@ async function runSearch() {
 
 // ------------------------------------------------------------------------------------------------ the filter page
 function filterPage(coll = false) {
-  const opPill = k => `<button class="opbtn" onclick="fsOp('${k}')">${OPS2.find(o => o[0] === FS.op[k])[1]}</button>`;
+  const opPill = k => `<button class="opbtn" onclick="fsOp('${k}')" title="Equal, less than, more than…">${OPS2.find(o => o[0] === FS.op[k])[1]}</button>`;
   const addB = (fn, on = false, id = "") => `<button class="addbtn ${on ? "on" : ""}" ${id ? `id="${id}"` : ""} onclick="${fn}">Add</button>`;
   const live = `oninput="this.closest('.line').querySelector('.addbtn').classList.toggle('on',!!this.value.trim())"`;
   const fmt = f => `<button class="${FS.legal.includes(f) ? "on" : ""}" onclick="fsToggle(FS.legal,'${f}')">${cap(f.replace("paupercommander", "pauper EDH").replace("standardbrawl", "std. brawl"))}</button>`;
-  return `${coll ? "" : `<div class="row" style="margin-top:16px;gap:12px">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe") })}
-      ${dropBtn(SORTS_S.find(s => s[0] === FS.sort)[1], "fsSort()", { icon: icon(FS.dir === "asc" ? "up" : "down") })}<span class="grow"></span><button class="ib" onclick="syntaxHelp()">${icon("book")}</button></div>
+  return `${coll ? "" : `<div class="row" style="margin-top:16px;gap:12px">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe"), tip: "Card language" })}
+      ${dropBtn(SORTS_S.find(s => s[0] === FS.sort)[1], "fsSort()", { icon: icon(FS.dir === "asc" ? "up" : "down"), tip: "Sort the results by" })}<span class="grow"></span><button class="ib" onclick="syntaxHelp()" title="Search shortcuts you can type">${icon("book")}</button></div>
     <div class="togrow"><span>Group printings</span>${sw(FS.unique, "FS.unique=!FS.unique;redraw()")}</div>
     <div class="togrow"><span>Ignore not legal cards <small>(tokens, un-cards, ...)</small></span>${sw(FS.legalOnly, "FS.legalOnly=!FS.legalOnly;redraw()")}</div>`}
     <div class="row" style="margin-top:22px"><div class="hd teal grow" style="margin:0">Filters</div><button class="btn text" onclick="loadFilters()">${icon("filter")} Load</button></div>
@@ -132,14 +132,14 @@ function filterPage(coll = false) {
     <div class="flt"><div class="lbl">Legalities</div><div class="legal-grid">${FMTS_MAIN.map(fmt).join("")}<button class="more" onclick="FS.moreFmt=!FS.moreFmt;redraw()">${FS.moreFmt ? "▴ Less" : "▾ More"}</button>${FS.moreFmt ? FMTS_MORE.map(fmt).join("") : ""}</div></div>
     <div class="flt"><div class="lbl">Colors</div><div class="row" style="gap:20px">${dropBtn(COLOR_MODES.find(m => m[0] === FS.cmode)[1], "fsColorMode()")}
         <label class="row" style="font-size:18px;gap:14px">Color identity: ${cb(FS.ident, "FS.ident=!FS.ident;redraw()")}</label></div>
-      <div class="pips6">${["W", "U", "B", "R", "G", "C"].map(k => `<button class="${FS.colors.includes(k) ? "on" : ""}" onclick="fsToggle(FS.colors,'${k}')"><i class="ms ms-${k.toLowerCase()} ms-cost"></i></button>`).join("")}</div></div>
+      <div class="pips6">${["W", "U", "B", "R", "G", "C"].map(k => `<button class="${FS.colors.includes(k) ? "on" : ""}" onclick="fsToggle(FS.colors,'${k}')" title="${COLOR_NAMES[k][0]}"><i class="ms ms-${k.toLowerCase()} ms-cost"></i></button>`).join("")}</div></div>
     <div class="flt" style="margin-top:8px"><div class="lbl">Number of colors</div><div class="rangewrap"><b>0</b><div class="range2 grow" style="margin:0 10px"><div class="track"></div><div class="fill"></div>
         <input type="range" min="0" max="5" step="1" value="${FS.ncol[0]}"><input type="range" min="0" max="5" step="1" value="${FS.ncol[1]}"></div><b>5</b></div>
       <div class="hint center" id="ncolhint" style="text-align:center"></div></div>
     <div class="flt"><div class="lbl">Type line</div><input placeholder="Legendary, Creature, Angel" value="${esc(FS.type)}" oninput="FS.type=this.value"></div>
-    <div class="flt"><div class="lbl">Oracle text</div><div class="line"><div class="plus-in"><input id="f_o" placeholder="Draw a card, Flying" ${live}><button class="pb" onclick="manaPad('f_o')">${icon("add")}</button></div>${addB("fbText('f_o','o','oracle','Text')")}</div>${addedChips("oracle")}</div>
-    <div class="flt"><div class="lbl">Mana cost</div><div class="line"><div class="plus-in"><input id="f_m" placeholder="2{G}{W}" ${live}><button class="pb" onclick="manaPad('f_m')">${icon("add")}</button></div>${addB("fbMana()")}</div>${addedChips("mana")}</div>
-    <div class="flt"><div class="lbl">Sets</div><div class="line" style="align-items:flex-start">${dropBtn((SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[2], "void fsSetOp()")}<div class="grow">${setSug()}<div class="hint">${(SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[3]}</div></div></div>${addedChips("set")}</div>
+    <div class="flt"><div class="lbl">Oracle text</div><div class="line"><div class="plus-in"><input id="f_o" placeholder="Draw a card, Flying" ${live}><button class="pb" onclick="manaPad('f_o')" title="Insert a mana or tap symbol">${icon("add")}</button></div>${addB("fbText('f_o','o','oracle','Text')")}</div>${addedChips("oracle")}</div>
+    <div class="flt"><div class="lbl">Mana cost</div><div class="line"><div class="plus-in"><input id="f_m" placeholder="2{G}{W}" ${live}><button class="pb" onclick="manaPad('f_m')" title="Insert a mana symbol">${icon("add")}</button></div>${addB("fbMana()")}</div>${addedChips("mana")}</div>
+    <div class="flt"><div class="lbl">Sets</div><div class="line" style="align-items:flex-start">${dropBtn((SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[2], "void fsSetOp()", { tip: "Only these sets, or every set but these" })}<div class="grow">${setSug()}<div class="hint">${(SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[3]}</div></div></div>${addedChips("set")}</div>
     <div class="flt"><div class="lbl">Rarity</div><div class="line">${dropBtn(RARITY.find(r => r[0] === FS.rarity)[1], "fsRarity()", { icon: star(RARITY.find(r => r[0] === FS.rarity)[2]) })}${addB("fbRarity()", true)}</div>${addedChips("rarity")}</div>
     <div class="flt"><div class="lbl">Price</div><div class="line">${opPill("price")}<input id="f_p" class="grow" inputmode="decimal" placeholder="from 0 to ∞" ${live}>${addB("fbPrice()")}</div>${addedChips("price")}</div>
     <div class="flt"><div class="lbl">Stats <small>(Power, Toughness...)</small></div>${dropBtn(STATS.find(s => s[0] === FS.stat)[1], "fsStat()")}
@@ -248,7 +248,7 @@ function setRow(s, kids, kid = false, own = null) {
   return `<div class="setrow" onclick="go('set','${esc(s.code)}')"><div class="si">${s.icon && navigator.onLine !== false ? `<img src="${esc(s.icon)}" alt="" onerror="this.outerHTML='${setIcon(s.code).replace(/"/g, "&quot;")}'">` : setIcon(s.code)}</div>
       <div class="grow"><div class="nm">${esc(s.name)} <span>(${esc(s.code)})</span></div><div class="meta"><span>${s.n || 0} card${s.n === 1 ? "" : "s"}</span>${isSpoiler(s) ? `<span class="spoiler">SPOILER</span>` : ""}<span class="d">${usDate(s.released)}</span></div>
         ${own ? `<div class="sprog ${n && n >= s.n ? "full" : ""}"><div class="pbar"><i style="width:${setPct(n, s.n)}%"></i></div><span>${n.toLocaleString()} of ${(s.n || 0).toLocaleString()} · ${pctText(n, s.n)}</span></div>` : ""}</div>
-      <div class="ex">${!kid && kids.length ? `<button class="ib" onclick="event.stopPropagation();SR.open['${esc(s.code)}']=!SR.open['${esc(s.code)}'];redraw()">${icon(open ? "exless" : "exmore")}</button>` : ""}</div></div>
+      <div class="ex">${!kid && kids.length ? `<button class="ib" onclick="event.stopPropagation();SR.open['${esc(s.code)}']=!SR.open['${esc(s.code)}'];redraw()" title="${open ? "Hide" : "Show"} the sets that go with it">${icon(open ? "exless" : "exmore")}</button>` : ""}</div></div>
     ${!kid && open && kids.length ? `<div class="setkids">${kids.map(k => setRow(k, [], true, own)).join("")}</div>` : ""}`;
 }
 function setsTab() {
@@ -280,8 +280,8 @@ V.set = code => {
   list = close ? [...list].sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name)) : rankByName(SV.q, list);
   const all = SV.res || [], have = all.filter(mine).length;
   return `${kids.length || me?.parent ? `<div class="chips center" style="margin:6px 0 12px">${me?.parent ? `<button class="chip" onclick="go('set','${esc(me.parent)}')">${setIcon(me.parent)} Main set</button>` : ""}${kids.map(k => `<button class="chip" onclick="go('set','${esc(k.code)}')">${esc(short(k.name))}</button>`).join("")}</div>` : ""}
-    <div class="sbar"><div class="searchbar">${icon("search")}<input id="svq" placeholder="Search cards" value="${esc(SV.q)}" autocomplete="off">${SV.q ? `<button class="ib" onclick="SV.q='';redraw()">${icon("close")}</button>` : ""}
-      <button class="ib f" onclick="setSort()">${icon("filter")}</button></div><button class="ib sq ${SV.owned ? "on" : ""}" onclick="SV.owned=!SV.owned;redraw()" title="Only cards I own">${icon("inbox")}</button></div>
+    <div class="sbar"><div class="searchbar">${icon("search")}<input id="svq" placeholder="Search cards" value="${esc(SV.q)}" autocomplete="off">${SV.q ? `<button class="ib" onclick="SV.q='';redraw()" title="Clear the search">${icon("close")}</button>` : ""}
+      <button class="ib f" onclick="setSort()" title="Sort by number, name or price">${icon("filter")}</button></div><button class="ib sq ${SV.owned ? "on" : ""}" onclick="SV.owned=!SV.owned;redraw()" title="Only cards I own: ${SV.owned ? "on" : "off"}">${icon("inbox")}</button></div>
     <div class="togrow setgray"><span>Gray out cards I don't own</span>${sw(gray, "setOpt('setGray')")}</div>
     ${SV.res ? part ? `<div class="count">${partialNote()}</div>` : `<div class="sprog ${have && have >= all.length ? "full" : ""}"><div class="pbar"><i style="width:${setPct(have, all.length)}%"></i></div></div>
       <div class="count">${list.length === all.length ? "" : `Showing ${list.length} · `}You own ${have.toLocaleString()} of ${all.length.toLocaleString()} (${pctText(have, all.length)})</div>` : ""}
@@ -308,7 +308,7 @@ V.card = id => {
         <div class="end"><div class="price">${money(p.prices.usd)}</div>${p.prices.usd_foil ? `<div class="price f small">${money(p.prices.usd_foil)}</div>` : ""}</div><button class="ib" title="Add this printing to…" aria-label="Add this printing to…" onclick="event.stopPropagation();quickMenu(CP.prints.find(x=>x.id==='${p.id}'))">${icon("more")}</button></div>`).join("") || `<div class="empty"><span class="spinner"></span></div>`}</div>`
     : CP.tab === "rulings" ? (CP.rulings ? (CP.rulings.length ? `<div class="list divs" style="padding:4px 14px">${CP.rulings.map(r => `<p><span class="muted small">${esc(r.date)}</span><br>${mana(r.text)}</p>`).join("")}</div>` : `<div class="empty">No rulings.</div>`) : `<div class="empty"><span class="spinner"></span></div>`)
     : `<div class="card-s legal">${fm.map(f => { const s = c.legal.includes(f) ? ["Legal", "good"] : c.banned.includes(f) ? ["Banned", "bad"] : ["Not legal", "muted"]; return `<div><span>${f[0].toUpperCase() + f.slice(1)}</span><span class="${s[1]}">${s[0]}</span></div>`; }).join("")}</div>`;
-  return `<div class="hero" style="background-image:url('${esc(artCrop(c.image))}')"><div class="bar"><button class="ib" onclick="back()">${icon("back")}</button><button class="ib" onclick="cardMenu()">${icon("more")}</button></div>
+  return `<div class="hero" style="background-image:url('${esc(artCrop(c.image))}')"><div class="bar"><button class="ib" onclick="back()" title="Back">${icon("back")}</button><button class="ib" onclick="cardMenu()" title="Add to…, trade, share">${icon("more")}</button></div>
       <div class="zoom" style="background-image:url('${esc(c.image)}')" onclick="viewCard(CP.c)"></div></div>
     <div class="cname"><h1>${esc(c.name)}</h1><div style="margin-top:6px">${mana(c.manaCost)}</div></div>
     <div class="ctype"><span>${esc(c.typeLine)}</span>${c.power != null ? `<span class="pt">${esc(c.power)}/${esc(c.toughness)}</span>` : c.loyalty ? `<span class="pt">◆${esc(c.loyalty)}</span>` : ""}</div>
@@ -324,7 +324,7 @@ V.card = id => {
     ${c.tokens.length ? `<div class="section">Makes tokens</div><div class="chips">${c.tokens.map(t => `<button class="chip" onclick="go('card','${t.id}')">${esc(t.name)}</button>`).join("")}</div>` : ""}
     <div class="tabbar" style="margin-top:14px">${[["versions", `Versions${CP.prints ? ` (${CP.prints.length})` : ""}`], ["rulings", "Rulings"], ["legality", "Legality"]].map(([k, l]) => `<button class="${CP.tab === k ? "on" : ""}" onclick="CP.tab='${k}';redraw()">${l}</button>`).join("")}</div>
     <div style="margin-top:12px">${tabBody}</div>
-    <div class="fabs"><button class="fab" onclick="cardMenu()">${icon("menu")}</button></div>`;
+    <div class="fabs"><button class="fab" onclick="cardMenu()" title="Add to…, trade, share">${icon("menu")}</button></div>`;
 };
 async function cardMenu() {
   const c = CP.c; if (!c) return;

@@ -80,8 +80,9 @@ function comboPlan(d, cs) {
 /** Fetch the combo check if it isn't cached, then redraw. */
 function cpEnsure(d, cs) {
   const sb = BK.cache[d.id]; if (sb && sb.sig === deckSig(cs)) return;
-  if (cpEnsure.busy === d.id) return; cpEnsure.busy = d.id;
-  bracketCheck(d, cs).finally(() => { cpEnsure.busy = null; if (route.v === "deck" && DV.tab === "suggest") redrawBehind(); });
+  // already running (the Info tab started it): bracketCheck redraws when it lands. Asking again here froze the page.
+  if (cpEnsure.busy === d.id || BK.busy.has(d.id)) return; cpEnsure.busy = d.id;
+  bracketCheck(d, cs).finally(() => { cpEnsure.busy = null; });
 }
 
 /** The "How it wins" card for combo decks. */
