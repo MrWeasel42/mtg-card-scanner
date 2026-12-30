@@ -131,7 +131,7 @@ function peekPanel(id) {
     <div class="pk-boards">${boards.map(([k, l]) => `<button class="chip ${c.board === k ? "on" : ""}" data-a="board" data-v="${k}" title="Move to ${BOARDS.find(b => b[0] === k)?.[1] || k}">${l}</button>`).join("")}</div>
     ${popActs([["print", "swap", "Change printing"], ["own", "libadd", "Add to collection"], ["card", "info", "Card page: every version, rulings and prices"], ["more", "more", "More: tags, move, wishlist…"], ["rm", "trash", "Remove from deck", "danger"]])}`;
 }
-function peekWhere(c) { const d = Store.get("decks", DV.id); if (!d) return ""; const s = cardStatus(d, c);
+function peekWhere(c) { const d = Store.get("decks", DV.id); if (!d) return ""; const s = cardStatus(d, c); if (whereSaid(d, c, s)) return "";
   return s.mine >= c.qty ? "in deck box" : s.mine + s.freeN >= c.qty ? (s.free[0]?.label || "") : s.otherN ? `in ${s.other[0].deck.name}` : ""; }
 async function peekAct(a, v, id) {
   const c = Store.get("deck_cards", id); if (!c) return;

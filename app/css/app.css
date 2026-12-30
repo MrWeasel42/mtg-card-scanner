@@ -717,15 +717,15 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 
 /* ---- "do I own it" marker (js/own_mark.js): green same printing, gold other printing, gray don't own */
 .om.same { color: var(--green); } .om.other { color: var(--gold); } .om.none, .om.wait { color: var(--muted); }
-.ownchip.om { max-width: 100%; } .ownchip.om .i { width: 16px; height: 16px; } .rpr .ownchip.om { flex: none; }
+.ownchip.om { max-width: 100%; } .ownchip.om .i { width: 16px; height: 16px; } .oms { display: inline-flex; flex-wrap: wrap; gap: 5px; max-width: 100%; vertical-align: top; }
 .ownchip.om.none { background: none; padding-left: 0; }
-.rpr .ownchip.om { margin-top: 8px; }
-.pchip.om:disabled.same { color: var(--green); } .pchip.om:disabled.other { color: var(--gold); } .pchip.om:disabled.none, .pchip.om:disabled.wait { color: var(--muted); }
+.rpr .oms { margin-top: 8px; }
+.pchip.om { cursor: default; max-width: 100%; }
 .omrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; } .omrow .copyn { margin: 0; }
 .gc .badge.om { height: 28px; min-width: 28px; font-size: 14px; padding: 0 7px; } .gc .badge.om .i { width: 16px; height: 16px; }
 .ownkey { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 2px 10px; font-size: 13px; } .ownkey span { display: inline-flex; align-items: center; gap: 4px; } .ownkey .i { width: 16px; height: 16px; }
 .pp .po { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; font-weight: 400; }
-.ownchip .opl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .ownchip .opn { flex: none; }
+.om .opl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .om .opn { flex: none; }
 @media (max-width: 640px) { .dline .ownchip.om { font-size: 12px; padding: 2px 6px; gap: 3px; } .dline .ownchip.om .i { width: 14px; height: 14px; } .dline .ownchip.om.none { padding-left: 0; } }
 
 /* Build a deck: where each card comes from */
