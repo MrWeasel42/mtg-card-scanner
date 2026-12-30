@@ -506,6 +506,12 @@ function cardFormRead(st) {
   val("ei_t", v => st.tags = v.split(",").map(x => x.trim()).filter(Boolean)); val("ei_n", v => st.note = v); val("ei_l", v => st.lang = (v.trim() || "en").toLowerCase());
   val("ei_pp", v => { if (v.trim() !== paidShown(st)) st.purchase_price = dollars(v); }); val("ei_got", v => st.acquired_at = dayRead(v)); val("ei_al", v => st.alert_price = dollars(v));
 }
+/** Raising the count on the edit screen adds copies. What you change then goes on the new ones: the copies you have stay as
+    they are. What you paid and when belongs to one copy, so those boxes start empty for the new ones. */
+const OWN_COPY = ["purchase_price", "acquired_at", "acquired_how", "acquired_ref", "acquired_value"];
+const cfAdding = (st, i) => st.qty > i.qty;
+function cfCount(st, i, was) { const now = cfAdding(st, i); if (now !== was) for (const k of OWN_COPY) { if (now && (st[k] ?? null) === (i[k] ?? null)) st[k] = null; else if (!now && st[k] == null) st[k] = i[k]; } }
+const cfAddSay = (st, i) => { const n = st.qty - i.qty; return n > 0 ? `Adding ${n} more. What you change below goes on the new ${n > 1 ? "copies" : "copy"} only; the ${i.qty > 1 ? `${i.qty} you have stay` : "one you have stays"} the same.` : ""; };
 /** The taps both screens share: quantity, finish, condition, marks, how you got it. True when it was one of them. */
 async function cardFormTap(t, st, cardId, least) {
   const { q, fin, cond, how, mark, board, grade, gco } = t.dataset; if (!q && !fin && !cond && !how && !mark && !board && !grade && !gco) return false;

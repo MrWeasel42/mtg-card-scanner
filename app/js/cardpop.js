@@ -142,8 +142,7 @@ async function quickDeck(c, id) {
     const v = await pick(`${c.name} is already in ${d.name}`, [["swap", "Use this printing instead", icon("swap")], ["add", "Add another copy", icon("add")]], ""); if (!v) return;
     if (v === "swap") { deckOne(other, { card_id: c.id }, `${d.name} now uses ${c.setCode} #${c.number}`); return; }
   }
-  if (same) Store.save("deck_cards", { ...same, qty: same.qty + 1 });
-  else Store.save("deck_cards", { deck_id: id, card_id: c.id, name: c.name, qty: 1, board: "main", mana_value: c.manaValue ?? null, type_line: c.typeLine || "", colors: c.colorIdentity || c.colors || "" });
+  deckAdd(id, c, 1, "main", quickFinish(c));                        // its own line when the one there is foil
   toast(`Added ${c.name} (${c.setCode} #${c.number}) to ${d.name}`);
 }
 /** The "..." on a version line: the same choices for that exact printing. */
@@ -174,18 +173,25 @@ function ibSelHtml() {
   return `<div id="selbar"><button class="ib" onclick="IB.sel=null;redraw()" title="Stop selecting">${icon("close")}</button><span class="n grow">${IB.sel.size.toLocaleString()} selected</span>
     <button class="btn text" onclick="ibSelAll()" title="${all ? "Unselect every card" : "Select every card here"}">${all ? "None" : `All ${rows.length.toLocaleString()}`}</button><button class="ib" onclick="ibSelMove()" title="Move to a binder">${icon("folder")}</button><button class="ib danger" onclick="ibSelDelete()" title="Delete">${icon("trash")}</button></div>`;
 }
+/** A few cards picked, some with several copies: one of each, or every copy? True = one of each, null = cancelled. */
+async function ibSelOne(ids, verb) {
+  const n = ids.reduce((t, id) => t + Store.get("items", id).qty, 0); if (n === ids.length || ids.length > 50) return false;
+  const v = await pick("Some of these have several copies", [["one", ids.length === 1 ? `${verb} just 1 copy` : `${verb} 1 copy of each (${ids.length} cards)`], ["all", `${verb} every copy (${n} cards)`]], ""); return v ? v === "one" : null;
+}
 async function ibSelMove() {
   const ids = [...(IB.sel || [])].filter(id => Store.get("items", id)); if (!ids.length) return toast("Nothing selected.");
-  const to = await pickFolder(`Move ${ids.length.toLocaleString()} lines to`, null); if (to === null) return;
-  for (const id of ids) { const i = Store.get("items", id); Store.save("items", { ...i, folder_id: to || null, prev_folder_id: i.folder_id || null }); }
+  const to = await pickFolder(`Move ${ids.length.toLocaleString()} lines to`, null); if (to === null) return; const one = await ibSelOne(ids, "Move"); if (one === null) return;
+  for (const id of ids) { const i = Store.get("items", id); moveQty(i, one ? 1 : i.qty, to); }
   toast(`Moved ${ids.length.toLocaleString()} lines to ${to ? folderName(to) : "no binder"}`); IB.sel = null; redraw();
 }
 async function ibSelDelete() {
   const ids = [...(IB.sel || [])].filter(id => Store.get("items", id)); if (!ids.length) return toast("Nothing selected.");
-  const n = ids.reduce((t, id) => t + Store.get("items", id).qty, 0);
+  const one = await ibSelOne(ids, "Delete"); if (one === null) return;
+  const n = one ? ids.length : ids.reduce((t, id) => t + Store.get("items", id).qty, 0);
   if (!await confirmBox(`Delete ${n.toLocaleString()} cards?`, `${ids.length.toLocaleString()} collection lines are removed everywhere (phone, web and the sorter). This can't be undone.`, "Delete")) return;
   if (ids.length > 200) { const t = await ask(`Type DELETE to remove ${n.toLocaleString()} cards`, "", "DELETE"); if ((t || "").trim().toUpperCase() !== "DELETE") return toast("Not deleted."); }
-  bulkRemove(ids); IB.sel = null; toast(`Deleted ${n.toLocaleString()} cards.`); redraw();
+  if (one) for (const id of ids) { const i = Store.get("items", id); i.qty > 1 ? Store.save("items", { ...i, qty: i.qty - 1 }) : Store.remove("items", id); } else bulkRemove(ids);
+  IB.sel = null; toast(`Deleted ${n.toLocaleString()} cards.`); redraw();
 }
 function bulkRemove(ids) { for (const id of ids) Store.remove("items", id); }
 /** Collection ⋮ → Delete all cards: everything that isn't on a wishlist. */

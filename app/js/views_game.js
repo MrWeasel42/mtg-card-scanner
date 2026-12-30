@@ -132,9 +132,10 @@ function scanToSet(k) { try { localStorage.setItem("scanTo", k); } catch { /* fu
 function startPcScan() { if (NativeBridge.scanToPc) { SC.target = null; NativeBridge.scanStart(scanSettingsOut("pc")); } else NativeBridge.openPcLink(); }
 async function scanFix(i, back = null) {
   const x = SC.list[i];
-  addSheet(x.c, { noDest: true, addLabel: "Save", back, finish: x.finish, qty: 1, say: x.qty > 1 ? `Changes 1 of the ${x.qty} copies. Raise the number to change more.` : "",
+  addSheet(x.c, { noDest: true, addLabel: "Save", back, finish: x.finish, qty: 1, say: x.qty > 1 ? `Changes 1 of the ${x.qty} copies. Raise the number to change more.` : "Raise the number to add a copy. What you change then goes on the new one only.",
     done: (c2, st) => { const to = { c: c2, qty: st.qty, finish: st.finish, sure: true, finSure: true };
-      if (x.qty > st.qty) { x.qty -= st.qty; SC.list.splice(SC.list.indexOf(x) + 1, 0, { ...x, ...to }); } else Object.assign(x, to); redraw(); } });
+      if (st.qty > x.qty) SC.list.splice(SC.list.indexOf(x) + 1, 0, { ...x, ...to, qty: st.qty - x.qty });      // more than there were: the scanned ones stay as they are
+      else if (x.qty > st.qty) { x.qty -= st.qty; SC.list.splice(SC.list.indexOf(x) + 1, 0, { ...x, ...to }); } else Object.assign(x, to); redraw(); } });
 }
 /** The pack or box scans go into, while it's still being filled. */
 const scanBox = () => { const l = openedLog(SC.box); return l && !l.data.done ? l : null; };
@@ -387,7 +388,8 @@ function tradeCondNote() {
 async function tradeCond(side, k) {
   const x = TR.sides[side][k]; if (!x) return;
   const v = await pick("Condition", CONDITIONS.map(c => [c, c]), trCond(x)); if (!v) return;
-  x.condition = v; tradeSave(); redraw();
+  if (v !== trCond(x)) TR.sides[side][splitOne(TR.sides[side], k)].condition = v;      // one copy only
+  tradeSave(); redraw();
 }
 /** Search sheet that stays open so you can add several cards in a row (the shared card picker). */
 function tradeSearch(side) {
@@ -395,18 +397,6 @@ function tradeSearch(side) {
   cardFind({ title: `Add to: ${TR.names[side]}`, keepOpen: true, price: c => trMoney(trPrice({ c, finish: "nonfoil" })),
     onPick: c => tradePush(side, c),
     more: (c, back) => addSheet(c, { back, noDest: true, condition: side === 0 ? ownCond(c, quickFinish(c)) : "Near Mint", addLabel: "Add to trade", done: (c2, st) => { for (let k = 0; k < st.qty; k++) tradePush(side, c2, st.finish, false, st.condition); redraw(); } }) });
-}
-async function tradeEdit(side, k) {
-  const x = TR.sides[side][k]; if (!x) return;
-  const v = await menu(x.c.name, [["plus", "add", `More (now ${x.qty})`], ["minus", "remove", "Fewer"], ["fin", "star", x.finish === "nonfoil" ? "Make it foil" : "Make it non-foil"], ["cond", "tune", `Condition: ${trCond(x)}`], ["print", "swap", "Change printing"], ["move", "swap", `Move to "${TR.names[1 - side]}"`], ["view", "info", "View card"], ["rm", "trash", "Remove", "bad"]]);
-  if (v === "plus") x.qty++; else if (v === "minus") { x.qty--; if (x.qty <= 0) TR.sides[side].splice(k, 1); }
-  else if (v === "fin") x.finish = x.finish === "nonfoil" ? "foil" : "nonfoil";
-  else if (v === "cond") return tradeCond(side, k);
-  else if (v === "move") { TR.sides[side].splice(k, 1); TR.sides[1 - side].push(x); }
-  else if (v === "rm") TR.sides[side].splice(k, 1);
-  else if (v === "view") return viewCard(x.c, x.finish);
-  else if (v === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ ...x, c: p }))); if (id) { x.c = ps.find(p => p.id === id) || x.c; x.check = false; } }
-  tradeSave(); redraw();
 }
 async function tradeNames() {
   const a = await ask("Left side name", TR.names[0]); if (a == null) return; const b = await ask("Right side name", TR.names[1]); if (b == null) return;
