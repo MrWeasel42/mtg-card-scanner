@@ -96,10 +96,13 @@ function viewCard(c, finish = "nonfoil", list = null) {
         <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`)}</div>
         <div class="pk-s">${popMoney(Cards.price(x, finish), null)}${x.prices?.usd_foil && finish === "nonfoil" ? ` <span class="warn" style="margin-left:10px">foil ${money(x.prices.usd_foil)}</span>` : ""}</div>
         ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to a deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ...(route.v === "card" && route.arg === x.id ? [] : [["card", "info", "Card page"]])])}`; },
-    act: (a, v, id) => { const x = byKey.get(id);
-      if (a === "share") { const url = `https://scryfall.com/card/${x.setCode.toLowerCase()}/${x.number}`; if (navigator.share) navigator.share({ title: x.name, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast("Link copied"); } }
-      else if (a === "card") { cardPopClose(true); go("card", id); }
-      else { cardPopClose(true); addSheet(x, { dest: a === "deck" ? "deck" : a === "wish" ? "wishlist" : "collection" }); } } });
+    act: (a, v, id) => cardAct(a, byKey.get(id)) });
+}
+/** What the popup's buttons do for a card that isn't one of yours. */
+function cardAct(a, x) {
+  if (a === "share") { const url = `https://scryfall.com/card/${x.setCode.toLowerCase()}/${x.number}`; if (navigator.share) navigator.share({ title: x.name, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast("Link copied"); } }
+  else if (a === "card") { cardPopClose(true); go("card", x.id); }
+  else { cardPopClose(true); addSheet(x, { dest: a === "deck" ? "deck" : a === "wish" ? "wishlist" : "collection" }); }
 }
 function closeViewer() { $("#viewer")?.remove(); if (CPOP) cardPopClose(true); }
 

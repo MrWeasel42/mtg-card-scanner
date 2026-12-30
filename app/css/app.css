@@ -675,3 +675,11 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .swb.low, .swb.high { border-color: var(--gold); } .swb.low small, .swb.high small { color: var(--gold); }
 @media (max-width: 620px) { .swcard { flex-direction: column; align-items: stretch; gap: 12px; } .swpics { justify-content: center; gap: 14px; } .swpic { width: 128px; }
   .swcard.one { flex-direction: row; align-items: center; gap: 16px; } .swcard.one .swpic { width: 92px; } .swcard.one .swtag { display: none; } }
+
+/* the printing a deck search result adds: tap it to choose another */
+.rprint { max-width: 100%; margin-top: 8px; padding: 5px 6px 5px 10px; display: inline-flex; align-items: center; gap: 7px; background: var(--s2); border: 1px solid var(--line2); border-radius: 9px; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+.rprint .sn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .rprint .no { color: var(--muted); flex: none; } .rprint .i, .rprint .ss { flex: none; }
+.pk-print .rprint { margin-top: 6px; font-size: 16px; } .pk-print, .pk-add { display: flex; justify-content: center; align-items: center; gap: 12px; } .pk-add { margin-top: 10px; } .pk-add .q { display: flex; align-items: center; gap: 4px; }
+@media (hover: hover) { .rprint:hover { border-color: var(--teal); } }
+.rprint .sc { display: none; } .pk-print { min-width: 0; } .pk-print .rprint { min-width: 0; }
+@media (max-width: 640px) { .dline .rprint .sn { display: none; } .dline .rprint .sc { display: inline; } }

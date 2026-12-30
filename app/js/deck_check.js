@@ -164,9 +164,9 @@ function deckResults(d) {
   const r = SR.res; if (!r) return `<div class="empty"><span class="spinner"></span></div>`;
   if (!r.length) return `<div class="empty">${icon("search")}No cards found.</div>`;
   const inDeck = new Map(); for (const c of deckCards(d.id)) inDeck.set(c.name, (inDeck.get(c.name) || 0) + c.qty);
-  return r.map(c => { const pr = Cards.price(c), n = inDeck.get(c.name);
-    return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
-      <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${n ? `<div class="muted small indeck" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
+  return r.map(c => { const n = inDeck.get(c.name);
+    return `<div class="dline" onclick="resView('${c.id}')">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
+      <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${resPrint(c)}${n ? `<div class="muted small indeck" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
       <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("");
 }
 async function dsAdd(cardId) {
@@ -189,7 +189,7 @@ async function resQty(cardId, d) {
   let c = (route.v === "dsearch" ? SR.res : DV.res)?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
   const rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
   const was = DV.board;
-  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; deckAdd(did, await pickPrint(c, q), 1, was); toast(`Added ${c.name}${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
+  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; const p = await resToAdd(c, q); deckAdd(did, p, 1, was); toast(`Added ${c.name} (${p.setCode} #${p.number})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
   else if (rows.length) { const r = rows[rows.length - 1]; if (r.qty > 1) Store.save("deck_cards", { ...r, qty: r.qty - 1 }); else Store.remove("deck_cards", r.id); }
   if (was === "commander" && d > 0 && !rows.length) {            // commander picked: back to adding the 99
     DV.board = "main"; if (DV.fs) DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");
@@ -198,8 +198,7 @@ async function resQty(cardId, d) {
   }
   if (route.v === "deck") legalityBarRefresh();
   // update just this row's control, so the list and the keyboard stay put
-  const el = document.querySelector(`[data-rq="${cardId}"]`);
-  if (el) { const t = document.createElement("div"); t.innerHTML = resCtl(c, did); el.replaceWith(t.firstElementChild); }
+  resPaint(cardId); const el = document.querySelector(`[data-rq="${cardId}"]`);
   if (route.v === "dsearch") { const n = el?.closest(".dline")?.querySelector(".indeck"); if (n) n.remove(); }
 }
 
@@ -212,9 +211,6 @@ function deckIdent(id = DV.id) {
 }
 /** Extra query for a deck's quick search: the commander's colors. */
 const deckColorQ = () => { if (DV.board === "commander") return ""; const ci = deckIdent(); return ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`; };
-
-/** Tap a search result while adding to a deck: the card popup, swiping through the results. */
-function resView(id) { const list = (route.v === "dsearch" ? SR.res : DV.res) || []; const c = list.find(x => x.id === id); if (c) viewCard(c, "nonfoil", list); }
 
 // ------------------------------------------------------------------------------------------------ the deck's tokens
 // Tokens are matched exactly: same name, power/toughness, colors and abilities. A deck that needs a 1/1 white Soldier

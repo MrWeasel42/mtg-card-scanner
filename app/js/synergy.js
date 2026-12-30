@@ -330,10 +330,9 @@ function synRough(d, cs) {
     const sk = g.sec.kind + g.sec.label, key = sk + ":" + g.p.id, open = SYN.open[key], shown = open ? g.cards : g.cards.slice(0, 4);
     const secHead = sk !== lastSec ? (lastSec = sk, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${esc(g.sec.kind)}: ${esc(g.sec.label)}${g.sec.n ? ` <span class="bn">${g.sec.n}</span>` : ""}<div class="bsub">${esc(g.sec.sub)}</div>${g.sec.id ? `<button class="btn text small" style="padding:2px 0" onclick="ftOpen('${g.sec.id}')">Fine tune this theme →</button>` : ""}</div>`) : "";
     return secHead + `<div class="hd" style="margin:10px 0 2px">${esc(g.p.label)}${g.p.weak ? ` <small class="muted">· needs more</small>` : ""}</div><div class="muted small" style="margin-bottom:4px">${esc(g.why)}</div>`
-      + shown.map(c => { const pr = Cards.price(c);
-        return `<div class="dline" onclick="resView('${c.id}')"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${sugIllegal(c, d) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
-          <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div><div class="muted small" style="margin-top:4px">${esc((c.typeLine || "").split(" // ")[0])}</div>${sugLegalNote(c, d)}</div>
-          <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("")
+      + shown.map(c => `<div class="dline" onclick="resView('${c.id}')">${resArt(c, sugIllegal(c, d))}
+          <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${resPrint(c)}<div class="muted small" style="margin-top:4px">${esc((c.typeLine || "").split(" // ")[0])}</div>${sugLegalNote(c, d)}</div>
+          <div class="qc">${resCtl(c, d.id)}</div></div>`).join("")
       + (g.cards.length > 4 ? `<button class="btn text small" onclick="SYN.open[${JSON.stringify(key).replace(/"/g, "&quot;")}]=${!open};redraw()">${open ? "Show fewer" : `Show ${g.cards.length - 4} more`}</button>` : "");
   }).join("");
 }

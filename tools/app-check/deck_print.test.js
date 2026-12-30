@@ -1,0 +1,48 @@
+/* Choosing the printing that goes into a deck, before and after adding.  node --test tools/app-check/*.test.js */
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+const JS = path.join(__dirname, "../../app/js");
+function app() {
+  const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : k === "querySelectorAll" ? () => [] : el, apply: () => el, set: () => true });
+  const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
+    localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
+  ctx.window = ctx;
+  for (const f of ["core", "cards", "ui", "views_library", "views_search", "views_decks", "bracket", "deck_check", "cardpop", "deck_print"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  const run = code => vm.runInContext(code, ctx);
+  run(`Sync.soon = () => {}; Store._put = () => {}; legalityBarRefresh = () => {}; toast = () => {};
+    var P = (id, usd) => ({ id, oracleId: "o", name: "Sol Ring", setCode: id.toUpperCase(), setName: id, number: "1", prices: { usd }, finishes: ["nonfoil"], legal: [] });
+    var FOUND = P("found", 9), STD = P("std", 1), FANCY = P("fancy", 50);
+    Cards.standard = async () => STD; Cards.printings = async () => [FANCY, STD, FOUND]; pickPrinting = async () => PICKED;
+    Store.save("decks", { id: "D", name: "Mine", format: "commander" }); route = { v: "deck", arg: "D" };
+    DV.id = "D"; DV.q = "sol ring"; DV.res = [FOUND]; DV.cards = new Map(); var PICKED = "fancy";`);
+  return { run, deck: () => run(`deckCards("D").map(c => c.card_id + " x" + c.qty).join()`) };
+}
+test("The row shows the printing + adds", async () => {
+  const { run, deck } = app();
+  run("Cards._std = new Map([['o', STD]])"); assert.equal(run("resCard(FOUND).id"), "std");
+  await run("resQty('found', 1)"); assert.equal(deck(), "std x1");
+});
+test("A picked printing is the one added, and stays picked", async () => {
+  const { run, deck } = app();
+  await run("resPick('found')"); assert.equal(deck(), ""); assert.equal(run("resCard(FOUND).id"), "fancy");
+  await run("resQty('found', 1)"); await run("resQty('found', 1)"); assert.equal(deck(), "fancy x2");
+});
+test("Already in the deck: picking switches the deck's card, keeping the quantity", async () => {
+  const { run, deck } = app();
+  await run("resQty('found', 1)"); await run("resQty('found', 1)"); await run("resPick('found')");
+  assert.equal(deck(), "fancy x2"); assert.equal(run("resCard(FOUND).id"), "fancy");
+});
+test("Backing out changes nothing", async () => {
+  const { run, deck } = app(); run("PICKED = null");
+  await run("resPick('found')"); await run("resQty('found', 1)"); assert.equal(deck(), "std x1");
+});
+test("Searching your collection adds the printing you own", async () => {
+  const { run, deck } = app(); run("DV.fromColl = true; Cards._std = new Map([['o', STD]])");
+  assert.equal(run("resCard(FOUND).id"), "found"); await run("resQty('found', 1)"); assert.equal(deck(), "found x1");
+});
+test("Standard printings are looked up 15 to a request", async () => {
+  const { run } = app();
+  run(`var asked = []; Cards.fromScryfall = x => x; Cards.api = async p => { const ids = decodeURIComponent(p).match(/oracleid:\\w+/g); asked.push(ids.length); return { data: ids.map(x => ({ id: "s" + x.slice(9), oracleId: x.slice(9) })) }; };`);
+  await run(`Cards.standards(Array.from({ length: 32 }, (_, i) => ({ id: "c" + i, oracleId: "k" + i, name: "n" + i })))`);
+  assert.equal(run("asked.join()"), "15,15,2"); assert.equal(run("Cards.stdKnown({ oracleId: 'k20' }).id"), "sk20");
+});

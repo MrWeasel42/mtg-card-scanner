@@ -153,7 +153,8 @@ function pick(title, items, current, { back = false, dock = false } = {}) {
 }
 /** "Choose a printing" with a card thumbnail, set and number, and price for each printing (add screen, decks, trade). */
 function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = false } = {}) {
-  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span></span><span class="ppr">${price(p)}</span></span></div>`;
+  const mine = new Map(); if (ps[0]) for (const i of Store.byName(ps[0].name)) if (!isWant(i)) mine.set(i.card_id, (mine.get(i.card_id) || 0) + i.qty);
+  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}${mine.has(p.id) ? ` <b class="good">· you own ${mine.get(p.id)}</b>` : ""}</span></span><span class="ppr">${price(p)}</span></span></div>`;
   return new Promise(ok => {
     let shown = 60, loading = Cards._more.has(ps), failed = false;
     const done = v => { closeSheet(); ok(v); };

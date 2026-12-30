@@ -6,6 +6,7 @@
 const SCRY = "https://api.scryfall.com";
 const DFC = ["transform", "modal_dfc", "reversible_card", "double_faced_token", "art_series", "battle"];
 
+const STD_Q = "game:paper is:default -is:promo -set:sld -set:plst -set:30a -set:sum -set:ced -set:cei -border:borderless -border:gold -is:full lang:en";
 const Cards = {
   offline() { return PHONE && NativeBridge.catalogReady && NativeBridge.catalogReady() === "true"; },
   sql(q, args = []) {
@@ -227,12 +228,26 @@ const Cards = {
             ORDER BY (price_usd IS NULL), price_usd ASC, released_at DESC LIMIT 1`, [c.name])[0];
         best = r && this.fromRow(r);
       } else {
-        const q = `${this.one(c)} game:paper is:default -is:promo -set:sld -set:plst -set:30a -set:sum -set:ced -set:cei -border:borderless -border:gold -is:full lang:en`;
+        const q = `${this.one(c)} ${STD_Q}`;
         const d = await this.api(`/cards/search?unique=prints&order=usd&dir=asc&q=${encodeURIComponent(q)}`).catch(() => null);
         const xs = this.sameName(c.name, (d?.data || []).map(x => this.fromScryfall(x))); best = xs.find(x => x.prices.usd != null) || xs[0] || null;
       }
     } catch { best = null; }
     this._std.set(key, best); return best || c;
+  },
+  /** The standard printing if it's already known: undefined = not looked up yet, null = the card has none. */
+  stdKnown(c) { return this._std?.get(c.oracleId || c.name); },
+  /** Look up the standard printing of many cards, 15 to a request (a search can't be longer). got(cards) after each. */
+  async standards(cs, got = () => {}) {
+    this._std = this._std || new Map(); cs = cs.filter(c => this.stdKnown(c) === undefined);
+    if (this.offline()) { for (const c of cs) await this.standard(c); return got(cs); }
+    cs = cs.filter(c => c.oracleId);
+    for (let i = 0; i < cs.length; i += 15) {
+      const part = cs.slice(i, i + 15), q = `(${part.map(c => this.one(c)).join(" or ")}) ${STD_Q} prefer:usd-low`;
+      const d = await this.api(`/cards/search?unique=cards&q=${encodeURIComponent(q)}`).catch(() => null); if (!d?.data) continue;
+      for (const x of d.data) { const c = this.fromScryfall(x); if (c.oracleId) this._std.set(c.oracleId, c); }
+      got(part);
+    }
   },
   /** Every paper printing of a card, newest first (online-only ones just when there's nothing else). Takes the card, or a name when that's all there is. */
   async printings(card) {
