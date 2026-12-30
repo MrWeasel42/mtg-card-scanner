@@ -657,8 +657,7 @@ V.settings = () => {
         <label class="small"><input type="checkbox" style="width:auto" ${cat.wifiOnly !== false ? "checked" : ""} onchange="NativeBridge.setWifiOnly(this.checked)"> Update on Wi-Fi only</label></div></div>
     <div class="panel"><h2 style="margin-top:0">Rules</h2><p class="small">${rules.ready ? `✓ Comprehensive Rules on the phone (effective ${esc(rules.date || "")})` : "Not downloaded yet."}</p>
       <button class="btn" onclick="NativeBridge.rulesDownload();toast('Downloading the rules…');setTimeout(redraw,3000)">${rules.ready ? "↻ Check for new rules" : "⇩ Download the rules"}</button>
-      <p class="muted small">Downloaded straight from Wizards of the Coast (magic.wizards.com/rules).</p></div>
-    <div class="panel"><h2 style="margin-top:0">Card sorter (PC link)</h2><p class="muted small">The old phone-camera link to the Windows app.</p><button class="btn" onclick="NativeBridge.openPcLink()">Open PC link scanner</button></div>` : ""}
+      <p class="muted small">Downloaded straight from Wizards of the Coast (magic.wizards.com/rules).</p></div>` : ""}
     <div class="panel small muted">Schmidt TCG ${PHONE ? esc(NativeBridge.version?.() || "") : "web"} · Card data and images © Wizards of the Coast, via Scryfall. Not affiliated with Wizards of the Coast.</div>`;
 };
 async function signOutNow() { if (await confirmBox("Sign out?", "Your library stays safe online; this device's copy is cleared.", "Sign out")) { await Sync.signOut(); go("login", null, false); } }

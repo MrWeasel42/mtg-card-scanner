@@ -1,4 +1,4 @@
-/* "Add to: Collection" on the card page: one tap, one copy of that printing, in no binder or box.  node --test tools/app-check/ */
+/* "Add to: Collection" on the card page: opens the add screen for that printing, in no binder or box.  node --test tools/app-check/ */
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 const JS = path.join(__dirname, "../../app/js");
@@ -13,16 +13,20 @@ function app() {
     var SLD = { id: "s", name: "Thassa's Oracle", setCode: "SLD", number: "1280", finishes: ["nonfoil", "foil"], prices: { usd: 109.63 }, legal: [], banned: [], tokens: [] };`);
   return run;
 }
-test("Collection adds one copy with no binder, and asks nothing", async () => {
-  const run = app(); await run(`quickAdd(SLD, "coll")`);
-  const r = run(`Store.rows("items")`); assert.equal(r.length, 1);
-  assert.equal(r[0].card_id, "s"); assert.equal(r[0].qty, 1); assert.equal(r[0].finish, "nonfoil"); assert.equal(r[0].folder_id || null, null);
-  assert.equal(run("ownPrint(SLD).state"), "same"); assert.match(run("said"), /SLD #1280\) to your collection$/);
+const opened = run => run(`var sheets = []; addSheet = (c, o = {}) => { sheets.push([c.id, o.dest || "collection", o.folder || ""]); };`);
+test("Collection opens the add screen, and nothing is added until you say so", async () => {
+  const run = app(); opened(run); await run(`quickAdd(SLD, "coll")`);
+  assert.equal(run("JSON.stringify(sheets)"), '[["s","collection",""]]'); assert.equal(run(`Store.rows("items").length`), 0);
 });
-test("A second tap makes it two on the same line; a copy in a binder is left alone", async () => {
-  const run = app(); run(`Store.save("folders", { id: "b", name: "Blue", kind: "binder" }); addCopies(SLD, { folder_id: "b" })`);
-  await run(`quickAdd(SLD, "coll")`); await run(`quickAdd(SLD, "coll")`);
-  assert.deepEqual([...run(`Store.rows("items").map(i => (i.folder_id || "none") + i.qty).sort()`)], ["b1", "none2"]); assert.match(run("said"), /now ×2$/);
+test("Binder and Box ask which one, then open the add screen on it", async () => {
+  const run = app(); opened(run); run(`Store.save("folders", { id: "b", name: "Blue", kind: "binder" }); pick = async () => "b";`);
+  await run(`quickAdd(SLD, "binder")`); assert.equal(run("JSON.stringify(sheets)"), '[["s","collection","b"]]'); assert.equal(run(`Store.rows("items").length`), 0);
 });
-test("A foil-only printing goes in as foil", async () => { const run = app(); await run(`quickAdd({ ...SLD, finishes: ["foil"] }, "coll")`); assert.equal(run(`Store.rows("items")[0].finish`), "foil"); });
+test("The dots on a version: its collection line opens the add screen too", async () => {
+  const run = app(); opened(run); run(`menu = async () => "coll"`); await run("quickMenu(SLD)"); assert.equal(run("sheets.length"), 1);
+});
+test("Wishlist still takes one copy in one tap, foil-only as foil", async () => {
+  const run = app(); await run(`quickAdd({ ...SLD, finishes: ["foil"] }, "wish")`);
+  const [i] = run(`Store.rows("items")`); assert.equal(i.finish, "foil"); assert.equal(i.qty, 1); assert.match(run("said"), /to Wishlist$/);
+});
 test("The button comes first on the card page", () => { const run = app(); run("CP.c = SLD"); assert.match(run("quickBar()"), /Add to<\/span><button[^>]*'coll'/); });

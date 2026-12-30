@@ -559,11 +559,12 @@ function deckBox(d) {
   else if (f.name !== d.name) f = Store.save("folders", { ...f, name: d.name });
   return f;
 }
+const LOOSE = "In collection";      // copies with no binder or box given
 /** Where your copies of a card are: [{fid, label, qty, deck}] (deck = the deck whose box holds them). */
 function whereIs(name) {
   const m = new Map();
   for (const i of Store.byName(name)) { if (isWish(i)) continue; const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : "";
-    const e = m.get(k) || m.set(k, { fid: k, qty: 0, deck: boxDeck(k), label: k ? folderName(k) : "Not in a binder" }).get(k); e.qty += i.qty; }
+    const e = m.get(k) || m.set(k, { fid: k, qty: 0, deck: boxDeck(k), label: k ? folderName(k) : LOOSE }).get(k); e.qty += i.qty; }
   return [...m.values()].sort((a, b) => (!!a.deck - !!b.deck) || b.qty - a.qty);
 }
 /** A card on several lines of a deck (two printings, or main and sideboard) shares the copies you own: each line gets its
@@ -579,7 +580,7 @@ function ownShare(d, c, skip) {
   for (const exact of [true, false]) for (const l of lines) { const g = got.get(l.id), fin = rowFin(l, DV.cards?.get(l.card_id));
     for (const p of pool) { const n = Math.min(g.need, p.left); if (!n || (exact && (p.i.card_id !== l.card_id || p.i.finish !== fin))) continue;
       g.need -= n; p.left -= n; g.by[p.at] += n;
-      if (p.at) { const m = p.at === 1 ? g.free : g.other, e = m.get(p.fid) || m.set(p.fid, { fid: p.fid, qty: 0, deck: p.deck, label: p.fid ? folderName(p.fid) : "Not in a binder" }).get(p.fid); e.qty += n; } } }
+      if (p.at) { const m = p.at === 1 ? g.free : g.other, e = m.get(p.fid) || m.set(p.fid, { fid: p.fid, qty: 0, deck: p.deck, label: p.fid ? folderName(p.fid) : LOOSE }).get(p.fid); e.qty += n; } } }
   const g = got.get(c.id); return g ? { mine: g.by[0], freeN: g.by[1], otherN: g.by[2], free: [...g.free.values()], other: [...g.other.values()], need: c.qty } : null;
 }
 /** How many copies of a deck line you own, up to the number it needs. */
@@ -636,10 +637,15 @@ async function deckUnbuild(id) {
   sh.addEventListener("change", e => { const el = e.target; if (el.dataset.mv) st.to[el.dataset.mv] = el.value; else if (el.dataset.rest) st.rest = el.value; else if (el.dataset.per) st.per[el.dataset.per] = el.value; if (el.dataset.mv) sh.querySelector(".box").innerHTML = body(); });
 }
 function deckBuiltToggle(id) { const d = Store.get("decks", id); return d.built ? deckUnbuild(id) : deckBuild(id); }
-/** Short "where is it" text for a deck line. */
+/** Does the "do I own it" marker beside this deck line already say where its copies are? s: its cardStatus. */
+function whereSaid(d, c, s) {
+  const fid = s.mine >= c.qty ? d.box_id : s.mine + s.freeN >= c.qty ? s.free[0]?.fid : s.mine + s.freeN + s.otherN >= c.qty ? s.other[0]?.fid : null;
+  return fid != null && ownSays(DV.cards?.get(c.card_id) || { id: c.card_id, name: c.name }, c.qty, fid);
+}
+/** Short "where is it" text for a deck line, unless the marker says it. */
 function whereChip(d, c) {
   if (isBasic(c)) return "";
-  const s = cardStatus(d, c);
+  const s = cardStatus(d, c); if (whereSaid(d, c, s)) return "";
   if (s.mine >= c.qty) return `<span class="ownchip ok" title="These copies are in this deck's box">${icon("decks", "s")} in deck box</span>`;
   if (s.mine + s.freeN >= c.qty) return `<span class="ownchip ok" title="${esc(s.free.map(x => x.label).join(", "))}">${icon("inbox", "s")} ${esc(s.free[0]?.label || "")}${s.free.length > 1 ? " +" : ""}</span>`;
   if (s.mine + s.freeN + s.otherN >= c.qty) return `<span class="ownchip" style="color:var(--gold)" title="Your copy is in another deck">${icon("decks", "s")} in ${esc(s.other[0].deck.name)}</span>`;

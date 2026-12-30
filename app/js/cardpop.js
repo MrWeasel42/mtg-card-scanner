@@ -107,7 +107,8 @@ function cardAct(a, x, finish) {
 function closeViewer() { $("#viewer")?.remove(); if (CPOP) cardPopClose(true); }
 
 // ------------------------------------------------------------------------------------------------ quick add (card page and each version line)
-/** One tap adds one copy of exactly this printing: [key, icon, label, folder kinds, kind of a new one]. Collection asks nothing: no binder or box. */
+/** Adding to the collection (or a binder or box in it) opens the add screen, for what you paid, how you got it and so on. A deck,
+    list or wishlist takes one copy of exactly this printing. [key, icon, label, folder kinds, kind of a new one] */
 const QUICK = [["coll", "libadd", "Collection"], ["deck", "decks", "Deck"], ["list", "list", "List", ["list"], "list"], ["binder", "collection", "Binder", ["binder", "trade"], "binder"], ["box", "box", "Box", ["box"], "box"], ["wish", "wish", "Wishlist", ["wishlist"], "wishlist"]];
 const quickTo = ([k, , l]) => k === "coll" ? "Add to my collection" : `Add to a ${l.toLowerCase()}`;
 const quickFinish = c => !c.finishes?.length || c.finishes.includes("nonfoil") ? "nonfoil" : c.finishes[0];
@@ -115,8 +116,7 @@ async function quickAdd(c, to) {
   if (!c) return;
   const [, ic, label, kinds, newKind] = QUICK.find(q => q[0] === to);
   if (to === "coll") {
-    const fin = quickFinish(c), line = addCopies(c, { finish: fin });
-    toast(`Added ${c.name} (${c.setCode} #${c.number}${fin === "nonfoil" ? "" : ", " + fin}) to your collection${line.qty > 1 ? `, now ×${line.qty}` : ""}`);
+    return addSheet(c);
   } else if (to === "deck") {
     const ds = Store.rows("decks").sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
     let id = await pick("Add to a deck", [...ds.map(d => [d.id, `${esc(d.name)} <small class="muted">· ${fmtLabel(d.format)}</small>`, icon("decks")]), ["new", "New deck…", icon("add")]], ""); if (!id) return;
@@ -126,6 +126,7 @@ async function quickAdd(c, to) {
     const fs = folders().filter(f => kinds.includes(f.kind));
     let id = to === "wish" && fs.length < 2 ? wishFolder() : await pick(to === "wish" ? "Add to a wishlist" : `Add to a ${label.toLowerCase()}`, [...fs.map(f => [f.id, esc(f.name), icon(KIND_ICON[f.kind] || ic)]), ["new", `New ${label.toLowerCase()}…`, icon("add")]], ""); if (!id) return;
     if (id === "new") { const n = await ask(`New ${label.toLowerCase()} name`); if (!n) return; id = Store.save("folders", { name: n, kind: newKind }).id; }
+    if (to === "binder" || to === "box") return addSheet(c, { folder: id });
     const fin = quickFinish(c); addCopies(c, { finish: fin, folder_id: id });
     toast(`Added ${c.name} (${c.setCode} #${c.number}${fin === "nonfoil" ? "" : ", " + fin}) to ${folderName(id)}`);
   }
@@ -147,12 +148,12 @@ async function quickDeck(c, id) {
 /** The "..." on a version line: the same choices for that exact printing. */
 async function quickMenu(c) {
   if (!c) return;
-  const k = await menu(`${c.setName || c.setCode} #${c.number}`, [...QUICK.map(q => [q[0], q[1], quickTo(q)]), ["more", "tune", "Pick finish, quantity, condition…"], ["trade", "swap", "Add to trade"], ["view", "flip", "View card"]]);
-  if (k === "more") addSheet(c); else if (k === "view") viewCard(c, "nonfoil", CP.prints);
+  const k = await menu(`${c.setName || c.setCode} #${c.number}`, [...QUICK.map(q => [q[0], q[1], quickTo(q)]), ["trade", "swap", "Add to trade"], ["view", "flip", "View card"]]);
+  if (k === "view") viewCard(c, "nonfoil", CP.prints);
   else if (k === "trade") { const s = TR.active || 0; tradePush(s, c, quickFinish(c)); toast(`Added to the trade: ${TR.names[s]}`); }
   else if (k) quickAdd(c, k);
 }
-const quickBar = () => `<div class="qadd"><span class="muted small">Add to</span>${QUICK.map(([k, ic, l]) => `<button class="chip" onclick="quickAdd(CP.c,'${k}')" title="${k === "coll" ? "Add one copy of this printing to your collection, not in any binder or box" : `Add one copy of this printing to a ${l.toLowerCase()}`}">${icon(ic, "s")} ${l}</button>`).join("")}</div>`;
+const quickBar = () => `<div class="qadd"><span class="muted small">Add to</span>${QUICK.map(([k, ic, l]) => `<button class="chip" onclick="quickAdd(CP.c,'${k}')" title="${k === "coll" ? "Add this printing to your collection: what you paid, how you got it, condition…" : `Add this printing to a ${l.toLowerCase()}`}">${icon(ic, "s")} ${l}</button>`).join("")}</div>`;
 
 // ------------------------------------------------------------------------------------------------ collection lines
 let IB_ORDER = [];
@@ -169,7 +170,7 @@ function itemPanel(id) {
   return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0">
       <div class="pk-n">${i.qty}× ${esc(i.name)} ${fin}</div>
       <div class="pk-set">${setIcon(i.set_code)} ${esc(i.set_name || (i.set_code || "").toUpperCase())} <span class="muted">#${esc(i.number || "")}</span></div></div>${popQty(i.qty)}</div>
-    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit", "", "Language: click to edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond", "", `Condition: ${i.condition || "Near Mint"}. Click to change`)}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move", "", "Where it is: click to move it")}${ownPop(itemAsCard(i), i.finish)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit", "", "Tag: click to edit")).join("")}</div>
+    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit", "", "Language: click to edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond", "", `Condition: ${i.condition || "Near Mint"}. Click to change`)}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move", "", "Where it is: click to move it")}${ownPop(itemAsCard(i), i.finish, i.id)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit", "", "Tag: click to edit")).join("")}</div>
     ${gotLine(i)}
     ${when ? `<div class="muted" style="margin-top:6px">Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>` : ""}
     <div class="pk-s" style="margin-top:6px">${popMoney(i.price, i.price_prev, i.qty)}</div>${isPlayed(i) ? `<div class="muted small">${esc(condNote(i.card_id, i.finish, i.condition, i.lang))}</div>` : ""}

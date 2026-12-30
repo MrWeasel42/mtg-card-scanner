@@ -1,5 +1,5 @@
 /* Do I own it? One marker, the same everywhere a card is shown, about the exact printing on screen:
-     ✓ green  Same printing    you own this very printing (set + number; any language or finish)
+     green    Black box ×12    you own this very printing (set + number; any language or finish), and where it is
      ⧉ gold   Other printing   you own the card, but only in other printings
      ✕ gray   Don't own        no copy in any printing
    Wishlist and list copies never count as owned (isWant). The words name the finish when yours isn't the one shown. */
@@ -24,9 +24,8 @@ function ownPrint(c) {
 }
 const OWN_ICON = { same: "checkc", other: "copy", none: "close", wait: "sync" };
 const ownFinName = f => (FINISHES.find(x => x[0] === f)?.[1] || f).toLowerCase();
-/** Marker text. fin: the finish shown; when you only have the printing in another finish, it says which. */
-function ownWords(o, fin = null) {
-  if (o.state === "same") return `Same printing ×${o.here}${fin && !o.fins.has(fin) ? `, ${[...o.fins.keys()].map(ownFinName).join(" + ")}` : ""}`;
+/** Marker text when you don't have this printing (when you do, the markers name the places: ownPlaceMarks). */
+function ownWords(o) {
   if (o.state === "other") { const [first] = o.prints.keys(); return `Other printing ×${o.other} (${first.split(" ")[0]}${o.prints.size > 1 ? ` +${o.prints.size - 1}` : ""})`; }
   return o.state === "wait" ? "Loading your cards" : "Don't own";
 }
@@ -37,25 +36,38 @@ function ownTip(o) {
   if (o.state === "other") return `You own this card, but not this printing. Yours: ${others}`;
   return o.state === "wait" ? "Your library is still loading" : "You don't own this card in any printing";
 }
-/** The marker in words, for rows. */
-function ownMark(c, fin = null) { const o = ownPrint(c); return `<span class="ownchip om ${o.state}" title="${esc(ownTip(o))}">${icon(OWN_ICON[o.state], "s")} ${esc(ownWords(o, fin))}</span>`; }
-/** The same marker for the card popup, with your copies in other printings counted too. */
-function ownPop(c, fin = null) { const o = ownPrint(c);
-  return `<button class="pchip om ${o.state}" title="${esc(ownTip(o))}" disabled>${icon(OWN_ICON[o.state], "s")} ${esc(ownWords(o, fin))}${o.state === "same" && o.other ? ` <span class="muted">+${o.other} other</span>` : ""}</button>`; }
-/** Where your copies of this very printing are: [{ fid, label, icon, deck, qty, fins }], free copies before ones in decks. */
-function ownPlaces(c) {
+/** Where your copies of this very printing are: [{ fid, label, icon, deck, qty, fins }]. On a deck's page its own box
+    comes first; then free copies, then ones in other decks. skip: an item id to leave out. */
+function ownPlaces(c, skip = null) {
   const m = new Map(), key = cardKey(c), here = route.v === "deck" ? route.arg : null;
   for (const i of Store.byName(c.name)) {
-    if (isWant(i) || !isPrint(i, c, key)) continue;
+    if (i.id === skip || isWant(i) || !isPrint(i, c, key)) continue;
     const f = i.folder_id && Store.get("folders", i.folder_id), fid = f ? f.id : ""; let e = m.get(fid);
-    if (!e) { const deck = boxDeck(fid) || null; m.set(fid, e = { fid, deck, qty: 0, fins: new Map(), icon: deck ? "decks" : f ? KIND_ICON[f.kind] || "inbox" : "inbox", label: !f ? "Not in a binder" : !deck ? f.name : deck.id === here ? "This deck's box" : `${deck.name} (deck)` }); }
+    if (!e) { const deck = boxDeck(fid) || null; m.set(fid, e = { fid, deck, at: !deck ? 1 : deck.id === here ? 0 : 2, qty: 0, fins: new Map(), icon: deck ? "decks" : f ? KIND_ICON[f.kind] || "inbox" : "checkc", label: !f ? "" : !deck ? f.name : deck.id === here ? "This deck's box" : `${deck.name} (deck)` }); }
     const fin = i.finish || "nonfoil"; e.qty += i.qty; e.fins.set(fin, (e.fins.get(fin) || 0) + i.qty);
   }
-  return [...m.values()].sort((a, b) => (!!a.deck - !!b.deck) || b.qty - a.qty);
+  return [...m.values()].sort((a, b) => a.at - b.at || b.qty - a.qty);
 }
-/** One marker per place, "Black box ×12", for lists where every row is a printing. Foil copies are pointed out. */
-const ownPlaceMarks = c => ownPlaces(c).map(e => { const sp = [...e.fins].filter(([f]) => f !== "nonfoil").map(([f, n]) => n === e.qty ? ownFinName(f) : `${n} ${ownFinName(f)}`).join(", ");
-  return `<span class="ownchip om same" title="${esc(`${e.label}: ${[...e.fins].map(([f, n]) => `${n} ${ownFinName(f)}`).join(", ")}`)}">${icon(e.icon, "s")} <span class="opl">${esc(e.label)}</span> <span class="opn">×${e.qty}${sp ? `, ${esc(sp)}` : ""}</span></span>`; }).join("");
+/** One marker per place: "Black box ×12", or "2 copies in collection" for copies with no place given. Foils are pointed
+    out, and so is the finish when none there is the one shown (fin). max: places named before "+2 more". */
+function ownPlaceMarks(c, { fin = null, max = 99, cls = "ownchip", skip = null } = {}) {
+  const ps = ownPlaces(c, skip), also = skip ? "Also " : "", tag = (inner, tip) => `<span class="${cls} om same" title="${esc(tip)}">${inner}</span>`;
+  const tip = e => `${e.label || "In your collection, no place given"}: ${[...e.fins].map(([f, n]) => `${n} ${ownFinName(f)}`).join(", ")}`;
+  const one = e => { const sp = [...e.fins].filter(([f]) => f !== "nonfoil" || (fin && !e.fins.has(fin))).map(([f, n]) => n === e.qty ? ownFinName(f) : `${n} ${ownFinName(f)}`).join(", "), end = sp ? `, ${esc(sp)}` : "";
+    return tag(`${icon(e.icon, "s")} <span class="opl">${also}${e.label ? esc(e.label) : `${e.qty} cop${e.qty === 1 ? "y" : "ies"} in collection${end}`}</span>${e.label ? ` <span class="opn">×${e.qty}${end}</span>` : ""}`, tip(e)); };
+  const rest = ps.slice(max);
+  return ps.slice(0, max).map(one).join("") + (rest.length ? tag(`+${rest.length} more`, rest.map(tip).join("; ")) : "");
+}
+/** The marker in words, for rows: where your copies are, or that you have other printings, or none. */
+const OWN_ROW_MAX = 2;
+function ownMark(c, fin = null) { const o = ownPrint(c);
+  return `<span class="oms">${o.state === "same" ? ownPlaceMarks(c, { fin, max: OWN_ROW_MAX }) : `<span class="ownchip om ${o.state}" title="${esc(ownTip(o))}">${icon(OWN_ICON[o.state], "s")} ${esc(ownWords(o))}</span>`}</span>`; }
+/** The same markers for the card popup, with your copies in other printings counted too. skip: the item the popup is
+    about, whose own place is already shown there. */
+function ownPop(c, fin = null, skip = null) { const o = ownPrint(c), chip = (st, words) => `<span class="pchip om ${st}" title="${esc(ownTip(o))}">${icon(OWN_ICON[st], "s")} ${esc(words)}</span>`;
+  return o.state === "same" ? ownPlaceMarks(c, { fin, max: 3, cls: "pchip", skip }) + (o.other ? chip("other", `Other printings ×${o.other}`) : "") : chip(o.state, ownWords(o)); }
+/** Do the row markers already name this place (a folder id), with enough copies of the printing for the deck line? */
+const ownSays = (c, qty, fid) => ownPrint(c).here >= qty && ownPlaces(c).slice(0, OWN_ROW_MAX).some(e => e.fid === fid);
 /** Printings you own first, otherwise in the order given. */
 const ownFirst = ps => { const mine = ps.filter(p => ownPrint(p).here); return mine.length ? [...mine, ...ps.filter(p => !mine.includes(p))] : ps; };
 /** On a card picture: just the symbol and how many. ownKey() explains the symbols above a grid. */
