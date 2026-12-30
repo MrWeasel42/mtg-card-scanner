@@ -44,7 +44,7 @@ async function deckToCollection(id) {
   const st = { mode: "missing", side: true, basics: true, others: true, dest: "box", condition: "Near Mint", qty: new Map(), fin: new Map(), open: false };
   const has = { side: all.some(c => c.board === "side"), basics: all.some(isBasic), others: all.some(c => cardStatus(d, c).otherN) };
   const plan = () => deckAddPlan(id, st).filter(p => cards.has(p.c.card_id));
-  const qtyOf = p => st.qty.get(p.c.id) ?? p.add, finOf = p => st.fin.get(p.c.id) || quickFinish(cards.get(p.c.card_id));
+  const qtyOf = p => st.qty.get(p.c.id) ?? p.add, finOf = p => st.fin.get(p.c.id) || rowFin(p.c, cards.get(p.c.card_id));
   const sum = xs => xs.reduce((t, p) => t + qtyOf(p), 0);
   const count = mode => deckAddPlan(id, { ...st, mode }).filter(p => cards.has(p.c.card_id)).reduce((t, p) => t + p.add, 0);
   const row = p => { const c = cards.get(p.c.card_id), f = finOf(p), n = qtyOf(p), many = (c.finishes || []).length > 1;

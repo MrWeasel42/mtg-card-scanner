@@ -46,3 +46,24 @@ test("Standard printings are looked up 15 to a request", async () => {
   await run(`Cards.standards(Array.from({ length: 32 }, (_, i) => ({ id: "c" + i, oracleId: "k" + i, name: "n" + i })))`);
   assert.equal(run("asked.join()"), "15,15,2"); assert.equal(run("Cards.stdKnown({ oracleId: 'k20' }).id"), "sk20");
 });
+const two = `for (const x of [FOUND, STD, FANCY]) { x.finishes = ["nonfoil", "foil"]; x.prices.usd_foil = x.prices.usd * 10; }`;
+const fins = run => run(`deckCards("D").map(c => c.card_id + " " + rowFin(c, DV.cards.get(c.card_id)) + " x" + c.qty).join()`);
+test("Foil picked before adding goes in as foil, at the foil price", async () => {
+  const { run } = app(); run(two + "resFoil('found')");
+  await run("resQty('found', 1)"); assert.equal(fins(run), "std foil x1"); assert.equal(run(`rowPrice(deckCards("D")[0])`), 10);
+});
+test("Foil can be switched on a card that's already in the deck", async () => {
+  const { run } = app(); run(two);
+  await run("resQty('found', 1)"); assert.equal(fins(run), "std nonfoil x1"); run("resFoil('found')"); assert.equal(fins(run), "std foil x1"); run("resFoil('found')"); assert.equal(fins(run), "std nonfoil x1");
+});
+test("A foil-only printing is foil without asking; a printing without foil isn't", () => {
+  const { run } = app();
+  assert.equal(run(`rowFin({}, { finishes: ["foil"] })`), "foil"); assert.equal(run(`rowFin({ finish: "foil" }, { finishes: ["nonfoil"] })`), "nonfoil"); assert.equal(run(`rowFin({ finish: "foil" }, undefined)`), "foil");
+});
+test("Lists: *F* and *E* come in and go out", async () => {
+  const { run } = app();
+  run(`importResolve = async ls => { for (const l of ls) { l.c = { ...P(l.set.toLowerCase(), 1), name: l.name, number: l.num, finishes: ["nonfoil", "foil", "etched"] }; DV.cards.set(l.c.id, l.c); } return []; };`);
+  await run(`importDeckList("D", "2 Opt (AAA) 1 *F*\\n1 Opt (AAA) 1\\n3 Opt (BBB) 1 *E* #Draw")`);
+  assert.equal(fins(run), "aaa foil x2,aaa nonfoil x1,bbb etched x3");
+  assert.equal(run(`deckText(Store.get("decks", "D"))`), "2 Opt (AAA) 1 *F*\n1 Opt (AAA) 1\n3 Opt (BBB) 1 *E*");
+});

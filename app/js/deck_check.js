@@ -121,10 +121,10 @@ function peekPanel(id) {
   const cd = DV.cards?.get(c.card_id), own = ownedCount(c.name), probs = DV.probs?.cards.get(id) || [];
   const boards = [["commander", `<i class="ms ms-commander"></i>`], ["main", "Mainboard"], ["side", "SB"], ["maybe", "Considering"]];
   return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${c.qty}× ${esc(c.name)}${gcCategory(c.name) ? ` <span class="tag gold" style="margin:0">GC</span>` : ""}</div>
-      <div class="pk-set">${cd ? setIcon(cd.setCode) + " " + esc(cd.setName || cd.setCode) + ` <span class="muted">#${esc(cd.number || "")}</span>` : ""}</div></div>
+      <div class="pk-print">${cd ? `<button class="rprint" data-a="print" title="Choose a printing">${printLabel(cd)}</button>${finChip(cd, rowFin(c, cd), `data-a="fin"`)}` : ""}</div></div>
       ${DV.locked ? "" : popQty(c.qty)}</div>
     <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`)}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}${copyText(c.name, cd) ? popChip(copyText(c.name, cd)) : ""}</div>
-    <div class="pk-s" style="margin-top:6px">${popMoney(Cards.price(cd), null)}</div>
+    <div class="pk-s" style="margin-top:6px">${popMoney(rowPrice(c), null)}</div>
     ${probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join("")}
     <div class="pk-boards">${boards.map(([k, l]) => `<button class="chip ${c.board === k ? "on" : ""}" data-a="board" data-v="${k}">${l}</button>`).join("")}</div>
     ${popActs([["print", "swap", "Change printing"], ["own", "libadd", "Add to collection"], ["card", "info", "Card page"], ["more", "more", "More"], ["rm", "trash", "Remove from deck", "danger"]])}`;
@@ -138,9 +138,10 @@ async function peekAct(a, v, id) {
     Store.save("deck_cards", { ...c, qty: q }); afterDeckChange(); }
   else if (a === "board") { if (v !== c.board) { Store.save("deck_cards", { ...c, board: v }); afterDeckChange(); } }
   else if (a === "card") { cardPopClose(true); return go("card", c.card_id); }
-  else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection" }); } return; }
+  else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection", finish: rowFin(c, cd) }); } return; }
   else if (a === "more") { cardPopClose(true); return deckLineMenu(id); }
-  else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id);
+  else if (a === "fin") { const cd = DV.cards?.get(c.card_id); Store.save("deck_cards", { ...c, finish: nextFin(cd, rowFin(c, cd)) }); afterDeckChange(); }
+  else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))));
     if (nv) { Store.save("deck_cards", { ...c, card_id: nv }); const cd = await Cards.get(nv); if (cd) DV.cards.set(nv, cd); cardPopImg(id, cardImg(nv, "normal"), cd?.imageBack || null); afterDeckChange(); } }
   cardPopPanel();
 }
@@ -207,7 +208,7 @@ async function resQty(cardId, d) {
   let c = (route.v === "dsearch" ? SR.res : DV.res)?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
   const rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
   const was = DV.board;
-  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; const p = await resToAdd(c, q); deckAdd(did, p, 1, was); toast(`Added ${c.name} (${p.setCode} #${p.number})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
+  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; const p = await resToAdd(c, q); const fin = resFin(c, did, p); deckAdd(did, p, 1, was, fin); toast(`Added ${c.name} (${p.setCode} #${p.number}${fin === "nonfoil" ? "" : ", " + fin})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
   else if (rows.length) { const r = rows[rows.length - 1]; if (r.qty > 1) Store.save("deck_cards", { ...r, qty: r.qty - 1 }); else Store.remove("deck_cards", r.id); }
   if (was === "commander" && d > 0 && !rows.length) {            // commander picked: back to adding the 99
     DV.board = "main"; if (DV.fs) DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");

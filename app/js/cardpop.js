@@ -99,10 +99,10 @@ function viewCard(c, finish = "nonfoil", list = null) {
     act: (a, v, id) => cardAct(a, byKey.get(id)) });
 }
 /** What the popup's buttons do for a card that isn't one of yours. */
-function cardAct(a, x) {
+function cardAct(a, x, finish) {
   if (a === "share") { const url = `https://scryfall.com/card/${x.setCode.toLowerCase()}/${x.number}`; if (navigator.share) navigator.share({ title: x.name, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast("Link copied"); } }
   else if (a === "card") { cardPopClose(true); go("card", x.id); }
-  else { cardPopClose(true); addSheet(x, { dest: a === "deck" ? "deck" : a === "wish" ? "wishlist" : "collection" }); }
+  else { cardPopClose(true); addSheet(x, { dest: a === "deck" ? "deck" : a === "wish" ? "wishlist" : "collection", finish }); }
 }
 function closeViewer() { $("#viewer")?.remove(); if (CPOP) cardPopClose(true); }
 
