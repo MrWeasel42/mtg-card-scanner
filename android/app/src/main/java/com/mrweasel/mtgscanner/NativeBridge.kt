@@ -34,6 +34,8 @@ class NativeBridge(private val app: AppActivity) {
 
     @JavascriptInterface fun version(): String = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
     @JavascriptInterface fun insets(): String = app.cssInsets
+    /** This app can open the camera and the photo picker for a page (graded cards). Older builds don't have this function. */
+    @JavascriptInterface fun canPickPhotos(): String = "true"
     /** A phone notification (price alerts). Asks for the notification permission the first time on Android 13+. */
     @JavascriptInterface fun notify(title: String, body: String) {
         app.runOnUiThread {
