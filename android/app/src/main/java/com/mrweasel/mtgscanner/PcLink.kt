@@ -26,6 +26,8 @@ class PcLink(private val context: Context) {
         /** Where the machine would drop it: bin 1 is the first door from the feeder, the last bin in use takes Flagged. */
         val bin: Int = 0, val binLabel: String? = null, val binWanted: Int = 0, val binReason: String? = null,
         val flagged: Boolean = false, val session: String? = null, val rarity: String? = null,
+        /** The same card as the last scan, not added: the PC is waiting for "add another copy". */
+        val held: Boolean = false,
     )
 
     data class Status(val active: Boolean, val paused: Boolean, val stop: Boolean, val count: Int,
@@ -100,8 +102,9 @@ class PcLink(private val context: Context) {
         return if (j.optBoolean("ok")) null else j.optString("error", "Couldn't undo")
     }
 
-    fun send(pc: Pc, jpeg: ByteArray): ScanReply {
-        val j = call(pc, "POST", "/api/scan", jpeg, "image/jpeg", readTimeout = 90000)
+    /** @param options "same=hold&finish=foil&condition=LP" (AddPhoneScanAsync in the Windows app); older PC apps ignore them */
+    fun send(pc: Pc, jpeg: ByteArray, options: String = ""): ScanReply {
+        val j = call(pc, "POST", "/api/scan" + (if (options.isEmpty()) "" else "?$options"), jpeg, "image/jpeg", readTimeout = 90000)
         fun s(k: String) = if (j.isNull(k)) null else j.optString(k)
         return ScanReply(
             ok = j.optBoolean("ok"), scan = j.optString("scan", ""), name = s("name"), set = s("set"),
@@ -112,6 +115,7 @@ class PcLink(private val context: Context) {
             count = j.optInt("count"), paused = j.optBoolean("paused"), stop = j.optBoolean("stop"),
             bin = j.optInt("bin"), binLabel = s("binLabel"), binWanted = j.optInt("binWanted"), binReason = s("binReason"),
             flagged = j.optBoolean("flagged"), session = s("session"), rarity = s("rarity"),
+            held = j.optBoolean("held"),
         )
     }
 }

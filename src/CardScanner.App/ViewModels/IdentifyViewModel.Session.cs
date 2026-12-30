@@ -213,7 +213,7 @@ public partial class IdentifyViewModel
     {
         if (_session is null) return;
         item.Setup = _session.Bins;
-        item.Condition = RunOptions.DefaultCondition(_session.Bins);
+        item.Condition = item.PhoneCondition ?? RunOptions.DefaultCondition(_session.Bins);
         var choice = ChooseBin(item);
         if (item.ShownCard is { } found && item.HasResult)
             foreach (var a in RunOptions.Alerts(_session.Bins, found.Name, item.Price, choice, BinNow()))
@@ -516,56 +516,75 @@ public partial class IdentifyViewModel
         var file = Path.Combine(dir, $"phone_{DateTime.Now:HHmmss_fff}.jpg");
         await File.WriteAllBytesAsync(file, req.Body);
 
-        return await ui.InvokeAsync(async () =>
+        return await ui.InvokeAsync(async () => await AddPhoneScanAsync(await IdentifyPhonePhotoAsync(file), file, req));
+    }
+
+    /// <summary>Puts a photo from the phone on the review list and answers the phone. Query:
+    ///   same=hold       the same card as the last scan is not added: the phone asks "add another copy?" first
+    ///   finish=foil     the finish picked on the phone (foil / nonfoil / etched), if this printing comes in it
+    ///   condition=LP    the condition picked on the phone (NM, LP, MP, HP, DMG)</summary>
+    internal async Task<(int, object)> AddPhoneScanAsync(ResultItemViewModel item, string file, PhoneLink.Request req)
+    {
+        var card = item.ShownCard;
+        var r = item.Result;
+        // No card: nothing read and nothing pinned. Don't fill the review list with photos of the desk.
+        bool noCard = card is null || r is null ||
+                      (!item.IsPinned && string.IsNullOrWhiteSpace(r.NameRead) && string.IsNullOrWhiteSpace(r.Collector.Raw));
+        if (noCard)
         {
-            var item = await IdentifyPhonePhotoAsync(file);
-            var card = item.ShownCard;
-            var r = item.Result;
-            // No card: nothing read and nothing pinned. Don't fill the review list with photos of the desk.
-            bool noCard = card is null || r is null ||
-                          (!item.IsPinned && string.IsNullOrWhiteSpace(r.NameRead) && string.IsNullOrWhiteSpace(r.Collector.Raw));
-            if (noCard)
+            if (_session is not null) { _session.NoCardPhotos++; UpdateSessionText(); }
+            try { File.Delete(file); } catch { }
+            var fb = _session?.Bins.FlaggedBin ?? 0;
+            return (200, new { ok = false, noCard = true, error = "No card found in the photo.", bin = fb, binLabel = "No card", paused = SessionPaused, stop = _stopRequested });
+        }
+        // Let the straighten, ★/• and card-detail checks finish first: they can pin the card or settle its
+        // finish, which changes its bin (they took ~1 s and used to land after the bin was already chosen).
+        try { await Task.WhenAny(item.LoadThumbnailsAsync(_thumbs), Task.Delay(TimeSpan.FromSeconds(12))); }
+        catch (Exception ex) { Log.Error("Checks before bin", ex); }
+        card = item.ShownCard ?? card!;
+        var finish = req.Arg("finish");
+        var last = card.Id + "|" + finish;             // foil after non-foil is another copy, not the same one again
+        bool repeat = last == _lastCardId;
+        if (repeat && req.Arg("same") == "hold")
+        {
+            try { File.Delete(file); } catch { }
+            return (200, new
             {
-                if (_session is not null) { _session.NoCardPhotos++; UpdateSessionText(); }
-                try { File.Delete(file); } catch { }
-                var fb = _session?.Bins.FlaggedBin ?? 0;
-                return (200, (object)new { ok = false, noCard = true, error = "No card found in the photo.", bin = fb, binLabel = "No card", paused = SessionPaused, stop = _stopRequested });
-            }
-            // Let the straighten, ★/• and card-detail checks finish first: they can pin the card or settle its
-            // finish, which changes its bin (they took ~1 s and used to land after the bin was already chosen).
-            try { await Task.WhenAny(item.LoadThumbnailsAsync(_thumbs), Task.Delay(TimeSpan.FromSeconds(12))); }
-            catch (Exception ex) { Log.Error("Checks before bin", ex); }
-            card = item.ShownCard ?? card;
-            Insert(item);
-            bool repeat = card!.Id == _lastCardId;
-            _lastCardId = card.Id;
-            _phoneItems[item.ScanLabel] = (item, file);
-            var b = item.Bin;
-            return (200, (object)new
-            {
-                ok = true,
-                scan = item.ScanLabel,
-                name = card.Name,
-                set = card.SetName,
-                setCode = card.SetCode.ToUpperInvariant(),
-                number = card.CollectorNumber,
-                finish = item.SelectedFinish?.Label,
-                finishUnsure = item.FinishUnsure,
-                pinned = item.IsPinned,
-                pinReason = item.PinReason,
-                price = item.Price,
-                rarity = card.RarityLabel,
-                sameAsLast = repeat,
-                count = _sessionItems.Count,
-                session = _session?.Name,
-                bin = b?.Bin ?? 0,
-                binLabel = b is null ? "" : b.WantedBin == 0 ? "Flagged" : b.Label,
-                binWanted = b?.WantedBin ?? 0,
-                binReason = b?.Reason,
-                flagged = b?.WantedBin == 0,
-                paused = SessionPaused,
-                stop = _stopRequested,
+                ok = false, held = true, name = card.Name, set = card.SetName, setCode = card.SetCode.ToUpperInvariant(), number = card.CollectorNumber,
+                sameAsLast = true, count = _sessionItems.Count, session = _session?.Name, paused = SessionPaused, stop = _stopRequested,
             });
+        }
+        if (finish.Length > 0 && item.FinishOptions.FirstOrDefault(o => o.Key == finish) is { } picked)
+            item.SetFinish(picked);
+        item.PhoneCondition = ResultItemViewModel.ConditionList.FirstOrDefault(c => ResultItemViewModel.ConditionCode(c) == req.Arg("condition"));
+        Insert(item);
+        _lastCardId = last;
+        _phoneItems[item.ScanLabel] = (item, file);
+        var b = item.Bin;
+        return (200, new
+        {
+            ok = true,
+            scan = item.ScanLabel,
+            name = card.Name,
+            set = card.SetName,
+            setCode = card.SetCode.ToUpperInvariant(),
+            number = card.CollectorNumber,
+            finish = item.SelectedFinish?.Label,
+            finishUnsure = item.FinishUnsure,
+            pinned = item.IsPinned,
+            pinReason = item.PinReason,
+            price = item.Price,
+            rarity = card.RarityLabel,
+            sameAsLast = repeat,
+            count = _sessionItems.Count,
+            session = _session?.Name,
+            bin = b?.Bin ?? 0,
+            binLabel = b is null ? "" : b.WantedBin == 0 ? "Flagged" : b.Label,
+            binWanted = b?.WantedBin ?? 0,
+            binReason = b?.Reason,
+            flagged = b?.WantedBin == 0,
+            paused = SessionPaused,
+            stop = _stopRequested,
         });
     }
 

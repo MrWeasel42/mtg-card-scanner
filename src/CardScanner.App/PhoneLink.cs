@@ -8,8 +8,8 @@ namespace CardScanner.App;
 /// <summary>
 /// Lets the Android scanner app send photos to this PC over Wi-Fi.
 ///   - UDP 8771: the phone broadcasts "MTGSCAN?" and gets back "MTGSCAN 8770 &lt;PC name&gt;", so nothing has to be typed.
-///   - TCP 8770: a tiny HTTP server. GET /api/hello, POST /api/scan (body = one JPEG) → JSON result.
-/// Off by default (Settings → Phone link). Windows asks once whether to allow it through the firewall:
+///   - TCP 8770: a tiny HTTP server. GET /api/hello, POST /api/scan (body = one JPEG; options: AddPhoneScanAsync) → JSON result.
+/// Off by default (Settings → Phone link, or 📱 Phone camera on the Identify page). Windows asks once whether to allow it through the firewall:
 /// tick "Private networks".
 /// The machine's Pi camera can later use the same POST /api/scan.
 /// </summary>
@@ -174,7 +174,7 @@ public sealed class PhoneLink
             {
                 SetStatus($"Phone link on · {Addresses()} · phone connected ({peer})");
                 await Reply(stream, 200, new { app = "Schmidt TCG Scanner & Sorter", pc = Environment.MachineName, version = ViewModels.MainViewModel.AppVersion,
-                    features = new[] { "scan", "identify", "feedback", "setup", "printings", "search", "card-image" } });
+                    features = new[] { "scan", "identify", "feedback", "setup", "printings", "search", "card-image", "same-hold", "scan-finish" } });
             }
             else if (path.StartsWith("/api/"))
             {
