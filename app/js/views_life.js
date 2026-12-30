@@ -172,7 +172,7 @@ function lfPlayer(i, tab = "dmg") {
       <button data-a="color"><i class="sw8" style="background:${p.color}"></i> Color</button><button data-a="win">${icon("star", "s")} Game over: record the winner</button></div>`; };
   const draw = () => { const p = LF.players[i];
     o.innerHTML = `<div class="box" style="width:${bw}px;max-height:${H * 0.9}px;transform:translate(-50%,-50%) rotate(${rot}deg);--pc:${p.color}">
-      <div class="dh0"><b>${esc(p.name)}</b><span>${p.life} life</span><button class="x" data-x="1">${icon("close")}</button></div>
+      <div class="dh0"><b>${esc(p.name)}</b><span>${p.life} life</span><button class="x" data-x="1" title="Close">${icon("close")}</button></div>
       <div class="seg">${[["dmg", "Damage"], ["cnt", "Counters"], ["ply", "Player"]].map(([k, l]) => `<button class="${tab === k ? "on" : ""}" data-tab="${k}">${l}</button>`).join("")}</div>
       <div class="body">${tab === "dmg" ? dmg() : tab === "cnt" ? cnt() : ply()}</div></div>`; };
   draw(); o.redraw = draw;

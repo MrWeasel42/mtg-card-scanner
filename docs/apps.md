@@ -34,6 +34,7 @@ fingers on the 7″ touchscreen.
 | Saved card lists | Settings → Saved card lists | Settings → Saved card lists |
 | A deck from the Decks page as a bin's list or the watch list, whole or only what's missing; stays up to date (`Inventory.Decks.cs` = `deck_list` in `inventory.py`) | Bin editor, Run options | Bin editor, Run options |
 | Collection (search with the closest name first, filter, bulk edit, export) | Collection (hidden until switched on in Settings; the Library has the same cards) | Collection |
+| Hover labels: rest the mouse on a button to see what it does (`app/js/tips.js` = `machine/sorter/ui/tips.js`, change together) | ✓ | ✓ (web page, with a mouse) |
 | Cloud sync of the collection (Schmidt TCG account) | Settings → Account and sync (`CloudSync.cs`) | Settings → Account (`cloud.py`) |
 | A binder or box per bin | Its cards go to (bin editor) | Start sorting → a bin |
 | Tokens (two passes, front and back paired) | Home → Tokens (`Tokens.cs`) | Tokens mode (`tokens.py`) |
