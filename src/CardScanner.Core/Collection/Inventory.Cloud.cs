@@ -201,6 +201,14 @@ public sealed partial class Inventory
         return gone.Count;
     }
 
+    /// <summary>Lines this PC sent that were already deleted in another app: they go here too.</summary>
+    internal void DropDeleted(IEnumerable<string> cloudIds)
+    {
+        using var tx = _con.BeginTransaction();
+        foreach (var id in cloudIds) DeleteQuietly(id, tx);
+        tx.Commit();
+    }
+
     /// <summary>Deleted in the cloud: gone here too, and not sent back as a delete.</summary>
     private int DeleteQuietly(string cloudId, SqliteTransaction tx)
     {

@@ -11,6 +11,7 @@ const CONFIG = {
   key: "sb_publishable_WT9YAReH6kzkFFRUsQz4Gw_LZmgqo2e",
   tables: ["folders", "items", "decks", "deck_cards", "logs"],
 };
+const RESTORES = ["items", "decks", "deck_cards"];   // a deleted row here only comes back with a new restored_at (see the keep_deleted trigger)
 const KEEP_DAYS = 30;                        // the cloud purges deleted rows this many days after the delete
 const STALE_MS = (KEEP_DAYS - 1) * 864e5;    // away longer than this (1 day spare for clock drift): full re-sync
 const PHONE = !!window.NativeBridge;          // the Android app injects NativeBridge; the web app has none
@@ -80,6 +81,7 @@ const Store = {
     const old = this.data[t].get(row.id) || {};
     const r = { ...old, ...row, id: row.id || old.id || uuid(), updated_at: nowIso(), _dirty: true };
     if (!r.user_id && Sync.user) r.user_id = Sync.user.id;
+    if (old.deleted && !r.deleted && RESTORES.includes(t)) r.restored_at = r.updated_at;     // Undo: without this the cloud keeps it deleted
     this.data[t].set(r.id, r); this._put(t, r.id, r); this._bump(t, old, r);
     Sync.soon();
     return r;
@@ -133,6 +135,8 @@ const Sync = {
     if (!this.busy) return navigator.onLine === false ? "Library not downloaded yet (no connection)" : "Library not fully downloaded yet";
     return "Loading your library…" + (p?.total ? ` ${Math.min(99, Math.floor(p.got / p.total * 100))}%` : "");
   },
+  /** Syncs, and waits for a sync that was already going. */
+  async settled() { await this.run(); while (this.busy) await new Promise(ok => setTimeout(ok, 250)); },
   soon() { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), 1500); },
   async run() {
     if (!this.user || (navigator.onLine === false)) return;

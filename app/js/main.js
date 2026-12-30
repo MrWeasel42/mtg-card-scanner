@@ -17,8 +17,9 @@
   const [v, a] = location.hash.slice(1).split("/");
   route = { v: Sync.user ? (v && V[v] ? v : "home") : "login", arg: a ? decodeURIComponent(a) : null };
   draw();
-  if (Sync.user) Sync.run().finally?.(() => setTimeout(() => { refreshPrices(); snapValue(); }, 2000));
-  else setTimeout(() => Sync.user && refreshPrices(), 5000);
+  // Prices and today's value only once this device has caught up: an old copy of the library would count, and send back, cards deleted elsewhere
+  if (Sync.user) Sync.settled().finally(() => setTimeout(() => { refreshPrices(); snapValue(); }, 2000));
+  else setTimeout(() => Sync.user && Sync.settled().finally(() => refreshPrices()), 5000);
   if (LF.open && route.v === "life") lifeDraw();
   if ("serviceWorker" in navigator && location.protocol === "https:" && !location.hostname.startsWith("appassets")) navigator.serviceWorker.register("/sw.js").catch(() => {});
   setTimeout(() => checkAppUpdate(), 4000);

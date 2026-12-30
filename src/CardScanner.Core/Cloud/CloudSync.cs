@@ -162,12 +162,13 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             {
                 var saved = await UpsertAsync("items", batch.Select(r => r.Row), ct);
                 inv.MarkSent(saved.Select(s => ((string)s["id"]!, (string)s["updated_at"]!)));
+                inv.DropDeleted(saved.Where(s => (bool?)s["deleted"] ?? false).Select(s => (string)s["id"]!));   // the cloud keeps a deleted line deleted
             }
         return rows.Count;
     }
 
     private async Task<List<JsonObject>> UpsertAsync(string table, IEnumerable<JsonObject> rows, CancellationToken ct) =>
-        [.. (await account.CallAsync(HttpMethod.Post, $"{table}?on_conflict=id&select=id,updated_at", new JsonArray([.. rows]),
+        [.. (await account.CallAsync(HttpMethod.Post, $"{table}?on_conflict=id&select=id,updated_at,deleted", new JsonArray([.. rows]),
             "resolution=merge-duplicates,return=representation", ct) as JsonArray ?? []).OfType<JsonObject>()];
 
     /// <summary>The same id the machine makes for this location (Python's uuid5), so both make one box, not two.</summary>
