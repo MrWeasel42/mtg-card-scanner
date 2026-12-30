@@ -136,17 +136,20 @@ function peekWhere(c) { const d = Store.get("decks", DV.id); if (!d) return ""; 
 async function peekAct(a, v, id) {
   const c = Store.get("deck_cards", id); if (!c) return;
   if (a === "qty" || a === "rm") { const q = a === "rm" ? 0 : c.qty + +v;
+    if (a === "rm" && c.qty > 1) { const gone = await dropCopies("deck_cards", c, "Remove from the deck"); if (!gone) return; afterDeckChange(); if (gone < c.qty) return cardPopPanel(); return cardPopDrop(id); }
     if (q <= 0) { Store.remove("deck_cards", id); afterDeckChange(); toast(`Removed ${c.name}`); return cardPopDrop(id); }
     Store.save("deck_cards", { ...c, qty: q }); afterDeckChange(); }
-  else if (a === "board") { if (v !== c.board) return peekMoved(c, deckSet(c, { board: v })); }
+  else if (a === "board") { if (v !== c.board) return peekOne(c, { board: v }, `Moved ${c.name} to ${BOARDS.find(b => b[0] === v)[1]}`); }
   else if (a === "card") { cardPopClose(true); return go("card", c.card_id); }
   else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection", finish: rowFin(c, cd) }); } return; }
   else if (a === "more") { cardPopClose(true); return deckLineMenu(id); }
-  else if (a === "fin") { const cd = DV.cards?.get(c.card_id), fin = nextFin(cd, rowFin(c, cd)), n = await howMany(c, `Make it ${fin === "nonfoil" ? "normal" : fin}`); if (n) return peekMoved(c, deckSet(c, { finish: fin }, n)); }
+  else if (a === "fin") { const cd = DV.cards?.get(c.card_id), fin = nextFin(cd, rowFin(c, cd)); return peekOne(c, { finish: fin }, `${c.name} is now ${finWord(fin)}`); }
   else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))), { mine: true });
-    if (nv && nv !== c.card_id) { const p = ps.find(x => x.id === nv), n = await howMany(c, `${p.setCode} #${p.number}`); if (n) { DV.cards.set(nv, p); return peekMoved(c, deckSet(c, { card_id: nv }, n)); } } }
+    if (nv && nv !== c.card_id) { const p = ps.find(x => x.id === nv); DV.cards.set(nv, p); return peekOne(c, { card_id: nv }, `${c.name} is now ${p.setCode} #${p.number}`); } }
   cardPopPanel();
 }
+/** One copy changes; the popup follows it. */
+const peekOne = (c, to, said) => peekMoved(c, deckOne(c, to, said, () => { cardPopClose(true); redraw(); }));
 /** Some copies changed: stay on this card, or go to the line the changed copies are on now. */
 function peekMoved(was, row) {
   afterDeckChange(); if (!CPOP) return;

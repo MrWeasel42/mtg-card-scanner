@@ -149,38 +149,6 @@ function alertsCard() {
 const POCKETS = [["0", "Not a page binder (a box or a list)"], ["4", "2 × 2 (4 pocket)"], ["9", "3 × 3 (9 pocket)"], ["12", "4 × 3 (12 pocket)"], ["16", "4 × 4 (16 pocket)"]];
 const POCKET_COLS = { 4: 2, 9: 3, 12: 4, 16: 4 };
 const pocketLabel = n => (POCKETS.find(p => +p[0] === +(n || 0)) || POCKETS[0])[1];
-async function pickPockets(id) {
-  const f = Store.get("folders", id);
-  const v = await pick("Binder pages", POCKETS, String(f.pockets || 0)); if (v == null) return;
-  Store.save("folders", { ...f, pockets: +v || null });
-  if (+v) IB.mode = "pages"; else if (IB.mode === "pages") IB.mode = "grid";
-  redraw();
-}
-/** The binder as its real pages: every copy takes a pocket, in the binder's sort order. A search or filter lights up the
-    pockets that match instead of hiding the rest, so you can see which page to flip to. */
-function pagesView(key, f, matches) {
-  const save = [IB.q, IB.f, IB.fs]; IB.q = ""; IB.f = IF_DEFAULT(); IB.fs = null;
-  const full = ibRows(key); [IB.q, IB.f, IB.fs] = save;
-  const filtering = matches.length !== full.length || IB.q;
-  const hit = new Set(matches.map(i => i.id));
-  const slots = full.flatMap(i => Array(Math.min(i.qty, 200)).fill(i));
-  const per = f.pockets, cols = POCKET_COLS[per] || 3, pages = Math.max(1, Math.ceil(slots.length / per));
-  if (IB.page == null || IB.page >= pages) IB.page = 0;
-  const found = filtering ? [...new Set(slots.map((s, k) => hit.has(s.id) ? Math.floor(k / per) : -1).filter(p => p >= 0))] : [];
-  if (filtering && found.length && IB.pageJump) { IB.page = found[0] - (found[0] % 2); IB.pageJump = false; }
-  const spread = innerWidth > 720 ? 2 : 1, first = spread === 2 ? IB.page - (IB.page % 2) : IB.page;
-  const page = p => { const xs = slots.slice(p * per, p * per + per);
-    return `<div class="bpage" style="grid-template-columns:repeat(${cols},1fr)">${Array.from({ length: per }, (_, k) => { const i = xs[k];
-      return i ? `<div class="pk f ${IB.sel?.has(i.id) ? "picked" : ""} ${filtering ? hit.has(i.id) ? "hit" : "dim" : ""}" style="background-image:url('${cardImg(i.card_id)}')" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)" title="${esc(i.name)}">${i.finish !== "nonfoil" ? `<span class="fl">${i.finish === "etched" ? "E" : "F"}</span>` : ""}</div>` : `<div class="pk"></div>`; }).join("")}
-      <div class="pno">Page ${p + 1}</div></div>`; };
-  const shown = [first, first + 1].slice(0, spread).filter(p => p < pages);
-  return `${filtering ? `<div class="chips" style="margin:4px 0 8px">${found.length ? `<span class="muted small" style="align-self:center">Found on page${found.length > 1 ? "s" : ""}:</span>${found.slice(0, 30).map(p => `<button class="chip ${shown.includes(p) ? "on" : ""}" onclick="IB.page=${p};redraw()">${p + 1}</button>`).join("")}` : `<span class="muted">No pockets match.</span>`}</div>` : ""}
-    <div class="pnav"><button class="ib" ${first <= 0 ? "disabled" : ""} onclick="IB.page=Math.max(0,${first}-${spread});redraw()" title="Previous page">${icon("back")}</button>
-      <input type="range" min="0" max="${pages - 1}" value="${IB.page}" style="flex:1;max-width:340px" oninput="IB.page=+this.value;redraw()"><span class="muted" style="min-width:92px;text-align:center">${shown.map(p => p + 1).join("–")} of ${pages}</span>
-      <button class="ib" style="transform:scaleX(-1)" ${first + spread >= pages ? "disabled" : ""} onclick="IB.page=${first}+${spread};redraw()" title="Next page">${icon("back")}</button></div>
-    <div class="bpages">${shown.map(page).join("")}</div>
-    <div class="muted small" style="text-align:center;margin-top:8px">${pocketLabel(per)} · ${slots.length.toLocaleString()} cards on ${pages} pages · sorted by ${esc((IB_SORTS.find(s => s[0] === IB.sort) || ["", "price"])[1].toLowerCase())} (change it with the sort button)</div>`;
-}
 
 // ------------------------------------------------------------------------------------------------ QR labels
 const LB = { size: lsGet("labelSize", "large") };

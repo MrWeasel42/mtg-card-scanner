@@ -8,7 +8,7 @@ function app() {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
     crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "views_decks", "cardpop", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "binder", "views_search", "own_mark", "views_decks", "cardpop", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   // F = what's typed in the boxes. Only boxes the form is showing can be read, like on the page.
   run(`redraw = draw = redrawBehind = () => {}; Sync.soon = Sync.run = () => {}; Store._put = () => {}; Store.cacheSetMany = () => {}; closeSheet = () => {}; toast = () => {}; sheetAgain = () => {};
@@ -59,7 +59,10 @@ test("wishlist and deck tabs, scans and trades don't ask how you got it", async 
 test("a wrong printing can be fixed on the edit screen, and takes that printing's price", async () => {
   const { run, rows } = app();
   run(`IBC.set("a", A); pickPrinting = async () => "b"; editItem(addCopies(A, { qty: 3 }).id)`); await run(`tap({ a: "print" })`); await run(`tap({ a: "save" })`);
-  const [i] = rows(); assert.deepEqual([i.card_id, i.number, i.price, i.qty], ["b", "2", 25, 3]);
+  const one = () => rows().filter(i => !i.deleted).map(i => [i.card_id, i.number, i.price, i.qty]);
+  assert.deepEqual(one(), [["a", "1", 10, 2], ["b", "2", 25, 1]]);                       // just the one copy
+  run(`editItem(Store.rows("items").find(i => i.card_id === "a").id)`); await run(`tap({ copies: "all" })`); await run(`tap({ a: "print" })`); await run(`tap({ a: "save" })`);
+  assert.deepEqual(one(), [["b", "2", 25, 3]]);                                          // the rest, when asked: they stack again
 });
 test("a new binder made while adding; cancelling its name keeps the form open", async () => {
   const { run, rows } = app();

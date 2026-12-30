@@ -37,15 +37,9 @@ function deckSet(row, to, n = row.qty) {
   if (twin) return Store.save("deck_cards", { ...twin, qty: twin.qty + n, category: [...new Set([twin.category, row.category].flatMap(x => (x || "").split(",")).filter(Boolean))].join(",") });
   const { id, updated_at, _dirty, ...rest } = next; return Store.save("deck_cards", { ...rest, qty: n });
 }
-/** How many copies to change: null when cancelled. extra: choices listed first. One copy needs no question. */
-async function howMany(row, title, extra = []) {
-  if (row.qty < 2 && !extra.length) return row.qty;
-  const few = Math.min(row.qty - 1, row.qty > 8 ? 4 : 7), nums = Array.from({ length: few }, (_, i) => [i + 1, `Change ${i + 1} of the ${row.qty}`]);
-  const v = await pick(title, [...extra, ...nums, ...(row.qty > 8 ? [["n", "Change another number…"]] : []), [row.qty, row.qty > 1 ? `Change all ${row.qty}` : "Change the one in the deck"]], "");
-  if (v == null) return null;
-  if (v !== "n") return extra.some(x => x[0] === v) ? v : +v;
-  const n = parseInt(await ask(`How many of the ${row.qty}?`, "", "Number of copies"), 10); return n > 0 ? Math.min(n, row.qty) : null;
-}
+/** Change one copy of a deck line, and offer to change the others. Returns the line that copy is on. */
+function deckOne(row, to, said, after = redraw) { const line = deckSet(row, to, 1); oneDone("deck_cards", row, said, now => { deckSet(now, to); after(); }); return line; }
+const finWord = f => f === "nonfoil" ? "normal" : f;
 /** The finish of a deck line: what was picked if that printing comes in it, else normal (or foil for foil-only cards). */
 const rowFin = (row, cd) => row?.finish && (!cd?.finishes?.length || cd.finishes.includes(row.finish)) ? row.finish : quickFinish(cd || {});
 const rowPrice = c => { const cd = DV.cards?.get(c.card_id); return Cards.price(cd, rowFin(c, cd)); };
@@ -305,16 +299,16 @@ async function deckLineMenu(id) {
   const k = await menu(c.name, [["card", "info", "Card page"], ["print", "swap", "Change printing"], ...((DV.cards?.get(c.card_id)?.finishes || []).length > 1 ? [["fin", "star", `Make it ${{ nonfoil: "normal", foil: "foil", etched: "etched foil" }[nextFin(DV.cards.get(c.card_id), rowFin(c, DV.cards.get(c.card_id)))]}`]] : []), ...BOARDS.filter(([b]) => b !== c.board).map(([b, l]) => ["b:" + b, "decks", "Move to " + l]),
     ["cover", "star", "Use as deck image"], ["own", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["rm", "trash", "Remove", "bad"]]);
   if (!k) return;
-  if (k.startsWith("b:")) deckSet(c, { board: k.slice(2) });
-  else if (k === "rm") Store.remove("deck_cards", id);
-  else if (k === "fin") { const cd = DV.cards.get(c.card_id); const fin = nextFin(cd, rowFin(c, cd)), n = await howMany(c, `Make it ${fin === "nonfoil" ? "normal" : fin}`); if (n) deckSet(c, { finish: fin }, n); }
+  if (k.startsWith("b:")) deckOne(c, { board: k.slice(2) }, `Moved ${c.name} to ${BOARDS.find(b => b[0] === k.slice(2))[1]}`);
+  else if (k === "rm") { if (!await dropCopies("deck_cards", c, "Remove from the deck")) return; }
+  else if (k === "fin") { const cd = DV.cards.get(c.card_id); const fin = nextFin(cd, rowFin(c, cd)); deckOne(c, { finish: fin }, `${c.name} is now ${finWord(fin)}`); }
   else if (k === "card") return go("card", c.card_id);
   else if (k === "cover") Store.save("decks", { ...Store.get("decks", c.deck_id), cover_card_id: c.card_id });
   else if (k === "own" || k === "wish") { const cd = await Cards.get(c.card_id); if (cd) addSheet(cd, { dest: k === "wish" ? "wishlist" : "collection", finish: rowFin(c, cd) }); return; }
   else if (k === "print") {
     const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name);
     const v = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))), { mine: true });
-    if (v && v !== c.card_id) { const p = ps.find(x => x.id === v), n = await howMany(c, `${p.setCode} #${p.number}`); if (n) { DV.cards.set(v, p); deckSet(c, { card_id: v }, n); } }
+    if (v && v !== c.card_id) { const p = ps.find(x => x.id === v); DV.cards.set(v, p); deckOne(c, { card_id: v }, `${c.name} is now ${p.setCode} #${p.number}`); }
   }
   redraw();
 }

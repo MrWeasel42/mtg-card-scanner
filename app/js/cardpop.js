@@ -139,7 +139,7 @@ async function quickDeck(c, id) {
   if (same && one) return toast(`${c.name} is already in ${d.name}.`);
   if (other && !same) {
     const v = await pick(`${c.name} is already in ${d.name}`, [["swap", "Use this printing instead", icon("swap")], ["add", "Add another copy", icon("add")]], ""); if (!v) return;
-    if (v === "swap") { Store.save("deck_cards", { ...other, card_id: c.id }); return toast(`${d.name} now uses ${c.setCode} #${c.number}`); }
+    if (v === "swap") { deckOne(other, { card_id: c.id }, `${d.name} now uses ${c.setCode} #${c.number}`); return; }
   }
   if (same) Store.save("deck_cards", { ...same, qty: same.qty + 1 });
   else Store.save("deck_cards", { deck_id: id, card_id: c.id, name: c.name, qty: 1, board: "main", mana_value: c.manaValue ?? null, type_line: c.typeLine || "", colors: c.colorIdentity || c.colors || "" });
@@ -165,31 +165,50 @@ function itemPop(id, order = null) {
 }
 function itemPanel(id) {
   const i = Store.get("items", id); if (!i) return "";
-  const f = Store.get("folders", i.folder_id), when = i.created_at || i.added_at;
+  const f = Store.get("folders", i.folder_id), pk = f?.pockets ? pkOf(i) : null, when = i.created_at || i.added_at;
   const fin = i.finish && i.finish !== "nonfoil" ? `<span class="fbadge">${i.finish === "etched" ? "E" : "F"}</span>` : "";
   return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0">
       <div class="pk-n">${i.qty}× ${esc(i.name)} ${fin}</div>
       <div class="pk-set">${setIcon(i.set_code)} ${esc(i.set_name || (i.set_code || "").toUpperCase())} <span class="muted">#${esc(i.number || "")}</span></div></div>${popQty(i.qty)}</div>
-    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit", "", "Language: click to edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond", "", `Condition: ${i.condition || "Near Mint"}. Click to change`)}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move", "", "Where it is: click to move it")}${ownPop(itemAsCard(i), i.finish, i.id)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit", "", "Tag: click to edit")).join("")}</div>
+    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit", "", "Language: click to edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond", "", `Condition: ${i.condition || "Near Mint"}. Click to change`)}${popChip(FINISHES.find(x => x[0] === (i.finish || "nonfoil"))?.[1] || "Normal", "fin", "", "Finish: click to switch between normal and foil")}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move", "", "Where it is: click to move it")}${pk == null ? "" : popChip(`Page ${Math.floor(pk / f.pockets) + 1}, pocket ${pk % f.pockets + 1}`, "pocket", "", "Its place in the binder: click to move it, or to add a card to this pocket")}${ownPop(itemAsCard(i), i.finish, i.id)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit", "", "Tag: click to edit")).join("")}</div>
     ${gotLine(i)}
     ${when ? `<div class="muted" style="margin-top:6px">Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>` : ""}
     <div class="pk-s" style="margin-top:6px">${popMoney(i.price, i.price_prev, i.qty)}</div>${isPlayed(i) ? `<div class="muted small">${esc(condNote(i.card_id, i.finish, i.condition, i.lang))}</div>` : ""}
-    ${popActs([["edit", "edit", "Edit"], ["move", "folder", "Move to a binder"], ["deck", "decks", "Add to a deck"], ["card", "info", "Card page: every version, rulings and prices"], ["sel", "checkc", "Select it, then pick more to move or delete"], ["del", "trash", "Delete", "danger"]])}`;
+    ${popActs([["edit", "edit", "Edit"], ["move", "folder", "Move to a binder"], ...(pk == null ? [] : [["pocket", "book", "Its pocket: add a card to it, or move this one to another"]]), ["deck", "decks", "Add to a deck"], ["card", "info", "Card page: every version, rulings and prices"], ["sel", "checkc", "Select it, then pick more to move or delete"], ["del", "trash", "Delete", "danger"]])}`;
 }
 async function itemAct(a, v, id) {
   const i = Store.get("items", id); if (!i) return;
   if (a === "qty") { const q = i.qty + +v;
     if (q <= 0) { if (!await confirmBox(`Delete ${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
     Store.save("items", { ...i, qty: q }); }
-  else if (a === "del") { if (!await confirmBox(`Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
-  else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(x => [x, x]), i.condition); if (c && c !== i.condition) { const l = Store.save("items", finishReprice({ ...i, condition: c })); if (l.price == null) await finishFill([l]); } }
-  else if (a === "move") { const to = await pickFolder("Move to", i.folder_id); if (to !== null) { Store.save("items", { ...i, folder_id: to || null, prev_folder_id: i.folder_id || null }); toast(`Moved to ${to ? folderName(to) : "no binder"}`); } }
+  else if (a === "del" && i.qty > 1) { const gone = await dropCopies("items", i, "Delete"); if (!gone) return; itemBehind(); if (gone >= i.qty) return cardPopDrop(id); }
+  else if (a === "del") { if (!await confirmBox(`Delete ${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
+  else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(x => [x, x]), i.condition); if (c && c !== i.condition) return itemOnePop(i, { condition: c }, `${i.name} is now ${COND_SHORT[c]}`); }
+  else if (a === "fin") { await finishLoad(i.card_id); const c = IBC.get(i.card_id), fin = nextFin(c, i.finish || "nonfoil"); if (!c) return toast("Couldn't look this card up. Try again in a moment."); if (fin === (i.finish || "nonfoil")) return toast(`This printing only comes in ${finWord(fin)}.`); return itemOnePop(i, { finish: fin }, `${i.name} is now ${finWord(fin)}`); }
+  else if (a === "pocket") return pkMenu(id);
+  else if (a === "move") { const to = await pickFolder("Move to", i.folder_id); if (to !== null && (to || null) !== (i.folder_id || null)) return itemOnePop(i, { folder_id: to || null, prev_folder_id: i.folder_id || null }, `Moved ${i.name} to ${to ? folderName(to) : "no binder"}`); }
   else if (a === "deck") { const c = await Cards.get(i.card_id); if (c) { cardPopClose(true); addSheet(c, { dest: "deck" }); } return; }
   else if (a === "card") { cardPopClose(true); return go("card", i.card_id); }
   else if (a === "edit") { cardPopClose(true); return editItem(id); }
   else if (a === "from") return gotFrom(i);
   else if (a === "sel") { cardPopClose(true); if (route.v !== "folder") return; IB.sel = new Set([id]); return redraw(); }
   itemBehind(); cardPopPanel();
+}
+/** One copy of a line changes and the popup follows it. A new finish or condition takes that one's price. */
+function itemOnePop(i, to, said) {
+  if ("finish" in to || "condition" in to) { const { price, price_prev, price_at } = finishReprice({ ...i, ...to }); to = { ...to, price, price_prev, price_at, ...("finish" in to && i.acquired_value != null ? { acquired_value: price } : {}) }; }
+  const order = CPOP?.list.map(x => x.key) || [i.id], fill = l => { if (l && l.price == null) finishFill([l]); };
+  const line = itemSet(i, to, 1); fill(line);
+  oneDone("items", i, said, now => { fill(itemSet(now, to)); cardPopClose(true); redraw(); });
+  itemBehind(); if (line.id === i.id) return cardPopPanel();
+  const k = order.indexOf(i.id); if (!order.includes(line.id)) order.splice(k + 1, 0, line.id);
+  cardPopClose(true); itemPop(line.id, order);
+}
+/** Delete one copy of a line, or all of them. Resolves with how many went (0 = cancelled). */
+async function dropCopies(table, row, title) {
+  const v = row.qty < 2 ? "1" : await pick(`${title}: ${row.name}`, [["1", "Just 1 copy"], ["all", `All ${row.qty} copies`]], ""); if (!v) return 0;
+  const n = v === "all" ? row.qty : 1; n >= row.qty ? Store.remove(table, row.id) : Store.save(table, { ...row, qty: row.qty - n });
+  toast(`${table === "items" ? "Deleted" : "Removed"} ${n > 1 ? n + "× " : ""}${row.name}`); return n;
 }
 /** The list behind the popup follows what you change in it, so the two always show the same cards. */
 function itemBehind() { if (["folder", "collection", "home", "card", "opened"].includes(route.v)) redrawBehind(); }
@@ -201,7 +220,7 @@ async function pickFolder(title, current) {
 }
 
 // ------------------------------------------------------------------------------------------------ select many + delete
-function ibSelToggle(id) { if (!IB.sel) IB.sel = new Set(); IB.sel.has(id) ? IB.sel.delete(id) : IB.sel.add(id); const n = document.querySelector(`[data-item="${id}"]`); if (n) n.classList.toggle("picked", IB.sel.has(id)); ibSelBar(); }
+function ibSelToggle(id) { if (!IB.sel) IB.sel = new Set(); IB.sel.has(id) ? IB.sel.delete(id) : IB.sel.add(id); document.querySelectorAll(`[data-item="${id}"]`).forEach(n => n.classList.toggle("picked", IB.sel.has(id))); ibSelBar(); }
 function ibSelAll() { const rows = ibRows(IB.key); const all = rows.every(i => IB.sel?.has(i.id)); IB.sel = all ? new Set() : new Set(rows.map(i => i.id)); redraw(); }
 function ibSelBar() { const b = $("#selbar .n"); if (b) b.textContent = `${(IB.sel?.size || 0).toLocaleString()} selected`; }
 function ibSelHtml() {
@@ -253,13 +272,15 @@ function scanPop(k) {
     act: async (a, v, key) => { const j = +key, x = SC.list[j]; if (!x) return;
       if (a === "qty") { x.qty += +v; if (x.qty <= 0) { SC.list.splice(j, 1); cardPopClose(); return; } }
       else if (a === "del") { SC.list.splice(j, 1); cardPopClose(); return; }
-      else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(y => [y, y]), x.condition); if (c) x.condition = c; }
-      else if (a === "signed") { const s = await signedAsk(x.c.id, x); if (s) Object.assign(x, s); }
+      else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(y => [y, y]), x.condition); if (c && c !== x.condition) return scanOne(j, { condition: c }); }
+      else if (a === "signed") { const s = await signedAsk(x.c.id, x); if (s) return scanOne(j, s); }
       else if (a === "fix") { cardPopClose(true); return scanFix(j); }
       else if (a === "card") { cardPopClose(true); return go("card", x.c.id); }
       cardPopPanel(); },
     onClose: () => { if (route.v === "scan") redraw(); } });
 }
+/** One copy on the scan list changes; the popup follows it. */
+function scanOne(j, to) { const k = splitOne(SC.list, j); Object.assign(SC.list[k], to); if (k === j) return cardPopPanel(); cardPopClose(true); redraw(); scanPop(k); }
 /** Tap a collection card anywhere: the popup, swiping through the cards on screen in order (select mode: toggles). */
 function itemTap(el) {
   if (Date.now() - DSEL.endedAt < 500) return;                   // the tap that ends a drag-select
@@ -288,14 +309,16 @@ function tradePop(side, k) {
         <div class="pk-s" style="margin-top:6px"><b style="color:var(--blue)">TRADE VALUE</b> ${trMoney(trPrice(x))}${tradeOld(x) ? ` <span class="warn small">${tradeAge(x)}</span>` : ""}</div>${isPlayed(x) ? `<div class="muted small">${TR.src === "cm" ? "Estimate: a share of the market price" : esc(condNote(x.c.id, x.finish, x.condition, x.c.lang))}</div>` : ""}
         ${popActs([["print", "swap", "Change printing"], ["move", "share", `Move to "${TR.names[1 - side]}"`], ["card", "info", "Card page: every version, rulings and prices"], ["rm", "trash", "Remove", "danger"]])}`; },
     act: async (a, v, key) => { const [s, j] = key.split(":").map(Number), x = TR.sides[s][j]; if (!x) return;
+      let now = j; const one = to => { now = splitOne(TR.sides[s], j); Object.assign(TR.sides[s][now], to); };      // only one copy changes
       if (a === "qty") { x.qty += +v; if (x.qty <= 0) { TR.sides[s].splice(j, 1); tradeSave(); return cardPopClose(); } }
       else if (a === "rm") { TR.sides[s].splice(j, 1); tradeSave(); return cardPopClose(); }
-      else if (a === "move") { TR.sides[s].splice(j, 1); TR.sides[1 - s].push(x); tradeSave(); toast(`Moved to ${TR.names[1 - s]}`); return cardPopClose(); }
-      else if (a === "fin") x.finish = x.finish === "nonfoil" ? "foil" : "nonfoil";
-      else if (a === "cond") { const v2 = await pick("Condition", CONDITIONS.map(y => [y, y]), trCond(x)); if (v2) x.condition = v2; }
+      else if (a === "move") { const y = x.qty > 1 ? { ...x, qty: 1 } : x; if (y === x) TR.sides[s].splice(j, 1); else x.qty--; TR.sides[1 - s].push(y); tradeSave(); toast(`Moved to ${TR.names[1 - s]}`); return cardPopClose(); }
+      else if (a === "fin") one({ finish: x.finish === "nonfoil" ? "foil" : "nonfoil" });
+      else if (a === "cond") { const v2 = await pick("Condition", CONDITIONS.map(y => [y, y]), trCond(x)); if (v2 && v2 !== trCond(x)) one({ condition: v2 }); }
       else if (a === "card") { cardPopClose(true); return go("card", x.c.id); }
-      else if (a === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ ...x, c: p }))); const c2 = id && ps.find(p => p.id === id); if (c2) { x.c = c2; cardPopImg(key, c2.image || cardImg(c2.id), c2.imageBack || null); } }
-      tradeSave(); cardPopPanel(); if (a === "print") tradeFresh().then(() => { if (CPOP && get(cardPopKey()) === x) cardPopPanel(); }); },
+      else if (a === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ ...x, c: p }))); const c2 = id && ps.find(p => p.id === id); if (c2 && c2.id !== x.c.id) { one({ c: c2 }); if (now === j) cardPopImg(key, c2.image || cardImg(c2.id), c2.imageBack || null); } }
+      tradeSave(); if (now !== j) { cardPopClose(true); redraw(); tradePop(s, now); if (a === "print") tradeFresh(); return; }
+      cardPopPanel(); if (a === "print") tradeFresh().then(() => { if (CPOP && get(cardPopKey()) === x) cardPopPanel(); }); },
     onClose: () => { if (route.v === "trade") redraw(); } });
 }
 
