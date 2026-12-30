@@ -55,7 +55,7 @@
           <TextBlock Classes="section" Text="Phone link" />
           <CheckBox IsChecked="{Binding Scan.PhoneLinkOn, Mode=TwoWay}" Content="Phone link (Android scanner app and the machine)" />
           <TextBlock Classes="note" Margin="28,0,0,0"
-                     Text="Phone and PC on the same home network (the PC can be on a cable). If the phone can't find the PC, click the firewall button, or type the address shown here into the phone app's Settings." />
+                     Text="Phone and PC on the same home network (the PC can be on a cable). Signed in to the same account on both, the phone finds this PC by itself. If it can't, click the firewall button, or turn off any VPN on the phone, or type the address shown here into the phone app: Scan, On my PC, Type its address." />
           <TextBlock FontSize="12" TextWrapping="Wrap" Margin="28,0,0,0" Text="{Binding Scan.PhoneLinkStatus}" />
           <Button Content="Allow phone link through firewall" FontSize="12" Margin="28,4,0,0" Command="{Binding Scan.AllowFirewallCommand}" />
           <TextBlock Classes="note" Margin="28,0,0,0" Text="{Binding Scan.FirewallText}" />

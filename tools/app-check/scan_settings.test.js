@@ -36,3 +36,22 @@ test("Scan on the phone or on the PC: the choice goes along and comes back", () 
   run(`var kept = {}; localStorage.setItem = (k, v) => { kept[k] = v; }; scanSettingsBack({ to: "pc" })`);
   assert.equal(run("kept.scanTo"), "pc");
 });
+test("The scan page says whether the PC is there", () => {
+  const { run } = app();
+  run(`var asked = 0, at = "10.0.0.5"; NativeBridge = { openPcLink() {}, scanToPc() {} }`);
+  assert.match(run("scanPcTip()"), /Tap Scan to connect/);                       // older phone app
+  run(`NativeBridge.pcCheck = () => { asked++; }; NativeBridge.pcAddress = () => at`);
+  assert.match(run("scanPcTip()"), /Looking/);
+  run(`onNative("pc", JSON.stringify({ found: false, name: "", vpn: true }))`);
+  assert.match(run("scanPcTip()"), /10\.0\.0\.5[^]*VPN[^]*Change its address/);
+  run(`onNative("pc", JSON.stringify({ found: true, name: "<PC>", vpn: true }))`);
+  assert.match(run("scanPcTip()"), /Connected to &lt;PC&gt;/);
+});
+test("The PC's address comes from the account", async () => {
+  const { run } = app();
+  run(`var got = null, rows = [{ address: "10.0.0.7,172.20.0.1" }, { address: "10.0.0.9" }], q = { then: ok => ok({ data: rows }) };
+    for (const k of ["select", "eq", "neq", "order", "limit"]) q[k] = () => q;
+    NativeBridge = { setPcKnown: a => { got = a; } }; Sync.user = { id: "u" }; Sync.sb = { from: () => q }`);
+  await run("pcLookUp()"); assert.equal(run("got"), "10.0.0.7,172.20.0.1,10.0.0.9");
+  run(`got = "kept"; Sync.sb = { from() { throw new Error("offline"); } }`); await run("pcLookUp()"); assert.equal(run("got"), "kept");
+});

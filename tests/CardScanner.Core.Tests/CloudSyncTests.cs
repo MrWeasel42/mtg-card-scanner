@@ -15,7 +15,7 @@ public class CloudSyncTests : IDisposable
     private sealed class FakeCloud : HttpMessageHandler
     {
         private int _t;
-        public Dictionary<string, SortedDictionary<string, JsonObject>> Tables { get; } = new() { ["items"] = [], ["folders"] = [], ["decks"] = [], ["deck_cards"] = [], ["logs"] = [] };
+        public Dictionary<string, SortedDictionary<string, JsonObject>> Tables { get; } = new() { ["items"] = [], ["folders"] = [], ["decks"] = [], ["deck_cards"] = [], ["logs"] = [], ["devices"] = [] };
         public string User = "11111111-1111-1111-1111-111111111111";
         public int Logins;
         public bool RefuseRefresh, FailItems;
@@ -101,6 +101,22 @@ public class CloudSyncTests : IDisposable
         ["id"] = id, ["card_id"] = "0000579f-7b35-4ed3-b44c-db2a538066fe", ["name"] = name, ["set_code"] = "CMM", ["qty"] = 2, ["finish"] = "foil", ["price"] = 3.5,
         ["condition"] = "Near Mint", ["folder_id"] = folder, ["deleted"] = false, ["tags"] = new JsonArray("new"), ["source"] = "phone",
     };
+
+    [Fact]
+    public async Task ThePcsAddressIsSavedOnceAndFollowsAChange()
+    {
+        await _account.SignInAsync("a@b.c", "right");
+        var share = new DeviceShare(_account, "ERIC-PC");
+        await share.SaveAsync("10.69.1.151");
+        var row = Assert.Single(_cloud.Tables["devices"].Values); var stamp = (string)row["updated_at"]!;
+        Assert.Equal(("pc", "ERIC-PC", "10.69.1.151"), ((string)row["kind"]!, (string)row["name"]!, (string)row["address"]!));
+        await share.SaveAsync("10.69.1.151");                     // nothing new: the cloud isn't asked
+        Assert.Equal(stamp, (string)Assert.Single(_cloud.Tables["devices"].Values)["updated_at"]!);
+        await new DeviceShare(_account, "Eric-PC").SaveAsync("10.69.1.111");     // after a restart: the same line, new address
+        Assert.Equal("10.69.1.111", (string)Assert.Single(_cloud.Tables["devices"].Values)["address"]!);
+        await share.SaveAsync("");
+        Assert.Equal("", (string)Assert.Single(_cloud.Tables["devices"].Values)["address"]!);
+    }
 
     [Fact]
     public async Task Changes_go_both_ways_without_ping_pong()
