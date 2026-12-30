@@ -86,6 +86,8 @@ in the session's folder; sessions from before that can't be added to the collect
 
 **History.** Filter sessions by name, mode, state and date; "Run again with these settings"; "Mark pinned correct" with an optional price ceiling.
 
+**Phone camera for the PC.** The phone's scan screen has a Phone / PC switch. On PC (`PcSender.kt`), each card's picture goes to the Windows app's phone link (`PhoneLink.cs`, `AddPhoneScanAsync`), which reads it and lists it for review on the Identify page. A repeat of the last card is held (`same=hold`) until "another copy" is asked for.
+
 **Systems check.** One screen testing software, storage, Pi temperature, card reader, PC link, motor board, servo and beam boards, level sensors, camera and lights (hardware is skipped while sorting).
 
 **Alerts.** Beeps and toasts for stoppages, valuable cards, watch-list hits, completed lots and finished sessions, plus optional phone push (ntfy topic) and email (SMTP) for the same events.
