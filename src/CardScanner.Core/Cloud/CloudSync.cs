@@ -49,6 +49,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             int deleted = await PushDeletesAsync(inv, ct);
             int received = await PullItemsAsync(inv, full, ct);
             await PullDecksAsync(inv, ct);
+            await PullOpenedAsync(inv, ct);
             inv.SetCloudState("last_pull", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
             return new SyncResult(sent, deleted, received);
         }
@@ -118,6 +119,21 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         }
     }
 
+    /// <summary>The packs and boxes from the "Opened packs and boxes" page. They only come in, like the decks.</summary>
+    private async Task PullOpenedAsync(Inventory inv, CancellationToken ct)
+    {
+        var since = inv.CloudState("opened_since");
+        var (from, newest) = (Uri.EscapeDataString(From(since)), since);
+        for (int off = 0; ; off += Page)
+        {
+            var rows = await GetAsync($"logs?select=id,day,data,deleted,updated_at&kind=eq.opened&updated_at=gt.{from}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
+            inv.SaveOpened(rows);
+            foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
+            if (rows.Count < Page) break;
+        }
+        inv.SetCloudState("opened_since", newest.Length > 0 ? newest : Epoch);
+    }
+
     private async Task<int> PushAsync(Inventory inv, string user, CancellationToken ct)
     {
         var rows = inv.TakeChanged();
@@ -140,8 +156,8 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             r.Row["folder_id"] = r.Location.Length > 0 ? folders[r.Location] : null;
             if (r.IsNew) r.Row["source"] = "windows";            // a line that came from another app keeps its source
         }
-        // every row of one request needs the same fields, so new and known lines go separately
-        foreach (var kind in rows.GroupBy(r => r.IsNew))
+        // every row of one request needs the same fields, so new and known lines, and new ones out of a box, go separately
+        foreach (var kind in rows.GroupBy(r => (r.IsNew, r.Row.ContainsKey("acquired_ref"))))
             foreach (var batch in kind.Chunk(500))
             {
                 var saved = await UpsertAsync("items", batch.Select(r => r.Row), ct);
@@ -181,7 +197,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         var (from, newest, changed) = (Uri.EscapeDataString(From(since)), since, 0);
         var live = full ? "&deleted=is.false" : "";              // everything from scratch: old deletes don't matter
         const string columns = "id,card_id,name,set_code,set_name,number,rarity,type_line,mana_value,colors,finish,condition,lang,qty,price,tags,note," +
-                               "location,folder_id,altered,misprint,signed,signed_by,added_at,updated_at,deleted";
+                               "location,folder_id,altered,misprint,signed,signed_by,acquired_at,acquired_how,acquired_ref,acquired_value,added_at,updated_at,deleted";
         for (int off = 0; ; off += Page)
         {
             var rows = await GetAsync($"items?select={columns}&updated_at=gt.{from}{live}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);

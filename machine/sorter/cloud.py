@@ -80,6 +80,7 @@ class Cloud:
         with inv.lock:
             inv.con.execute("DELETE FROM cloud_decks")
             inv.con.execute("DELETE FROM cloud_deck_cards")
+            inv.con.execute("DELETE FROM cloud_opened")
             inv.con.execute("UPDATE items SET dirty = 1")
             inv.con.commit()
 
@@ -142,6 +143,7 @@ class Cloud:
             con.execute("CREATE TABLE IF NOT EXISTS cloud_folders (id TEXT PRIMARY KEY, name TEXT, kind TEXT, deleted INTEGER)")
             con.execute("CREATE TABLE IF NOT EXISTS cloud_decks (id TEXT PRIMARY KEY, name TEXT, format TEXT)")
             con.execute("CREATE TABLE IF NOT EXISTS cloud_deck_cards (id TEXT PRIMARY KEY, deck_id TEXT, card_id TEXT, name TEXT, qty INTEGER, board TEXT)")
+            con.execute("CREATE TABLE IF NOT EXISTS cloud_opened (id TEXT PRIMARY KEY, name TEXT, day TEXT, price REAL, done INTEGER)")
             con.execute("CREATE INDEX IF NOT EXISTS idx_deck_cards ON cloud_deck_cards(deck_id)")
             con.commit()
 
@@ -181,13 +183,16 @@ class Cloud:
                         "folder_id": folders.get(loc.lower()) if loc else None, "altered": bool(r.get("altered")),
                         "misprint": bool(r.get("misprint")), "signed": bool(r.get("signed")), "signed_by": r.get("signed_by") or "", "source": "sorter" if not r.get("cloud_id") or r.get("session_id") else "phone",
                         "source_ref": str(r["id"]), "deleted": False})
+            # only with a new line: after that the web app keeps these, and what a line cost, up to date
+            if not r.get("cloud_id") and r.get("acquired_ref"):
+                out[-1].update({k: r[k] for k in ("acquired_at", "acquired_how", "acquired_ref", "acquired_value")})
         for i in range(0, len(out), 500):
             batch = out[i:i + 500]
             ours = [o for o in batch if o["source"] == "sorter"]
             # the source/source_ref of a line that came from the app stays as it was. These go in their own request: the
             # cloud refuses one whose rows don't all have the same fields
             apps = [{k: v for k, v in o.items() if k not in ("source", "source_ref")} for o in batch if o["source"] != "sorter"]
-            for part in (ours, apps):
+            for part in ([o for o in ours if "acquired_ref" in o], [o for o in ours if "acquired_ref" not in o], apps):
                 if part:
                     _call("POST", "/rest/v1/items?on_conflict=id", part, tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
         with inv.lock:
@@ -204,6 +209,7 @@ class Cloud:
                 inv.con.commit()
         pulled = self._pull(inv, tok)
         self._pull_decks(inv, tok)
+        self._pull_opened(inv, tok)
         self.s["cloudLastPush"] = dt.datetime.now().isoformat(timespec="seconds")
         self.save()
         self.last_error = ""
@@ -265,8 +271,9 @@ class Cloud:
 
     def _since(self) -> str:
         # Pull format 2 sorts by id after updated_at: a 500-row upload shares one timestamp, and paging on the timestamp
-        # alone could skip rows at a page edge. Machines on the older format re-download everything once.
-        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 2 else None) or "1970-01-01T00:00:00+00:00"
+        # alone could skip rows at a page edge. Format 3 also takes how a card was acquired. Machines on an older format
+        # re-download everything once.
+        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 3 else None) or "1970-01-01T00:00:00+00:00"
 
     def _pull_folders(self, inv, tok) -> None:
         """Binders and boxes: their names are the machine's "locations". One renamed in an app is renamed on its lines too."""
@@ -320,6 +327,17 @@ class Cloud:
             marks[table] = newest
         self.s["cloudDecksSince"] = marks
 
+    def _pull_opened(self, inv, tok) -> None:
+        """Packs and boxes from the "Opened packs and boxes" page. They only come in, and there are never many: all of them."""
+        rows = _call("GET", "/rest/v1/logs?select=id,day,data,deleted,updated_at&kind=eq.opened&deleted=is.false"
+                            "&updated_at=gt.1970-01-01T00%3A00%3A00%2B00%3A00&order=updated_at.desc&limit=1000", None, tok) or []
+        with inv.lock:
+            inv.con.execute("DELETE FROM cloud_opened")
+            inv.con.executemany("INSERT OR REPLACE INTO cloud_opened VALUES (?, ?, ?, ?, ?)",
+                                [(r["id"], (r["data"] or {}).get("name") or "", r.get("day") or "", (r["data"] or {}).get("price") or 0,
+                                  int(bool((r["data"] or {}).get("done")))) for r in rows if not r.get("deleted")])
+            inv.con.commit()
+
     def _pull(self, inv, tok) -> dict:
         since = self._since()
         enc = lambda t: urllib.request.quote(t, safe="")
@@ -346,11 +364,12 @@ class Cloud:
                             it.get("rarity") or "", it.get("colors") or "", it.get("type_line") or "", it.get("mana_value"),
                             it.get("finish") or "nonfoil", it.get("condition") or "Near Mint", it.get("lang") or "en", it.get("qty") or 1,
                             it.get("price"), loc, ",".join(it.get("tags") or []), it.get("note") or "", int(bool(it.get("altered"))),
-                            int(bool(it.get("misprint"))), int(bool(it.get("signed"))), it.get("signed_by") or "")
+                            int(bool(it.get("misprint"))), int(bool(it.get("signed"))), it.get("signed_by") or "",
+                            it.get("acquired_at"), it.get("acquired_how"), it.get("acquired_ref"), it.get("acquired_value"))
                     if local:
                         con.execute("UPDATE items SET card_id=?, name=?, set_code=?, set_name=?, number=?, rarity=?, colors=?, type_line=?, "
                                     "mana_value=?, finish=?, condition=?, lang=?, qty=?, price=?, location=?, tags=?, note=?, altered=?, "
-                                    "misprint=?, signed=?, signed_by=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
+                                    "misprint=?, signed=?, signed_by=?, acquired_at=?, acquired_how=?, acquired_ref=?, acquired_value=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
                     else:
                         card = None
                         try:
@@ -363,8 +382,9 @@ class Cloud:
                                         "prices": {"nonfoil": it.get("price")}}
                         now = dt.datetime.now().isoformat(timespec="seconds")
                         con.execute("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, "
-                                    "condition, lang, qty, price, location, tags, note, altered, misprint, signed, signed_by, added_at, updated_at, session_id, "
-                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
+                                    "condition, lang, qty, price, location, tags, note, altered, misprint, signed, signed_by, "
+                                    "acquired_at, acquired_how, acquired_ref, acquired_value, added_at, updated_at, session_id, "
+                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
                                     vals + (now, now, json.dumps(card), it["id"]))
                     changed += 1
                 con.execute("UPDATE items SET dirty = 0 WHERE dirty = -1")
@@ -373,6 +393,6 @@ class Cloud:
                 break
             off += 1000
         self.s["cloudPullSince"] = newest
-        self.s["cloudPullV"] = 2
+        self.s["cloudPullV"] = 3
         self.s["cloudLastPull"] = dt.datetime.now().isoformat(timespec="seconds")
         return {"changed": changed}

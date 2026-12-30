@@ -32,6 +32,9 @@ public sealed partial class Inventory
         if (!have.Contains("cloud_id")) Run("ALTER TABLE items ADD COLUMN cloud_id TEXT", []);
         if (!have.Contains("cloud_at")) Run("ALTER TABLE items ADD COLUMN cloud_at TEXT", []);
         if (!have.Contains("dirty")) Run("ALTER TABLE items ADD COLUMN dirty INTEGER DEFAULT 1", []);
+        bool learn = !have.Contains("acquired_ref");             // collections from before this app knew how a card was acquired
+        if (learn)
+            foreach (var col in new[] { "acquired_at TEXT", "acquired_how TEXT", "acquired_ref TEXT", "acquired_value REAL" }) Run($"ALTER TABLE items ADD COLUMN {col}", []);
         Run("""
             CREATE INDEX IF NOT EXISTS idx_items_cloud ON items(cloud_id);
             CREATE TABLE IF NOT EXISTS cloud_deleted (cloud_id TEXT PRIMARY KEY);
@@ -39,12 +42,19 @@ public sealed partial class Inventory
             CREATE TABLE IF NOT EXISTS cloud_decks (id TEXT PRIMARY KEY, name TEXT, format TEXT);
             CREATE TABLE IF NOT EXISTS cloud_deck_cards (id TEXT PRIMARY KEY, deck_id TEXT, card_id TEXT, name TEXT, qty INTEGER, board TEXT);
             CREATE INDEX IF NOT EXISTS idx_deck_cards ON cloud_deck_cards(deck_id);
+            CREATE TABLE IF NOT EXISTS cloud_opened (id TEXT PRIMARY KEY, name TEXT, day TEXT, price REAL, done INTEGER);
             CREATE TABLE IF NOT EXISTS cloud_state (key TEXT PRIMARY KEY, value TEXT);
             CREATE TRIGGER IF NOT EXISTS items_cloud_deleted AFTER DELETE ON items WHEN OLD.cloud_id IS NOT NULL
                 BEGIN INSERT OR IGNORE INTO cloud_deleted VALUES (OLD.cloud_id); END;
             CREATE TRIGGER IF NOT EXISTS items_cloud_dirty AFTER UPDATE ON items WHEN NEW.dirty = OLD.dirty AND OLD.dirty IN (0, 2)
                 BEGIN UPDATE items SET dirty = 1 WHERE id = NEW.id; END;
             """, []);
+        if (learn && CloudState("items_since").Length > 0)       // take every line once more, to learn it (dirty -1: the trigger stays out of it)
+        {
+            Run("UPDATE items SET cloud_at = '', dirty = -1 WHERE dirty = 0 AND cloud_id IS NOT NULL", []);
+            Run("UPDATE items SET dirty = 0 WHERE dirty = -1", []);
+            SetCloudState("items_since", "1970-01-01T00:00:00+00:00");
+        }
     }
 
     // ---------------------------------------------------------------- state
@@ -62,7 +72,7 @@ public sealed partial class Inventory
         using var tx = _con.BeginTransaction();
         Run("UPDATE items SET cloud_id = NULL, cloud_at = NULL, dirty = -1", [], tx);
         Run("UPDATE items SET dirty = 1", [], tx);
-        Run("DELETE FROM cloud_deleted; DELETE FROM cloud_folders; DELETE FROM cloud_decks; DELETE FROM cloud_deck_cards; DELETE FROM cloud_state", [], tx);
+        Run("DELETE FROM cloud_deleted; DELETE FROM cloud_folders; DELETE FROM cloud_decks; DELETE FROM cloud_deck_cards; DELETE FROM cloud_opened; DELETE FROM cloud_state", [], tx);
         Run("INSERT INTO cloud_state VALUES ('user', $1)", [user], tx);
         tx.Commit();
     }
@@ -118,7 +128,7 @@ public sealed partial class Inventory
         foreach (var id in fresh) Run("UPDATE items SET cloud_id = $1, dirty = 1 WHERE id = $2", [Guid.NewGuid().ToString(), id], tx);
         var rows = new List<Outgoing>();
         using (var c = Command("SELECT id, cloud_id, cloud_at, card_id, name, set_code, set_name, number, rarity, type_line, mana_value, colors, " +
-                               "finish, condition, lang, qty, price, tags, note, location, altered, misprint, signed, signed_by FROM items WHERE dirty = 1", [], tx))
+                               "finish, condition, lang, qty, price, tags, note, location, altered, misprint, signed, signed_by, acquired_at, acquired_how, acquired_ref, acquired_value FROM items WHERE dirty = 1", [], tx))
         using (var r = c.ExecuteReader())
             while (r.Read())
             {
@@ -134,6 +144,10 @@ public sealed partial class Inventory
                     ["altered"] = r.GetInt64(20) != 0, ["misprint"] = r.GetInt64(21) != 0,
                     ["signed"] = !r.IsDBNull(22) && r.GetInt64(22) != 0, ["signed_by"] = Str(r, 23), ["deleted"] = false,
                 }));
+                // only with a new line: after that the web app keeps these, and what a line cost, up to date
+                if (r.IsDBNull(2) && Str(r, 26).Length > 0)
+                    foreach (var (k, v) in new (string, JsonNode?)[] { ("acquired_at", Str(r, 24)), ("acquired_how", Str(r, 25)), ("acquired_ref", Str(r, 26)), ("acquired_value", Dec(r, 27)) })
+                        rows[^1].Row[k] = v;
             }
         Run("UPDATE items SET dirty = 2 WHERE dirty = 1", [], tx);
         tx.Commit();
@@ -201,6 +215,7 @@ public sealed partial class Inventory
     {
         static string S(JsonObject o, string k) => (string?)o[k] ?? "";
         static decimal? N(JsonObject o, string k) => o[k] is { } v ? decimal.Parse(v.ToJsonString().Trim('"'), NumberStyles.Float, CultureInfo.InvariantCulture) : null;
+        static string? Blank(string v) => v.Length > 0 ? v : null;
         static bool B(JsonObject o, string k) => (bool?)o[k] ?? false;
         var folders = CloudFolders().ToDictionary(f => f.Id);
         var deletedHere = DeletedHere().ToHashSet();
@@ -230,18 +245,19 @@ public sealed partial class Inventory
                    lang = S(o, "lang") is { Length: > 0 } l ? l : "en";
             object?[] values = [S(o, "card_id"), S(o, "name"), S(o, "set_code").ToLowerInvariant(), S(o, "set_name"), S(o, "number"), S(o, "rarity"),
                 S(o, "colors"), S(o, "type_line"), N(o, "mana_value"), finish, condition, lang, qty, N(o, "price"), location, tags, S(o, "note"),
-                B(o, "altered") ? 1 : 0, B(o, "misprint") ? 1 : 0, B(o, "signed") ? 1 : 0, S(o, "signed_by"), Now(), at];
+                B(o, "altered") ? 1 : 0, B(o, "misprint") ? 1 : 0, B(o, "signed") ? 1 : 0, S(o, "signed_by"), Now(), at,
+                Blank(S(o, "acquired_at")), Blank(S(o, "acquired_how")), Blank(S(o, "acquired_ref")), N(o, "acquired_value")];
             // dirty = 0 in the WHERE: a change made on this PC a moment ago (another connection) isn't overwritten
             if (have)
                 changed += Run("UPDATE items SET card_id=$1, name=$2, set_code=$3, set_name=$4, number=$5, rarity=$6, colors=$7, type_line=$8, " +
                     "mana_value=$9, finish=$10, condition=$11, lang=$12, qty=$13, price=$14, location=$15, tags=$16, note=$17, altered=$18, " +
-                    "misprint=$19, signed=$20, signed_by=$21, updated_at=$22, cloud_at=$23, dirty=-1 WHERE id=$24 AND dirty=0", [.. values, mine.Id], tx);
+                    "misprint=$19, signed=$20, signed_by=$21, updated_at=$22, cloud_at=$23, acquired_at=$24, acquired_how=$25, acquired_ref=$26, acquired_value=$27, dirty=-1 WHERE id=$28 AND dirty=0", [.. values, mine.Id], tx);
             else
             {
                 var card = cards.GetValueOrDefault(S(o, "card_id")) ?? CardFrom(o);
                 Run("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, " +
-                    "qty, price, location, tags, note, altered, misprint, signed, signed_by, updated_at, cloud_at, added_at, session_id, session_name, store, card_json, " +
-                    "cloud_id, dirty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,'','','',$25,$26,-1)",
+                    "qty, price, location, tags, note, altered, misprint, signed, signed_by, updated_at, cloud_at, acquired_at, acquired_how, acquired_ref, acquired_value, added_at, session_id, session_name, store, card_json, " +
+                    "cloud_id, dirty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,'','','',$29,$30,-1)",
                     [.. values, S(o, "added_at") is { Length: > 18 } a ? a[..19] : Now(), CardJson.Write(card), id], tx);
                 changed++;
             }

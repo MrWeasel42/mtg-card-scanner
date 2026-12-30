@@ -72,17 +72,21 @@ class Inventory:
             CREATE TABLE IF NOT EXISTS lists (kind TEXT, name TEXT, PRIMARY KEY (kind, name));
         """)
         have = {r[1] for r in self.con.execute("PRAGMA table_info(items)")}      # collections from before signed cards
-        for col, kind in (("signed", "INTEGER DEFAULT 0"), ("signed_by", "TEXT DEFAULT ''")):
+        for col, kind in (("signed", "INTEGER DEFAULT 0"), ("signed_by", "TEXT DEFAULT ''"),
+                          ("acquired_at", "TEXT"), ("acquired_how", "TEXT"), ("acquired_ref", "TEXT"), ("acquired_value", "REAL")):
             if col not in have:
                 self.con.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
         self.con.commit()
 
     # ------------------------------------------------------------------ adding
-    def commit_session(self, session, store: str = "", location: str = "", tags=None) -> dict:
-        """Adds the session's usable cards (not 'wrong', not 'printing not listed', not still waiting for review)
+    def commit_session(self, session, store: str = "", location: str = "", tags=None, opened: str = "") -> dict:
+        """opened: the id of the pack or box they came out of (see opened). Adds the session's usable cards (not 'wrong', not 'printing not listed', not still waiting for review)
         to the collection. Cards already added by an earlier commit are skipped, so it is safe to run twice."""
         tags = _tags(tags)
         added = skipped = 0
+        box = next((b for b in self.opened() if b["id"] == opened), None) if opened else None
+        if opened and not box:
+            raise ValueError("That pack or box is finished or gone. Pick another one.")
         with self.lock, session.lock:
             for c in session.cards:
                 card = c.get("card")
@@ -92,7 +96,7 @@ class Inventory:
                     skipped += 1
                     continue
                 tgt = rules.bin_target(getattr(session, "setup", None), c)       # the bin's binder/box, if it has one
-                self._add(card, c, store, tgt["name"] if tgt else location, tags, session)
+                self._add(card, c, store, tgt["name"] if tgt else location, tags, session, box)
                 c["committed"] = True
                 added += 1
             self.con.commit()
@@ -102,7 +106,7 @@ class Inventory:
             session.save()
         return {"added": added, "needsReview": skipped}
 
-    def _add(self, card: dict, c: dict, store: str, location: str, tags: list[str], session) -> None:
+    def _add(self, card: dict, c: dict, store: str, location: str, tags: list[str], session, box: dict | None = None) -> None:
         finish = c.get("finish") or "nonfoil"
         cond = c.get("condition") or "Near Mint"
         lang = card.get("lang") or "en"
@@ -110,8 +114,10 @@ class Inventory:
         sig, by = int(bool(c.get("signed"))), (c.get("signedBy") or "") if c.get("signed") else ""
         row = self.con.execute("SELECT id, qty, tags FROM items WHERE card_id = ? AND finish = ? AND condition = ? AND lang = ? "
                                "AND store = ? AND location = ? AND altered = ? AND misprint = ? "
-                               "AND COALESCE(signed, 0) = ? AND COALESCE(signed_by, '') = ? COLLATE NOCASE",
-                               (card["id"], finish, cond, lang, store, location, alt, mis, sig, by)).fetchone()
+                               "AND COALESCE(signed, 0) = ? AND COALESCE(signed_by, '') = ? COLLATE NOCASE "
+                               # copies you got another way (a trade, a box) keep their own line, with what they cost
+                               "AND COALESCE(acquired_ref, '') = ? AND (acquired_ref IS NOT NULL OR (acquired_at IS NULL AND acquired_how IS NULL))",
+                               (card["id"], finish, cond, lang, store, location, alt, mis, sig, by, box["id"] if box else "")).fetchone()
         price = c.get("price")
         if row:
             merged = _tags(_tags(row["tags"]) + tags)
@@ -121,11 +127,13 @@ class Inventory:
         self.con.execute(
             "INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, "
             "condition, lang, qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, "
-            "altered, misprint, signed, signed_by, card_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "altered, misprint, signed, signed_by, card_json, acquired_at, acquired_how, acquired_ref, acquired_value) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (card["id"], card.get("name", ""), (card.get("setCode") or "").lower(), card.get("setName", ""),
              card.get("number", ""), card.get("rarity", ""), card.get("colors", ""), card.get("typeLine", ""),
              card.get("manaValue"), finish, cond, lang, price, store, location, ",".join(tags), _now(), _now(),
-             session.id, session.name, c.get("note") or "", alt, mis, sig, by, json.dumps(card)))
+             session.id, session.name, c.get("note") or "", alt, mis, sig, by, json.dumps(card),
+             *((box["day"], "opened", box["id"], price) if box else (None,) * 4)))
 
     # ------------------------------------------------------------------ reading
     def _close(self, f: dict) -> list[str]:
@@ -225,8 +233,17 @@ class Inventory:
                 binders = []
         locs = set(col("location")) | set(named["location"]) | {b["name"] for b in binders}
         return {"stores": sorted(set(col("store")) | set(named["store"]), key=str.lower),
-                "locations": sorted(locs, key=str.lower), "binders": binders,
+                "locations": sorted(locs, key=str.lower), "binders": binders, "opened": self.opened(),
                 "sets": col("set_code"), "tags": tags, "conditions": col("condition"), "finishes": col("finish"), "langs": col("lang")}
+
+    def opened(self) -> list[dict]:
+        """The packs and boxes still being filled, from the web app's "Opened packs and boxes" page (cloud sync), newest
+        first. The same as Opened in src/CardScanner.Core/Collection/Inventory.Opened.cs."""
+        try:
+            with self.lock:
+                return [dict(r) for r in self.con.execute("SELECT id, name, day, price FROM cloud_opened WHERE done = 0 ORDER BY day DESC, name COLLATE NOCASE")]
+        except sqlite3.Error:                                    # never signed in
+            return []
 
     # ---- the decks from the Decks page (cloud sync): the same as src/CardScanner.Core/Collection/Inventory.Decks.cs
     @staticmethod

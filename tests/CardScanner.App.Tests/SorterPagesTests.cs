@@ -94,6 +94,30 @@ public class SorterPagesTests
         Assert.Contains("1 card · $40.00", html);
     }
 
+    [AvaloniaFact]
+    public void A_session_can_go_into_a_booster_box_you_opened()
+    {
+        var scan = NewScan();
+        var h = Run(scan, ("Opt", 0.1m, true), ("Mox", 40m, true));
+        Assert.Equal("Not from a pack or box", Assert.Single(h.Boxes).ToString());
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={scan.AppPaths.Inventory};Pooling=False"))
+        {
+            con.Open();
+            using var c = con.CreateCommand();
+            c.CommandText = "INSERT INTO cloud_opened VALUES ('b1', 'Foundations play booster box', '2026-12-29', 119.99, 0), ('b2', 'Done', '2026-12-28', 5, 1)";
+            c.ExecuteNonQuery();
+        }
+        h.CheckBoxes();                                                          // what a sync does when it brings one in
+        Assert.Equal(["Not from a pack or box", "Foundations play booster box · $119.99"], h.Boxes.Select(b => b.ToString()));
+        h.CameFrom = h.Boxes[1];
+        h.CheckBoxes();
+        Assert.Equal("b1", h.CameFrom.Box?.Id);                                  // the next sync doesn't undo the choice
+        Show(new HistoryView(), h);
+        Assert.Equal("b1", h.CameFrom.Box?.Id);
+        h.AddToCollectionCommand.Execute(null);
+        Assert.StartsWith("Added 2 cards to Foundations play booster box.", h.Note);
+    }
+
     /// <summary>CSV columns, minding quotes.</summary>
     private static int Columns(string line)
     {

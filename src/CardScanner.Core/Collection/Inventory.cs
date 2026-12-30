@@ -139,9 +139,11 @@ public sealed partial class Inventory : IDisposable
     // ---------------------------------------------------------------- adding
     /// <summary>Adds the session's usable cards: not marked wrong or "printing not listed", not still waiting for
     /// review. Cards added before are skipped, so it is safe to run twice. Marks the added cards as committed; the
-    /// caller saves the session. A bin with a binder of its own (<paramref name="bins"/>) puts its cards there.</summary>
+    /// caller saves the session. A bin with a binder of its own (<paramref name="bins"/>) puts its cards there.
+    /// <paramref name="from"/>: the pack or box they came out of.</summary>
     public CommitResult Commit(IReadOnlyList<SessionCard> cards, string sessionId, string sessionName, string store = "",
-                               string location = "", string tags = "", CardScanner.Core.Sorting.BinSetup? bins = null)
+                               string location = "", string tags = "", CardScanner.Core.Sorting.BinSetup? bins = null,
+                               OpenedBox? from = null)
     {
         store = store.Trim();
         location = location.Trim();
@@ -154,7 +156,7 @@ public sealed partial class Inventory : IDisposable
             {
                 if (c.Committed || c.Card is null || c.LeftOut) continue;
                 if (c.WaitsForReview) { waiting++; continue; }
-                AddOne(c, store, bins?.TargetOf(c.Bin)?.Name.Trim() ?? location, tagList, sessionId, sessionName, tx);
+                AddOne(c, store, bins?.TargetOf(c.Bin)?.Name.Trim() ?? location, tagList, sessionId, sessionName, from, tx);
                 added.Add(c);
             }
             tx.Commit();
@@ -164,13 +166,15 @@ public sealed partial class Inventory : IDisposable
         return new CommitResult(added.Count, waiting);
     }
 
-    private void AddOne(SessionCard c, string store, string location, List<string> tags, string sid, string sname, SqliteTransaction tx)
+    private void AddOne(SessionCard c, string store, string location, List<string> tags, string sid, string sname, OpenedBox? from, SqliteTransaction tx)
     {
         var card = c.Card!;
         using (var find = Command("SELECT id, tags FROM items WHERE card_id = $1 AND finish = $2 AND condition = $3 AND lang = $4 " +
                                   "AND store = $5 AND location = $6 AND altered = $7 AND misprint = $8 " +
-                                  "AND COALESCE(signed, 0) = $9 AND COALESCE(signed_by, '') = $10 COLLATE NOCASE",
-                   [card.Id, c.Finish, c.Condition, card.Lang, store, location, c.Altered ? 1 : 0, c.Misprint ? 1 : 0, c.Signed ? 1 : 0, c.Signed ? c.SignedBy.Trim() : ""], tx))
+                                  "AND COALESCE(signed, 0) = $9 AND COALESCE(signed_by, '') = $10 COLLATE NOCASE " +
+                                  // copies you got another way (a trade, a box) keep their own line, with what they cost
+                                  "AND COALESCE(acquired_ref, '') = $11 AND ($11 <> '' OR (acquired_at IS NULL AND acquired_how IS NULL))",
+                   [card.Id, c.Finish, c.Condition, card.Lang, store, location, c.Altered ? 1 : 0, c.Misprint ? 1 : 0, c.Signed ? 1 : 0, c.Signed ? c.SignedBy.Trim() : "", from?.Id ?? ""], tx))
         using (var r = find.ExecuteReader())
             if (r.Read())
             {
@@ -182,11 +186,12 @@ public sealed partial class Inventory : IDisposable
                 return;
             }
         Run("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, " +
-            "lang, qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, card_json, signed, signed_by) " +
-            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13,$14,$15,$16,$17,$17,$18,$19,'',$20,$21,$22,$23,$24)",
+            "lang, qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, card_json, signed, signed_by, acquired_at, acquired_how, acquired_ref, acquired_value) " +
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13,$14,$15,$16,$17,$17,$18,$19,'',$20,$21,$22,$23,$24,$25,$26,$27,$28)",
             [card.Id, card.Name, card.SetCode.ToLowerInvariant(), card.SetName, card.CollectorNumber, card.Rarity, card.Colors, card.TypeLine,
              card.ManaValue, c.Finish, c.Condition, card.Lang, c.Price, store, location, string.Join(",", tags), Now(), sid, sname,
-             c.Altered ? 1 : 0, c.Misprint ? 1 : 0, CardJson.Write(card), c.Signed ? 1 : 0, c.Signed ? c.SignedBy.Trim() : ""], tx);
+             c.Altered ? 1 : 0, c.Misprint ? 1 : 0, CardJson.Write(card), c.Signed ? 1 : 0, c.Signed ? c.SignedBy.Trim() : "",
+             from?.Day, from is null ? null : "opened", from?.Id, from is null ? null : c.Price], tx);
     }
 
     // ---------------------------------------------------------------- reading

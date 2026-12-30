@@ -36,6 +36,7 @@ fingers on the 7″ touchscreen.
 | Collection (search with the closest name first, filter, bulk edit, export) | Collection (hidden until switched on in Settings; the Library has the same cards) | Collection |
 | Hover labels: rest the mouse on a button to see what it does (`app/js/tips.js` = `machine/sorter/ui/tips.js`, change together) | ✓ | ✓ (web page, with a mouse) |
 | Cloud sync of the collection (Schmidt TCG account) | Settings → Account and sync (`CloudSync.cs`) | Settings → Account (`cloud.py`) |
+| A session's cards came out of a pack or box you opened: "Came from" when adding to the collection (`Inventory.Opened.cs` = `opened` in `inventory.py`). Started, priced and split on the web app's Opened packs and boxes page (`app/js/opened.js`) | Session history → Add to collection | A session → Add to collection |
 | A binder or box per bin | Its cards go to (bin editor) | Start sorting → a bin |
 | Tokens (two passes, front and back paired) | Home → Tokens (`Tokens.cs`) | Tokens mode (`tokens.py`) |
 | Scan for a friend | Start a session, then Session history → Send (`FriendSend.cs`) | Start sorting, then the session (`guest.py`) |

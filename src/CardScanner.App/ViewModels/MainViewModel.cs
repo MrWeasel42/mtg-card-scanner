@@ -59,7 +59,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         DataMigration.Run(Paths);
         Cloud = new CloudLink(Paths);
         Web = new WebAppViewModel(this, Cloud) { SkipSignIn = Environment.GetCommandLineArgs().Contains("--show-web-pages") };
-        Cloud.Synced += () => Scan?.LoadDecks();
+        Cloud.Synced += () => { Scan?.LoadDecks(); (CurrentPage as HistoryViewModel)?.CheckBoxes(); };
         Cloud.Received += () => { if (CurrentPage is CollectionViewModel c) c.CloudChanged(); else if (CurrentPage is HomeViewModel h) h.LoadCollection(); };
         CurrentPage = Setup;
         UiSettings.ApplyTheme(UiSettings.Load(Paths).Theme);
@@ -96,7 +96,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case HomeViewModel h: h.Refresh(); break;
             case SettingsViewModel s: s.Refresh(); break;
             case MachineViewModel m: m.Show(); break;
-            case HistoryViewModel h: h.Refresh(); break;
+            case HistoryViewModel h: h.Refresh(); _ = Cloud.SyncAsync(); break;
             case CollectionViewModel c: c.Refresh(); _ = Cloud.SyncAsync(); break;
             case PacksViewModel p: p.Refresh(); break;
             case TokensViewModel t: t.Refresh(); break;
@@ -119,7 +119,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public string NavKey => CurrentPage switch
     {
         IdentifyViewModel or TokensViewModel or PlannerViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel or PacksViewModel => "collection", SettingsViewModel => "settings",
-        WebAppViewModel w => w.Route == "collection" ? "library" : w.Route, _ => "home",
+        WebAppViewModel w => w.Route is "collection" or "opened" ? "library" : w.Route, _ => "home",
     };
     /// <summary>The name in the bar on top; blank for a page that has its own heading.</summary>
     public string PageTitle => CurrentPage switch

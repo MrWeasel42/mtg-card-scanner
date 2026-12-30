@@ -40,6 +40,14 @@ public partial class HistoryViewModel : ObservableObject
     [ObservableProperty] private string _tags = "";
     [ObservableProperty] private IReadOnlyList<string> _stores = [];
     [ObservableProperty] private IReadOnlyList<string> _locations = [];
+    /// <summary>"Came from": a pack or box from the Opened packs and boxes page, or none (the first one).</summary>
+    public sealed record FromChoice(OpenedBox? Box)
+    {
+        public override string ToString() => Box is null ? "Not from a pack or box" : $"{Box.Name} · {Numbers.Dollars(Box.Price)}";
+    }
+    private static readonly FromChoice NoBox = new((OpenedBox?)null);
+    [ObservableProperty] private IReadOnlyList<FromChoice> _boxes = [NoBox];
+    [ObservableProperty] private FromChoice? _cameFrom = NoBox;
     public bool HasSelected => Selected is not null;
 
     // ---- a friend's session
@@ -73,10 +81,31 @@ public partial class HistoryViewModel : ObservableObject
             var f = inv.Facets();
             Stores = f.Stores;
             Locations = f.Locations;
+            ShowBoxes(inv);
         }
         catch (Exception ex) { Log.Error("Collection", ex); }
         Note = "";
         Filter();
+    }
+
+    private void ShowBoxes(Inventory inv)
+    {
+        var was = CameFrom?.Box?.Id;
+        List<FromChoice> now = [NoBox, .. inv.Opened().Select(b => new FromChoice(b))];
+        if (now.SequenceEqual(Boxes)) return;
+        Boxes = now;
+        CameFrom = now.FirstOrDefault(b => b.Box?.Id == was) ?? NoBox;
+    }
+
+    /// <summary>After a sync: a pack or box started a moment ago, here or on the phone, can be picked right away.</summary>
+    internal void CheckBoxes()
+    {
+        try
+        {
+            using var inv = new Inventory(Scan.AppPaths.Inventory);
+            ShowBoxes(inv);
+        }
+        catch (Exception ex) { Log.Error("Packs and boxes", ex); }
     }
 
     protected override void OnPropertyChanged(PropertyChangedEventArgs e)
@@ -132,6 +161,7 @@ public partial class HistoryViewModel : ObservableObject
             Store = Scan.Settings.DefaultStore;
             Location = Scan.Settings.DefaultLocation;
             Tags = "";
+            CameFrom = NoBox;
             Note = "";
         }
         ShowDetails(s);
@@ -214,12 +244,16 @@ public partial class HistoryViewModel : ObservableObject
         if (Selected is not { } s || !CanAdd) return;
         try
         {
-            if (Scan.AddToCollection(s.Folder, s.Record, Store ?? "", Location ?? "", Tags) is { } r)
-                Note = $"Added {r.Added} card{(r.Added == 1 ? "" : "s")} to the collection" + (r.NeedsReview > 0 ? $" ({r.NeedsReview} still need review)." : ".");
+            if (Scan.AddToCollection(s.Folder, s.Record, Store ?? "", Location ?? "", Tags, CameFrom?.Box) is { } r)
+                Note = $"Added {r.Added} card{(r.Added == 1 ? "" : "s")} to {CameFrom?.Box?.Name ?? "the collection"}" + (r.NeedsReview > 0 ? $" ({r.NeedsReview} still need review)." : ".")
+                       + (CameFrom?.Box is null ? "" : " Its page shows how you did.");
         }
         catch (Exception ex) { Log.Error("Add to collection", ex); Note = "Couldn't add them: " + ex.Message; }
         ShowDetails(s);
     }
+
+    /// <summary>The web app's page of opened packs and boxes: start one there, or see how one did.</summary>
+    [RelayCommand] private void OpenedPage() => _main.ShowWeb("opened", "Opened packs and boxes");
 
     /// <summary>The friend's cards, to the friend's account.</summary>
     [RelayCommand]

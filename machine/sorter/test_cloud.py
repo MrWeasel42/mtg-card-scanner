@@ -6,7 +6,7 @@ from test_features import _session_with_cards
 
 class FakeServer:
     def __init__(self):
-        self.t = 0; self.tables = {"items": {}, "folders": {}, "decks": {}, "deck_cards": {}}
+        self.t = 0; self.tables = {"items": {}, "folders": {}, "decks": {}, "deck_cards": {}, "logs": {}}
     def stamp(self):
         self.t += 1; return f"2026-12-15T00:00:{self.t:02d}+00:00"
     def __call__(self, method, path, body=None, token=None, headers=None, timeout=30):
@@ -157,3 +157,31 @@ def test_decks_come_in_and_fill_the_bins_as_they_are_now():
         put("decks", "d1", deleted=True)
         c.push(inv)
         assert inv.decks() == []
+
+
+def test_cards_out_of_a_box_keep_their_own_line_and_say_which_box():
+    srv = FakeServer(); cloud._call = srv
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        c = cloud.Cloud({}, lambda: None, log=lambda t: None)
+        assert inv.opened() == []                                          # never signed in
+        c.sign_in("e@x", "pw"); c.relink(inv)
+        for i, done in (("b1", False), ("b2", True)):
+            srv.tables["logs"][i] = {"id": i, "kind": "opened", "day": "2026-12-29", "deleted": False, "updated_at": srv.stamp(),
+                                     "data": {"name": "Foundations box", "price": 120, "done": done}}
+        inv.commit_session(_session_with_cards(d), "Home", "Box 1", [])
+        c.push(inv)
+        assert [b["id"] for b in inv.facets()["opened"]] == ["b1"]          # a finished one can't be picked
+        try:
+            inv.commit_session(_session_with_cards(d), "Home", "Box 1", [], "b2"); assert False
+        except ValueError:
+            pass
+        assert inv.commit_session(_session_with_cards(d), "Home", "Box 1", [], "b1")["added"] == 3
+        assert c.push(inv)["sent"] == 2
+        rows = [r for r in srv.tables["items"].values() if r.get("acquired_ref")]
+        assert len(srv.tables["items"]) == 4 and len(rows) == 2             # not added to the lines that were there
+        assert all((r["acquired_ref"], r["acquired_how"], r["acquired_at"]) == ("b1", "opened", "2026-12-29") and r["acquired_value"] == r["price"] for r in rows)
+        # the web app splits the price; a change here doesn't undo that, and later scans don't join the box's lines
+        rows[0].update(purchase_price=80, updated_at=srv.stamp()); c.push(inv)
+        inv.bulk_edit({"q": rows[0]["name"]}, {"condition": "Damaged"}); c.push(inv)
+        assert srv.tables["items"][rows[0]["id"]]["purchase_price"] == 80 and srv.tables["items"][rows[0]["id"]]["acquired_ref"] == "b1"

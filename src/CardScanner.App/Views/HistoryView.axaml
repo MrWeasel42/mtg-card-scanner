@@ -135,7 +135,7 @@
                 <TextBlock Text="Add to collection" FontWeight="SemiBold" Margin="0,6,0,0" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
                            Text="Adds every card that isn't marked wrong and isn't still waiting for review. Safe to do twice: a card is only added once." />
-                <Grid ColumnDefinitions="80,*" RowDefinitions="Auto,6,Auto,6,Auto">
+                <Grid ColumnDefinitions="80,*" RowDefinitions="Auto,6,Auto,6,Auto,6,Auto">
                   <TextBlock Text="Store" VerticalAlignment="Center" />
                   <AutoCompleteBox Grid.Column="1" Text="{Binding Store}" ItemsSource="{Binding Stores}" FilterMode="Contains" MinimumPrefixLength="0" />
                   <TextBlock Grid.Row="2" Text="Location" VerticalAlignment="Center" />
@@ -143,6 +143,13 @@
                                    MinimumPrefixLength="0" Watermark="box / shelf / binder" />
                   <TextBlock Grid.Row="4" Text="Tags" VerticalAlignment="Center" />
                   <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding Tags}" Watermark="bulk, trade" />
+                  <TextBlock Grid.Row="6" Text="Came from" VerticalAlignment="Center" />
+                  <DockPanel Grid.Row="6" Grid.Column="1">
+                    <Button DockPanel.Dock="Right" Margin="8,0,0,0" Content="Packs and boxes" Command="{Binding OpenedPageCommand}"
+                            ToolTip.Tip="Start a pack or box you opened (what it was and what you paid), or see how one did" />
+                    <ComboBox ItemsSource="{Binding Boxes}" SelectedItem="{Binding CameFrom}" HorizontalAlignment="Stretch"
+                              ToolTip.Tip="The pack or booster box these cards came out of. Its price is split over them by what each is worth." />
+                  </DockPanel>
                 </Grid>
                 <Button Classes="accent" Content="＋ Add to collection" Command="{Binding AddToCollectionCommand}" />
               </StackPanel>

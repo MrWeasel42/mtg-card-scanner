@@ -59,11 +59,11 @@ public partial class IdentifyViewModel
     internal List<SessionCard>? CardsOf(string folder) => IsLive(folder) ? LiveCards() : SessionCards.Load(folder);
 
     /// <summary>Adds a session's cards to the collection. Null when it has no cards kept.</summary>
-    internal CommitResult? AddToCollection(string folder, SessionRecord s, string store, string location, string tags)
+    internal CommitResult? AddToCollection(string folder, SessionRecord s, string store, string location, string tags, OpenedBox? from = null)
     {
         if (s.Friend is not null || CardsOf(folder) is not { } cards) return null;
         using var inv = new Inventory(_paths.Inventory);
-        var r = inv.Commit(cards, s.Id, s.Name, store, location, tags, s.Bins);
+        var r = inv.Commit(cards, s.Id, s.Name, store, location, tags, s.Bins, from);
         if (IsLive(folder))
             for (int i = 0; i < cards.Count; i++) _sessionItems[i].Committed = cards[i].Committed;
         SessionCards.Save(folder, cards);

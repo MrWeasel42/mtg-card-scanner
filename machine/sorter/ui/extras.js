@@ -387,7 +387,7 @@ Object.assign(ACT, {
     return r;
   },
   tocollection: async sid => {
-    const fx = (COL && COL.facets) || (await api("collection/facets"));
+    const fx = await api("collection/facets");
     const dl = (id, l) => `<datalist id="${id}">${(l || []).map(x => `<option value="${esc(x)}">`).join("")}</datalist>`;
     const def = S?.settings || {};
     const vals = await new Promise(res => {
@@ -401,9 +401,11 @@ Object.assign(ACT, {
           ${suggest("tc_loc", def.defaultLocation || "", "locations", "one", "pick above or type a new binder name")}
           <div class="row" style="margin-top:6px;align-items:center"><span class="muted small">A new name becomes a</span><select class="input" id="tc_kind" style="width:auto"><option value="box" ${(def.newLocationKind || "box") === "box" ? "selected" : ""}>Box</option><option value="binder" ${def.newLocationKind === "binder" ? "selected" : ""}>Binder</option></select></div></div>
         <div class="field"><h3>Tags</h3>${suggest("tc_tags", "", "tags", "chips", "type a tag: pick one you've used, or make a new one")}</div>
+        ${(fx.opened || []).length ? `<div class="field"><h3>Came out of</h3><select class="input" id="tc_open" title="The pack or booster box these cards came out of: its price is split over them"><option value="">Not from a pack or box</option>${fx.opened.map(o => `<option value="${esc(o.id)}">${esc(o.name)} · ${money(o.price)}</option>`).join("")}</select>
+          <p class="muted small" style="margin:6px 0 0">Packs and boxes you started in the phone or web app: Collection → Opened packs and boxes. See how you did there.</p></div>` : ""}
         <div class="row"><button class="btn big primary grow" data-b="1">＋ Add to collection</button></div>`;
       $("#sheet").onclick = e => { const l = e.target.closest("[data-loc]"); if (l) { $("#tc_loc").value = l.dataset.loc; return; }
-        const b = e.target.closest("[data-b]"); if (!b) return; const v = id => $("#" + id).value.trim(); closeModal(); res(b.dataset.b === "1" ? { store: v("tc_store"), location: v("tc_loc"), tags: v("tc_tags"), newKind: $("#tc_kind").value } : null); };
+        const b = e.target.closest("[data-b]"); if (!b) return; const v = id => $("#" + id).value.trim(); closeModal(); res(b.dataset.b === "1" ? { store: v("tc_store"), location: v("tc_loc"), tags: v("tc_tags"), newKind: $("#tc_kind").value, opened: $("#tc_open")?.value || "" } : null); };
     });
     if (!vals) return;
     const r = await api(`sessions/${sid}/commit`, vals);

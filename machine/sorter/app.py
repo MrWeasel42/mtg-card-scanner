@@ -823,13 +823,16 @@ class Machine:
         self.save_settings()
         return {"ok": True}
 
-    def commit_to_collection(self, sid: str, store: str = "", location: str = "", tags=None) -> dict:
+    def commit_to_collection(self, sid: str, store: str = "", location: str = "", tags=None, opened: str = "") -> dict:
         s = self.store.get(sid)
         if not s:
             return {"ok": False, "error": "No such session."}
         store = (store or self.settings.get("defaultStore") or "").strip()
         location = (location or self.settings.get("defaultLocation") or "").strip()
-        r = self.collection.commit_session(s, store, location, tags)
+        try:
+            r = self.collection.commit_session(s, store, location, tags, opened)
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
         self.cloud_soon()
         self.say(f"Added {r['added']} cards to the collection" + (f" ({r['needsReview']} still need review)" if r["needsReview"] else "") + ".")
         return {"ok": True, **r, "collection": self.collection.stats()}
@@ -1313,7 +1316,7 @@ class Handler(BaseHTTPRequestHandler):
                 b = self.body()
                 if b.get("newKind") in ("box", "binder") and m.settings.get("newLocationKind") != b["newKind"]:
                     m.settings["newLocationKind"] = b["newKind"]; m.save_settings()
-                return self.json(m.commit_to_collection(s.id, b.get("store", ""), b.get("location", ""), b.get("tags")))
+                return self.json(m.commit_to_collection(s.id, b.get("store", ""), b.get("location", ""), b.get("tags"), b.get("opened") or ""))
             if method == "POST" and rest == ["rerun"]:
                 return self.json(m.rerun_settings(s.id))
             if method == "POST" and rest == ["empty-bin"]:

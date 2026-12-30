@@ -15,7 +15,7 @@ public class CloudSyncTests : IDisposable
     private sealed class FakeCloud : HttpMessageHandler
     {
         private int _t;
-        public Dictionary<string, SortedDictionary<string, JsonObject>> Tables { get; } = new() { ["items"] = [], ["folders"] = [], ["decks"] = [], ["deck_cards"] = [] };
+        public Dictionary<string, SortedDictionary<string, JsonObject>> Tables { get; } = new() { ["items"] = [], ["folders"] = [], ["decks"] = [], ["deck_cards"] = [], ["logs"] = [] };
         public string User = "11111111-1111-1111-1111-111111111111";
         public int Logins;
         public bool RefuseRefresh, FailItems;
@@ -139,6 +139,58 @@ public class CloudSyncTests : IDisposable
         await _sync.RunAsync();
         Assert.Null(Line("Opt"));
         Assert.True((await _sync.RunAsync()).Nothing);
+    }
+
+    [Fact]
+    public async Task Cards_out_of_a_box_keep_their_own_line_and_say_which_box()
+    {
+        void Box(string id, bool done) => _cloud.Put("logs", new JsonObject { ["id"] = id, ["kind"] = "opened", ["day"] = "2026-12-29", ["deleted"] = false,
+            ["data"] = new JsonObject { ["name"] = "Foundations box", ["price"] = 119.99, ["done"] = done } });
+        Box("b1", false); Box("b2", true);
+        Add("Opt");
+        await SignIn(); await _sync.RunAsync();
+        var box = Assert.Single(_inv.Opened());                                              // a finished one can't be picked
+        Assert.Equal(new OpenedBox("b1", "Foundations box", "2026-12-29", 119.99m), box);
+        SessionCard Opt() => new() { Card = Card("Opt", 2), Price = 2 };
+        _inv.Commit([Opt(), Opt()], "s2", "S", "Home", "Box 1", from: box);
+        Assert.Equal(1, (await _sync.RunAsync()).Sent);
+        var row = _cloud.Tables["items"].Values.Single(i => (string?)i["acquired_ref"] == "b1");
+        Assert.Equal((2, "opened", "2026-12-29", 2m), ((int)row["qty"]!, (string)row["acquired_how"]!, (string)row["acquired_at"]!, (decimal)row["acquired_value"]!));
+
+        _cloud.Put("items", new JsonObject { ["id"] = (string)row["id"]!, ["purchase_price"] = 60 });      // the web app splits the price
+        await _sync.RunAsync();
+        Add("Opt");                                                                          // later scans join the plain line, not the box's
+        _inv.Edit(new InventoryFilter { Text = "Opt" }, new() { Condition = "Damaged" });
+        await _sync.RunAsync();
+        Assert.Equal([2, 2], _cloud.Tables["items"].Values.Select(i => (int)i["qty"]!));
+        Assert.Equal(("b1", 60), ((string)row["acquired_ref"]!, (int)row["purchase_price"]!));
+        Box("b1", true);
+        await _sync.RunAsync();
+        Assert.Empty(_inv.Opened());
+        Assert.True((await _sync.RunAsync()).Nothing);
+    }
+
+    [Fact]
+    public async Task A_collection_from_before_boxes_learns_which_cards_came_from_one()
+    {
+        Add("Opt");
+        await SignIn(); await _sync.RunAsync();
+        var path = Path.Combine(_dir, "inventory.sqlite");
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            con.Open();
+            foreach (var col in new[] { "acquired_at", "acquired_how", "acquired_ref", "acquired_value" })
+            {
+                using var c = con.CreateCommand();
+                c.CommandText = $"ALTER TABLE items DROP COLUMN {col}";
+                c.ExecuteNonQuery();
+            }
+        }
+        _cloud.Put("items", new JsonObject { ["id"] = (string)_cloud.Item("Opt")["id"]!, ["acquired_ref"] = "b1", ["acquired_how"] = "opened" });
+        using (var again = new Inventory(path)) { }
+        Assert.Equal(new SyncResult(0, 0, 1), await _sync.RunAsync());                       // nothing is sent back
+        Add("Opt");
+        Assert.Equal(2, _inv.Query(new()).Lines);
     }
 
     [Fact]
