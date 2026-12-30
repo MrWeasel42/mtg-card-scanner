@@ -79,7 +79,6 @@ function cardPopImg(key, img, back = null) { const x = CPOP?.list.find(y => y.ke
 const popQty = n => `<div class="q"><button class="ib" data-a="qty" data-v="-1" title="One less">${icon("remove")}</button><b>${n}</b><button class="ib" data-a="qty" data-v="1" title="One more">${icon("add")}</button></div>`;
 const popActs = acts => `<div class="pk-acts">${acts.map(([a, ic, t, cls]) => `<button class="ib ${cls || ""}" data-a="${a}" title="${esc(t)}">${icon(ic)}</button>`).join("")}</div>`;
 const popChip = (html, a = "", v = "", tip = "") => `<button class="pchip" ${tip ? `title="${esc(tip)}"` : ""} ${a ? `data-a="${a}" data-v="${esc(v)}"` : "disabled"}>${html}</button>`;
-const OWN_TIP = n => `You own ${n} (any printing)`;
 function popMoney(now, prev, qty = 1) {
   if (now == null) return `<b style="color:var(--blue)">MARKET</b> –`;
   const d = prev != null ? now - prev : 0, pct = prev ? d / prev * 100 : 0;
@@ -92,9 +91,9 @@ function viewCard(c, finish = "nonfoil", list = null) {
   const cards = list && list.length ? list : [c], idx = Math.max(0, cards.findIndex(x => x.id === c.id));
   const byKey = new Map(cards.map(x => [x.id, x]));
   cardPop({ list: cards.map(x => ({ key: x.id, img: x.image || cardImg(x.id), back: x.imageBack || null })), index: idx,
-    panel: id => { const x = byKey.get(id), own = ownedCount(x.name);
+    panel: id => { const x = byKey.get(id);
       return `<div class="pk-n">${esc(x.name)}</div>${altTag(x)}<div class="pk-set">${setIcon(x.setCode)} ${esc(x.setName || x.setCode)} <span class="muted">#${esc(x.number || "")}</span></div>
-        <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}${copyText(x.name, x) ? popChip(copyText(x.name, x)) : ""}</div>
+        <div class="pk-chips">${ownPop(x, finish)}${copyText(x.name, x) ? popChip(copyText(x.name, x)) : ""}</div>
         <div class="pk-s">${popMoney(Cards.price(x, finish), null)}${x.prices?.usd_foil && finish === "nonfoil" ? ` <span class="warn" style="margin-left:10px">foil ${money(x.prices.usd_foil)}</span>` : ""}</div>
         ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to a deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ...(route.v === "card" && route.arg === x.id ? [] : [["card", "info", "Card page: every version, rulings and prices"]])])}`; },
     act: (a, v, id) => cardAct(a, byKey.get(id)) });
@@ -161,12 +160,12 @@ function itemPop(id, order = null) {
 }
 function itemPanel(id) {
   const i = Store.get("items", id); if (!i) return "";
-  const f = Store.get("folders", i.folder_id), own = ownedCount(i.name), when = i.created_at || i.added_at;
+  const f = Store.get("folders", i.folder_id), when = i.created_at || i.added_at;
   const fin = i.finish && i.finish !== "nonfoil" ? `<span class="fbadge">${i.finish === "etched" ? "E" : "F"}</span>` : "";
   return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0">
       <div class="pk-n">${i.qty}× ${esc(i.name)} ${fin}</div>
       <div class="pk-set">${setIcon(i.set_code)} ${esc(i.set_name || (i.set_code || "").toUpperCase())} <span class="muted">#${esc(i.number || "")}</span></div></div>${popQty(i.qty)}</div>
-    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit", "", "Language: click to edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond", "", `Condition: ${i.condition || "Near Mint"}. Click to change`)}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move", "", "Where it is: click to move it")}${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit", "", "Tag: click to edit")).join("")}</div>
+    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit", "", "Language: click to edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond", "", `Condition: ${i.condition || "Near Mint"}. Click to change`)}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move", "", "Where it is: click to move it")}${ownPop(itemAsCard(i), i.finish)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit", "", "Tag: click to edit")).join("")}</div>
     ${i.acquired_at || i.purchase_price != null ? `<div style="margin-top:6px">${[i.acquired_at ? `Got it ${dayText(i.acquired_at)}` : "", i.purchase_price != null ? `Paid ${money(i.purchase_price)}${i.qty > 1 ? " each" : ""}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
     ${when ? `<div class="muted" style="margin-top:6px">Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>` : ""}
     <div class="pk-s" style="margin-top:6px">${popMoney(i.price, i.price_prev, i.qty)}</div>
@@ -242,7 +241,7 @@ function scanPop(k) {
     panel: key => { const x = SC.list[+key]; if (!x) return "";
       return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${x.qty}× ${esc(x.c.name)} ${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}</div>
           <div class="pk-set">${setIcon(x.c.setCode)} ${esc(x.c.setName || x.c.setCode)} <span class="muted">#${esc(x.c.number || "")}</span></div></div>${popQty(x.qty)}</div>
-        <div class="pk-chips">${popChip(esc((x.lang || "en").toUpperCase()), "fix", "", "Language: click to edit")}${popChip(esc(COND_SHORT[x.condition] || "NM"), "cond", "", `Condition: ${x.condition || "Near Mint"}. Click to change`)}${popChip(FINISHES.find(f => f[0] === x.finish)?.[1] || "Normal", "fix", "", "Finish: click to edit")}${popChip(`${icon("inbox", "s")} ${ownedCount(x.c.name)}`, "", "", OWN_TIP(ownedCount(x.c.name)))}${popChip(`${icon("edit", "s")} ${x.signed ? esc(signedText(x)) : "Signed?"}`, "signed", "", "Say if this copy is signed, and by who")}${x.sure ? "" : `<span class="tag gold">check printing</span>`}</div>
+        <div class="pk-chips">${popChip(esc((x.lang || "en").toUpperCase()), "fix", "", "Language: click to edit")}${popChip(esc(COND_SHORT[x.condition] || "NM"), "cond", "", `Condition: ${x.condition || "Near Mint"}. Click to change`)}${popChip(FINISHES.find(f => f[0] === x.finish)?.[1] || "Normal", "fix", "", "Finish: click to edit")}${ownPop(x.c, x.finish)}${popChip(`${icon("edit", "s")} ${x.signed ? esc(signedText(x)) : "Signed?"}`, "signed", "", "Say if this copy is signed, and by who")}${x.sure ? "" : `<span class="tag gold">check printing</span>`}</div>
         <div class="pk-s" style="margin-top:6px">${popMoney(Cards.price(x.c, x.finish), null)}</div>
         ${popActs([["fix", "edit", "Edit / change printing"], ["card", "info", "Card page: every version, rulings and prices"], ["del", "trash", "Remove from the scan list", "danger"]])}`; },
     act: async (a, v, key) => { const j = +key, x = SC.list[j]; if (!x) return;
@@ -279,7 +278,7 @@ function tradePop(side, k) {
     panel: key => { const x = get(key); if (!x) return "";
       return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${x.qty}× ${esc(x.c.name)} ${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}</div>
           <div class="pk-set">${setIcon(x.c.setCode)} ${esc(x.c.setName || x.c.setCode)} <span class="muted">#${esc(x.c.number || "")}</span></div></div>${popQty(x.qty)}</div>
-        <div class="pk-chips">${popChip(x.finish === "nonfoil" ? "Normal" : "Foil", "fin", "", "Finish: click to switch between normal and foil")}${popChip(esc(TR.names[side]))}${popChip(`${icon("inbox", "s")} ${ownedCount(x.c.name)}`, "", "", OWN_TIP(ownedCount(x.c.name)))}</div>
+        <div class="pk-chips">${popChip(x.finish === "nonfoil" ? "Normal" : "Foil", "fin", "", "Finish: click to switch between normal and foil")}${popChip(esc(TR.names[side]))}${ownPop(x.c, x.finish)}</div>
         <div class="pk-s" style="margin-top:6px"><b style="color:var(--blue)">TRADE VALUE</b> ${trMoney(trPrice(x))}</div>
         ${popActs([["print", "swap", "Change printing"], ["move", "share", `Move to "${TR.names[1 - side]}"`], ["card", "info", "Card page: every version, rulings and prices"], ["rm", "trash", "Remove", "danger"]])}`; },
     act: async (a, v, key) => { const [s, j] = key.split(":").map(Number), x = TR.sides[s][j]; if (!x) return;

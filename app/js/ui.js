@@ -154,8 +154,7 @@ function pick(title, items, current, { back = false, dock = false } = {}) {
 }
 /** "Choose a printing" with a card thumbnail, set and number, and price for each printing (add screen, decks, trade). */
 function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = false } = {}) {
-  const mine = new Map(); if (ps[0]) for (const i of Store.byName(ps[0].name)) if (!isWant(i)) mine.set(i.card_id, (mine.get(i.card_id) || 0) + i.qty);
-  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}${mine.has(p.id) ? ` <b class="good">· you own ${mine.get(p.id)}</b>` : ""}</span>${altTag(p)}</span><span class="ppr">${price(p)}</span></span></div>`;
+  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span>${ownPrint(p).here ? `<span class="po">${ownMark(p)}</span>` : ""}${altTag(p)}</span><span class="ppr">${price(p)}</span></span></div>`;
   return new Promise(ok => {
     let shown = 60, loading = Cards._more.has(ps), failed = false;
     const done = v => { closeSheet(); ok(v); };
@@ -330,6 +329,7 @@ function addSheet(c, preset = {}) {
     return `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}
     <div style="width:min(62vw,250px);margin:0 auto" class="gc"><div class="img" style="background-image:url('${esc(c.image)}')"></div></div>
     <div class="center" style="text-align:center;font-size:18px;margin:8px 0 6px">#${esc(c.number)}</div>
+    <div class="row center" style="margin-bottom:8px">${ownMark(c, st.finish)}</div>
     <div class="row center"><button class="drop-btn" style="max-width:100%" data-a="print" title="Choose a different printing">${setIcon(c.setCode)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.setName || c.setCode)}</span><span class="caret"></span></button></div>
     <div class="row center" style="margin:12px 0;gap:26px"><button class="btn tonal" data-a="fin" style="min-width:130px" title="Finish: click to switch between normal, foil and etched">${(FINISHES.find(f => f[0] === st.finish) || FINISHES[0])[1]}${fins.length > 1 ? "" : ""}</button>
       <div class="row"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:24px;min-width:30px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div></div>
@@ -382,10 +382,11 @@ function cardRow(c, { qty = null, end = null, onclick = null, sub = null } = {})
     <div class="grow"><div class="t1">${esc(c.name)} ${mana(c.manaCost)}</div><div class="t2">${sub ?? esc(c.typeLine)}</div><div class="t2">${esc(c.setName || c.setCode)} · #${esc(c.number)}</div></div>
     <div class="end">${qty != null ? `<span class="qty">${qty}</span>` : ""}${end ?? `<div class="price">${money(c.prices.usd ?? c.prices.usd_foil)}</div>${c.prices.usd_foil && c.prices.usd ? `<div class="price f small">${money(c.prices.usd_foil)}</div>` : ""}`}</div></div>`;
 }
-function cardTile(c, q = null, { name = true, onclick = null, miss = false } = {}) {
+/** own: mark whether you own this printing, another one, or none. */
+function cardTile(c, { name = true, onclick = null, miss = false, own = false } = {}) {
   const pr = Cards.price(c), foilOnly = c.prices?.usd == null && c.prices?.usd_foil != null;
   return `<div class="gc ${miss ? "miss" : ""}" onclick="${onclick || `go('card','${c.id}')`}"><div class="img" style="background-image:url('${esc(c.image)}')">
-      ${q ? `<span class="badge q">${q}</span>` : ""}${pr != null ? `<span class="badge p">${foilOnly ? `<span class="fbadge">F</span>` : ""}${moneyK(pr)}</span>` : ""}</div>
+      ${own ? ownBadge(c) : ""}${pr != null ? `<span class="badge p">${foilOnly ? `<span class="fbadge">F</span>` : ""}${moneyK(pr)}</span>` : ""}</div>
     ${name ? `<div class="nm">${esc(c.name)}</div>${altTag(c)}` : ""}</div>`;
 }
 function download(name, text, type = "text/csv") {

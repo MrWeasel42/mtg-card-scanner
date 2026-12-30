@@ -118,12 +118,12 @@ function deckPeek(dcId) {
 const peekClose = () => cardPopClose();
 function peekPanel(id) {
   const c = Store.get("deck_cards", id); if (!c) return "";
-  const cd = DV.cards?.get(c.card_id), own = ownedCount(c.name), probs = DV.probs?.cards.get(id) || [];
+  const cd = DV.cards?.get(c.card_id), probs = DV.probs?.cards.get(id) || [];
   const boards = [["commander", `<i class="ms ms-commander"></i>`], ["main", "Mainboard"], ["side", "SB"], ["maybe", "Considering"]];
   return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${c.qty}× ${esc(c.name)}${gcCategory(c.name) ? ` <span class="tag gold" style="margin:0">GC</span>` : ""}</div>
       <div class="pk-print">${cd ? `<button class="rprint" data-a="print" title="Choose a printing">${printLabel(cd)}</button>${finChip(cd, rowFin(c, cd), `data-a="fin"`)}` : ""}</div></div>
       ${DV.locked ? "" : popQty(c.qty)}</div>
-    <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}${copyText(c.name, cd) ? popChip(copyText(c.name, cd)) : ""}</div>
+    <div class="pk-chips">${ownPop(cd || { id: c.card_id, name: c.name }, rowFin(c, cd))}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}${copyText(c.name, cd) ? popChip(copyText(c.name, cd)) : ""}</div>
     <div class="pk-s" style="margin-top:6px">${popMoney(rowPrice(c), null)}</div>
     ${probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join("")}
     <div class="pk-boards">${boards.map(([k, l]) => `<button class="chip ${c.board === k ? "on" : ""}" data-a="board" data-v="${k}" title="Move to ${BOARDS.find(b => b[0] === k)?.[1] || k}">${l}</button>`).join("")}</div>
@@ -159,7 +159,6 @@ function afterDeckChange() { const d = Store.get("decks", DV.id); if (d) DV.prob
 // show how many you own, and the back arrow returns to the deck. It keeps its own filters and results.
 const DSR = { q: "", tab: "cards", res: null, busy: false, view: "list", showRes: false, seq: 0, setq: "", open: {} };
 let MAIN_SR = null, MAIN_FS = null;
-const ownChip = name => { const n = ownedCount(name); return `<span class="ownchip ${n ? "ok" : ""}" title="You own ${n} (any printing)" style="${n ? "" : "color:var(--muted)"}">${icon("inbox", "s")} ${n}</span>`; };
 function deckFilterOpen(id) {
   if (!DV.fs || DV.fsDeck !== id) { DV.fs = FS_DEFAULT(); DV.fsDeck = id; const f = deckFmt(); if (f) DV.fs.legal = [f]; }
   if (DV.board === "commander") {                                 // picking the commander: legal commanders, any colors
@@ -207,7 +206,7 @@ async function dsAdd(cardId) {
 function resCtl(c, did) {
   const n = resRow(c, did)?.qty || 0, all = deckCards(did).filter(x => x.name === c.name && x.board === DV.board).reduce((t, x) => t + x.qty, 0);
   return `<div class="rq" data-rq="${c.id}">${n ? `<div class="q"><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',-1)" title="One less in the deck">${icon("remove")}</button><b>${n}</b><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)" title="One more in the deck">${icon("add")}</button></div>`
-    : `<button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)" title="Add to the deck (${esc(BOARDS.find(b => b[0] === DV.board)[1])})">${icon("add", "l")}</button>`}${all > n ? `<span class="muted small">${all} in all</span>` : ""}${ownChip(c.name)}</div>`;
+    : `<button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)" title="Add to the deck (${esc(BOARDS.find(b => b[0] === DV.board)[1])})">${icon("add", "l")}</button>`}${all > n ? `<span class="muted small">${all} in all</span>` : ""}</div>`;
 }
 async function resQty(cardId, d) {
   const did = route.v === "dsearch" ? route.arg : DV.id;

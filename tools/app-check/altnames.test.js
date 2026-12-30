@@ -10,7 +10,7 @@ function app() {
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0,
     fetch: async u => u === "data/altnames.json" ? { ok: true, json: async () => ALTS } : Promise.reject(new Error("no network in tests")) });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "views_search", "views_decks", "bracket", "deck_check", "cardpop", "deck_print"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   run(`Sync.soon = () => {}; Store._put = () => {}; legalityBarRefresh = deckRefresh = redraw = () => {}; toast = () => {};
     var asked = [], C = (id, name, setCode, number, altName = "") => ({ id, oracleId: "o" + name, name, setCode, number, altName, prices: { usd: 1 }, finishes: ["nonfoil"], legal: ["commander"], colorIdentity: "B" });

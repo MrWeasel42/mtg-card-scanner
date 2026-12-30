@@ -46,7 +46,7 @@ async function scanResults(cards) {
 const scanTotal = () => SC.list.reduce((t, x) => { const p = Cards.price(x.c, x.finish) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
 V.scan = arg => {
   if (arg && arg.startsWith("deck:") && !SC.deck) { SC.dest = "deck"; SC.deck = arg.slice(5); }
-  const n = SC.list.reduce((t, x) => t + x.qty, 0), owned = SC.opt.showOwned ? ownedMap() : null;
+  const n = SC.list.reduce((t, x) => t + x.qty, 0);
   return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
       <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()" title="Scan settings: finish, condition, language…">${icon("settings")}</button></div>
       ${PHONE ? `<button class="go" onclick="startScan()">${icon("camera")}Scan</button>` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
@@ -56,7 +56,7 @@ V.scan = arg => {
         : `<div class="row" style="margin:8px 2px"><div class="grow muted">${n} card${n === 1 ? "" : "s"} scanned</div><button class="btn text danger" onclick="scanClear()">Clear</button><button class="btn tonal small" onclick="scanCommitSheet()">${icon("check", "s")} Add all</button></div>
           ${SC.list.map((x, i) => { const p = Cards.price(x.c, x.finish); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="scanPop(${i})">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
             <div class="info" onclick="scanPop(${i})"><div class="n">${esc(x.c.name)}</div><div class="muted" style="margin-top:2px">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)} · ${COND_SHORT[x.condition] || ""}${x.lang !== "en" ? " · " + esc(x.lang.toUpperCase()) : ""}</div>
-              ${x.sure ? "" : `<span class="tag gold" style="margin-top:4px">check printing</span>`}${owned?.get(x.c.name) ? `<span class="ownchip ok" style="margin-top:4px">${icon("inbox", "s")} own ${owned.get(x.c.name)}</span>` : ""}</div>
+              ${x.sure ? "" : `<span class="tag gold" style="margin-top:4px">check printing</span>`}${SC.opt.showOwned ? `<div style="margin-top:4px">${ownMark(x.c, x.finish)}</div>` : ""}</div>
             <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)" title="One less">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)" title="One more">${icon("add")}</button></div></div></div>`; }).join("")}`}
       <div style="height:30px"></div></div>`;
 };
