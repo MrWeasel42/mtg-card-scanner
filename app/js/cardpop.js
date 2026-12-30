@@ -107,13 +107,17 @@ function cardAct(a, x, finish) {
 function closeViewer() { $("#viewer")?.remove(); if (CPOP) cardPopClose(true); }
 
 // ------------------------------------------------------------------------------------------------ quick add (card page and each version line)
-/** One tap adds one copy of exactly this printing: [key, icon, label, folder kinds, kind of a new one]. */
-const QUICK = [["deck", "decks", "Deck"], ["list", "list", "List", ["list"], "list"], ["binder", "collection", "Binder", ["binder", "trade"], "binder"], ["box", "box", "Box", ["box"], "box"], ["wish", "wish", "Wishlist", ["wishlist"], "wishlist"]];
+/** One tap adds one copy of exactly this printing: [key, icon, label, folder kinds, kind of a new one]. Collection asks nothing: no binder or box. */
+const QUICK = [["coll", "libadd", "Collection"], ["deck", "decks", "Deck"], ["list", "list", "List", ["list"], "list"], ["binder", "collection", "Binder", ["binder", "trade"], "binder"], ["box", "box", "Box", ["box"], "box"], ["wish", "wish", "Wishlist", ["wishlist"], "wishlist"]];
+const quickTo = ([k, , l]) => k === "coll" ? "Add to my collection" : `Add to a ${l.toLowerCase()}`;
 const quickFinish = c => !c.finishes?.length || c.finishes.includes("nonfoil") ? "nonfoil" : c.finishes[0];
 async function quickAdd(c, to) {
   if (!c) return;
   const [, ic, label, kinds, newKind] = QUICK.find(q => q[0] === to);
-  if (to === "deck") {
+  if (to === "coll") {
+    const fin = quickFinish(c), line = addCopies(c, { finish: fin });
+    toast(`Added ${c.name} (${c.setCode} #${c.number}${fin === "nonfoil" ? "" : ", " + fin}) to your collection${line.qty > 1 ? `, now ×${line.qty}` : ""}`);
+  } else if (to === "deck") {
     const ds = Store.rows("decks").sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || ""));
     let id = await pick("Add to a deck", [...ds.map(d => [d.id, `${esc(d.name)} <small class="muted">· ${fmtLabel(d.format)}</small>`, icon("decks")]), ["new", "New deck…", icon("add")]], ""); if (!id) return;
     if (id === "new") { const n = await ask("New deck name"); if (!n) return; id = Store.save("decks", { name: n, format: "commander" }).id; }
@@ -143,12 +147,12 @@ async function quickDeck(c, id) {
 /** The "..." on a version line: the same choices for that exact printing. */
 async function quickMenu(c) {
   if (!c) return;
-  const k = await menu(`${c.setName || c.setCode} #${c.number}`, [...QUICK.map(([k, ic, l]) => [k, ic, `Add to a ${l.toLowerCase()}`]), ["more", "tune", "Pick finish, quantity, condition…"], ["trade", "swap", "Add to trade"], ["view", "flip", "View card"]]);
+  const k = await menu(`${c.setName || c.setCode} #${c.number}`, [...QUICK.map(q => [q[0], q[1], quickTo(q)]), ["more", "tune", "Pick finish, quantity, condition…"], ["trade", "swap", "Add to trade"], ["view", "flip", "View card"]]);
   if (k === "more") addSheet(c); else if (k === "view") viewCard(c, "nonfoil", CP.prints);
   else if (k === "trade") { const s = TR.active || 0; tradePush(s, c, quickFinish(c)); toast(`Added to the trade: ${TR.names[s]}`); }
   else if (k) quickAdd(c, k);
 }
-const quickBar = () => `<div class="qadd"><span class="muted small">Add to</span>${QUICK.map(([k, ic, l]) => `<button class="chip" onclick="quickAdd(CP.c,'${k}')" title="Add one copy of this printing to a ${l.toLowerCase()}">${icon(ic, "s")} ${l}</button>`).join("")}</div>`;
+const quickBar = () => `<div class="qadd"><span class="muted small">Add to</span>${QUICK.map(([k, ic, l]) => `<button class="chip" onclick="quickAdd(CP.c,'${k}')" title="${k === "coll" ? "Add one copy of this printing to your collection, not in any binder or box" : `Add one copy of this printing to a ${l.toLowerCase()}`}">${icon(ic, "s")} ${l}</button>`).join("")}</div>`;
 
 // ------------------------------------------------------------------------------------------------ collection lines
 let IB_ORDER = [];
