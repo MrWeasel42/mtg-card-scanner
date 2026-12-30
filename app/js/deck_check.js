@@ -75,7 +75,7 @@ function deckProblems(d, cs) {
 }
 function probBadge(dcId) {
   const p = DV.probs?.cards.get(dcId); if (!p) return "";
-  return `<span class="badge tl warnb" onclick="event.stopPropagation();toast(${esc(JSON.stringify(p.join(" · ")))},4000)">${icon("warn", "s")}</span>`;
+  return `<span class="badge tl warnb" title="${esc(p.join(" · "))}" onclick="event.stopPropagation();toast(${esc(JSON.stringify(p.join(" · ")))},4000)">${icon("warn", "s")}</span>`;
 }
 const probLine = dcId => { const p = DV.probs?.cards.get(dcId); return p ? `<div class="probl">${icon("warn", "s")} ${esc(p.join(" · "))}</div>` : ""; };
 /** Everything wrong with the deck, one line each: [[card name or "", what's wrong]]. */
@@ -123,11 +123,11 @@ function peekPanel(id) {
   return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${c.qty}× ${esc(c.name)}${gcCategory(c.name) ? ` <span class="tag gold" style="margin:0">GC</span>` : ""}</div>
       <div class="pk-print">${cd ? `<button class="rprint" data-a="print" title="Choose a printing">${printLabel(cd)}</button>${finChip(cd, rowFin(c, cd), `data-a="fin"`)}` : ""}</div></div>
       ${DV.locked ? "" : popQty(c.qty)}</div>
-    <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`)}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}${copyText(c.name, cd) ? popChip(copyText(c.name, cd)) : ""}</div>
+    <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}${copyText(c.name, cd) ? popChip(copyText(c.name, cd)) : ""}</div>
     <div class="pk-s" style="margin-top:6px">${popMoney(rowPrice(c), null)}</div>
     ${probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join("")}
-    <div class="pk-boards">${boards.map(([k, l]) => `<button class="chip ${c.board === k ? "on" : ""}" data-a="board" data-v="${k}">${l}</button>`).join("")}</div>
-    ${popActs([["print", "swap", "Change printing"], ["own", "libadd", "Add to collection"], ["card", "info", "Card page"], ["more", "more", "More"], ["rm", "trash", "Remove from deck", "danger"]])}`;
+    <div class="pk-boards">${boards.map(([k, l]) => `<button class="chip ${c.board === k ? "on" : ""}" data-a="board" data-v="${k}" title="Move to ${BOARDS.find(b => b[0] === k)?.[1] || k}">${l}</button>`).join("")}</div>
+    ${popActs([["print", "swap", "Change printing"], ["own", "libadd", "Add to collection"], ["card", "info", "Card page: every version, rulings and prices"], ["more", "more", "More: tags, move, wishlist…"], ["rm", "trash", "Remove from deck", "danger"]])}`;
 }
 function peekWhere(c) { const d = Store.get("decks", DV.id); if (!d) return ""; const s = cardStatus(d, c);
   return s.mine >= c.qty ? "in deck box" : s.mine + s.freeN >= c.qty ? (s.free[0]?.label || "") : s.otherN ? `in ${s.other[0].deck.name}` : ""; }
@@ -136,14 +136,20 @@ async function peekAct(a, v, id) {
   if (a === "qty" || a === "rm") { const q = a === "rm" ? 0 : c.qty + +v;
     if (q <= 0) { Store.remove("deck_cards", id); afterDeckChange(); toast(`Removed ${c.name}`); return cardPopDrop(id); }
     Store.save("deck_cards", { ...c, qty: q }); afterDeckChange(); }
-  else if (a === "board") { if (v !== c.board) { Store.save("deck_cards", { ...c, board: v }); afterDeckChange(); } }
+  else if (a === "board") { if (v !== c.board) return peekMoved(c, deckSet(c, { board: v })); }
   else if (a === "card") { cardPopClose(true); return go("card", c.card_id); }
   else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection", finish: rowFin(c, cd) }); } return; }
   else if (a === "more") { cardPopClose(true); return deckLineMenu(id); }
-  else if (a === "fin") { const cd = DV.cards?.get(c.card_id); Store.save("deck_cards", { ...c, finish: nextFin(cd, rowFin(c, cd)) }); afterDeckChange(); }
+  else if (a === "fin") { const cd = DV.cards?.get(c.card_id), fin = nextFin(cd, rowFin(c, cd)), n = await howMany(c, `Make it ${fin === "nonfoil" ? "normal" : fin}`); if (n) return peekMoved(c, deckSet(c, { finish: fin }, n)); }
   else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))));
-    if (nv) { Store.save("deck_cards", { ...c, card_id: nv }); const cd = await Cards.get(nv); if (cd) DV.cards.set(nv, cd); cardPopImg(id, cardImg(nv, "normal"), cd?.imageBack || null); afterDeckChange(); } }
+    if (nv && nv !== c.card_id) { const p = ps.find(x => x.id === nv), n = await howMany(c, `${p.setCode} #${p.number}`); if (n) { DV.cards.set(nv, p); return peekMoved(c, deckSet(c, { card_id: nv }, n)); } } }
   cardPopPanel();
+}
+/** Some copies changed: stay on this card, or go to the line the changed copies are on now. */
+function peekMoved(was, row) {
+  afterDeckChange(); if (!CPOP) return;
+  if (row.id !== was.id) { cardPopClose(true); return deckPeek(row.id); }
+  cardPopImg(row.id, cardImg(row.card_id, "normal"), DV.cards?.get(row.card_id)?.imageBack || null); cardPopPanel();
 }
 /** Re-check problems and refresh the list behind the popup. */
 function afterDeckChange() { const d = Store.get("decks", DV.id); if (d) DV.probs = deckProblems(d, deckCards(d.id)); if (route.v === "deck") deckRefresh(); }
@@ -153,7 +159,7 @@ function afterDeckChange() { const d = Store.get("decks", DV.id); if (d) DV.prob
 // show how many you own, and the back arrow returns to the deck. It keeps its own filters and results.
 const DSR = { q: "", tab: "cards", res: null, busy: false, view: "list", showRes: false, seq: 0, setq: "", open: {} };
 let MAIN_SR = null, MAIN_FS = null;
-const ownChip = name => { const n = ownedCount(name); return `<span class="ownchip ${n ? "ok" : ""}" style="${n ? "" : "color:var(--muted)"}">${icon("inbox", "s")} ${n}</span>`; };
+const ownChip = name => { const n = ownedCount(name); return `<span class="ownchip ${n ? "ok" : ""}" title="You own ${n} (any printing)" style="${n ? "" : "color:var(--muted)"}">${icon("inbox", "s")} ${n}</span>`; };
 function deckFilterOpen(id) {
   if (!DV.fs || DV.fsDeck !== id) { DV.fs = FS_DEFAULT(); DV.fsDeck = id; const f = deckFmt(); if (f) DV.fs.legal = [f]; }
   if (DV.board === "commander") {                                 // picking the commander: legal commanders, any colors
@@ -172,10 +178,10 @@ V.dsearch = id => {
   if (SR !== DSR) { MAIN_SR = SR; SR = DSR; } if (!DV.fs) DV.fs = FS_DEFAULT(); if (FS !== DV.fs) { MAIN_FS = FS; FS = DV.fs; }
   const res = SR.showRes || SR.q.trim();
   const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${DV.board === "commander" ? "Search for your commander" : "Search cards to add"}" value="${esc(SR.q)}" autocomplete="off" enterkeyhint="search">
-      ${SR.q ? `<button class="ib" onclick="SR.q='';SR.res=null;SR.showRes=false;redraw()">${icon("close")}</button>` : ""}</div>
-      ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;redraw()" title="Filters">${icon("filter")}</button>` : ""}</div>
-    <div class="row center" style="margin:6px 0 4px;gap:10px"><span class="muted grow">${res && SR.res ? SR.res.length + " cards" : res ? "" : "Set filters, then tap Apply"}</span><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div></div>`;
-  return bar + (res ? deckResults(d) : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()">${icon("search")}</button>` : `<button class="fab wide" onclick="SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
+      ${SR.q ? `<button class="ib" onclick="SR.q='';SR.res=null;SR.showRes=false;redraw()" title="Clear the search">${icon("close")}</button>` : ""}</div>
+      ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;redraw()" title="Filter by color, type, price…">${icon("filter")}</button>` : ""}</div>
+    <div class="row center" style="margin:6px 0 4px;gap:10px"><span class="muted grow">${res && SR.res ? SR.res.length + " cards" : res ? "" : "Set filters, then tap Apply"}</span><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div></div>`;
+  return bar + (res ? deckResults(d) : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `<button class="fab wide" onclick="SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
 };
 V.dsearch.title = id => `Add to ${esc(Store.get("decks", id)?.name || "deck")}`;
 V.dsearch.after = () => V.search.after();
@@ -199,18 +205,18 @@ async function dsAdd(cardId) {
 // ------------------------------------------------------------------------------------------------ +/− on search results
 /** A search result's control: "+" when it isn't on the board you're adding to, "− n +" once it is (live). */
 function resCtl(c, did) {
-  const rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board), n = rows.reduce((t, x) => t + x.qty, 0);
-  return `<div class="rq" data-rq="${c.id}">${n ? `<div class="q"><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',-1)">${icon("remove")}</button><b>${n}</b><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)">${icon("add")}</button></div>`
-    : `<button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)">${icon("add", "l")}</button>`}${ownChip(c.name)}</div>`;
+  const n = resRow(c, did)?.qty || 0, all = deckCards(did).filter(x => x.name === c.name && x.board === DV.board).reduce((t, x) => t + x.qty, 0);
+  return `<div class="rq" data-rq="${c.id}">${n ? `<div class="q"><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',-1)" title="One less in the deck">${icon("remove")}</button><b>${n}</b><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)" title="One more in the deck">${icon("add")}</button></div>`
+    : `<button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)" title="Add to the deck (${esc(BOARDS.find(b => b[0] === DV.board)[1])})">${icon("add", "l")}</button>`}${all > n ? `<span class="muted small">${all} in all</span>` : ""}${ownChip(c.name)}</div>`;
 }
 async function resQty(cardId, d) {
   const did = route.v === "dsearch" ? route.arg : DV.id;
   let c = (route.v === "dsearch" ? SR.res : DV.res)?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
-  const rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
+  const row = resRow(c, did);
   const was = DV.board;
-  if (d > 0) { if (rows.length) Store.save("deck_cards", { ...rows[0], qty: rows[0].qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; const p = await resToAdd(c, q); const fin = resFin(c, did, p); deckAdd(did, p, 1, was, fin); toast(`Added ${c.name} (${p.setCode} #${p.number}${fin === "nonfoil" ? "" : ", " + fin})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
-  else if (rows.length) { const r = rows[rows.length - 1]; if (r.qty > 1) Store.save("deck_cards", { ...r, qty: r.qty - 1 }); else Store.remove("deck_cards", r.id); }
-  if (was === "commander" && d > 0 && !rows.length) {            // commander picked: back to adding the 99
+  if (d > 0) { if (row) Store.save("deck_cards", { ...row, qty: row.qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; const p = await resToAdd(c, q); const fin = resFin(c, did, p); deckAdd(did, p, 1, was, fin); toast(`Added ${c.name} (${p.setCode} #${p.number}${fin === "nonfoil" ? "" : ", " + fin})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
+  else if (row) { if (row.qty > 1) Store.save("deck_cards", { ...row, qty: row.qty - 1 }); else Store.remove("deck_cards", row.id); }
+  if (was === "commander" && d > 0 && !row) {            // commander picked: back to adding the 99
     DV.board = "main"; if (DV.fs) DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");
     if (route.v === "dsearch") return back();
     const i = $("#dq"); if (i) i.placeholder = "Add cards";

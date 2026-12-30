@@ -708,3 +708,7 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .vhtip b { font-size: 18px; } .vhest { color: var(--gold); }
 .vhfoot { display: flex; flex-wrap: wrap; gap: 2px 18px; } .vhfoot b { color: var(--soft); font-weight: 600; }
 @media (max-width: 640px) { .vhx.odd { display: none; } .vhhead > .grow { flex-basis: 100%; } }
+
+/* ---- hover labels (js/tips.js) */
+#tip { position: fixed; z-index: 1000; max-width: min(300px, calc(100vw - 12px)); padding: 6px 11px; border-radius: 8px; background: #e8edf8; color: #131a2e; font: 500 13.5px/1.35 system-ui, "Segoe UI", Roboto, sans-serif; text-align: center; box-shadow: 0 4px 16px #0009; pointer-events: none; white-space: pre-line; }
+#tip[hidden] { display: none; }

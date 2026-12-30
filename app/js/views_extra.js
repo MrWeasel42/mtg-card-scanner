@@ -68,7 +68,7 @@ function vhXTicks(t0, t1) {
 function valueChart() {
   const all = valueSeries(), days = { "1m": 30, "3m": 91, "1y": 365 }[VH.range], cut = days ? localDay(new Date(Date.now() - days * 864e5)) : "", s = all.filter(p => p.day >= cut);
   VH.pts = [];
-  const chips = all.length < 2 ? "" : `<div class="chips" style="margin:0">${[["1m", "1M"], ["3m", "3M"], ["1y", "1Y"], ["all", "All"]].map(([k, l]) => `<button class="chip ${VH.range === k ? "on" : ""}" onclick="vhRange('${k}')">${l}</button>`).join("")}</div>`;
+  const chips = all.length < 2 ? "" : `<div class="chips" style="margin:0">${[["1m", "1M"], ["3m", "3M"], ["1y", "1Y"], ["all", "All"]].map(([k, l]) => `<button class="chip ${VH.range === k ? "on" : ""}" onclick="vhRange('${k}')" title="${{ "1m": "Last month", "3m": "Last 3 months", "1y": "Last year", all: "Everything so far" }[k]}">${l}</button>`).join("")}</div>`;
   if (s.length < 2) return `<div class="card-s"><div class="vhhead"><div class="t grow" style="margin:0">Value history</div>${chips}</div><div class="muted" style="margin-top:6px">${chips ? "Not enough saved days in this range yet. Pick a longer one." : "The chart starts today: there's a point every day the app updates prices, so check back tomorrow."}</div></div>`;
   const vs = s.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), first = s[0], end = s.at(-1), t0 = dayNum(first.day), t1 = dayNum(end.day);
   const yt = vhYTicks(lo, hi), y0 = yt[0].v, y1 = yt.at(-1).v, xt = vhXTicks(t0, t1);
@@ -81,8 +81,9 @@ function valueChart() {
   return `<div class="card-s"><div class="vhhead"><div class="grow"><div class="t" style="margin:0">Value history</div>
       <div class="vhnow">${vhMoney(end.v)}</div>
       <div class="small"><b class="${ch >= 0 ? "good" : "bad"}">${vhSign(ch, vhMoney)}${first.v ? ` (${vhSign(ch / first.v * 100, v => v.toFixed(1))}%)` : ""}</b> <span class="muted">since ${md(first.day)}${dn ? `, with ${Math.abs(dn).toLocaleString()} ${dn > 0 ? "more" : "fewer"} card${Math.abs(dn) === 1 ? "" : "s"}` : ""}</span></div></div>${chips}</div>
-    <div class="vh"><div class="vhplot" id="vhplot" data-noswipe tabindex="0" role="group" aria-label="Value history chart, ${md(first.day)} to ${md(end.day)}. Use the left and right arrow keys to read each day."
+    <div class="vh"><div class="vhplot" id="vhplot" data-noswipe tabindex="0" role="group" aria-labelledby="vhlab"
         onpointermove="vhAim(event)" onpointerdown="vhAim(event)" onpointerleave="if(event.pointerType==='mouse')vhShow(-1)" onblur="vhShow(-1)" onfocus="if(this.matches(':focus-visible'))vhShow(VH.pts.length-1)" onkeydown="vhKey(event)">
+      <span id="vhlab" hidden>Value history chart, ${md(first.day)} to ${md(end.day)}. Use the left and right arrow keys to read each day.</span>
       ${yt.map(t => `<i class="vhy" style="top:${py(t.v).toFixed(2)}%"><span>${t.label}</span></i>`).join("")}
       ${xt.map((t, i) => `<i class="vhx${xt.length > 4 && (xt.length - 1 - i) % 2 ? " odd" : ""}" style="left:${px(t.n).toFixed(2)}%"><span>${t.label}</span></i>`).join("")}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -171,9 +172,9 @@ function pagesView(key, f, matches) {
       <div class="pno">Page ${p + 1}</div></div>`; };
   const shown = [first, first + 1].slice(0, spread).filter(p => p < pages);
   return `${filtering ? `<div class="chips" style="margin:4px 0 8px">${found.length ? `<span class="muted small" style="align-self:center">Found on page${found.length > 1 ? "s" : ""}:</span>${found.slice(0, 30).map(p => `<button class="chip ${shown.includes(p) ? "on" : ""}" onclick="IB.page=${p};redraw()">${p + 1}</button>`).join("")}` : `<span class="muted">No pockets match.</span>`}</div>` : ""}
-    <div class="pnav"><button class="ib" ${first <= 0 ? "disabled" : ""} onclick="IB.page=Math.max(0,${first}-${spread});redraw()">${icon("back")}</button>
+    <div class="pnav"><button class="ib" ${first <= 0 ? "disabled" : ""} onclick="IB.page=Math.max(0,${first}-${spread});redraw()" title="Previous page">${icon("back")}</button>
       <input type="range" min="0" max="${pages - 1}" value="${IB.page}" style="flex:1;max-width:340px" oninput="IB.page=+this.value;redraw()"><span class="muted" style="min-width:92px;text-align:center">${shown.map(p => p + 1).join("–")} of ${pages}</span>
-      <button class="ib" style="transform:scaleX(-1)" ${first + spread >= pages ? "disabled" : ""} onclick="IB.page=${first}+${spread};redraw()">${icon("back")}</button></div>
+      <button class="ib" style="transform:scaleX(-1)" ${first + spread >= pages ? "disabled" : ""} onclick="IB.page=${first}+${spread};redraw()" title="Next page">${icon("back")}</button></div>
     <div class="bpages">${shown.map(page).join("")}</div>
     <div class="muted small" style="text-align:center;margin-top:8px">${pocketLabel(per)} · ${slots.length.toLocaleString()} cards on ${pages} pages · sorted by ${esc((IB_SORTS.find(s => s[0] === IB.sort) || ["", "price"])[1].toLowerCase())} (change it with the sort button)</div>`;
 }
