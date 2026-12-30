@@ -242,7 +242,7 @@ function setRow(s, kids, kid = false, own = null) {
   const n = own?.get(s.code) || 0;
   const open = SR.open[s.code];
   return `<div class="setrow" onclick="go('set','${esc(s.code)}')"><div class="si">${s.icon && navigator.onLine !== false ? `<img src="${esc(s.icon)}" alt="" onerror="this.outerHTML='${setIcon(s.code).replace(/"/g, "&quot;")}'">` : setIcon(s.code)}</div>
-      <div class="grow"><div class="nm">${esc(s.name)} <span>(${esc(s.code)})</span></div><div class="meta"><span>${s.n || 0} card${s.n === 1 ? "" : "s"}</span>${isSpoiler(s) ? `<span class="spoiler">SPOILER</span>` : ""}<span class="d">${usDate(s.released)}</span></div>
+      <div class="grow"><div class="nm">${esc(s.name)} <span>(${esc(s.code)})</span> <span class="minis">${badgeMini(s.code)}</span></div><div class="meta"><span>${s.n || 0} card${s.n === 1 ? "" : "s"}</span>${isSpoiler(s) ? `<span class="spoiler">SPOILER</span>` : ""}<span class="d">${usDate(s.released)}</span></div>
         ${own ? `<div class="sprog ${n && n >= s.n ? "full" : ""}"><div class="pbar"><i style="width:${setPct(n, s.n)}%"></i></div><span>${n.toLocaleString()} of ${(s.n || 0).toLocaleString()} · ${pctText(n, s.n)}</span></div>` : ""}</div>
       <div class="ex">${!kid && kids.length ? `<button class="ib" onclick="event.stopPropagation();SR.open['${esc(s.code)}']=!SR.open['${esc(s.code)}'];redraw()" title="${open ? "Hide" : "Show"} the sets that go with it">${icon(open ? "exless" : "exmore")}</button>` : ""}</div></div>
     ${!kid && open && kids.length ? `<div class="setkids">${kids.map(k => setRow(k, [], true, own)).join("")}</div>` : ""}`;
@@ -254,7 +254,8 @@ function setsTab() {
   const codes = new Set(SETS_LIST.map(s => s.code));
   const tops = SETS_LIST.filter(s => !s.parent || !codes.has(s.parent)).filter(s => m(s) || (q && (byParent.get(s.code) || []).some(m))).slice(0, 250);
   const on = lsGet("setProg", "") === "1", own = on && !Sync.partial() ? ownedBySet() : null;
-  return `<div class="togrow"><span>Show my progress <small>(exact printings you own)</small></span>${sw(on, "setOpt('setProg')")}</div>${on && Sync.partial() ? partialNote() : ""}`
+  badgesReady();
+  return `<div class="togrow"><span>Badges I've earned</span><button class="btn tonal small" onclick="go('badges')">See my badges</button></div><div class="togrow"><span>Show my progress <small>(exact printings you own)</small></span>${sw(on, "setOpt('setProg')")}</div>${on && Sync.partial() ? partialNote() : ""}`
     + (tops.map(s => setRow(s, byParent.get(s.code) || [], false, own)).join("") || `<div class="empty">No sets match.</div>`);
 }
 /** An on/off choice for the set pages, remembered on this device. */
@@ -271,6 +272,7 @@ V.set = code => {
   if (SV.q) { const q = SV.q.toLowerCase(), full = list; list = full.filter(c => c.name.toLowerCase().includes(q) || nameHas(c.name, q) || nameHas(altOf(c), q) || (c.typeLine || "").toLowerCase().includes(q));
     if (!list.length) { const at = closeNames(SV.q, [...new Set(full.map(c => c.name))]); if (at.length) { close = at; list = full.filter(c => at.includes(c.name)); } } }
   if (SV.owned) list = list.filter(mine);
+  const badges = badgeRow(code); list = badgeFilter(code, list);
   if (SV.sort === "usd") list = [...list].sort((a, b) => (Cards.price(b) || 0) - (Cards.price(a) || 0));
   if (SV.sort === "name") list = [...list].sort((a, b) => a.name.localeCompare(b.name));
   list = close ? [...list].sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name)) : rankByName(SV.q, list);
@@ -280,7 +282,7 @@ V.set = code => {
       <button class="ib f" onclick="setSort()" title="Sort by number, name or price">${icon("filter")}</button></div><button class="ib sq ${SV.owned ? "on" : ""}" onclick="SV.owned=!SV.owned;redraw()" title="Only cards I own: ${SV.owned ? "on" : "off"}">${icon("inbox")}</button></div>
     <div class="togrow setgray"><span>Gray out cards I don't own</span>${sw(gray, "setOpt('setGray')")}</div>
     ${SV.res ? part ? `<div class="count">${partialNote()}</div>` : `<div class="sprog ${have && have >= all.length ? "full" : ""}"><div class="pbar"><i style="width:${setPct(have, all.length)}%"></i></div></div>
-      <div class="count">${list.length === all.length ? "" : `Showing ${list.length} · `}You own ${have.toLocaleString()} of ${all.length.toLocaleString()} (${pctText(have, all.length)})</div>` : ""}
+      <div class="count">${list.length === all.length ? "" : `Showing ${list.length} · `}You own ${have.toLocaleString()} of ${all.length.toLocaleString()} (${pctText(have, all.length)})</div>${badges}` : ""}
     ${SV.res ? ownKey() + `<div class="grid">${list.map(c => { const n = mine(c); return cardTile(c, { own: true, miss: gray && !part && !n }); }).join("")}</div>` : `<div class="empty"><span class="spinner"></span></div>`}`;
 };
 V.set.title = code => { const s = (SETS_LIST || []).find(x => x.code === code); return `${setIcon(code)} ${esc(s?.name || code)}<span class="sub">${s ? `${s.n} cards &nbsp; ${usDate(s.released)}` : ""}</span>`; };

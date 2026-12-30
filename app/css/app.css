@@ -775,3 +775,19 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 /* what else you can do with the card, and the arrows to the next one */
 .cfacts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; } .cfacts .chip { height: 34px; font-size: 14px; padding: 0 12px; }
 .cfnav { margin: -6px 0 8px; gap: 14px; } .cfnav .prev .i { transform: scaleX(-1); } .cfnav .ib:disabled { opacity: .3; }
+/* ---- set badges: the set's symbol on a medal, gray until it's earned */
+.medal { --m1: #5eead4; --m2: #0f766e; width: 64px; height: 64px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 30px; line-height: 1; flex: none; position: relative; color: var(--muted); background: var(--s3); border: 2px dashed var(--line2); }
+.medal .i { width: 28px; height: 28px; fill: currentColor; }
+.medal.won { color: #0b1224; border: 0; background: radial-gradient(circle at 32% 26%, #ffffffb0, transparent 46%), linear-gradient(145deg, var(--m1), var(--m2)); box-shadow: inset 0 0 0 3px #ffffff59, inset 0 0 0 5px #00000026, 0 3px 10px #0007; }
+.m-main { --m1: #7ff0df; --m2: #129a8c; } .m-art { --m1: #a9c1ff; --m2: #4a6fdc; } .m-show { --m1: #d9b8ff; --m2: #8a4fd6; } .m-special { --m1: #ffc3a1; --m2: #e0603a; }
+.medal.won.m-mainf, .medal.won.m-artf { background: radial-gradient(circle at 32% 26%, #ffffffc0, transparent 44%), conic-gradient(from 20deg, #8ff5e4, #a7c4ff, #dcb3ff, #ffb8d2, #ffe0a0, #b5f5b0, #8ff5e4); }
+.medal.won.m-artf { box-shadow: inset 0 0 0 4px #4a6fdc, 0 3px 10px #0007; } .medal.won.m-mainf { box-shadow: inset 0 0 0 4px #129a8c, 0 3px 10px #0007; }
+.medal.won.m-serial { color: #3a2500; background: radial-gradient(circle at 32% 26%, #fffbe6, transparent 42%), conic-gradient(from 0deg, #ffe08a, #c98512, #fff0b8, #d99a1c, #ffe08a, #b87408, #fff0b8, #d99a1c, #ffe08a); box-shadow: inset 0 0 0 3px #fff4c9, 0 0 0 3px #7a4d00, 0 0 0 5px var(--gold), 0 0 22px 4px #f5b94299; }
+.bdgs { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 10px; margin: 4px 0 14px; }
+.bdg { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px 10px 12px; border-radius: 16px; border: 1.5px solid var(--line); background: var(--s2); color: var(--text); font: inherit; text-align: center; cursor: pointer; min-width: 0; }
+.bdg .medal { margin-bottom: 8px; } .bdg b { font-size: 15px; line-height: 1.2; } .bdg .bn { font-size: 14px; line-height: 1.25; color: var(--soft); } .bdg .bc { font-size: 13px; color: var(--muted); margin-top: auto; }
+.bdg.won .bc { color: var(--gold); } .bdg .pbar { width: 100%; margin-top: 2px; } .bdg.on { border-color: var(--teal); background: var(--teal2); }
+.hscroll .bdg { width: 150px; } @media (hover: hover) { .bdg:hover { border-color: var(--teal); } }
+.minis { display: inline-flex; gap: 5px; vertical-align: middle; } .minis .medal { width: 24px; height: 24px; font-size: 12px; box-shadow: none !important; }
+.bkey .row { padding: 10px 0; gap: 14px; } .bkey .row + .row { border-top: 1px solid var(--line); } .bkey .medal { width: 46px; height: 46px; }
+@media (max-width: 700px) { .bdgs.slide { display: flex; overflow-x: auto; margin: 4px -12px 14px; padding: 8px 12px; scrollbar-width: none; } .bdgs.slide .bdg { flex: none; width: 136px; } }   /* one row on a phone: the cards stay in reach */

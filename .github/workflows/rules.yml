@@ -1,6 +1,6 @@
 name: Rules
-# Keeps a copy of Wizards' Comprehensive Rules (app/rules/) EDHREC's card salt scores (app/data/salt.json) and the
-# alternate names printed on cards (app/data/altnames.json) for the app.
+# Keeps a copy of Wizards' Comprehensive Rules (app/rules/) EDHREC's card salt scores (app/data/salt.json), the
+# alternate names printed on cards (app/data/altnames.json) and the cards each set badge needs (app/data/setbadges.json).
 on:
   schedule: [{ cron: "17 9 * * 1" }]   # Mondays
   workflow_dispatch:
@@ -16,8 +16,10 @@ jobs:
         continue-on-error: true
       - run: python3 tools/fetch_altnames.py
         continue-on-error: true
+      - run: python3 tools/fetch_setbadges.py
+        continue-on-error: true
       - name: Commit if changed
         run: |
           git config user.name "rules-bot"; git config user.email "rules-bot@users.noreply.github.com"
           git add app/rules app/data
-          git diff --cached --quiet || { git commit -m "Rules, salt and alternate name data update"; git push; }
+          git diff --cached --quiet || { git commit -m "Rules, salt, alternate name and set badge data update"; git push; }
