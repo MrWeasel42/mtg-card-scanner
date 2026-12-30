@@ -238,7 +238,7 @@ async function deckSearch() {
     const cs = [...m.values()].map(c => { if (!byAlt.has(c.id)) return c; const x = { ...c }; ASKED.add(x); return x; });      // a copy: the shared card isn't always meant as this printing
     res = (close.length ? cs.sort((a, b) => closeAt(close, a) - closeAt(close, b)) : rankByName(q, cs)).filter(c => (!deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())) && (!deckColorQ() || cardMatches(c, deckColorQ()))); res.close = close.length > 0 && res.length > 0; res.lost = !res.length && m.failed?.length > 0;
   }
-  else res = await cardNameSearch(q, 60, deckFmt(), deckColorQ());
+  else res = await cardNameSearch(q, 60, deckFmt(), deckColorQ(), () => seq === DV.seq);
   if (seq !== DV.seq || DV.q.trim() !== q) return;                      // typed on since: a slow answer must not replace the newer one
   const id = DV.id; LOST.is(res.lost, () => { if (seq === DV.seq && route.v === "deck" && DV.id === id && DV.q.trim() === q) deckSearch(); });
   DV.res = res; if (route.v === "deck") deckRefresh();

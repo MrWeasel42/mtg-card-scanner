@@ -103,6 +103,7 @@ function legalityBar(d) {
 function legalityBarRefresh() {
   const o = $("#dlegal"), d = Store.get("decks", DV.id); if (!o || !d) return;
   const cs = deckCards(d.id); DV.probs = deckProblems(d, cs); o.outerHTML = legalityBar(d);
+  const t = $(".appbar .title"); if (t && route.v === "deck") t.innerHTML = V.deck.title(d.id);      // the card count at the top, too
   // a card added a moment ago may not have its text yet: load it, then check again (once per card)
   const need = cs.map(c => c.card_id).filter(id => id && !DV.cards?.has(id) && !LEGAL_ASKED.has(id)); if (!need.length) return;
   need.forEach(id => LEGAL_ASKED.add(id));

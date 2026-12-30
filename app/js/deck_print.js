@@ -68,17 +68,32 @@ function resPaint(id) {
   swap("data-ra", o => resArt(c, !!o.dataset.bad)); swap("data-rp", () => resPrint(c)); swap("data-rq", () => resCtl(c, resDeck()));
 }
 
-// The search hands back one printing per card, not always the one + adds. Look those up together, once per card.
-const RES_WANT = { cards: new Map(), seen: new Set(), t: null };
+// The search hands back one printing per card, not always the one + adds. Look those up together, once per card, and only
+// for the rows you can see (or nearly): 60 results is 4 more lookups, and Scryfall allows 2 a second.
+const RES_WANT = { cards: new Map(), seen: new Set(), t: null, eye: null };
+const resAsk = () => { clearTimeout(RES_WANT.t); RES_WANT.t = setTimeout(resFetch, 150); };
 function resWant(c) {
   const { p, src } = resSel(c), k = src === "last" ? p.id : c.id;
   if (RES_WANT.seen.has(k) || !(src === "c" ? Cards.stdKnown(c) === undefined : src === "last" && !Cards._mem.has(p.id))) return;
-  RES_WANT.seen.add(k); RES_WANT.cards.set(c.id, c); clearTimeout(RES_WANT.t);
-  RES_WANT.t = setTimeout(async () => {
-    const cards = [...RES_WANT.cards.values()], last = cards.filter(x => resSel(x).src === "last"), show = cs => { cs.forEach(x => resPaint(x.id)); if (CPOP?.res) cardPopPanelRes(); }; RES_WANT.cards = new Map();
-    if (last.length) Cards.getMany(last.map(x => resCard(x).id)).then(() => show(last)).catch(() => {});
-    const rest = cards.filter(x => !last.includes(x)); if (rest.length) await Cards.standards(rest, show);
-  }, 150);
+  RES_WANT.cards.set(c.id, c); resAsk();
+}
+/** Is a result's row on screen or within a screen of it? If not, look again once it comes near. */
+function resNear(id) {
+  const o = $(`main [data-ra="${id}"]`); if (!o || typeof IntersectionObserver === "undefined" || Cards.offline()) return true;
+  const r = o.getBoundingClientRect(); if (r.top < innerHeight * 1.5 && r.bottom > -innerHeight / 2) return true;
+  RES_WANT.eye = RES_WANT.eye || new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { RES_WANT.eye.unobserve(e.target); resAsk(); } }, { rootMargin: "50% 0px" });
+  RES_WANT.eye.observe(o); return false;
+}
+async function resFetch() {
+  const here = new Set(resList().map(x => x.id)), cards = [];
+  for (const c of [...RES_WANT.cards.values()]) {
+    if (!here.has(c.id)) { RES_WANT.cards.delete(c.id); continue; }       // from a search that's gone
+    if (!resNear(c.id)) continue;
+    RES_WANT.cards.delete(c.id); const { p, src } = resSel(c); RES_WANT.seen.add(src === "last" ? p.id : c.id); cards.push(c);
+  }
+  const last = cards.filter(x => resSel(x).src === "last"), show = cs => { cs.forEach(x => resPaint(x.id)); if (CPOP?.res) cardPopPanelRes(); };
+  if (last.length) Cards.getMany(last.map(x => resCard(x).id)).then(() => show(last)).catch(() => {});
+  const rest = cards.filter(x => !last.includes(x)); if (rest.length) await Cards.standards(rest, show);
 }
 
 /** Choose the printing + adds. The deck itself doesn't change. */

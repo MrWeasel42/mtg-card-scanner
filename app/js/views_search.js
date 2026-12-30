@@ -95,18 +95,18 @@ const setPct = (n, of) => !of || !n ? 0 : n >= of ? 100 : Math.max(1, Math.min(9
 const pctText = (n, of) => (n && of && n / of < 0.01 ? "<1" : setPct(n, of)) + "%";
 async function runSearch() {
   const q = searchQuery(); if (!q && !(FS.ncol[0] > 0 || FS.ncol[1] < 5)) { SR.res = null; SR.showRes = false; redraw(); return; }
-  const seq = ++SR.seq; SR.busy = true; if (!SR.res) redraw();
+  const seq = ++SR.seq, sr0 = SR, live = () => seq === sr0.seq; SR.busy = true; if (!SR.res) redraw();
   let res = [], lost = false, close = false;
-  try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175 }); } catch { lost = true; }
+  try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175, live }); } catch { lost = true; }
   if (seq !== SR.seq) return;
   const cut = res.length >= 175, [lo, hi] = FS.ncol, ncolOk = c => { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; return n >= lo && n <= hi; };
   res = res.filter(ncolOk);
   const txt = (SR.q || "").trim();
   if (plainText(txt)) {                                                 // best match first, whatever the sort: it orders equal matches
     const F = { ...FS }, rest = searchQuery(F, "");
-    res = await bestMatches(txt, res, { rest, cut, fits: c => !rest && ncolOk(c), opts: { unique: F.unique, sort: F.sort, dir: F.dir } }); if (seq !== SR.seq) return;
+    res = await bestMatches(txt, res, { rest, cut, fits: c => !rest && ncolOk(c), opts: { unique: F.unique, sort: F.sort, dir: F.dir, live } }); if (seq !== SR.seq) return;
     res = res.filter(ncolOk);
-    if (!res.length && !lost) { res = (await closeCards(txt, rest, { unique: F.unique, sort: F.sort, dir: F.dir })).filter(ncolOk); if (seq !== SR.seq) return; close = res.length > 0; }
+    if (!res.length && !lost) { res = (await closeCards(txt, rest, { unique: F.unique, sort: F.sort, dir: F.dir, live })).filter(ncolOk); if (seq !== SR.seq) return; close = res.length > 0; }
   }
   SR.lost = lost && !res.length; const at = route.v, sr = SR; LOST.is(SR.lost, () => { if (SR === sr && seq === SR.seq && route.v === at) runSearch(); });
   SR.close = close ? txt : ""; SR.res = res; SR.busy = false; redraw();

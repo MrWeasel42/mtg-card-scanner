@@ -498,7 +498,7 @@ function cardFind(opts = {}) {
       const q = inp.value.trim(), my = ++seq, box = d.querySelector("#cfr"); if (!box) return;
       if (q.length < 2) { d._res = []; box.innerHTML = hint; return; }
       if (!d._res?.length) box.innerHTML = `<div class="empty"><span class="spinner"></span></div>`;
-      const res = await cardNameSearch(q, 40); if (my !== seq || !box.isConnected) return;
+      const res = await cardNameSearch(q, 40, "", "", () => my === seq && box.isConnected); if (my !== seq || !box.isConnected) return;
       LOST.is(res.lost, () => { if (my === seq && box.isConnected) run(); });
       d._res = res; box.innerHTML = (res.close ? closeNote(q) : "") + res.map(row).join("") || (res.lost ? LOST.html("document.querySelector('#cfq').oninput()") : `<div class="empty">No cards found.</div>`); d._for = q; first();
     }, 220);

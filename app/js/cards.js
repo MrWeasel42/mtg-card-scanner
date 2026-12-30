@@ -42,14 +42,27 @@ const Cards = {
       altName: c.flavor_name || ((c.card_faces || []).some(f => f.flavor_name) ? [...new Set(c.card_faces.map(f => f.flavor_name || f.name))].join(" // ") : "") };
   },
   /** Scryfall allows 2 requests a second for searches and card lists, and shuts an app out for 30 seconds after a 429. */
-  _next: 0, _blocked: 0,
-  async api(path, opts) {
-    if (/^\/cards\/(search|named|random|collection)\b/.test(path)) {
-      const at = Math.max(Date.now(), this._next); this._next = at + 500;
-      if (at > Date.now()) await new Promise(r => setTimeout(r, at - Date.now()));
-      if (this._blocked > Date.now()) throw new Error("Scryfall: 429");      // still shut out: asking again only makes it longer
-    }
-    const r = await fetch(SCRY + path, opts);
+  _next: 0, _blocked: 0, _line: [], _pump: null, _fails: 0,
+  /** Wait for a turn. What you're typing goes first (live: a function that says if it's still wanted), background lookups
+      (low) last. A search for text that has been typed over is dropped without being sent. */
+  turn({ live = null, low = false } = {}) {
+    return new Promise((ok, no) => { this._line.push({ ok, no, live, rank: live ? 0 : low ? 2 : 1 }); this.pump(); });
+  },
+  pump() {
+    if (this._pump) return;
+    const wait = this._next - Date.now(); if (wait > 0) { this._pump = setTimeout(() => { this._pump = null; this.pump(); }, wait); return; }
+    this._line = this._line.filter(x => !x.live || x.live() || (x.no(new Error("typed over")), false));
+    if (!this._line.length) return;
+    const x = this._line.reduce((a, b) => b.rank < a.rank ? b : a); this._line.splice(this._line.indexOf(x), 1);
+    if (this._blocked > Date.now()) x.no(new Error("Scryfall: 429"));        // still shut out: asking again only makes it longer
+    else { this._next = Date.now() + 520; x.ok(); }
+    if (this._line.length) this.pump();
+  },
+  async api(path, opts, turn) {
+    const limited = /^\/cards\/(search|named|random|collection)\b/.test(path); if (limited) await this.turn(turn);
+    let r; try { r = await fetch(SCRY + path, opts); } catch (e) {          // no connection, or a refusal the browser hides from us: ease off
+      if (limited) this._blocked = Math.max(this._blocked, Date.now() + Math.min(30, 2 ** ++this._fails) * 1e3); throw e; }
+    if (limited && r.status !== 429) this._fails = 0;
     if (r.status === 404) return null;
     if (r.status === 429) this._blocked = Date.now() + 31e3;
     if (!r.ok) throw new Error("Scryfall: " + r.status);
@@ -62,7 +75,7 @@ const Cards = {
 
   /** Search. q is plain text or Scryfall syntax (t:creature c>=g mv<=3 s:mh3 -s:sld o:draw r>=rare usd<=5 f:modern).
       unique = one result per card name. sort: name | usd | cmc | released | rarity | set. */
-  async search(q, { unique = true, limit = 175, sort = "name", dir = "asc" } = {}) {
+  async search(q, { unique = true, limit = 175, sort = "name", dir = "asc", live = null } = {}) {
     q = (q || "").trim(); if (!q) return [];
     if (this.offline()) return this.searchOffline(q, unique, limit, sort, dir);
     q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
@@ -73,18 +86,22 @@ const Cards = {
     if (unique && !/\bprefer:/i.test(q)) q += " prefer:default";      // regular-frame printings, not Secret Lair / showcase art
     let url = `/cards/search?unique=${unique ? "cards" : "prints"}&order=${order}&dir=${dir}&q=${encodeURIComponent(q)}`;
     while (url && out.length < limit) {
-      const d = await this.api(url.replace(SCRY, ""));
-      if (!d) break;
-      out.push(...(d.data || []).map(c => this.fromScryfall(c)));
-      url = d.has_more ? d.next_page : null;
+      let pg = this._pages.get(url);                                      // asked a moment ago (typed, deleted, typed again): no need to ask again
+      if (!pg || Date.now() - pg.t > 6e5) {
+        const d = await this.api(url.replace(SCRY, ""), undefined, { live });
+        pg = { t: Date.now(), cards: (d?.data || []).map(c => this.fromScryfall(c)), next: d?.has_more ? d.next_page : null };
+        this._pages.delete(url); this._pages.set(url, pg); if (this._pages.size > 80) this._pages.delete(this._pages.keys().next().value);
+      }
+      out.push(...pg.cards); url = pg.next;
     }
     return out.slice(0, limit);
   },
+  _pages: new Map(),
   /** The cards with these exact names that also pass the other filters in the query (rest). */
-  async byNames(names, rest = "", { unique = true, sort = "name", dir = "asc" } = {}) {
+  async byNames(names, rest = "", { unique = true, sort = "name", dir = "asc", live = null } = {}) {
     if (!names.length) return [];
     if (this.offline()) return this.searchOffline(rest, unique, 175, sort, dir, names);
-    return this.search(`(${names.map(n => `!"${n.replace(/"/g, "")}"`).join(" or ")}) ${rest}`.trim(), { unique, limit: 175, sort, dir });
+    return this.search(`(${names.map(n => `!"${n.replace(/"/g, "")}"`).join(" or ")}) ${rest}`.trim(), { unique, limit: 175, sort, dir, live });
   },
   _names: null,
   /** Every card name, for finding misspelled ones: from the phone's catalog, or one download from Scryfall kept for 3 days. */
@@ -115,11 +132,11 @@ const Cards = {
     })();
   },
   /** These exact printings (from alts()), as cards, when they pass the other filters in the query (rest). */
-  async byAlts(alts, rest = "", { sort = "name", dir = "asc" } = {}) {
+  async byAlts(alts, rest = "", { sort = "name", dir = "asc", live = null } = {}) {
     if (!alts.length) return [];
     if (this.offline()) return this.searchOffline(rest, false, 175, sort, dir, null, alts.map(a => a.id));
     const out = [];
-    for (let i = 0; i < alts.length; i += 20) out.push(...await this.search(`(${alts.slice(i, i + 20).map(a => `(s:${a.setCode.toLowerCase()} cn:"${a.number}")`).join(" or ")}) ${rest}`.trim(), { unique: false, limit: 175, sort, dir }));
+    for (let i = 0; i < alts.length; i += 20) out.push(...await this.search(`(${alts.slice(i, i + 20).map(a => `(s:${a.setCode.toLowerCase()} cn:"${a.number}")`).join(" or ")}) ${rest}`.trim(), { unique: false, limit: 175, sort, dir, live }));
     return out;
   },
   searchOffline(q, unique, limit, sort = "name", dir = "asc", names = null, ids = null) {
@@ -222,7 +239,7 @@ const Cards = {
     }
     return out;
   },
-  async named(name) {
+  async named(name, live = null) {
     if (this.offline()) {
       const r = this.sql("SELECT * FROM cards WHERE name = ? AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('token_back','art_series')) ORDER BY (promo_types = '' OR promo_types IS NULL) DESC, released_at DESC LIMIT 1", [name])[0]
         || this.sql("SELECT * FROM cards WHERE name LIKE ? AND lang = 'en' ORDER BY released_at DESC LIMIT 1", [name + " //%"])[0];
@@ -230,7 +247,7 @@ const Cards = {
       const same = normName(name) && (await this.names()).find(n => nameRank(name, n) < 1);      // the same name typed without its apostrophe or accents
       if (same) return this.searchOffline("", true, 1, "name", "asc", [same])[0];
     }
-    const d = await this.api(`/cards/named?fuzzy=${encodeURIComponent(name)}`).catch(() => null);
+    const d = await this.api(`/cards/named?fuzzy=${encodeURIComponent(name)}`, undefined, { live }).catch(() => null);
     const c = d && this.fromScryfall(d);
     return c && d.digital ? this.standard(c) : c;                        // online-only printing: use a paper one if there is one
   },
@@ -268,7 +285,7 @@ const Cards = {
     cs = cs.filter(c => c.oracleId);
     for (let i = 0; i < cs.length; i += 15) {
       const part = cs.slice(i, i + 15), q = `(${part.map(c => this.one(c)).join(" or ")}) ${STD_Q} prefer:usd-low`;
-      const d = await this.api(`/cards/search?unique=cards&q=${encodeURIComponent(q)}`).catch(() => null); if (!d?.data) continue;
+      const d = await this.api(`/cards/search?unique=cards&q=${encodeURIComponent(q)}`, undefined, { low: true }).catch(() => null); if (!d?.data) continue;
       for (const x of d.data) { const c = this.fromScryfall(x); if (c.oracleId) this._std.set(c.oracleId, c); }
       got(part);
     }
@@ -512,8 +529,9 @@ async function bestMatches(q, res, { rest = "", fits = () => true, cut = false, 
   const alts = (await Cards.alts()).map(a => [nameRank(q, a.alt), a]).filter(([r, a]) => r <= most && r < nameRank(q, a.name) && !have.has(altKey(a.setCode, a.number)));
   if (alts.length) { const ids = new Set(res.map(c => c.id)); res = [...res, ...(await Cards.byAlts(alts.sort((a, b) => a[0] - b[0]).slice(0, 40).map(x => x[1]), rest, opts).catch(() => [])).filter(c => !ids.has(c.id))]; }
   res.forEach(c => { if (altMeant(q, c)) ASKED.add(c); });
-  const sure = Cards._names && !Cards._names.some(n => nameRank(q, n) < 1);      // the name list is here and has no such card: don't ask
-  if (!sure && !res.some(c => cardRank(q, c) === 0)) { const ex = await Cards.named(q).catch(() => null); if (ex && nameRank(q, ex.name) < 1 && fits(ex)) add([ex]); }
+  if (!res.some(c => cardRank(q, c) === 0)) await Cards.names().catch(() => []);
+  const sure = Cards._names?.length && !Cards._names.some(n => nameRank(q, n) < 1);      // the name list is here and has no such card: don't ask
+  if (!sure && !res.some(c => cardRank(q, c) === 0)) { const ex = await Cards.named(q, opts.live).catch(() => null); if (ex && nameRank(q, ex.name) < 1 && fits(ex)) add([ex]); }
   if (Cards.offline()) {                                                // the phone's catalog compares letter by letter: add names that only differ in accents or punctuation
     const have = new Set(res.map(c => c.name)), miss = (await Cards.names()).filter(n => !have.has(n) && nameRank(q, n) < 6);
     add(await Cards.byNames(rankByName(q, miss.map(name => ({ name }))).slice(0, 100).map(x => x.name), rest, opts));
@@ -548,22 +566,22 @@ function setReadings(q, sets) {
 /** Search results that are the very printing the text asked for, so picking one must not swap in the standard printing. */
 const ASKED = new WeakSet();
 /** The printings meant by "island ltr" or "island trk 562", or [] when the text is only a name. */
-async function askedPrints(q, rest = "") {
+async function askedPrints(q, rest = "", live = null) {
   if (!/\S\s+\S/.test(q.trim())) return [];
   for (const r of setReadings(q, await Cards.sets().catch(() => [])).slice(0, 3)) {
     const codes = r.sets.map(s => s.toLowerCase()), set = !codes.length ? "" : Cards.offline() ? `set:${codes.join(",")}` : `(${codes.map(s => "set:" + s).join(" or ")})`;
-    const res = await Cards.search([r.name, set, r.number && `cn:${r.number}`, rest].filter(Boolean).join(" "), { unique: false, sort: "set", limit: 175 }).catch(() => []);
+    const res = await Cards.search([r.name, set, r.number && `cn:${r.number}`, rest].filter(Boolean).join(" "), { unique: false, sort: "set", limit: 175, live }).catch(() => []);
     if (res.length) { res.forEach(c => ASKED.add(c)); return rankByName(r.name, res); }
   }
   return [];
 }
 /** Name search for pickers, ranked best match first. A set or number after the name finds that printing. fmt: only cards legal in that format (deck searches). */
-async function cardNameSearch(q, limit = 40, fmt = "", extra = "") {
+async function cardNameSearch(q, limit = 40, fmt = "", extra = "", live = null) {
   const rest = [fmt ? `f:${fmt}` : "", extra].filter(Boolean).join(" "), legal = c => !fmt || !c.legal?.length || c.legal.includes(fmt);
-  let lost = false, close = false, res = await Cards.search([q, rest].filter(Boolean).join(" "), { unique: true, limit: 175 }).catch(() => { lost = true; return []; });
-  if (plainText(q)) res = await bestMatches(q, res, { rest, cut: res.length >= 175, fits: c => (!fmt || c.legal?.includes(fmt)) && (!extra || cardMatches(c, extra)) });
-  if (plainText(q) && !res.some(c => cardRank(q, c) < 2)) res = [...await askedPrints(q, rest), ...res];
-  if (plainText(q) && !res.length && !lost) { res = await closeCards(q, rest); close = res.length > 0; }
+  let lost = false, close = false, res = await Cards.search([q, rest].filter(Boolean).join(" "), { unique: true, limit: 175, live }).catch(() => { lost = true; return []; });
+  if (plainText(q)) res = await bestMatches(q, res, { rest, cut: res.length >= 175, fits: c => (!fmt || c.legal?.includes(fmt)) && (!extra || cardMatches(c, extra)), opts: { live } });
+  if (plainText(q) && !res.some(c => cardRank(q, c) < 2)) res = [...await askedPrints(q, rest, live), ...res];
+  if (plainText(q) && !res.length && !lost) { res = await closeCards(q, rest, { live }); close = res.length > 0; }
   res = res.filter(legal).slice(0, limit); res.close = close;           // close: only almost what was typed
   res.lost = lost && !res.length;                                       // lost: the lookup failed, so nothing is known
   return res;
