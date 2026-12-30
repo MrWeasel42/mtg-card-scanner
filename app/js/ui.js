@@ -155,7 +155,7 @@ function pick(title, items, current, { back = false, dock = false } = {}) {
 /** "Choose a printing" with a card thumbnail, set and number, and price for each printing (add screen, decks, trade). */
 function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = false } = {}) {
   const mine = new Map(); if (ps[0]) for (const i of Store.byName(ps[0].name)) if (!isWant(i)) mine.set(i.card_id, (mine.get(i.card_id) || 0) + i.qty);
-  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}${mine.has(p.id) ? ` <b class="good">· you own ${mine.get(p.id)}</b>` : ""}</span></span><span class="ppr">${price(p)}</span></span></div>`;
+  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}${mine.has(p.id) ? ` <b class="good">· you own ${mine.get(p.id)}</b>` : ""}</span>${altTag(p)}</span><span class="ppr">${price(p)}</span></span></div>`;
   return new Promise(ok => {
     let shown = 60, loading = Cards._more.has(ps), failed = false;
     const done = v => { closeSheet(); ok(v); };
@@ -386,7 +386,7 @@ function cardTile(c, q = null, { name = true, onclick = null, miss = false } = {
   const pr = Cards.price(c), foilOnly = c.prices?.usd == null && c.prices?.usd_foil != null;
   return `<div class="gc ${miss ? "miss" : ""}" onclick="${onclick || `go('card','${c.id}')`}"><div class="img" style="background-image:url('${esc(c.image)}')">
       ${q ? `<span class="badge q">${q}</span>` : ""}${pr != null ? `<span class="badge p">${foilOnly ? `<span class="fbadge">F</span>` : ""}${moneyK(pr)}</span>` : ""}</div>
-    ${name ? `<div class="nm">${esc(c.name)}</div>` : ""}</div>`;
+    ${name ? `<div class="nm">${esc(c.name)}</div>${altTag(c)}` : ""}</div>`;
 }
 function download(name, text, type = "text/csv") {
   if (PHONE && NativeBridge.saveFile) { NativeBridge.saveFile(name, text); return; }
@@ -488,7 +488,7 @@ function cardFind(opts = {}) {
   d.querySelector(".box").classList.add("find");
   const inp = d.querySelector("#cfq"); let t, seq = 0;
   const row = c => `<div class="li" data-id="${c.id}"><div class="thumb" style="background-image:url('${esc(c.image || cardImg(c.id))}')"></div>
-    <div class="grow"><div class="t1">${esc(c.name)}</div><div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())}${c.number ? ` #${esc(c.number)}` : ""} · ${price(c)} ${mana(c.manaCost)}</div></div>
+    <div class="grow"><div class="t1">${esc(c.name)}</div>${altTag(c)}<div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())}${c.number ? ` #${esc(c.number)}` : ""} · ${price(c)} ${mana(c.manaCost)}</div></div>
     ${more ? `<button class="ib" data-more="1" title="Printing, finish and quantity">${icon("more")}</button>` : ""}<div class="end ad">${icon("add")}</div></div>`;
   const first = () => { if (d._enter && d._for === inp.value.trim()) { d._enter = false; if (d._res?.[0]) d.querySelector(`[data-id="${d._res[0].id}"]`)?.click(); } };   // Enter waits for the results of what was typed
   function run() {

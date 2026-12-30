@@ -190,6 +190,12 @@ class CardCatalog:
         self._extra = [k for k in EXTRA_COLS if k in present]          # whatever this catalog has of the newer columns
         for k in self._extra:
             self._cols += f", {k}"
+        self._alts = []                               # (alternate name, card name, id) of printings with another name on them
+        if "flavor_name" in present:
+            rows = self._con.execute("SELECT flavor_name, name, id, set_code, collector_number FROM cards WHERE flavor_name != '' "
+                                     "ORDER BY released_at DESC").fetchall()
+            self._alts = [tuple(r[:3]) for r in rows]
+            namesearch.ALT_NAMES = {f"{r[3]}|{r[4]}".lower(): r[0] for r in rows}
         self.rotating = self._rotating_sets() if "legal" in present and "set_type" in present else None
         self.set_sizes: dict[str, set[int]] = {}
         if has("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'set_info'"):
@@ -245,10 +251,27 @@ class CardCatalog:
         return [self._read(r) for r in self._con.execute(
             f"SELECT {self._cols} FROM cards WHERE name = ? ORDER BY released_at", (name,))]
 
+    def _alt_hits(self, text: str) -> list[tuple]:
+        """Printings whose alternate name fits the text better than the card's real name, best first."""
+        hits = [(r, a) for a in self._alts if (r := namesearch.name_rank(a[0], text)) < namesearch.name_rank(a[1], text)]
+        return [a for _, a in sorted(hits, key=lambda x: x[0])]
+
     def search_names(self, text: str, limit: int = 12) -> list[CardInfo]:
+        """One printing per card name, plus every printing with that alternate name on it (Barrow-Downs for Bojuka Bog)."""
         text = (text or "").strip()
         if not text:
             return []
+        alts = self._alt_hits(text)
+        if not alts and self._alts and not self._con.execute("SELECT 1 FROM cards WHERE name LIKE ? LIMIT 1", (f"%{text}%",)).fetchone():
+            close = self._loose_names(text, limit)            # misspelled: it may be an alternate name
+            alts = [a for n in close for a in self._alts if a[0] == n]
+        found = self.get_many([a[2] for a in alts[:limit]])
+        out = [found[a[2]] for a in alts[:limit] if a[2] in found]
+        names = [c for c in self._search_real(text, limit) if c.id not in found]
+        first = [c for c in names if namesearch.name_rank(c.name, text) == 0]        # a card really called that stays on top
+        return (first + out + [c for c in names if c not in first])[:limit]
+
+    def _search_real(self, text: str, limit: int) -> list[CardInfo]:
         out, seen = [], set()
         for r in self._con.execute(f"SELECT {self._cols} FROM cards WHERE name LIKE ? ORDER BY (name LIKE ?) DESC, "
                                    "length(name), released_at DESC", (f"%{text}%", f"{text}%")):
@@ -267,6 +290,7 @@ class CardCatalog:
         if self._names is None:
             self._names = [r[0] for r in self._con.execute("SELECT DISTINCT name FROM cards WHERE layout IS NULL OR layout NOT IN "
                                                            "('token','double_faced_token','token_back','emblem','art_series')")]
+            self._names += sorted({a[0] for a in self._alts} - set(self._names))
         return namesearch.find(text, self._names, limit) or namesearch.close_names(text, self._names, limit)
 
     def rulings(self, oracle_id: str) -> list[dict]:
@@ -284,7 +308,11 @@ class CardCatalog:
         rows = self._con.execute("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND (layout IS NULL OR layout NOT IN "
                                  "('token','double_faced_token','token_back','emblem','art_series')) "
                                  "ORDER BY (name LIKE ?) DESC, length(name) LIMIT ?", (f"%{text}%", f"{text}%", limit))
-        return [r[0] for r in rows] or self._loose_names(text, limit)
+        names = [r[0] for r in rows] + [a[1] for a in self._alt_hits(text)]                    # Barrow-Downs suggests Bojuka Bog
+        if not names:
+            real = {a[0]: a[1] for a in self._alts}
+            names = [real.get(n, n) for n in self._loose_names(text, limit)]
+        return list(dict.fromkeys(names))[:limit]
 
     def type_words(self) -> dict:
         """Every card type/supertype and subtype in the catalog (for the type pickers)."""

@@ -16,7 +16,7 @@ import threading
 
 import exports
 import rules
-from namesearch import NOT_IN_NAME, close_names, name_rank
+from namesearch import NOT_IN_NAME, alt_of, card_rank, close_names
 
 COLUMNS = ("id, card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, "
            "qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, signed, signed_by, "
@@ -30,7 +30,7 @@ TEXT_FILTERS = {"set": "set_code", "rarity": "rarity", "finish": "finish", "cond
 
 # the collection's search box looks in all of these
 TYPED = ("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ? "
-         f"OR name_rank(name, ?) < {NOT_IN_NAME})")
+         f"OR card_rank(name, set_code, number, ?) < {NOT_IN_NAME})")
 
 
 def _typed_args(q: str) -> list:
@@ -58,7 +58,8 @@ class Inventory:
         self.lock = threading.RLock()
         self.con = sqlite3.connect(path, check_same_thread=False)
         self.con.row_factory = sqlite3.Row
-        self.con.create_function("name_rank", 2, name_rank, deterministic=True)
+        self.con.create_function("card_rank", 4, card_rank)       # not deterministic: a new catalog can bring new alternate names
+        self.con.create_function("alt_name", 2, alt_of)
         self.con.executescript("""
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
@@ -135,7 +136,7 @@ class Inventory:
         with self.lock:
             if self.con.execute(f"SELECT 1 FROM items WHERE {TYPED} LIMIT 1", _typed_args(q)).fetchone():
                 return []
-            names = [r[0] for r in self.con.execute("SELECT DISTINCT name FROM items WHERE name IS NOT NULL")]
+            names = [r[0] for r in self.con.execute("SELECT DISTINCT name FROM items WHERE name IS NOT NULL UNION SELECT alt_name(set_code, number) FROM items") if r[0]]
         return close_names(q, names)
 
     def _where(self, f: dict) -> tuple[str, list]:
@@ -143,8 +144,9 @@ class Inventory:
         q = (f.get("q") or "").strip()
         if q:
             close = self._close(f)
-            sql.append(f"name IN ({','.join('?' * len(close))})" if close else TYPED)
-            args += close or _typed_args(q)
+            marks = ",".join("?" * len(close))
+            sql.append(f"(name IN ({marks}) OR alt_name(set_code, number) IN ({marks}))" if close else TYPED)
+            args += close * 2 or _typed_args(q)
         for key, col in TEXT_FILTERS.items():
             v = f.get(key)
             if v not in (None, "", []):
@@ -186,7 +188,7 @@ class Inventory:
         q = (f.get("q") or "").strip()
         if q:                            # the closest name first; the chosen sort within that
             close = self._close(f)
-            order = (f"CASE name {' '.join(f'WHEN ? THEN {i}' for i in range(len(close)))} END, " if close else "name_rank(name, ?), ") + order
+            order = (f"CASE {' '.join(f'WHEN ? IN (name, alt_name(set_code, number)) THEN {i}' for i in range(len(close)))} END, " if close else "card_rank(name, set_code, number, ?), ") + order
         limit = max(1, min(int(f.get("limit") or 100), 1000))
         off = max(0, int(f.get("offset") or 0))
         with self.lock:

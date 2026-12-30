@@ -93,7 +93,7 @@ function viewCard(c, finish = "nonfoil", list = null) {
   const byKey = new Map(cards.map(x => [x.id, x]));
   cardPop({ list: cards.map(x => ({ key: x.id, img: x.image || cardImg(x.id), back: x.imageBack || null })), index: idx,
     panel: id => { const x = byKey.get(id), own = ownedCount(x.name);
-      return `<div class="pk-n">${esc(x.name)}</div><div class="pk-set">${setIcon(x.setCode)} ${esc(x.setName || x.setCode)} <span class="muted">#${esc(x.number || "")}</span></div>
+      return `<div class="pk-n">${esc(x.name)}</div>${altTag(x)}<div class="pk-set">${setIcon(x.setCode)} ${esc(x.setName || x.setCode)} <span class="muted">#${esc(x.number || "")}</span></div>
         <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${own}`, "", "", OWN_TIP(own))}${copyText(x.name, x) ? popChip(copyText(x.name, x)) : ""}</div>
         <div class="pk-s">${popMoney(Cards.price(x, finish), null)}${x.prices?.usd_foil && finish === "nonfoil" ? ` <span class="warn" style="margin-left:10px">foil ${money(x.prices.usd_foil)}</span>` : ""}</div>
         ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to a deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ...(route.v === "card" && route.arg === x.id ? [] : [["card", "info", "Card page: every version, rulings and prices"]])])}`; },

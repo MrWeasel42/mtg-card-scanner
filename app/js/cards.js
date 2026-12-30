@@ -22,7 +22,7 @@ const Cards = {
       prices: { usd: r.price_usd, usd_foil: r.price_usd_foil, usd_etched: r.price_usd_etched, eur: r.price_eur ?? null, eur_foil: r.price_eur_foil ?? null, tix: r.price_tix ?? null }, image,
       imageBack: DFC.includes(r.layout) && image.includes("/front/") ? image.replace("/front/", "/back/") : null,
       legal: list(r.legal), banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
-      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: !!r.promo_types };
+      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: !!r.promo_types, altName: r.flavor_name || "" };
   },
   fromScryfall(c) {
     const f0 = (c.card_faces || [])[0] || {}, f1 = (c.card_faces || [])[1] || {};
@@ -38,7 +38,8 @@ const Cards = {
       legal: Object.entries(c.legalities || {}).filter(([, v]) => v === "legal" || v === "restricted").map(([k]) => k),
       banned: Object.entries(c.legalities || {}).filter(([, v]) => v === "banned").map(([k]) => k), gameChanger: !!c.game_changer,
       tokens: (c.all_parts || []).filter(x => x.component === "token").map(x => ({ id: x.id, name: x.name })), released: c.released_at,
-      finishes: c.finishes || [], lang: c.lang, reserved: !!c.reserved, tcgplayerId: c.tcgplayer_id, edhrecRank: c.edhrec_rank ?? null, artist: c.artist || "", promo: !!c.promo };
+      finishes: c.finishes || [], lang: c.lang, reserved: !!c.reserved, tcgplayerId: c.tcgplayer_id, edhrecRank: c.edhrec_rank ?? null, artist: c.artist || "", promo: !!c.promo,
+      altName: c.flavor_name || ((c.card_faces || []).some(f => f.flavor_name) ? [...new Set(c.card_faces.map(f => f.flavor_name || f.name))].join(" // ") : "") };
   },
   /** Scryfall allows 2 requests a second for searches and card lists, and shuts an app out for 30 seconds after a 429. */
   _next: 0, _blocked: 0,
@@ -99,7 +100,28 @@ const Cards = {
       } finally { this._namesBusy = null; }
     })();
   },
-  searchOffline(q, unique, limit, sort = "name", dir = "asc", names = null) {
+  _alts: null,
+  /** Every printing with an alternate name on it (Barrow-Downs is really Bojuka Bog), saved weekly to /data/altnames.json. */
+  async alts() {
+    if (this._alts) return this._alts;
+    return this._altsBusy = this._altsBusy || (async () => {
+      try {
+        for (const u of ["data/altnames.json", "https://raw.githubusercontent.com/MrWeasel42/mtg-card-scanner/main/app/data/altnames.json"]) {
+          try { const r = await fetch(u, { cache: "no-cache" }); if (r.ok) { setAlts(await r.json()); break; } } catch { /* try the next */ }
+        }
+        return this._alts || [];
+      } finally { this._altsBusy = null; }
+    })();
+  },
+  /** These exact printings (from alts()), as cards, when they pass the other filters in the query (rest). */
+  async byAlts(alts, rest = "", { sort = "name", dir = "asc" } = {}) {
+    if (!alts.length) return [];
+    if (this.offline()) return this.searchOffline(rest, false, 175, sort, dir, null, alts.map(a => a.id));
+    const out = [];
+    for (let i = 0; i < alts.length; i += 20) out.push(...await this.search(`(${alts.slice(i, i + 20).map(a => `(s:${a.setCode.toLowerCase()} cn:"${a.number}")`).join(" or ")}) ${rest}`.trim(), { unique: false, limit: 175, sort, dir }));
+    return out;
+  },
+  searchOffline(q, unique, limit, sort = "name", dir = "asc", names = null, ids = null) {
     const where = ["(layout IS NULL OR layout NOT IN ('token_back','art_series'))", "lang = 'en'"], args = [];
     const words = q.match(/-?\w+(?::|<=|>=|!=|=|<|>)"[^"]*"|-?\w+(?::|<=|>=|!=|=|<|>)\S+|"[^"]*"|\S+/g) || [];
     const CMP = { ":": "=", "=": "=", "<": "<", ">": ">", "<=": "<=", ">=": ">=", "!=": "!=" };
@@ -148,6 +170,7 @@ const Cards = {
       else if (k === "a" || k === "artist") { /* not in the offline catalog */ }
       else { where.push("name LIKE ?"); args.push(`%${w}%`); }
     }
+    if (ids) { where[1] = "1"; where.push(`id IN (${ids.map(() => "?").join(",")})`); args.push(...ids); }      // some only exist in Japanese
     if (names) { where.push(`name IN (${names.map(() => "?").join(",")})`); args.push(...names); }
     const ord = { name: "name", usd: "price_usd", cmc: "cmc", released: "released_at", rarity: RANK, set: "set_code, CAST(collector_number AS INTEGER), collector_number" }[sort] || "name";
     const d = dir === "desc" ? "DESC" : "ASC";
@@ -322,7 +345,7 @@ function cardMatches(c, q, item = null) {
   for (const w of words) {
     const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
     let ok;
-    if (!m) ok = has(c.name, w.replace(/"/g, "")) || (w[0] !== "-" && nameHas(c.name, w));
+    if (!m) ok = has(c.name, w.replace(/"/g, "")) || (w[0] !== "-" && (nameHas(c.name, w) || nameHas(altOf(c), w)));
     else {
       let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
       const num = { mv: c.manaValue, cmc: c.manaValue, pow: parseFloat(c.power), power: parseFloat(c.power), tou: parseFloat(c.toughness), toughness: parseFloat(c.toughness), loy: parseFloat(c.loyalty), usd: item?.price ?? Cards.price(c, item?.finish || "nonfoil") }[k];
@@ -389,6 +412,21 @@ function nameRank(t, name) {
   if (best <= 0.5 || run.length < 5) return best;
   return Math.min(best, f.starts[0] === run ? 0 : f.run.includes(run) ? 0.5 : f.run.some(x => x.startsWith(run)) ? 2 : f.starts.some(x => x.startsWith(run)) ? 4 : 6);
 }
+/** Alternate names by printing ("LTC|358" -> Barrow-Downs), filled in by Cards.alts(). */
+const ALT_AT = new Map();
+const altKey = (set, num) => `${(set || "").toUpperCase()}|${String(num ?? "").toLowerCase()}`;
+function setAlts(rows) {
+  Cards._alts = rows.map(([alt, name, setCode, number, id]) => ({ alt, name, setCode, number, id }));
+  ALT_AT.clear(); for (const a of Cards._alts) ALT_AT.set(altKey(a.setCode, a.number), a.alt);
+}
+/** The alternate name printed on a card or collection line ("Barrow-Downs" on the LTC Bojuka Bog), or "". */
+const altOf = x => x ? x.altName || ALT_AT.get(altKey(x.setCode || x.set_code, x.number)) || "" : "";
+/** How well a card or collection line fits typed text, by its real name or the alternate one printed on it. */
+const cardRank = (q, x) => { const r = nameRank(q, x.name), alt = r && altOf(x); return alt ? Math.min(r, nameRank(q, alt)) : r; };
+/** Did the typed text mean this printing's alternate name, more than the card's real one? */
+const altMeant = (q, x) => { const alt = altOf(x); return !!alt && nameRank(q, alt) < nameRank(q, x.name); };
+/** "Printed as Barrow-Downs", under a card's real name. */
+const altTag = x => { const alt = altOf(x); return alt ? `<div class="altn">Printed as <b>${esc(alt)}</b></div>` : ""; };
 /** Typing mistakes between two words: letters missing, added, wrong, or two swapped. Stops counting past max. */
 function typos(a, b, max) {
   if (Math.abs(a.length - b.length) > max) return max + 1;
@@ -434,17 +472,22 @@ function closeNames(q, names, limit = 30) {
 }
 /** Cards with almost the typed name that pass the other filters (rest), closest first. For a search that found nothing. */
 async function closeCards(q, rest = "", opts = {}) {
-  const names = closeNames(q, await Cards.names().catch(() => [])); if (!names.length) return [];
-  const at = new Map(names.map((n, i) => [n, i])), cs = await Cards.byNames(names, rest, opts).catch(() => []);
-  return cs.map((c, i) => [at.get(c.name) ?? 99, i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  const [real, alts] = [await Cards.names().catch(() => []), await Cards.alts()], isReal = new Set(real);
+  const names = closeNames(q, [...real, ...new Set(alts.map(a => a.alt).filter(n => !isReal.has(n)))]); if (!names.length) return [];
+  const at = new Map(names.map((n, i) => [n, i])), byAlt = await Cards.byAlts(alts.filter(a => at.has(a.alt) && !isReal.has(a.alt)).slice(0, 40), rest, opts).catch(() => []);
+  byAlt.forEach(c => ASKED.add(c));                                     // that very printing, not the standard one
+  const have = new Set(byAlt.map(c => c.id)), cs = [...byAlt, ...(await Cards.byNames(names.filter(n => isReal.has(n)), rest, opts).catch(() => [])).filter(c => !have.has(c.id))];
+  return cs.map((c, i) => [(have.has(c.id) ? at.get(altOf(c)) : at.get(c.name)) ?? 99, i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
+/** Where a card or line stands in a list of close names, by its real or alternate name. */
+const closeAt = (names, x) => Math.min(...[x.name, altOf(x)].map(n => names.indexOf(n)).filter(i => i >= 0), 999);
 /** Said above results that only almost match what was typed. */
 const closeNote = q => `<div class="count closenote">Nothing matches "${esc((q || "").trim())}". Showing the closest names.</div>`;
 /** Best match first. Used by EVERY card search box; works on cards and collection lines. Equal matches keep the order
     they came in, so the chosen sort still decides between them. */
 function rankByName(q, cs) {
   if (!normName(q) || !cs?.length) return cs || [];
-  return cs.map((c, i) => [nameRank(q, c.name), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+  return cs.map((c, i) => [cardRank(q, c), i, c]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
 /** Does a name contain the typed text, ignoring case, accents and punctuation ("witch king" finds Witch-king, "gaeas" Gaea's)? */
 const nameHas = (name, q) => !!normName(q) && nameRank(q, name) < 6;
@@ -457,20 +500,25 @@ async function bestMatches(q, res, { rest = "", fits = () => true, cut = false, 
   if (!normName(q)) return res;
   const add = xs => { const have = new Set(res.map(c => c.id)), names = new Set(res.map(c => c.name)); res = [...res, ...xs.filter(c => !have.has(c.id) && (opts.unique === false || !names.has(c.name)))]; };
   if (cut) add(await Cards.search(`name:/^${normName(q).replace(/ /g, "[^a-z0-9]+")}/ ${rest}`.trim(), { unique: true, ...opts, limit: 175 }).catch(() => []));
+  // typed the name printed on a special version (Barrow-Downs for Bojuka Bog): show those printings, all of them
+  const have = new Set(res.map(c => altKey(c.setCode, c.number))), most = cut || normName(q).length < 3 ? 2 : 5;
+  const alts = (await Cards.alts()).map(a => [nameRank(q, a.alt), a]).filter(([r, a]) => r <= most && r < nameRank(q, a.name) && !have.has(altKey(a.setCode, a.number)));
+  if (alts.length) { const ids = new Set(res.map(c => c.id)); res = [...res, ...(await Cards.byAlts(alts.sort((a, b) => a[0] - b[0]).slice(0, 40).map(x => x[1]), rest, opts).catch(() => [])).filter(c => !ids.has(c.id))]; }
+  res.forEach(c => { if (altMeant(q, c)) ASKED.add(c); });
   const sure = Cards._names && !Cards._names.some(n => nameRank(q, n) < 1);      // the name list is here and has no such card: don't ask
-  if (!sure && !res.some(c => nameRank(q, c.name) === 0)) { const ex = await Cards.named(q).catch(() => null); if (ex && nameRank(q, ex.name) < 1 && fits(ex)) add([ex]); }
+  if (!sure && !res.some(c => cardRank(q, c) === 0)) { const ex = await Cards.named(q).catch(() => null); if (ex && nameRank(q, ex.name) < 1 && fits(ex)) add([ex]); }
   if (Cards.offline()) {                                                // the phone's catalog compares letter by letter: add names that only differ in accents or punctuation
     const have = new Set(res.map(c => c.name)), miss = (await Cards.names()).filter(n => !have.has(n) && nameRank(q, n) < 6);
     add(await Cards.byNames(rankByName(q, miss.map(name => ({ name }))).slice(0, 100).map(x => x.name), rest, opts));
   }
   return rankByName(q, res);
 }
-/** Printings that fit typed text: every word is a set code, the start of a word in the set's name, or a collector number
+/** Printings that fit typed text: every word is a set code, the start of a word in the set's name or in its alternate name, or a collector number
     ("ltr", "star trek", "trk 562", "#562"). Exact codes and numbers come first; otherwise the order stays. */
 function filterPrints(q, ps) {
   const words = normName(q).split(" ").filter(Boolean); if (!words.length) return ps;
   const num = s => normName(s).replace(/^0+(?=.)/, "");
-  const score = p => { const code = normName(p.setCode), n = num(p.number), name = " " + normName(p.setName); let far = 0;
+  const score = p => { const code = normName(p.setCode), n = num(p.number), name = " " + normName(p.setName) + " " + normName(altOf(p)); let far = 0;
     for (const w of words) { if (w === code || num(w) === n) continue;
       if (!name.includes(" " + w) && !code.startsWith(w) && !(/^\d/.test(w) && n.startsWith(num(w)))) return -1; far++; }
     return far; };
@@ -507,7 +555,7 @@ async function cardNameSearch(q, limit = 40, fmt = "", extra = "") {
   const rest = [fmt ? `f:${fmt}` : "", extra].filter(Boolean).join(" "), legal = c => !fmt || !c.legal?.length || c.legal.includes(fmt);
   let lost = false, close = false, res = await Cards.search([q, rest].filter(Boolean).join(" "), { unique: true, limit: 175 }).catch(() => { lost = true; return []; });
   if (plainText(q)) res = await bestMatches(q, res, { rest, cut: res.length >= 175, fits: c => (!fmt || c.legal?.includes(fmt)) && (!extra || cardMatches(c, extra)) });
-  if (plainText(q) && !res.some(c => nameRank(q, c.name) < 2)) res = [...await askedPrints(q, rest), ...res];
+  if (plainText(q) && !res.some(c => cardRank(q, c) < 2)) res = [...await askedPrints(q, rest), ...res];
   if (plainText(q) && !res.length && !lost) { res = await closeCards(q, rest); close = res.length > 0; }
   res = res.filter(legal).slice(0, limit); res.close = close;           // close: only almost what was typed
   return res;

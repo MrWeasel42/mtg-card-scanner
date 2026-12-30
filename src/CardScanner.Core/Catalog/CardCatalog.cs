@@ -57,6 +57,9 @@ public sealed record CardInfo(
     public string? BestPriceText => PriceUsd is { } p ? $"${p:0.00}" : PriceUsdFoil is { } f ? $"${f:0.00} foil" : null;
 }
 
+/// <summary>A printing with an alternate name on it: that name, the card's real name, and the printing's id.</summary>
+public sealed record AltName(string Alt, string Name, string Id);
+
 /// <summary>One set, for the set picker: code (upper case), name, Scryfall set type, release date, card count.</summary>
 public sealed record SetEntry(string Code, string Name, string Type, string Released, int Cards)
 {
@@ -120,7 +123,23 @@ public sealed class CardCatalog : IDisposable
             }
         }
         SetSizes = sizes;
+        if (_present.Contains("flavor_name"))
+        {
+            var byPrinting = new Dictionary<string, string>();
+            using var c = _con.CreateCommand();
+            c.CommandText = "SELECT flavor_name, name, id, set_code, collector_number FROM cards WHERE flavor_name <> '' ORDER BY released_at DESC";
+            using var r = c.ExecuteReader();
+            while (r.Read())
+            {
+                AltNames.Add(new(r.GetString(0), r.GetString(1), r.GetString(2)));
+                byPrinting[NameSearch.AltKey(r.GetString(3), r.GetString(4))] = r.GetString(0);
+            }
+            NameSearch.AltNames = byPrinting;
+        }
     }
+
+    /// <summary>Printings with another name on them: Barrow-Downs is really Bojuka Bog. Empty on older catalogs.</summary>
+    public List<AltName> AltNames { get; } = [];
 
     public CardInfo? Get(string id) => GetMany([id]).GetValueOrDefault(id);
 
@@ -154,18 +173,32 @@ public sealed class CardCatalog : IDisposable
         return list;
     }
 
-    /// <summary>Card names containing the text (one printing each, newest first), for "search a card" on the machine.</summary>
+    /// <summary>Card names containing the text (one printing each, newest first), plus every printing with that alternate
+    /// name on it (Barrow-Downs for Bojuka Bog), for "search a card" on the machine. Same as search_names (sorter).</summary>
     public List<CardInfo> SearchNames(string text, int limit = 12)
     {
         if (string.IsNullOrWhiteSpace(text)) return [];
-        var list = NamesLike(text, limit);
-        if (list.Count > 0) return list;
-        _names ??= AllNames();                                            // typed without its apostrophe or accents, or misspelled
+        text = text.Trim();
+        var real = NamesLike(text, limit);
+        var alts = NameSearch.FindAlts(text, AltNames);
+        if (real.Count == 0) (real, alts) = LooseNames(text, limit, alts);
+        var cards = GetMany([.. alts.Take(limit).Select(a => a.Id)]);
+        real.RemoveAll(c => cards.ContainsKey(c.Id));
+        var first = real.Where(c => NameSearch.Rank(c.Name, text) == 0).ToList();      // a card really called that stays on top
+        return [.. first.Concat(alts.Take(limit).Where(a => cards.ContainsKey(a.Id)).Select(a => cards[a.Id])).Concat(real.Except(first)).Take(limit)];
+    }
+
+    /// <summary>Typed without its apostrophe or accents, or misspelled.</summary>
+    private (List<CardInfo>, List<AltName>) LooseNames(string text, int limit, List<AltName> alts)
+    {
+        var list = new List<CardInfo>();
+        _names ??= [.. AllNames().Union(AltNames.Select(a => a.Alt))];
         var names = NameSearch.Find(text, _names, limit);
         if (names.Count == 0) names = NameSearch.Close(text, _names, limit);
+        if (alts.Count == 0) alts = [.. names.SelectMany(n => AltNames.Where(a => a.Alt == n))];
         foreach (var n in names)
             if (PrintingsOf(n) is { Count: > 0 } ps) list.Add(ps[^1]);
-        return list;
+        return (list, alts);
     }
 
     private List<string>? _names;
