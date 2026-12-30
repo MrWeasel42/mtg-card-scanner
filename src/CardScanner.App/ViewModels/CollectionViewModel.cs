@@ -105,6 +105,8 @@ public partial class CollectionViewModel : ObservableObject
     [ObservableProperty] private string? _editStore = "";
     [ObservableProperty] private string? _editLocation = "";
     [ObservableProperty] private string _editQty = "";
+    [ObservableProperty] private bool _editStacks;        // some of the lines have several copies: ask how many change
+    [ObservableProperty] private bool _editEveryCopy;
     [ObservableProperty] private string _editPrice = "";
     [ObservableProperty] private string _editFactor = "";
     [ObservableProperty] private string _editAddTags = "";
@@ -256,7 +258,8 @@ public partial class CollectionViewModel : ObservableObject
         if (!CanEdit) return;
         _editing = Scope();
         int lines = 0;
-        Try("read the collection", inv => lines = inv.Query(_editing, limit: 1).Lines);
+        Try("read the collection", inv => { var page = inv.Query(_editing, limit: 1); lines = page.Lines; EditStacks = page.Cards > page.Lines; });
+        EditEveryCopy = _editing.Ids is null;          // cards you ticked: one copy, unless you say every one
         EditTitle = _editing.Ids is null ? $"Edit all {lines:N0} matching lines" : $"Edit {lines:N0} selected line{(lines == 1 ? "" : "s")}";
         EditCondition = EditFinish = EditSigned = Leave;
         EditStore = EditLocation = EditQty = EditPrice = EditFactor = EditAddTags = EditRemoveTags = EditSignedBy = "";
@@ -289,7 +292,7 @@ public partial class CollectionViewModel : ObservableObject
             SignedBy = EditSigned == "Not signed" ? "" : EditSignedBy.Trim(),
         };
         if (ch.IsNothing) { Note = "Nothing to change: every box is blank."; return; }
-        Try("change them", inv => { int n = inv.Edit(scope, ch, _scan.PriceOf); Done($"{n:N0} line{(n == 1 ? "" : "s")} changed."); });
+        Try("change them", inv => { int n = inv.Edit(scope, ch, _scan.PriceOf, EditEveryCopy || !EditStacks); Done($"{n:N0} line{(n == 1 ? "" : "s")} changed."); });
     }
 
     [RelayCommand] private void AskDelete() => ConfirmDelete = true;
@@ -299,7 +302,7 @@ public partial class CollectionViewModel : ObservableObject
     private void DeleteThem()
     {
         if (_editing is not { } scope || !ConfirmDelete) return;
-        Try("delete them", inv => { int n = inv.Delete(scope); Done($"{n:N0} line{(n == 1 ? "" : "s")} deleted."); });
+        Try("delete them", inv => { int n = inv.Delete(scope, EditEveryCopy || !EditStacks); Done($"{n:N0} line{(n == 1 ? "" : "s")} deleted."); });
     }
 
     private void Done(string said)

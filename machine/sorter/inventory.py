@@ -311,15 +311,62 @@ class Inventory:
                 self.con.commit()
 
     # ------------------------------------------------------------------ changing
+    def _carve(self, item: int, n: int) -> int:
+        """A line of its own for n more copies like line `item`. Returns its id. A new line to the cloud too."""
+        cols = [r[1] for r in self.con.execute("PRAGMA table_info(items)") if r[1] not in ("id", "qty", "dirty") and not r[1].startswith("cloud_")]
+        cl = ", ".join(cols)
+        return self.con.execute(f"INSERT INTO items (qty, {cl}) SELECT ?, {cl} FROM items WHERE id = ?", (n, item)).lastrowid
+
+    def _copies(self, ids: list, changes: dict, every: bool) -> tuple[list, list]:
+        """Which lines an edit goes to, once the copies that stay as they are have a line of their own: (lines, [(new, from)]).
+        A quantity above what a line has adds copies, and only those are different."""
+        qty = None if changes.get("qty") in (None, "") else max(0, int(changes["qty"]))
+        other = any(v not in (None, "", []) for k, v in changes.items() if k not in ("qty", "every", "signedBy"))
+        to, new = [], []
+        for i in ids:
+            have = self.con.execute("SELECT qty FROM items WHERE id = ?", (i,)).fetchone()[0] or 0
+            if qty is not None and other and qty > have > 0:
+                new.append((self._carve(i, qty - have), i))
+                to.append(new[-1][0])
+                continue
+            if qty is not None:
+                have = qty
+                self.con.execute("UPDATE items SET qty = ?, updated_at = ? WHERE id = ?", (qty, _now(), i))
+            if other and not every and have > 1:
+                new.append((self._carve(i, 1), i))
+                self.con.execute("UPDATE items SET qty = qty - 1, updated_at = ? WHERE id = ?", (_now(), i))
+                to.append(new[-1][0])
+            elif other:
+                to.append(i)
+        return to, new
+
+    def _uncarve(self, new: list) -> None:
+        """A copy that came out the same as the line it's from goes back on it."""
+        for a, b in new:
+            x, y = (dict(self.con.execute("SELECT * FROM items WHERE id = ?", (i,)).fetchone()) for i in (a, b))
+            if all(x[k] == y[k] for k in x if k not in ("id", "qty", "dirty", "updated_at") and not k.startswith("cloud_")):
+                self.con.execute("UPDATE items SET qty = qty + ? WHERE id = ?", (x["qty"], b))
+                self.con.execute("DELETE FROM items WHERE id = ?", (a,))
+
     def bulk_edit(self, f: dict, changes: dict, price_of=None) -> int:
         """Changes every line the filter picks (or the chosen ids). changes: condition / finish / store / location /
         note / lang (set), signed (+ signedBy) / altered / misprint (true or false), qty (set), priceSet, priceFactor (x), addTags, removeTags, delete (true).
+        every (default true): every copy of a line changes; false: just one copy of each, the others stay as they are.
         Prices of graded cards stay as they are: they come from sales of that grade, or your own value, in the web app.
         A line whose finish changes takes that finish's price: price_of(card_id, finish) -> float | None (None = blank)."""
         where, args = self._where(f)
         with self.lock:
             # picked once, up front: changing what the filter looks at (say, the location) mustn't lose the lines halfway
             ids = [r["id"] for r in self.con.execute(f"SELECT id FROM items WHERE {where}", args).fetchall()]
+            picked, every = len(ids), changes.get("every", True) is not False
+            if changes.get("delete") and not every:
+                self.con.executemany("UPDATE items SET qty = qty - 1, updated_at = ? WHERE id = ?", [(_now(), i) for i in ids])
+                self.con.execute("DELETE FROM items WHERE qty <= 0")
+                self.con.commit()
+                return picked
+            new = []
+            if not changes.get("delete"):
+                ids, new = self._copies(ids, changes, every)
             where, args = f"id IN ({','.join(map(str, ids))})", []
             if changes.get("delete"):
                 n = self.con.execute(f"DELETE FROM items WHERE {where}", args).rowcount
@@ -341,25 +388,23 @@ class Inventory:
             if changes.get("signed") is not None:              # who signed it goes with the flag
                 sets.append("signed_by = ?")
                 sargs.append(str(changes.get("signedBy") or "").strip() if changes["signed"] else "")
-            if changes.get("qty") not in (None, ""):
-                sets.append("qty = ?")
-                sargs.append(max(0, int(changes["qty"])))
             if changes.get("priceSet") not in (None, ""):
                 sets.append("price = CASE WHEN grade IS NULL THEN ? ELSE price END")
                 sargs.append(float(changes["priceSet"]))
             if changes.get("priceFactor") not in (None, ""):
                 sets.append("price = CASE WHEN grade IS NULL THEN ROUND(price * ?, 2) ELSE price END")
                 sargs.append(float(changes["priceFactor"]))
-            n = 0
+            n = picked if changes.get("qty") not in (None, "") else 0
             if len(sets) > 1:
-                n = self.con.execute(f"UPDATE items SET {', '.join(sets)} WHERE {where}", sargs + args).rowcount
+                n = max(n, self.con.execute(f"UPDATE items SET {', '.join(sets)} WHERE {where}", sargs + args).rowcount)
             add, rem = _tags(changes.get("addTags")), {t.lower() for t in _tags(changes.get("removeTags"))}
             if add or rem:
                 for r in self.con.execute(f"SELECT id, tags FROM items WHERE {where}", args).fetchall():
                     cur = [t for t in _tags(r["tags"]) if t.lower() not in rem]
                     self.con.execute("UPDATE items SET tags = ?, updated_at = ? WHERE id = ?",
                                      (",".join(_tags(cur + add)), _now(), r["id"]))
-                n = len(ids)
+                n = picked
+            self._uncarve(new)
             self.con.execute("DELETE FROM items WHERE qty <= 0")
             self.con.commit()
             return n

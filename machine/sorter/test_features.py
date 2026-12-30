@@ -292,6 +292,30 @@ def test_collection_commit_filter_edit_export():
         assert "Online" in inv.facets()["stores"]
 
 
+def test_an_edit_can_change_one_copy_and_an_added_copy_never_changes_the_others(tmp_path):
+    inv = inventory.Inventory(tmp_path / "one.sqlite")
+    with inv.lock:
+        for n, q in (("A", 3), ("B", 1)):
+            inv.con.execute("INSERT INTO items (card_id, name, finish, condition, price, qty, tags, location) VALUES (?, ?, 'nonfoil', 'Near Mint', 1, ?, '', 'Red box')", (n, n, q))
+        inv.con.commit()
+
+    def look():
+        return sorted((r["name"], r["qty"], r["finish"], r["condition"], r["price"], r["location"]) for r in inv.con.execute("SELECT * FROM items"))
+    a = {"ids": [1]}
+    assert inv.bulk_edit(a, {"finish": "foil", "every": False}, lambda c, f: 5.0) == 1
+    assert look() == [("A", 1, "foil", "Near Mint", 5.0, "Red box"), ("A", 2, "nonfoil", "Near Mint", 1.0, "Red box"), ("B", 1, "nonfoil", "Near Mint", 1.0, "Red box")]
+    assert inv.bulk_edit(a, {"finish": "nonfoil", "every": False}) == 1 and look()[1][1] == 2 and len(look()) == 3       # nothing different: no extra line
+    # the bug: one normal copy, set the count to 2 and the finish to foil
+    for every in (True, False):
+        inv.bulk_edit({"ids": [2]}, {"qty": 2, "finish": "foil", "every": every}, lambda c, f: 7.0)
+        assert [x[1:5] for x in look() if x[0] == "B"] == [(1, "foil", "Near Mint", 7.0), (1, "nonfoil", "Near Mint", 1.0)]
+        inv.con.execute("DELETE FROM items WHERE name = 'B' AND finish = 'foil'")
+    assert inv.bulk_edit({"ids": [2]}, {"qty": 4}) == 1 and [x[1] for x in look() if x[0] == "B"] == [4]
+    assert inv.bulk_edit({"ids": [1, 2]}, {"delete": True, "every": False}) == 2 and [x[1] for x in look()] == [1, 1, 3]
+    assert inv.bulk_edit({"ids": [1]}, {"condition": "Damaged"}) == 1 and ("A", 1, "nonfoil", "Damaged", 1.0, "Red box") in look()
+    inv.con.close()
+
+
 def test_collection_edit_keeps_its_lines_when_the_filtered_field_changes(tmp_path):
     inv = inventory.Inventory(str(tmp_path / "inv.sqlite"))
     for n in ("A", "B"):

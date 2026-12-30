@@ -310,13 +310,16 @@ public sealed partial class Inventory : IDisposable
 
     /// <summary>Changes every line the filter picks. Returns how many. A quantity of 0 removes the line. A line whose finish
     /// changes takes that finish's price: priceOf(card id, finish), null = blank. Prices of graded cards
-    /// stay as they are: they come from sales of that grade, or your own value, in the web app.</summary>
-    public int Edit(InventoryFilter f, InventoryChanges ch, Func<string, string, decimal?>? priceOf = null)
+    /// stay as they are: they come from sales of that grade, or your own value, in the web app.
+    /// everyCopy false: just one copy of each line changes, the others stay as they are. A quantity above what a line has adds
+    /// copies, and only those get the other changes. Same as bulk_edit in inventory.py.</summary>
+    public int Edit(InventoryFilter f, InventoryChanges ch, Func<string, string, decimal?>? priceOf = null, bool everyCopy = true)
     {
         if (ch.IsNothing) return 0;
         using var tx = _con.BeginTransaction();
         // picked once, up front: a change to what the filter looks at (say, the location) mustn't lose the lines halfway
-        var ids = IdsOf(f, tx);
+        var picked = IdsOf(f, tx);
+        var (ids, carved) = Copies(picked, ch, everyCopy, tx);
         var list = string.Join(",", ids);
         void Set(string expr, object? v) => Run($"UPDATE items SET {expr} WHERE id IN ({list})", [v], tx);
         if (ch.Condition is { } cond) Set("condition = $1", cond);
@@ -331,7 +334,6 @@ public sealed partial class Inventory : IDisposable
         }
         if (ch.Store is { } store) Set("store = $1", store);
         if (ch.Location is { } loc) Set("location = $1", loc);
-        if (ch.Qty is { } qty) Set("qty = $1", Math.Max(0, qty));
         if (ch.PriceSet is { } price) Set("price = CASE WHEN grade IS NULL THEN $1 ELSE price END", price);
         if (ch.PriceFactor is { } factor) Set("price = CASE WHEN grade IS NULL THEN ROUND(price * $1, 2) ELSE price END", factor);
         if (ch.Signed is { } signed)
@@ -350,14 +352,82 @@ public sealed partial class Inventory : IDisposable
                 Run("UPDATE items SET tags = $1 WHERE id = $2", [string.Join(",", SplitTags(string.Join(",", tags))), id], tx);
             }
         Set("updated_at = $1", Now());
+        foreach (var (copy, from) in carved) Uncarve(copy, from, tx);
         Run("DELETE FROM items WHERE qty <= 0", [], tx);
         tx.Commit();
         Changed?.Invoke();
-        return ids.Count;
+        return picked.Count;
     }
 
-    public int Delete(InventoryFilter f)
+    /// <summary>Which lines an edit goes to, once the copies that stay as they are have a line of their own.</summary>
+    private (List<long> Ids, List<(long Copy, long From)> Carved) Copies(List<long> picked, InventoryChanges ch, bool everyCopy, SqliteTransaction tx)
     {
+        bool other = ch with { Qty = null, SignedBy = "" } != new InventoryChanges();
+        var ids = new List<long>();
+        var carved = new List<(long, long)>();
+        foreach (var id in picked)
+        {
+            int have;
+            using (var c = Command("SELECT qty FROM items WHERE id = $1", [id], tx)) have = Convert.ToInt32(c.ExecuteScalar() is long q ? q : 0L);
+            if (ch.Qty is { } want)
+            {
+                want = Math.Max(0, want);
+                if (other && have > 0 && want > have) { ids.Add(Carve(id, want - have, tx)); carved.Add((ids[^1], id)); continue; }
+                Run("UPDATE items SET qty = $1, updated_at = $2 WHERE id = $3", [want, Now(), id], tx);
+                have = want;
+            }
+            if (!other) continue;
+            if (everyCopy || have <= 1) { ids.Add(id); continue; }
+            ids.Add(Carve(id, 1, tx));
+            carved.Add((ids[^1], id));
+            Run("UPDATE items SET qty = qty - 1, updated_at = $1 WHERE id = $2", [Now(), id], tx);
+        }
+        return (ids, carved);
+    }
+
+    /// <summary>What makes a line that card: everything but how many, and what the sync keeps about it.</summary>
+    private List<string> CopyColumns(SqliteTransaction tx)
+    {
+        var cols = new List<string>();
+        using var c = Command("SELECT name FROM pragma_table_info('items')", [], tx);
+        using var r = c.ExecuteReader();
+        while (r.Read())
+            if (r.GetString(0) is var n && n is not ("id" or "qty" or "dirty") && !n.StartsWith("cloud_", StringComparison.Ordinal)) cols.Add(n);
+        return cols;
+    }
+
+    /// <summary>A line of its own for more copies of a line's card. The sync sends it as a new one.</summary>
+    private long Carve(long id, int qty, SqliteTransaction tx)
+    {
+        var cols = string.Join(", ", CopyColumns(tx));
+        Run($"INSERT INTO items (qty, {cols}) SELECT $1, {cols} FROM items WHERE id = $2", [qty, id], tx);
+        using var c = Command("SELECT last_insert_rowid()", [], tx);
+        return (long)c.ExecuteScalar()!;
+    }
+
+    /// <summary>A copy that came out the same as the line it's from goes back on it.</summary>
+    private void Uncarve(long copy, long from, SqliteTransaction tx)
+    {
+        var same = string.Join(" AND ", CopyColumns(tx).Where(n => n != "updated_at").Select(n => $"a.{n} IS b.{n}"));
+        using (var c = Command($"SELECT COUNT(*) FROM items a, items b WHERE a.id = $1 AND b.id = $2 AND {same}", [copy, from], tx))
+            if (c.ExecuteScalar() is not 1L) return;
+        Run("UPDATE items SET qty = qty + (SELECT qty FROM items WHERE id = $1) WHERE id = $2", [copy, from], tx);
+        Run("DELETE FROM items WHERE id = $1", [copy], tx);
+    }
+
+    /// <summary>everyCopy false: takes one copy off each line.</summary>
+    public int Delete(InventoryFilter f, bool everyCopy = true)
+    {
+        if (!everyCopy)
+        {
+            using var tx = _con.BeginTransaction();
+            var ids = IdsOf(f, tx);
+            foreach (var id in ids) Run("UPDATE items SET qty = qty - 1, updated_at = $1 WHERE id = $2", [Now(), id], tx);
+            Run("DELETE FROM items WHERE qty <= 0", [], tx);
+            tx.Commit();
+            if (ids.Count > 0) Changed?.Invoke();
+            return ids.Count;
+        }
         var (where, args, _) = Where(f);
         int n = Run($"DELETE FROM items WHERE {where}", args);
         if (n > 0) Changed?.Invoke();

@@ -218,6 +218,42 @@ public class CollectionTests
     }
 
     /// <summary>A signed copy keeps its own line; the signer's name doesn't split it by upper or lower case.</summary>
+    /// <summary>The same steps as test_an_edit_can_change_one_copy... in the sorter's test_features.py.</summary>
+    [Fact]
+    public void An_edit_can_change_one_copy_and_an_added_copy_never_changes_the_others()
+    {
+        var dir = TempDir();
+        using (var inv = new Inventory(Path.Combine(dir, "inventory.sqlite")))
+        {
+            var card = Session()[0].Card;
+            SessionCard Copy() => new() { Card = card, Price = 2, Verdict = "ok" };
+            inv.Commit([Copy(), Copy(), Copy()], "s", "n", "", "Red box");
+            var one = new InventoryFilter { Ids = [inv.Query(new()).Items[0].Id] };
+            List<(int, string, string, decimal?, string)> Look() => inv.Query(new()).Items.Select(i => (i.Qty, i.Finish, i.Condition, i.Price, i.Location)).OrderBy(x => x.Finish).ThenBy(x => x.Qty).ToList();
+            var normal = inv.Query(one).Items[0];
+            string was = normal.Finish, other = was == "foil" ? "nonfoil" : "foil";
+            Assert.Equal(1, inv.Edit(one, new() { Finish = other }, (_, _) => 5m, everyCopy: false));
+            Assert.Equal(new[] { (1, other, "Near Mint", (decimal?)5m, "Red box"), (2, was, "Near Mint", normal.Price, "Red box") }.OrderBy(x => x.Item2), Look());
+            inv.Edit(one, new() { Finish = was }, everyCopy: false);                         // nothing different: no extra line
+            Assert.Equal(2, Look().Count);
+            Assert.Equal(1, inv.Delete(one, everyCopy: false));
+            Assert.Equal([1, 1], Look().Select(x => x.Item1));
+            // the bug: one copy, the count set to 2 and the finish to foil
+            foreach (var every in new[] { true, false })
+            {
+                inv.Edit(one, new() { Qty = 2, Condition = "Damaged" }, everyCopy: every);
+                Assert.Equal((1, "Near Mint"), (inv.Query(one).Items[0].Qty, inv.Query(one).Items[0].Condition));
+                Assert.Equal(1, inv.Query(new() { Condition = "Damaged" }).Cards);
+                inv.Delete(new() { Condition = "Damaged" });
+            }
+            inv.Edit(one, new() { Qty = 4 });
+            Assert.Equal(4, inv.Query(one).Items[0].Qty);
+            inv.Edit(one, new() { Condition = "Damaged" });
+            Assert.Equal((4, "Damaged"), (inv.Query(one).Items[0].Qty, inv.Query(one).Items[0].Condition));
+        }
+        Directory.Delete(dir, true);
+    }
+
     [Fact]
     public void Signed_copies_have_their_own_line()
     {

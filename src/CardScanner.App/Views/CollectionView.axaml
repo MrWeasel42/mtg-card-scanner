@@ -194,6 +194,8 @@
               <TextBox Text="{Binding EditSignedBy}" Width="200" Watermark="the artist, an actor…" />
             </StackPanel>
         </WrapPanel>
+        <CheckBox IsVisible="{Binding EditStacks}" IsChecked="{Binding EditEveryCopy}" Content="Change every copy of cards you have several of (off: just one copy of each)" />
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="A quantity higher than you have adds copies. Anything else you change goes on the new ones only." />
         <StackPanel Orientation="Horizontal" Spacing="8">
           <Button Classes="accent" Content="Apply" Command="{Binding ApplyEditCommand}" />
           <Button Content="Cancel" Command="{Binding CancelEditCommand}" />

@@ -340,7 +340,7 @@ document.addEventListener("click", e => {
   const row = e.target.closest("[data-csel]"); if (!row || !COL) return;
   const id = +row.dataset.csel; COL.sel.has(id) ? COL.sel.delete(id) : COL.sel.add(id); render(true);
 }, true);
-function bulkEditSheet(filter, label) {
+function bulkEditSheet(filter, label, stacks) {
   return new Promise(res => {
     const fx = COL.facets || {}, dl = (id, l) => `<datalist id="${id}">${(l || []).map(x => `<option value="${esc(x)}">`).join("")}</datalist>`;
     const opt = (id, h, list) => `<div class="field"><h3>${h}</h3><select id="${id}" class="input"><option value="">Leave as is</option>${list.map(x => `<option>${esc(x)}</option>`).join("")}</select></div>`;
@@ -354,19 +354,22 @@ function bulkEditSheet(filter, label) {
         <div class="field grow"><h3>…or multiply prices by</h3><input id="be_factor" class="input" inputmode="decimal" data-kbd="num" placeholder="e.g. 0.9"></div></div>
       <div class="row"><div class="field grow"><h3>Add tags</h3>${suggest("be_add", "", "tags", "chips", "pick or type a tag")}</div><div class="field grow"><h3>Remove tags</h3>${suggest("be_rem", "", "tags", "chips", "pick a tag")}</div></div>
       <div class="row">${opt("be_signed", "Signed", ["Signed", "Not signed"]).replace("<div", "<div style='flex:1'")}<div class="field grow"><h3>Signed by</h3><input id="be_by" class="input" data-kbd placeholder="the artist, an actor…"></div></div>
+      ${stacks ? `<div class="field"><h3>Cards you have several copies of</h3><select id="be_every" class="input"><option value="">Change just 1 copy of each</option><option value="1" ${filter.ids ? "" : "selected"}>Change every copy</option></select></div>` : ""}
+      <p class="muted small" style="margin:0 0 10px">A quantity higher than you have adds copies. Anything else you change goes on the new ones only.</p>
       <div class="row"><button class="btn big primary grow" data-b="1">Apply</button><button class="btn big danger" data-b="del">Delete these cards</button></div>`;
     $("#sheet").onclick = e => {
       const b = e.target.closest("[data-b]"); if (!b) return;
       const v = id => $("#" + id).value.trim();
       if (b.dataset.b === "0") { closeModal(); return res(null); }
-      if (b.dataset.b === "del") { closeModal(); return res({ delete: true }); }
+      const every = !stacks || v("be_every") === "1";
+      if (b.dataset.b === "del") { closeModal(); return res({ delete: true, every }); }
       const ch = {};
       if (v("be_cond")) ch.condition = v("be_cond"); if (v("be_fin")) ch.finish = v("be_fin");
       if (v("be_store")) ch.store = v("be_store"); if (v("be_loc")) ch.location = v("be_loc");
       if (v("be_qty")) ch.qty = v("be_qty"); if (v("be_price")) ch.priceSet = v("be_price"); if (v("be_factor")) ch.priceFactor = v("be_factor");
       if (v("be_add")) ch.addTags = v("be_add"); if (v("be_rem")) ch.removeTags = v("be_rem");
       if (v("be_signed") || v("be_by")) { ch.signed = v("be_signed") !== "Not signed"; ch.signedBy = v("be_by"); }
-      closeModal(); res(Object.keys(ch).length ? ch : null);
+      closeModal(); res(Object.keys(ch).length ? { ...ch, every } : null);
     };
   });
 }
@@ -380,8 +383,9 @@ Object.assign(ACT, {
     const ids = [...COL.sel];
     const filter = ids.length ? { ids } : Object.fromEntries(Object.entries(COL.f).filter(([k, v]) => v && !["sort", "dir"].includes(k)));
     const label = ids.length ? `${ids.length} selected lines` : `all ${COL.lines} matching lines`;
-    const ch = await bulkEditSheet(filter, label); if (!ch) return;
-    if (ch.delete && !await confirmBox("Delete these cards?", `${label} are removed from the collection. This can't be undone.`, "Delete")) return;
+    const stacks = !ids.length || COL.items.some(i => COL.sel.has(i.id) && i.qty > 1);
+    const ch = await bulkEditSheet(filter, label, stacks); if (!ch) return;
+    if (ch.delete && !await confirmBox("Delete these cards?", `${ch.every ? `${label}, with every copy, are` : `One copy of each card in ${label} is`} removed from the collection. This can't be undone.`, "Delete")) return;
     const r = await api("collection/edit", { filter, changes: ch });
     if (r.ok) { toast(`${r.changed} lines ${ch.delete ? "deleted" : "changed"}.`); COL.sel.clear(); COL.facets = null; loadCollection(false); }
     return r;
