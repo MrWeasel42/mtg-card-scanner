@@ -179,7 +179,7 @@ function gotLine(i) {
   const link = s => `<button class="btn text" style="padding:0;height:auto;min-height:0;font-size:inherit" data-a="from" data-v="" title="See where it came from">${s}</button>`;
   const when = i.acquired_at ? ` ${dayText(i.acquired_at)}` : "", paid = i.purchase_price;
   const how = t ? `Traded${when} for ${link(esc(tradeGave(t.data)))}` : o ? `Opened${when} in ${link(esc(o.data.name))}` : i.acquired_how === "gift" ? `Gift${when}` : i.acquired_how ? cap(i.acquired_how) + when : when ? `Got it${when}` : "";
-  const cost = i.acquired_how === "opened" ? [paid != null ? `Cost ${money(paid)}${each}` : "", i.acquired_value != null ? `worth ${money(i.acquired_value)} that day` : ""] : [paid == null ? "" : i.acquired_how === "traded" ? `Worth ${money(paid)}${each} then` : `Paid ${money(paid)}${each}`];
+  const cost = i.acquired_how === "gift" ? [] : i.acquired_how === "opened" ? [paid != null ? `Cost ${money(paid)}${each}` : "", i.acquired_value != null ? `worth ${money(i.acquired_value)} that day` : ""] : [paid == null ? "" : i.acquired_how === "traded" ? `Worth ${money(paid)}${each} then` : `Paid ${money(paid)}${each}`];
   const s = [how, ...cost].filter(Boolean).join(" · "); return s ? `<div style="margin-top:6px">${s}</div>` : "";
 }
 function gotFrom(i) { cardPopClose(true); if (i.acquired_how === "traded") tradeShow(i.acquired_ref); else go("opened", i.acquired_ref); }

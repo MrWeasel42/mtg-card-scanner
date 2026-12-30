@@ -506,53 +506,53 @@ async function finishFill(lines) {
   if (!$("#sheet")) redraw();
 }
 
-/** One collection line: the card big, quantity, finish, condition, binder, tags, what you paid. */
+/** Edit one collection line, on the same form as adding a card (cardForm in ui.js). */
 function editItem(id) {
   const i = Store.get("items", id); if (!i) return;
   const st = { ...i, tags: [...(i.tags || [])] };
-  const other = () => st.finish !== i.finish || st.condition !== i.condition;                                  // a different copy: a different price
-  const shown = () => other() ? finishPrice(i.card_id, st.finish, st.condition, st.lang) : i.price;
-  const paidLabel = () => ({ traded: "Worth when I traded (each)", opened: "Its share of the price (each)" }[st.acquired_how] || "Paid (each)");
-  const paidShown = () => st.purchase_price == null ? "" : (+st.purchase_price).toFixed(2);                     // a share of a box can have more decimals: kept unless you type another
-  const body = () => `<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" onclick="closeSheet();go('card','${i.card_id}')"><div class="img" style="background-image:url('${cardImg(i.card_id)}')"></div></div>
-      <div class="grow"><div style="font-size:20px;font-weight:600">${esc(i.name)}</div><div class="muted" style="margin:4px 0">${setIcon(i.set_code)} ${esc(i.set_name || i.set_code)} #${esc(i.number)}</div>
-        <div id="ei_pr" style="font-size:22px">${money(shown())}</div>${isPlayed(st) ? `<div class="muted small">${esc(condNote(i.card_id, st.finish, st.condition, st.lang))}</div>` : ""}<button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button></div></div>
-    <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>
-    <div class="row center wrap" style="gap:10px"><div class="seg">${FINISHES.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
-      <div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>
-    ${isWish(st) ? "" : marksHtml(st)}
-    <label class="f" style="margin-top:14px"><span>Binder / list</span><select id="ei_f"><option value="">None</option>${folders().filter(f => f.kind !== "deckfolder").map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)} · ${KIND_LABEL[f.kind]}</option>`).join("")}</select></label>
-    <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc(st.tags.join(", "))}"></label>
-    <div class="row" style="gap:10px"><label class="f grow"><span>Language</span><input id="ei_l" value="${esc(st.lang || "en")}"></label><label class="f grow"><span>${paidLabel()}</span><input id="ei_pp" inputmode="decimal" value="${paidShown()}"></label></div>
-    ${isWish(st) ? "" : `<div class="f" style="margin:4px 0 14px"><span>How I got it</span><div class="chips" style="margin-top:6px">${HOWS.map(([k, l]) => `<button class="chip ${st.acquired_how === k ? "on" : ""}" data-how="${k}">${l}</button>`).join("")}</div></div><label class="f"><span>Date I got it</span><input id="ei_got" type="date" style="color-scheme:dark" value="${esc(st.acquired_at || "")}"></label>`}
-    ${isWish(st) ? `<label class="f"><span>🔔 Alert me when it drops to (each)</span><input id="ei_al" inputmode="decimal" placeholder="e.g. ${i.price ? (Math.floor(i.price * 0.8 * 100) / 100).toFixed(2) : "5.00"}" value="${st.alert_price ?? ""}"></label>` : ""}
-    <label class="f"><span>Note</span><input id="ei_n" value="${esc(st.note || "")}"></label>
-    <div class="row"><button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button></div>`;
-  const read = () => { marksRead(st); st.folder_id = $("#ei_f").value || null; st.tags = $("#ei_t").value.split(",").map(x => x.trim()).filter(Boolean); st.note = $("#ei_n").value; st.lang = ($("#ei_l").value.trim() || "en").toLowerCase(); const pv = $("#ei_pp").value.trim(), pp = parseFloat(pv); if (pv !== paidShown()) st.purchase_price = isNaN(pp) ? null : pp; const got = $("#ei_got"); if (got) st.acquired_at = dayRead(got.value); const al = $("#ei_al"); if (al) { const v = parseFloat(al.value); st.alert_price = isNaN(v) ? null : v; } };
+  const other = () => st.card_id !== i.card_id || st.finish !== i.finish || st.condition !== i.condition;      // a different copy: a different price
+  const shown = () => other() ? finishPrice(st.card_id, st.finish, st.condition, st.lang) : i.price;
+  const body = () => { const wish = isWish(st);
+    return cardForm(st, { edit: true, id: st.card_id, name: st.name, set: st.set_code, setName: st.set_name, number: st.number, img: cardImg(st.card_id), c: IBC.get(st.card_id), price: shown(), cond: true, page: true,
+      dest: wish ? "wishlist" : "collection", folderLabel: "Binder / list", noFolder: "None", folders: folders().filter(f => f.kind !== "deckfolder"),
+      buttons: `<button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button>` }); };
   const d = sheet(body(), async e => {
-    const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.q) { read(); st.qty = Math.max(0, st.qty + +t.dataset.q); }
-    else if (t.dataset.fin || t.dataset.cond) { read(); if (t.dataset.fin) st.finish = t.dataset.fin; else st.condition = t.dataset.cond;
-      if (shown() == null) finishLoad(i.card_id).then(() => { const p = document.body.contains(d) && $("#ei_pr"); if (p) p.textContent = money(shown()); }); }
-    else if (t.dataset.how) { read(); st.acquired_how = st.acquired_how === t.dataset.how ? null : t.dataset.how; }
-    else if (t.dataset.mark) { read(); await marksTap(t.dataset.mark, st, i.card_id); if (!document.body.contains(d)) return; read(); }
-    else if (t.dataset.a === "x") return closeSheet();
-    else if (t.dataset.a === "card") { closeSheet(); return go("card", i.card_id); }
-    else if (t.dataset.a === "del") { Store.remove("items", id); closeSheet(); toast("Deleted."); return redraw(); }
-    else if (t.dataset.a === "save") { read(); closeSheet();
-      if (other()) { Object.assign(st, finishReprice(st)); if (st.finish !== i.finish && st.acquired_value != null) st.acquired_value = st.price; }
-      if ((st.acquired_how || null) !== (i.acquired_how || null)) st.acquired_ref = st.acquired_value = null;               // not from that trade or box after all
-      const fill = (...lines) => { if (other() && st.price == null) finishFill(lines); };
-      if (st.qty > 1 && !sameMarks(i, st) && isSpecial(st)) {                       // 3 copies, one of them signed: give that one its own line
-        const what = MARKS.filter(([k]) => st[k]).map(([, l]) => l.toLowerCase()).join(" and ");
-        const v = await pick(`How many of these ${st.qty} are ${what}?`, [["one", "Just 1 (it gets its own line)"], ["all", `All ${st.qty}`]], "");
-        if (!v) return redraw();
-        if (v === "one") { const { id: _id, ...rest } = st; fill(Store.save("items", { ...st, ...marksOf(i), qty: st.qty - 1 }), Store.save("items", { ...rest, ...marksOf(st), qty: 1 })); return redraw(); }
-      }
-      if (st.qty <= 0) Store.remove("items", id); else fill(Store.save("items", { ...st, ...marksOf(st) })); return redraw(); }
-    else return;
-    d.querySelector(".box").innerHTML = body();
+    const t = e.target.closest("button,[data-a]"); if (!t) return;
+    const a = t.dataset.a, draw = () => { d.querySelector(".box").innerHTML = body(); }, again = () => { sheetAgain(d); draw(); };
+    if (await cardFormTap(t, st, st.card_id, 0)) { if (!document.body.contains(d)) return;
+      if ((t.dataset.fin || t.dataset.cond) && shown() == null) lookUp();
+      return draw(); }
+    if (a === "x") return closeSheet();
+    if (a === "card") { closeSheet(); return go("card", st.card_id); }
+    if (a === "del") { Store.remove("items", id); closeSheet(); toast("Deleted."); return redraw(); }
+    if (a === "print") {
+      cardFormRead(st); const c = await Cards.get(st.card_id).catch(() => null), ps = c ? await Cards.printings(c).catch(() => []) : []; if (!document.body.contains(d)) return;
+      if (!ps.length) return toast("Couldn't look up its printings. Try again in a moment.");
+      const v = await pickPrinting(ps, st.card_id), n = v && ps.find(p => p.id === v);
+      if (n && n.id !== st.card_id) { ibKeep(new Map([[n.id, n]])); const { qty: _q, price: _p, lang, ...card } = itemFromCard(n);
+        Object.assign(st, card); if ((st.lang || "en") === (c.lang || "en")) st.lang = lang; if (n.finishes?.length && !n.finishes.includes(st.finish)) st.finish = n.finishes[0]; }
+      return again();
+    }
+    if (a !== "save") return;
+    cardFormRead(st); if (!await cardFormFolder(st, false)) return again();
+    closeSheet();
+    if (st.acquired_how === "gift") st.purchase_price = null;
+    if (other()) { Object.assign(st, finishReprice(st)); if ((st.finish !== i.finish || st.card_id !== i.card_id) && st.acquired_value != null) st.acquired_value = st.price; }
+    if ((st.acquired_how || null) !== (i.acquired_how || null)) st.acquired_ref = st.acquired_value = null;               // not from that trade or box after all
+    const fill = (...lines) => { if (other() && st.price == null) finishFill(lines); };
+    if (st.qty > 1 && !sameMarks(i, st) && isSpecial(st)) {                       // 3 copies, one of them signed: give that one its own line
+      const what = MARKS.filter(([k]) => st[k]).map(([, l]) => l.toLowerCase()).join(" and ");
+      const v = await pick(`How many of these ${st.qty} are ${what}?`, [["one", "Just 1 (it gets its own line)"], ["all", `All ${st.qty}`]], "");
+      if (!v) return redraw();
+      if (v === "one") { const { id: _id, ...rest } = st; fill(Store.save("items", { ...st, ...marksOf(i), qty: st.qty - 1 }), Store.save("items", { ...rest, ...marksOf(st), qty: 1 })); return redraw(); }
+    }
+    if (st.qty <= 0) Store.remove("items", id); else fill(Store.save("items", { ...st, ...marksOf(st) })); return redraw();
   });
+  /** The card's prices and finishes, when they aren't here yet. While you're typing only the prices are filled in, so nothing is lost. */
+  const lookUp = () => finishLoad(st.card_id).then(() => { if (!document.body.contains(d)) return;
+    if (!document.activeElement?.matches?.("#sheet input, #sheet select")) { cardFormRead(st); d.querySelector(".box").innerHTML = body(); return; }
+    const p = $("#ei_pr"), m = $("#ei_mk"); if (p) p.textContent = money(shown()); if (m) m.innerHTML = marketLine(IBC.get(st.card_id)); });
+  if (!IBC.get(i.card_id)) lookUp();
 }
 
 // ------------------------------------------------------------------------------------------------ import / export

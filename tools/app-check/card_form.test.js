@@ -1,0 +1,68 @@
+/* Adding a card and editing one use the same form, and a gift counts as $0 paid.  node --test tools/app-check/ */
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+const JS = path.join(__dirname, "../../app/js");
+function app() {
+  const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : k === "querySelectorAll" ? () => [] : el, apply: () => el, set: () => true });
+  const doc = { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el };
+  const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
+    crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
+  ctx.window = ctx;
+  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "cardpop", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  const run = code => vm.runInContext(code, ctx);
+  // F = what's typed in the boxes. Only boxes the form is showing can be read, like on the page.
+  run(`redraw = draw = redrawBehind = () => {}; Sync.soon = Sync.run = () => {}; Store._put = () => {}; Store.cacheSetMany = () => {}; closeSheet = () => {}; toast = () => {}; sheetAgain = () => {};
+    var card = (id, usd, number = "1") => ({ id, name: "Leaf", setCode: "FDN", setName: "Foundations", number, finishes: ["nonfoil", "foil"], prices: { usd, usd_foil: usd * 2 } }), A = card("a", 10), B = card("b", 25, "2");
+    Cards.printings = async () => [A, B]; Cards.get = async id => id === "a" ? A : B; Cards.getMany = async ids => new Map(ids.map(id => [id, id === "a" ? A : B]));
+    var F = {}, box = {}, tap, form = (html, on) => { box.innerHTML = html; tap = d => on({ target: { closest: () => ({ dataset: d }) } }); return { querySelector: () => box }; }; sheet = form;
+    document.querySelector = s => { const id = s.slice(1), m = (box.innerHTML || "").match(new RegExp('<(?:input|select) id="' + id + '"[^>]*')); if (!m) return null;
+      return { value: id in F ? F[id] : (m[0].match(/ value="([^"]*)"/) || [])[1] || "" }; };
+    document.body = { contains: () => true, appendChild() {} };`);
+  return { run, html: () => run("box.innerHTML"), rows: () => JSON.parse(run(`JSON.stringify(Store.rows("items"))`)) };
+}
+const LABELS = ["How I got it", "Paid (each)", "Date I got it", "Tags (comma separated)", "Language", "Note", "Signed", "Choose a different printing"];
+
+test("adding a card shows everything the edit screen does", () => {
+  const { run, html } = app();
+  run("addSheet(A)"); for (const l of LABELS) assert.ok(html().includes(l), "add: " + l);
+  run(`editItem(addCopies(A).id)`); for (const l of LABELS) assert.ok(html().includes(l), "edit: " + l);
+});
+test("what you fill in while adding is saved on the card", async () => {
+  const { run, rows } = app();
+  run("addSheet(A)"); await run(`tap({ how: "bought" })`); await run(`tap({ cond: "Lightly Played" })`);
+  run(`F = { ei_pp: "$1,234.50", ei_got: "2026-12-20", ei_t: "trade bait, blue", ei_n: "from Dave" }`); await run(`tap({ q: "1" })`); await run(`tap({ a: "add" })`);
+  const [i] = rows(); assert.deepEqual([i.qty, i.condition, i.acquired_how, i.purchase_price, i.acquired_at, i.tags, i.note], [2, "Lightly Played", "bought", 1234.5, "2026-12-20", ["trade bait", "blue"], "from Dave"]);
+});
+test("nothing filled in: joins the plain line you have, never one with a price", async () => {
+  const { run, rows } = app();
+  const add = async f => { run(`F = ${JSON.stringify(f)}; addSheet(A)`); await run(`tap({ a: "add" })`); };
+  await add({}); await add({}); await add({ ei_pp: "5" }); await add({}); await add({ ei_pp: "5" }); await add({ ei_pp: "6" });
+  assert.deepEqual(rows().map(i => [i.qty, i.purchase_price]), [[3, null], [2, 5], [1, 6]]);
+});
+test("a gift: no price to fill in, and it starts at $0 in the value history", async () => {
+  const { run, html, rows } = app();
+  run("addSheet(A)"); run(`F = { ei_pp: "9" }`); await run(`tap({ how: "gift" })`); assert.ok(!html().includes("ei_pp"));
+  run(`F = { ei_got: "2026-01-05" }`); await run(`tap({ a: "add" })`);
+  const [i] = rows(); assert.equal(i.purchase_price, null); assert.equal(i.acquired_how, "gift");
+  run(`Store.save("items", { ...Store.rows("items")[0], added_at: "2026-02-05T15:00:00Z", acquired_value: 10 })`);
+  const s = JSON.parse(run("JSON.stringify(valueSeries())")); assert.equal(s[0].day, "2026-01-05"); assert.equal(s[0].v, 0); assert.ok(s.at(-1).v > 0 && s.at(-1).v <= 10);
+  assert.doesNotMatch(run(`gotLine(Store.rows("items")[0])`), /\$/);
+});
+test("wishlist and deck tabs, scans and trades don't ask how you got it", async () => {
+  const { run, html, rows } = app();
+  run(`addSheet(A, { dest: "wishlist" })`); assert.ok(html().includes("Alert me") && !html().includes("How I got it"));
+  run(`F = { ei_al: "7" }`); await run(`tap({ a: "add" })`); assert.equal(rows()[0].alert_price, 7);
+  run(`addSheet(A, { dest: "deck" })`); assert.ok(html().includes("ei_d") && !html().includes("How I got it"));
+  run(`var got; addSheet(A, { noDest: true, done: (c, st) => { got = [c.id, st.qty, st.finish]; } })`); assert.ok(!html().includes("How I got it") && !html().includes("ei_f"));
+  await run(`tap({ fin: "foil" })`); await run(`tap({ a: "add" })`); assert.equal(run("got.join()"), "a,1,foil");
+});
+test("a wrong printing can be fixed on the edit screen, and takes that printing's price", async () => {
+  const { run, rows } = app();
+  run(`IBC.set("a", A); pickPrinting = async () => "b"; editItem(addCopies(A, { qty: 3 }).id)`); await run(`tap({ a: "print" })`); await run(`tap({ a: "save" })`);
+  const [i] = rows(); assert.deepEqual([i.card_id, i.number, i.price, i.qty], ["b", "2", 25, 3]);
+});
+test("a new binder made while adding; cancelling its name keeps the form open", async () => {
+  const { run, rows } = app();
+  run(`F = { ei_f: "new" }; ask = async () => null; addSheet(A)`); await run(`tap({ a: "add" })`); assert.equal(rows().length, 0);
+  run(`ask = async () => "Blue"`); await run(`tap({ a: "add" })`); assert.equal(run("folderName(Store.rows('items')[0].folder_id)"), "Blue");
+});

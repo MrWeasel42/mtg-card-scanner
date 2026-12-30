@@ -733,3 +733,5 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .bsrcs { margin: 8px 0 0 12px; padding-left: 12px; border-left: 2px solid var(--line2); } .bsrc { padding: 5px 0; gap: 8px; } .bsrc b { min-width: 20px; text-align: center; }
 .bfoot { position: sticky; bottom: calc(-18px - var(--sab)); background: var(--sheet); margin: 14px -18px 0; padding: 12px 18px calc(18px + var(--sab)); border-top: 1px solid var(--line); }
 @media (max-width: 640px) { .bline > .row { flex-wrap: wrap; } .bctl { flex-basis: 100%; flex-direction: row; justify-content: space-between; align-items: center; } }
+/* the add / edit card form: its buttons stay in view while the rest scrolls */
+.cfbtns { position: sticky; bottom: calc(-18px - var(--sab)); z-index: 2; background: var(--sheet); border-top: 1px solid var(--line); margin: 14px -18px calc(-18px - var(--sab)); padding: 12px 18px calc(14px + var(--sab)); }
