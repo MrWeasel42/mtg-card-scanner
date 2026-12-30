@@ -2,8 +2,10 @@ package com.mrweasel.mtgscanner
 
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -22,7 +24,7 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
         fun pcReply(r: PcLink.ScanReply)
     }
 
-    private class Picture(val jpeg: ByteArray, val options: String, val hold: Boolean)
+    private class Picture(val jpeg: Deferred<ByteArray>, val options: String, val hold: Boolean)
 
     private val link = PcLink(ctx)
     private val prefs = ctx.getSharedPreferences("scanner", Context.MODE_PRIVATE)
@@ -33,7 +35,8 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
     private var ours = false                        // this phone started the session, so Done ends it
     private var misses = 0
     private var last: Picture? = null
-    private var lastScan: String? = null
+    private var heldBack: Picture? = null           // the repeat the PC just asked about
+    private val scans = ArrayDeque<String>()        // what the PC calls the cards it listed, for undo
 
     /** Pictures the PC doesn't have yet. */
     val waiting get() = queue.size
@@ -53,25 +56,30 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
     }
 
     /** Stops talking to the PC. Pictures that weren't sent are dropped. */
-    fun stop() { jobs.forEach { it.cancel() }; jobs.clear(); queue.clear(); lose(); last = null; lastScan = null; ours = false }
+    fun stop() { jobs.forEach { it.cancel() }; jobs.clear(); queue.clear(); lose(); last = null; heldBack = null; scans.clear(); ours = false }
 
-    /** Sends one card. [options]: finish / condition picked on the phone. */
-    fun send(jpeg: ByteArray, options: String = "") = add(Picture(jpeg, options, hold = true))
+    val connected get() = pc != null
+    /** Paused or stopped on the PC: [resume] carries on. */
+    val halted get() = pc != null && status?.let { !it.active || it.paused || it.stop } == true
+
+    /** Sends one card. [options]: finish / condition picked on the phone; [jpeg] makes the picture, off the main thread. */
+    fun send(options: String = "", jpeg: () -> ByteArray) =
+        add(Picture(scope.async(Dispatchers.Default) { try { jpeg() } catch (_: Exception) { ByteArray(0) } }, options, hold = true))
 
     /** One more copy of the last card, whether it was held or added. False when there isn't one. */
-    fun again(): Boolean { val p = last ?: return false; add(Picture(p.jpeg, p.options, hold = false)); return true }
+    fun again(): Boolean { val p = heldBack ?: last ?: return false; add(Picture(p.jpeg, p.options, hold = false)); return true }
 
-    private fun add(p: Picture) { queue.addLast(p); last = p; tell() }
+    private fun add(p: Picture) { queue.addLast(p); last = p; heldBack = null; tell() }
 
     /** Takes the last card back off the PC's list. Returns what went wrong, or null. */
     suspend fun undo(): String? {
         if (queue.size > 1) { queue.removeLast(); last = null; tell(); return null }        // not on its way yet
         if (queue.isNotEmpty()) return "Still sending that one, try again in a second"
         val target = pc ?: return "Not connected to the PC"
-        val scan = lastScan ?: return "Nothing to undo"
+        val scan = scans.lastOrNull() ?: return "Nothing to undo"
         val error = io { link.undo(target, scan) }
         if (error.isFailure) return "The PC didn't answer"
-        if (error.getOrNull() == null) { lastScan = null; last = null; status = status?.let { it.copy(count = maxOf(0, it.count - 1)) }; tell() }
+        if (error.getOrNull() == null) { scans.removeLast(); last = null; heldBack = null; status = status?.let { it.copy(count = maxOf(0, it.count - 1)) }; tell() }
         return error.getOrNull()
     }
 
@@ -80,9 +88,9 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
 
     /** Done: the PC goes on to its review step, unless it was the PC that started the session. */
     suspend fun finish() {
-        val target = pc
-        if (ours && target != null && status?.active == true) io { link.stopSession(target) }
+        val target = pc; val end = ours && status?.let { it.active && !it.stop } == true
         stop()
+        if (end && target != null) io { link.stopSession(target) }
     }
 
     private suspend fun <T> io(f: () -> T): Result<T> = withContext(Dispatchers.IO) {
@@ -98,7 +106,7 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
             if (status == null) return open().also { tell() }
             val st = io { link.status(target) }.getOrNull()
             if (pc !== target) return
-            if (st == null) { if (queue.isEmpty()) lose() } else { status = st; tell() }       // a busy sender finds out by itself
+            if (st == null) { if (queue.isEmpty() || halted) lose() } else { status = st; tell() }       // a busy sender finds out by itself
             return
         }
         val typed = host
@@ -135,7 +143,9 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
         if (!st.active || st.paused || st.stop) return false
         val p = queue.firstOrNull() ?: return false
         val options = listOf("same=" + if (p.hold) "hold" else "add", p.options).filter { it.isNotEmpty() }.joinToString("&")
-        var r = io { link.send(target, p.jpeg, options) }.getOrNull() ?: run { if (pc === target) lose(); return false }
+        val jpeg = p.jpeg.await()
+        if (jpeg.isEmpty()) { queue.remove(p); tell(); return true }
+        var r = io { link.send(target, jpeg, options) }.getOrNull() ?: run { if (pc === target) lose(); return false }
         if (r.stop || r.paused && !r.ok && !r.noCard && !r.held) { status = st.copy(paused = r.paused, stop = r.stop); tell(); return false }
         if (p.hold && r.ok && r.sameAsLast) {           // a PC app from before "hold" has added it: take it back off
             val scan = r.scan
@@ -143,7 +153,7 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
         }
         if (queue.firstOrNull() !== p) return true      // stopped meanwhile
         queue.removeFirst()
-        if (r.ok) lastScan = r.scan
+        if (r.ok) scans.addLast(r.scan) else if (r.held) heldBack = p
         status = status?.let { it.copy(count = if (r.ok || r.held) r.count else it.count, session = r.session ?: it.session) }
         tell()
         ui.pcReply(r)

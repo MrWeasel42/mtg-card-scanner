@@ -181,7 +181,10 @@ class NativeBridge(private val app: AppActivity) {
         }
         app.runOnUiThread { app.startActivity(Intent.createChooser(send, name)) }
     }
-    @JavascriptInterface fun openPcLink() { app.runOnUiThread { app.startActivity(Intent(app, MainActivity::class.java)) } }
+    /** Pages from before the one scan screen: scan with this phone, read and review on the PC. */
+    @JavascriptInterface fun openPcLink() = scanStart("""{"to":"pc"}""")
+    /** The camera screen can send to the PC (options "to"). */
+    @JavascriptInterface fun scanToPc(): Boolean = true
 
     companion object {
         fun fetch(url: String): ByteArray {

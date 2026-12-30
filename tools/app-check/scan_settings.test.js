@@ -30,3 +30,9 @@ test("An older phone app still works", async () => {
   await run(`scanResults([{ id: "a", sure: true, foil: true }, { id: "b", sure: true, foil: false }])`);
   assert.deepEqual(j("SC.list.map(x => [x.c.id, x.finish, x.finSure, x.condition])"), [["b", "nonfoil", false, "Lightly Played"], ["a", "foil", true, "Lightly Played"]]);
 });
+test("Scan on the phone or on the PC: the choice goes along and comes back", () => {
+  const { run } = app();
+  assert.equal(JSON.parse(run("scanSettingsOut('pc')")).to, "pc"); assert.equal(JSON.parse(run("scanSettingsOut()")).to, "");
+  run(`var kept = {}; localStorage.setItem = (k, v) => { kept[k] = v; }; scanSettingsBack({ to: "pc" })`);
+  assert.equal(run("kept.scanTo"), "pc");
+});

@@ -53,7 +53,6 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
-    implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")       // on-phone OCR for the card scanner (offline)
     implementation("com.google.mlkit:genai-prompt:1.0.0")            // Gemini Nano (AICore) for rules answers

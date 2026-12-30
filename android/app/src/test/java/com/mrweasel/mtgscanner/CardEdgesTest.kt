@@ -47,6 +47,12 @@ class CardEdgesTest {
         assertTrue(abs(at(63, 88) - 120) < 10); assertTrue(abs(at(6, 88) - 25) < 10); assertTrue(abs(at(2, 88) - 170) < 10)
     }
 
+    @Test fun theColorPictureHasTheRightColors() {
+        val y = ByteArray(16 * 16) { 76 }; val u = ByteArray(64) { 85 }; val v = ByteArray(64) { 255.toByte() }        // pure red
+        val px = CameraFrame(y, 16, 1, u, v, 8, 1, 0, 0, 16, 16, 90).copy().flatten(Quad(floatArrayOf(2f, 12f, 12f, 2f), floatArrayOf(2f, 2f, 12f, 12f)), 4, 4, color = true)[5]
+        assertTrue((px shr 16 and 0xFF) > 245 && (px shr 8 and 0xFF) < 12 && (px and 0xFF) < 12)
+    }
+
     @Test fun trackerIgnoresOneBadPictureAndLetsGoWhenTheCardLeaves() {
         fun box(x: Float) = Quad(floatArrayOf(x, x + 63, x + 63, x), floatArrayOf(0f, 0f, 88f, 88f))
         val t = CardTracker(); t.update(box(0f))

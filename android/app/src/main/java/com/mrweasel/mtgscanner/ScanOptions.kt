@@ -24,6 +24,8 @@ class ScanOptions(json: String?) {
     var preferFoil = j.optBoolean("preferFoil", false)
     var showValue = j.optBoolean("showValue", true)
     var ignoreLow = j.optBoolean("ignoreLow", false)
+    /** Where the cards are read: "phone", "pc" (PcSender), or "" when only the phone makes sense (scanning into a trade). */
+    var to: String = j.optString("to", "")
 
     val finishes = pairs("finishes", listOf("nonfoil" to "Normal", "foil" to "Foil", "etched" to "Etched"))
     val conditions = pairs("conditions", listOf("Near Mint" to "NM", "Lightly Played" to "LP", "Moderately Played" to "MP", "Heavily Played" to "HP", "Damaged" to "DMG"))
@@ -42,8 +44,15 @@ class ScanOptions(json: String?) {
         else -> m.finishes[0]
     }
 
+    /** The settings in the PC's words (AddPhoneScanAsync in the Windows app); m: what the phone read, if anything. */
+    fun forPc(m: CardMatcher.Match?): String {
+        val f = m?.let { finishFor(it) } ?: if (finish == "nonfoil" && preferFoil) "foil" else finish
+        val picked = finish != "nonfoil" && f == finish || preferFoil && f == "foil"        // "Normal" is no choice: the PC looks for itself
+        return listOfNotNull(if (picked) "finish=$f" else null, if (condition != "Near Mint") "condition=" + (conditions.firstOrNull { it.first == condition }?.second ?: "NM") else null).joinToString("&")
+    }
+
     fun json(): String = JSONObject().put("finish", finish).put("condition", condition).put("lang", lang)
-        .put("preferFoil", preferFoil).put("showValue", showValue).put("ignoreLow", ignoreLow).toString()
+        .put("preferFoil", preferFoil).put("showValue", showValue).put("ignoreLow", ignoreLow).put("to", to).toString()
 }
 
 /** The settings as a row of buttons that scrolls sideways. */
@@ -52,17 +61,26 @@ class OptionStrip(ctx: Context, private val o: ScanOptions, private val changed:
     private val dp = resources.displayMetrics.density
     private val row = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL; setPadding((10 * dp).toInt(), (8 * dp).toInt(), (10 * dp).toInt(), (8 * dp).toInt()) }
 
+    private val phoneOnly = mutableListOf<android.view.View>()
+
     init {
         isHorizontalScrollBarEnabled = false
         setBackgroundColor(0xB30F1528.toInt())
         addView(row)
         choice("Finish of the cards you scan next", { o.finishes }, { o.finish }) { o.finish = it }
         choice("Condition of the cards you scan next", { o.conditions }, { o.condition }) { o.condition = it }
+        val here = row.childCount
         choice("Language of the cards you scan next", { o.langs }, { o.lang }) { o.lang = it }
+        phoneOnly += row.getChildAt(here)
         toggle("Prefer foil", { o.preferFoil }) { o.preferFoil = it }
+        val rest = row.childCount
         toggle("Show total", { o.showValue }) { o.showValue = it }
         toggle("Ignore under $1", { o.ignoreLow }) { o.ignoreLow = it }
+        phoneOnly += (rest until row.childCount).map { row.getChildAt(it) }
     }
+
+    /** The PC reads the language and shows the prices itself: no buttons for those while it does the scanning. */
+    fun forPc(on: Boolean) { phoneOnly.forEach { it.visibility = if (on) GONE else VISIBLE } }
 
     private fun chip(): TextView = TextView(context).apply {
         textSize = 14f; gravity = Gravity.CENTER; minHeight = (40 * dp).toInt(); setPadding((14 * dp).toInt(), 0, (14 * dp).toInt(), 0)

@@ -42,6 +42,9 @@ class CameraFrame(
     val width = if (sideways) cropH else cropW
     val height = if (sideways) cropW else cropH
 
+    /** Its own copy of the picture, for work that goes on after the camera has reused the buffers. */
+    fun copy() = CameraFrame(y.copyOf(), yRow, yPix, u.copyOf(), v.copyOf(), cRow, cPix, left, top, cropW, cropH, rotation)
+
     /** Upright point to sensor point. */
     private fun sx(px: Float, py: Float) = left + when (rotation) { 90 -> py; 180 -> cropW - 1 - px; 270 -> cropW - 1 - py; else -> px }
     private fun sy(px: Float, py: Float) = top + when (rotation) { 90 -> cropH - 1 - px; 180 -> cropH - 1 - py; 270 -> px; else -> py }
@@ -77,10 +80,10 @@ class CameraFrame(
     }
 
     /**
-     * The card inside [q], laid flat: gray pixels (ARGB) of the part of the card from (x0, y0) to (x1, y1), as fractions
+     * The card inside [q], laid flat: gray (or, with [color], full color) pixels (ARGB) of the part of the card from (x0, y0) to (x1, y1), as fractions
      * of its width and height, in a w x h picture. Anything outside the camera picture comes out gray.
      */
-    fun flatten(q: Quad, w: Int, h: Int, x0: Float = 0f, y0: Float = 0f, x1: Float = 1f, y1: Float = 1f): IntArray {
+    fun flatten(q: Quad, w: Int, h: Int, x0: Float = 0f, y0: Float = 0f, x1: Float = 1f, y1: Float = 1f, color: Boolean = false): IntArray {
         val s = q.map { a, b -> sx(a, b) to sy(a, b) }
         // unit square to quad
         val dx1 = s.x[1] - s.x[2]; val dx2 = s.x[3] - s.x[2]; val dx3 = s.x[0] - s.x[1] + s.x[2] - s.x[3]
@@ -105,7 +108,13 @@ class CameraFrame(
                     val r = (y[o + yRow].toInt() and 0xFF) * (1 - tx) + (y[o + yRow + yPix].toInt() and 0xFF) * tx
                     c = (p * (1 - ty) + r * ty).toInt()
                 }
-                out[j * w + i] = (0xFF shl 24) or (c shl 16) or (c shl 8) or c
+                out[j * w + i] = if (color && fx >= left && fy >= top && ix <= maxX && iy <= maxY) {
+                    val o = (iy shr 1) * cRow + (ix shr 1) * cPix
+                    val cb = (u[o].toInt() and 0xFF) - 128; val cr = (v[o].toInt() and 0xFF) - 128
+                    val red = (c + 1.402f * cr).toInt().coerceIn(0, 255); val blue = (c + 1.772f * cb).toInt().coerceIn(0, 255)
+                    val green = (c - 0.344f * cb - 0.714f * cr).toInt().coerceIn(0, 255)
+                    (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+                } else (0xFF shl 24) or (c shl 16) or (c shl 8) or c
             }
         }
         return out
