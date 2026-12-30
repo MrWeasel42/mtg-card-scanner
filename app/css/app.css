@@ -705,6 +705,9 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .swbal { display: grid; grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); gap: 8px; }
 .swb { background: var(--s3); border-radius: 10px; padding: 8px 6px; text-align: center; border: 1px solid var(--line); }
 .swb b { display: block; font-size: 20px; } .swb span { display: block; font-size: 13px; } .swb small { color: var(--muted); font-size: 12px; }
+button.swb { color: inherit; font: inherit; cursor: pointer; width: 100%; } button.swb:hover { border-color: var(--muted); }
+.swds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .swd { font-size: 12.5px; padding: 3px 9px; border-radius: 99px; background: var(--s3); border: 1px solid var(--line); }
+.swd.up { border-color: var(--teal, #2fa58e); } .swd.down { border-color: var(--red, #d9534f); }
 .swb.low, .swb.high { border-color: var(--gold); } .swb.low small, .swb.high small { color: var(--gold); }
 @media (max-width: 620px) { .swcard { flex-direction: column; align-items: stretch; gap: 12px; } .swpics { justify-content: center; gap: 14px; } .swpic { width: 128px; }
   .swcard.one { flex-direction: row; align-items: center; gap: 16px; } .swcard.one .swpic { width: 92px; } .swcard.one .swtag { display: none; } }

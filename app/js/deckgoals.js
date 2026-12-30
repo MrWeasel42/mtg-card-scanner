@@ -55,6 +55,7 @@ const FIXES = {
     test: t => /can't be blocked|(have|has|gains?) [^.]*(flying|trample|menace|shadow|horsemanship)/.test(t) },
   finish: { label: "Close out games", why: "turns a lead into a win", q: () => `(o:"additional combat phase" or o:"creatures you control get +" or o:"creatures you control gain double strike" or o:"each opponent loses" or o:"you win the game") -t:land mv>=3`,
     test: t => /additional combat phase|creatures you control get \+|double strike|each opponent loses|you win the game/.test(t) },
+  life: { label: "More lifegain", why: "harder to kill, so you stay in the game longer", q: () => BAL_Q.life, test: t => lifeOf(t) >= 0.5 },
   curve: { label: "Cheaper cards (mana value 4 or less)", why: "less stuck in your hand" },
 };
 
@@ -219,6 +220,7 @@ const SAY_THEMES = [
   ["mill", /\bmill\w*/], ["legends", /\blegends?\b|legendary|legendaries/], ["walkers", /planeswalkers?|walkers\b|super ?friends/], ["big", /big (creatures?|guys|stuff|things)|fatties|stompy/],
 ];
 const SAY_FIX = [
+  ["life", /(more|need|want|short on|not enough|add( \w+)?|some|handful of) (ways? to )?(gain(ing)? life|life ?gain)|die too (fast|quick\w*|early)|life total (is )?(too )?low|stay (alive|in the game)|harder to kill/],
   ["counter", /(more|need|want|short on|not enough|add( \w+)?) counter ?(spells?|magic)/],
   ["wipe", /(more|need|want|short on|not enough|add( \w+)?) (board )?(wipes?|sweepers?)|(get|gets|getting|got) (overrun|swarmed)/],
   ["protect", /(keeps?|kept|always|constantly|just|gets?|getting) (on )?(dying|killed|removed|destroyed|exiled|countered|wiped|blown up)|\bdies? (to|too|right away|immediately|every|before)|(die|dies|lose|loses|losing|fold) [^.]*(board ?)?wipes?|(lose|losing|loses) (my|the) (whole )?(board|creatures|commander)|protect\w*|keep (it|them|him|her|my \w+) alive|after a (board ?)?wipe/],
