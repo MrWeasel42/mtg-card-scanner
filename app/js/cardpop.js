@@ -145,7 +145,7 @@ async function quickMenu(c) {
   if (!c) return;
   const k = await menu(`${c.setName || c.setCode} #${c.number}`, [...QUICK.map(([k, ic, l]) => [k, ic, `Add to a ${l.toLowerCase()}`]), ["more", "tune", "Pick finish, quantity, condition…"], ["trade", "swap", "Add to trade"], ["view", "flip", "View card"]]);
   if (k === "more") addSheet(c); else if (k === "view") viewCard(c, "nonfoil", CP.prints);
-  else if (k === "trade") { TR.sides[TR.side].push({ c, qty: 1, finish: quickFinish(c) }); toast("Added to the trade"); }
+  else if (k === "trade") { const s = TR.active || 0; tradePush(s, c, quickFinish(c)); toast(`Added to the trade: ${TR.names[s]}`); }
   else if (k) quickAdd(c, k);
 }
 const quickBar = () => `<div class="qadd"><span class="muted small">Add to</span>${QUICK.map(([k, ic, l]) => `<button class="chip" onclick="quickAdd(CP.c,'${k}')" title="Add one copy of this printing to a ${l.toLowerCase()}">${icon(ic, "s")} ${l}</button>`).join("")}</div>`;
@@ -280,7 +280,7 @@ function tradePop(side, k) {
       return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${x.qty}× ${esc(x.c.name)} ${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}</div>
           <div class="pk-set">${setIcon(x.c.setCode)} ${esc(x.c.setName || x.c.setCode)} <span class="muted">#${esc(x.c.number || "")}</span></div></div>${popQty(x.qty)}</div>
         <div class="pk-chips">${popChip(x.finish === "nonfoil" ? "Normal" : "Foil", "fin", "", "Finish: click to switch between normal and foil")}${popChip(esc(TR.names[side]))}${ownPop(x.c, x.finish)}</div>
-        <div class="pk-s" style="margin-top:6px"><b style="color:var(--blue)">TRADE VALUE</b> ${trMoney(trPrice(x))}</div>
+        <div class="pk-s" style="margin-top:6px"><b style="color:var(--blue)">TRADE VALUE</b> ${trMoney(trPrice(x))}${tradeOld(x) ? ` <span class="warn small">${tradeAge(x)}</span>` : ""}</div>
         ${popActs([["print", "swap", "Change printing"], ["move", "share", `Move to "${TR.names[1 - side]}"`], ["card", "info", "Card page: every version, rulings and prices"], ["rm", "trash", "Remove", "danger"]])}`; },
     act: async (a, v, key) => { const [s, j] = key.split(":").map(Number), x = TR.sides[s][j]; if (!x) return;
       if (a === "qty") { x.qty += +v; if (x.qty <= 0) { TR.sides[s].splice(j, 1); tradeSave(); return cardPopClose(); } }
@@ -289,7 +289,7 @@ function tradePop(side, k) {
       else if (a === "fin") x.finish = x.finish === "nonfoil" ? "foil" : "nonfoil";
       else if (a === "card") { cardPopClose(true); return go("card", x.c.id); }
       else if (a === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ c: p, finish: x.finish }))); const c2 = id && ps.find(p => p.id === id); if (c2) { x.c = c2; cardPopImg(key, c2.image || cardImg(c2.id), c2.imageBack || null); } }
-      tradeSave(); cardPopPanel(); },
+      tradeSave(); cardPopPanel(); if (a === "print") tradeFresh().then(() => { if (CPOP && get(cardPopKey()) === x) cardPopPanel(); }); },
     onClose: () => { if (route.v === "trade") redraw(); } });
 }
 

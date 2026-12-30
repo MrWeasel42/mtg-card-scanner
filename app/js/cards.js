@@ -25,6 +25,23 @@ const promoTypes = s => (s || "").split(",").some(x => x && !/^(universesbeyond|
 const STD_Q = "game:paper is:default -is:promo -set:sld -set:plst -set:30a -set:sum -set:ced -set:cei -border:borderless -border:gold -is:full lang:en";
 const Cards = {
   offline() { return PCCAT ? this.pcReady() : PHONE && NativeBridge.catalogReady && NativeBridge.catalogReady() === "true"; },
+  /** When the prices in the database on this device are from (Scryfall's date), as a time. A card's `at` is the time its prices are from. */
+  _dbAt: 0, _dbSaid: 0,
+  dbAt() {
+    if (Date.now() - this._dbSaid < 6e4) return this._dbAt;              // looked at again every minute: the database may have been updated
+    this._dbSaid = Date.now(); const pc = this._pc;
+    try { this._dbAt = Date.parse(this.sql("SELECT value FROM meta WHERE key = 'scryfall_updated_at'")[0]?.value) || 0; } catch { this._dbAt = 0; this._pc = pc; }      // no date in it: still a fine database
+    return this._dbAt;
+  },
+  /** These cards as Scryfall has them right now, never from this device. Throws when they can't be looked up; a card Scryfall doesn't know is left out. */
+  async now(ids) {
+    const out = new Map(); ids = [...new Set(ids)];
+    for (let i = 0; i < ids.length; i += 75) {
+      const d = await this.api("/cards/collection", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) }) }, { live: () => true });
+      for (const x of d?.data || []) { const c = this.fromScryfall(x); this._mem.set(c.id, c); out.set(c.id, c); }
+    }
+    return out;
+  },
   _pc: null, _pcAt: 0,
   /** Can the PC's card database be used? When not (still downloading, or it failed) ask again in 10 seconds, and use Scryfall meanwhile. */
   pcReady() {
@@ -47,7 +64,7 @@ const Cards = {
       prices: { usd: r.price_usd, usd_foil: r.price_usd_foil, usd_etched: r.price_usd_etched, eur: r.price_eur ?? null, eur_foil: r.price_eur_foil ?? null, tix: r.price_tix ?? null }, image,
       imageBack: DFC.includes(r.layout) && image.includes("/front/") ? image.replace("/front/", "/back/") : null,
       legal: [...list(r.legal), ...list(r.legal_more)], legalPart: r.legal_more === undefined, banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
-      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: promoTypes(r.promo_types), edhrecRank: r.edhrec_rank, artist: r.artist, altName: r.flavor_name || "" };
+      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: promoTypes(r.promo_types), edhrecRank: r.edhrec_rank, artist: r.artist, at: this.dbAt(), altName: r.flavor_name || "" };
   },
   fromScryfall(c) {
     const f0 = (c.card_faces || [])[0] || {}, f1 = (c.card_faces || [])[1] || {};
@@ -63,7 +80,7 @@ const Cards = {
       legal: Object.entries(c.legalities || {}).filter(([, v]) => v === "legal" || v === "restricted").map(([k]) => k),
       banned: Object.entries(c.legalities || {}).filter(([, v]) => v === "banned").map(([k]) => k), gameChanger: !!c.game_changer,
       tokens: (c.all_parts || []).filter(x => x.component === "token").map(x => ({ id: x.id, name: x.name })), released: c.released_at,
-      finishes: c.finishes || [], lang: c.lang, reserved: !!c.reserved, tcgplayerId: c.tcgplayer_id, edhrecRank: c.edhrec_rank ?? null, artist: c.artist || "", promo: !!c.promo,
+      finishes: c.finishes || [], lang: c.lang, reserved: !!c.reserved, tcgplayerId: c.tcgplayer_id, edhrecRank: c.edhrec_rank ?? null, artist: c.artist || "", promo: !!c.promo, at: Date.now(),
       altName: c.flavor_name || ((c.card_faces || []).some(f => f.flavor_name) ? [...new Set(c.card_faces.map(f => f.flavor_name || f.name))].join(" // ") : "") };
   },
   /** Scryfall allows 2 requests a second for searches and card lists, and shuts an app out for 30 seconds after a 429. */
