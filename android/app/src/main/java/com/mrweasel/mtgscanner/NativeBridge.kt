@@ -166,8 +166,9 @@ class NativeBridge(private val app: AppActivity) {
     }
 
     // ---------------------------------------------------------------------------------------------- scanner, files, PC link
-    @JavascriptInterface fun scanStart(mode: String) {
-        app.runOnUiThread { app.scanLauncher.launch(Intent(app, ScanActivity::class.java)) }
+    /** options: the scan page's settings as JSON (ScanOptions). Changes come back as onNative("scanSettings", {...}), then the cards as "scan". */
+    @JavascriptInterface fun scanStart(options: String) {
+        app.runOnUiThread { app.scanLauncher.launch(Intent(app, ScanActivity::class.java).putExtra(ScanActivity.OPTIONS, options)) }
     }
     @JavascriptInterface fun saveFile(name: String, text: String) {
         if (!app.trusted) return
@@ -180,7 +181,10 @@ class NativeBridge(private val app: AppActivity) {
         }
         app.runOnUiThread { app.startActivity(Intent.createChooser(send, name)) }
     }
-    @JavascriptInterface fun openPcLink() { app.runOnUiThread { app.startActivity(Intent(app, MainActivity::class.java)) } }
+    /** Pages from before the one scan screen: scan with this phone, read and review on the PC. */
+    @JavascriptInterface fun openPcLink() = scanStart("""{"to":"pc"}""")
+    /** The camera screen can send to the PC (options "to"). */
+    @JavascriptInterface fun scanToPc(): Boolean = true
 
     companion object {
         fun fetch(url: String): ByteArray {

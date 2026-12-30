@@ -4,6 +4,22 @@
              xmlns:views="using:CardScanner.App.Views"
              x:Class="CardScanner.App.Views.IdentifyView"
              DragDrop.AllowDrop="True">
+  <UserControl.Resources>
+    <!-- 📱 Phone camera: turn the phone link on and how to connect -->
+    <Flyout x:Key="PhoneCamera" Placement="Bottom">
+      <StackPanel Spacing="8" Width="360">
+        <TextBlock FontWeight="SemiBold" FontSize="15" Text="Scan with your phone, review here" />
+        <CheckBox IsChecked="{Binding PhoneLinkOn, Mode=TwoWay}" Content="Let my phone connect" />
+        <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding PhoneLinkStatus}" />
+        <TextBlock FontSize="12" TextWrapping="Wrap" Text="1. Put the phone on the same home Wi-Fi as this PC." />
+        <TextBlock FontSize="12" TextWrapping="Wrap" Text="2. In the phone app, open Scan, pick “On my PC” and tap Scan. It finds this PC by itself." />
+        <TextBlock FontSize="12" TextWrapping="Wrap" Text="3. Each card lands in the list on this page. Unsure ones wait under “To verify”." />
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Phone can't find this PC? Allow it through the firewall, or type the address above into the phone." />
+        <Button Content="Allow through the firewall" FontSize="12" Command="{Binding AllowFirewallCommand}" />
+        <TextBlock FontSize="12" TextWrapping="Wrap" Text="{Binding FirewallText}" IsVisible="{Binding FirewallText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </Flyout>
+  </UserControl.Resources>
   <UserControl.Styles>
     <Style Selector="Border.choice">
       <Setter Property="Padding" Value="8" />
@@ -136,11 +152,13 @@
         <TextBlock Text="Drop card photos here" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" />
         <TextBlock Classes="muted" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="520"
                    Text="Single photos or whole folders (like raw, single sleeve, double sleeve). One card per photo, on a plain background that contrasts with the card's border." />
+        <Button Content="📱 Phone camera" HorizontalAlignment="Center" Flyout="{StaticResource PhoneCamera}" ToolTip.Tip="Scan with your phone's camera and review here" />
       </StackPanel>
       <StackPanel Orientation="Horizontal" Spacing="10" Margin="16,12" HorizontalAlignment="Center"
                   IsVisible="{Binding HasResults}">
         <Image Source="/Assets/logo.png" Width="22" Height="22" />
         <TextBlock Text="Drop more photos or folders anywhere here" VerticalAlignment="Center" />
+        <Button Content="📱 Phone camera" HorizontalAlignment="Center" Flyout="{StaticResource PhoneCamera}" ToolTip.Tip="Scan with your phone's camera and review here" />
       </StackPanel>
     </Panel>
 

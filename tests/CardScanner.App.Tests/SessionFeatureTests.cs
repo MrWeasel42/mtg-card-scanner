@@ -63,6 +63,31 @@ public class SessionFeatureTests
     private static BinSetup PriceBins() => new() { BinsInUse = 3, Rules = [new BinRule { Kind = RuleKind.Price, Max = 1 }, new BinRule { Kind = RuleKind.Anything }] };
 
     [AvaloniaFact]
+    public async Task Phone_scans_hold_a_repeat_until_another_copy_is_asked_for()
+    {
+        var scan = NewScan();
+        Start(scan, PriceBins());
+        async Task<JsonElement> Send(string card, string query)
+        {
+            var (code, body) = await scan.AddPhoneScanAsync(Scanned(scan, card, 2), "none.jpg",
+                new PhoneLink.Request("POST", "/api/scan", new Dictionary<string, string>(), [], "phone", query));
+            Assert.Equal(200, code);
+            return JsonSerializer.SerializeToElement(body);
+        }
+        Assert.True((await Send("Opt", "same=hold&condition=LP")).GetProperty("ok").GetBoolean());
+        Assert.Equal("Lightly Played", scan.Results[0].Condition);
+        var again = await Send("Opt", "same=hold&condition=LP");
+        Assert.True(again.GetProperty("held").GetBoolean());
+        Assert.Equal("Opt", again.GetProperty("name").GetString());
+        Assert.Single(scan.Results);
+        Assert.True((await Send("Opt", "same=add")).GetProperty("ok").GetBoolean());       // "add another copy"
+        Assert.True((await Send("Shock", "same=hold")).GetProperty("ok").GetBoolean());
+        Assert.True((await Send("Opt", "same=hold")).GetProperty("ok").GetBoolean());      // not back to back: a new copy
+        Assert.True((await Send("Opt", "")).GetProperty("ok").GetBoolean());               // older phone apps don't ask
+        Assert.Equal(5, scan.Results.Count);
+    }
+
+    [AvaloniaFact]
     public void Run_options_decide_the_price_the_bin_and_the_alerts()
     {
         var scan = NewScan();

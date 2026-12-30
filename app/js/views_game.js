@@ -8,6 +8,7 @@ let SC = { list: [], dest: "collection", folder: "", box: "", deck: "", finish: 
 window.onNative = (ev, data) => {
   try { data = typeof data === "string" ? JSON.parse(data) : data; } catch { /* plain */ }
   if (ev === "scan") { scanResults(data); }
+  else if (ev === "scanSettings") scanSettingsBack(data);
   else if (ev === "insets") setInsets(data);
   else if (ev === "catalog" || ev === "rules") { if (route.v === "settings" || route.v === "home") redraw(); if (data?.message) toast(data.message, 4000); }
   else if (ev === "update") onUpdateEvent(data);
@@ -33,14 +34,14 @@ async function scanResults(cards) {
   const t = SC.target; SC.target = null;
   if (t && t.startsWith("trade:")) {
     const side = +t.slice(6);
-    for (const s of cards || []) { const c = m.get(s.id); if (c) tradePush(side, c, s.foil ? "foil" : "nonfoil", s.sure === false); }
+    for (const s of cards || []) { const c = m.get(s.id); if (c) tradePush(side, c, s.finish || (s.foil ? "foil" : "nonfoil"), s.sure === false, s.condition && s.condition !== "Near Mint" ? s.condition : undefined); }
     if (route.v !== "trade") go("trade"); else redraw();
     if (cards?.length) toast(`Added ${cards.length} to ${TR.names[side]}`);
     return;
   }
   for (const s of cards || []) { const c = m.get(s.id); if (!c) continue;
-    const finish = s.foil ? "foil" : SC.opt.preferFoil && c.finishes?.includes("foil") ? "foil" : SC.finish;
-    SC.list.unshift({ c, qty: 1, finish, condition: SC.condition, lang: SC.lang, sure: s.sure !== false, finSure: !!s.foil }); }
+    const finish = s.finish || (s.foil ? "foil" : SC.opt.preferFoil && c.finishes?.includes("foil") ? "foil" : SC.finish);
+    SC.list.unshift({ c, qty: 1, finish, condition: s.condition || SC.condition, lang: s.lang || SC.lang, sure: s.sure !== false, finSure: s.finSure ?? !!s.foil }); }
   if (route.v !== "scan") go("scan"); else redraw();
 }
 const scanTotal = () => SC.list.reduce((t, x) => { const p = copyPrice(x.c, x.finish, x.condition, x.lang) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
@@ -49,7 +50,7 @@ V.scan = arg => {
   const n = SC.list.reduce((t, x) => t + x.qty, 0), box = SC.dest === "opened" && scanBox();
   return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
       <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()" title="Scan settings: finish, condition, language…">${icon("settings")}</button></div>
-      ${PHONE ? `<button class="go" onclick="${scanTo() === "pc" ? "startPcScan()" : "startScan()"}">${icon("camera")}Scan</button>${scanPcCan() ? `<div class="seg scanto">${[["phone", "On this phone"], ["pc", "On my PC"]].map(([k, l]) => `<button class="${scanTo() === k ? "on" : ""}" onclick="scanToSet('${k}')">${l}</button>`).join("")}</div>` : ""}${scanTo() === "pc" ? `<div class="muted small scantip">The Windows app reads each picture and you review there. PC app: Settings → Phone link on, same Wi-Fi.</div>` : ""}` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
+      ${PHONE ? `<button class="go" onclick="${scanTo() === "pc" ? "startPcScan()" : "startScan()"}">${icon("camera")}Scan</button>${scanPcCan() ? `<div class="seg scanto">${[["phone", "On this phone"], ["pc", "On my PC"]].map(([k, l]) => `<button class="${scanTo() === k ? "on" : ""}" onclick="scanToSet('${k}')">${l}</button>`).join("")}</div>` : ""}${scanTo() === "pc" ? `<div class="muted small scantip">The Windows app reads each picture and you review there. In the PC app, turn on Settings → Phone link. Same Wi-Fi.</div>` : ""}` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
 </div>
     <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()" title="Add a card by name">${icon("add")}</button></div>
       ${box ? `<div class="row" style="margin:12px 2px 4px;gap:10px"><button class="btn text grow" style="justify-content:flex-start;text-align:left;padding:0" onclick="go('opened','${box.id}')" title="Open its page">${icon("box", "s")} Scanning into: ${esc(box.data.name)}</button><button class="ib" onclick="SC.box='';SC.dest='collection';redraw()" title="Stop scanning into it">${icon("close")}</button></div>` : ""}
@@ -82,12 +83,23 @@ async function scanAddName(name, picked) {
   const c0 = picked || await Cards.named(name); if (!c0) return toast("Card not found."); const c = await pickPrint(c0, name);
   addSheet(c, { noDest: true, addLabel: "Add to scans", done: (c2, st) => { SC.list.unshift({ c: c2, qty: st.qty, finish: st.finish, condition: SC.condition, lang: SC.lang, sure: true, finSure: true }); redraw(); } });
 }
+function startScan(target = null) { SC.target = target; NativeBridge.scanStart(scanSettingsOut(!target && SC.dest !== "opened" ? scanTo() : "")); }
+/** The settings go along to the camera screen, where they can be changed while scanning, and come back with the cards. */
+/** to: read on the "phone" or on the "pc"; "" = only the phone (into a trade or an opened box). */
+const scanSettingsOut = (to = "") => JSON.stringify({ to, finish: SC.finish, condition: SC.condition, lang: SC.lang, preferFoil: SC.opt.preferFoil, showValue: SC.opt.showValue, ignoreLow: SC.opt.ignoreLow,
+  finishes: FINISHES, conditions: CONDITIONS.map(c => [c, COND_SHORT[c]]), langs: LANGS.filter(l => l[0] !== "any") });
+function scanSettingsBack(o) {
+  if (!o || typeof o !== "object") return;
+  for (const k of ["finish", "condition", "lang"]) if (o[k]) SC[k] = o[k];
+  for (const k of ["preferFoil", "showValue", "ignoreLow"]) if (typeof o[k] === "boolean") SC.opt[k] = o[k];
+  if (o.to) try { localStorage.setItem("scanTo", o.to); } catch { /* full */ }
+  scanSaveDefs(); scanSaveOpt();
+}
 /* Scan with the phone's camera, review on the PC: the native screen sends each picture to the Windows app over the home network. */
 const scanPcCan = () => PHONE && !!NativeBridge.openPcLink;
 const scanTo = () => { try { return scanPcCan() && localStorage.getItem("scanTo") === "pc" ? "pc" : "phone"; } catch { return "phone"; } };
 function scanToSet(k) { try { localStorage.setItem("scanTo", k); } catch { /* full */ } redraw(); }
-function startPcScan() { NativeBridge.openPcLink(); }
-function startScan(target = null) { SC.target = target; NativeBridge.scanStart(Cards.offline() ? "offline" : "online"); }
+function startPcScan() { if (NativeBridge.scanToPc) { SC.target = null; NativeBridge.scanStart(scanSettingsOut("pc")); } else NativeBridge.openPcLink(); }
 async function scanFix(i, back = null) {
   const x = SC.list[i];
   addSheet(x.c, { noDest: true, addLabel: "Save", back, finish: x.finish, qty: x.qty, done: (c2, st) => { Object.assign(x, { c: c2, qty: st.qty, finish: st.finish, sure: true, finSure: true }); redraw(); } });

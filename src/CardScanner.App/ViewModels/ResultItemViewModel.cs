@@ -314,6 +314,17 @@ public partial class ResultItemViewModel : ObservableObject
         OnPropertyChanged(nameof(HasFinishChoice));
     }
 
+    /// <summary>The finish picked on the phone while scanning: counts like one you set here.</summary>
+    internal void SetFinish(Finish.Option finish)
+    {
+        _finishByUser = true;
+        _settingFinish = true;
+        SelectedFinish = finish;
+        _settingFinish = false;
+        FinishUnsure = false;
+        FinishNote = finish.Key == FinishDetectedKey ? $"detected: {FinishReason}" : "set on the phone";
+    }
+
     // ---- Condition: set by hand, NM unless you say otherwise. Doesn't count as verifying the card. ----
     public IReadOnlyList<string> Conditions => ConditionList;
     public static readonly IReadOnlyList<string> ConditionList = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"];
@@ -322,6 +333,8 @@ public partial class ResultItemViewModel : ObservableObject
         "Lightly Played" => "LP", "Moderately Played" => "MP", "Heavily Played" => "HP", "Damaged" => "DMG", _ => "NM",
     };
     [ObservableProperty] private string _condition = "Near Mint";
+    /// <summary>The condition picked on the phone while scanning; null = the session's default.</summary>
+    internal string? PhoneCondition { get; set; }
     [ObservableProperty] private bool _altered;
     [ObservableProperty] private bool _misprint;
     [ObservableProperty] private bool _signed;
