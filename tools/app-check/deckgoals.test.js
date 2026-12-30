@@ -1,0 +1,75 @@
+/* Suggest: what the deck is about (app/js/deckgoals.js): reading a deck built on many copies of a card, the user's main /
+   sub picks, and the plain-words box. Made-up deck around the real Nazgûl, no network:  node --test tools/app-check/deckgoals.test.js */
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+const JS = path.join(__dirname, "../../app/js");
+function app(nazgul = 9) {
+  const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : k === "querySelectorAll" ? () => [] : el, apply: () => el, set: () => true });
+  const ls = new Map(), ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
+    localStorage: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
+  ctx.window = ctx;
+  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "views_decks", "bracket", "power", "deck_check", "cardpop", "deck_print", "synergy", "deckgoals", "finetune", "swaps", "comboplan", "views_extra"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  const run = code => vm.runInContext(code, ctx), json = code => JSON.parse(run(`JSON.stringify(${code})`));
+  run(`redraw = draw = redrawBehind = toast = () => {}; Sync.soon = () => {}; Store._put = () => {}; goalTypes = async () => ["Goblin", "Elf", "Wall"];`);
+  let n = 0; const card = (name, typeLine, manaValue, oracleText, more = {}) => ({ id: "c" + n++, name, typeLine, manaValue, oracleText, edhrecRank: 3000, colors: "B", colorIdentity: "B", legal: ["commander"], prices: { usd: 1 }, manaCost: "", power: "2", toughness: "2", ...more });
+  const naz = card("Nazgûl", "Creature — Wraith Knight", 3, "Deathtouch\nWhen this creature enters, the Ring tempts you.\nWhenever the Ring tempts you, put a +1/+1 counter on each Wraith you control.\nA deck can have up to nine cards named Nazgûl.");
+  const rows = [[card("Sauron, the Dark Lord", "Legendary Creature — Avatar Horror", 6, "Whenever the Ring tempts you, you may discard your hand. If you do, draw four cards."), 1, "commander"],
+    ...Array.from({ length: nazgul }, () => [naz, 1, "main"]),                                                   // nine printings = nine lines of one
+    ...[0, 1, 2, 3].map(k => [card(`Biter ${k}`, "Creature — Snake", 2, "Deathtouch"), 1, "main"]), [card("Arena", "Enchantment", 3, "Whenever a creature you control enters, it fights target creature."), 1, "main"],
+    ...[0, 1, 2].map(k => [card(`Errand ${k}`, "Sorcery", 2, "Destroy target creature. The Ring tempts you."), 1, "main"]), [card("Wonder", "Creature — Incarnation", 4, "Flying"), 1, "main"],
+    [card("Lord of the Nazgûl", "Legendary Creature — Wraith Noble", 5, "Flying\nWraiths you control have protection from Ring-bearers."), 1, "main"], [card("Swamp", "Basic Land — Swamp", 0, ""), 36, "main"]];
+  ctx.ROWS = rows.map(([c, qty, board], i) => ({ id: "r" + i, deck_id: "D", card_id: c.id, name: c.name, qty, board, type_line: c.typeLine, _c: c }));
+  run(`Store.data.decks.set("D", { id: "D", name: "Test", format: "commander" }); DV = { ...DV, id: "D", cards: new Map(ROWS.map(r => [r.card_id, r._c])) }; for (const r of ROWS) Store.data.deck_cards.set(r.id, r); Store.ver++;`);
+  const say = text => { ctx.T = text; const o = json(`goalSay(T, goalRead(), { types: ["Goblin", "Elf", "Wall"], seen: ["Chandra's Ignition"] })`); return { ...o, set: Object.fromEntries(o.set) }; };
+  const picks = () => json(`(P => ({ main: P.main.map(e => e.th.id), sub: P.sub.map(e => e.th.id), auto: P.auto }))(goalPicks(goalRead()))`);
+  const tell = async text => { ctx.T = text; run("GOAL.draft = T"); await run("goalTell()"); return json("GOAL.got"); };
+  return { run, json, say, picks, tell, ctx };
+}
+
+test("nine Nazgûl: the deck reads as Wraiths with +1/+1 counters and the Ring, not deathtouch", () => {
+  const { picks, json } = app(); assert.deepEqual(picks(), { main: ["type:Wraith", "p1"], sub: ["ring"], auto: true });
+  assert.equal(json("goalRead().focus.name"), "Nazgûl");
+});
+test("one Nazgûl is just a card: no focus, no Wraith theme", () => {
+  const { json, picks } = app(1); assert.equal(json("goalRead().focus || null"), null); assert.ok(!picks().main.includes("type:Wraith"));
+});
+test("Eric's own words", () => {
+  const { say } = app();
+  const a = say("maybe theres 2 main themes like wraiths with +1/+1 counters is the whole point because of the nazgul.").set; assert.equal(a["type:Wraith"], "main"); assert.equal(a.p1, "main");
+  const b = say("this deck has 9 nazgul in it. the nazgul are probably going to be the focus here in some way. yes, theres a lot of deathtouch but thats coincidental.").set; assert.deepEqual(b, { "card:Nazgûl": "main", dt: "off" });
+});
+test("roles, refusals, problems and price in plain words", () => {
+  const { say } = app(), set = (t, want) => assert.deepEqual(say(t).set, want, t), fix = (t, want) => assert.deepEqual(say(t).fix, want, t);
+  set("Not deathtouch. The main theme is Wraiths. The sub theme is the Ring.", { dt: "off", "type:Wraith": "main", ring: "sub" });
+  set("wraiths, +1/+1 counters and the ring are the main themes, tokens is a sub theme", { "type:Wraith": "main", p1: "main", ring: "main", tok: "sub" });
+  set("deathtouch is not my top priority, wraiths are", { dt: "sub", "type:Wraith": "main" });
+  set("Nazgul are the focus, with wraiths and +1/+1 counters", { "card:Nazgûl": "main", "type:Wraith": "main", p1: "main" });
+  set("I want wraiths instead of deathtouch", { "type:Wraith": "want", dt: "off" });
+  set("make lifegain a sub theme and drop tokens", { life: "sub", tok: "off" });
+  set("goblins main, not wraiths", { "type:Goblin": "main", "type:Wraith": "off" });
+  set("I wonder if this is any good", {});                                                                        // the card Wonder isn't meant
+  fix("I run out of cards", ["draw"]); fix("my nazgul keep dying and I can't close out games", ["protect", "finish"]); fix("its too slow and i keep getting blocked", ["ramp", "evade"]);
+  fix("too many expensive cards in my hand", ["curve"]); fix("I have plenty of card draw", []);
+  assert.equal(say("nothing over $5").price, 5); assert.deepEqual(say("stop suggesting Chandra's Ignition").skip, ["Chandra's Ignition"]);
+  assert.deepEqual(say("I love the flavor of this deck").missed, ["I love the flavor of this deck"]);
+});
+test("telling it saves with the deck; the first main theme named replaces the app's guess", async () => {
+  const { tell, picks, json, run } = app(), got = await tell("The main theme is Nazgul. Deathtouch is coincidental. I run out of cards.");
+  assert.deepEqual(got.missed, []); assert.equal(got.lines.length, 3); assert.deepEqual(picks(), { main: ["card:Nazgûl"], sub: ["ring"], auto: false });
+  assert.deepEqual(json(`Store.get("decks", "D").goals.off`), ["dt"]); assert.deepEqual(json(`Store.get("decks", "D").goals.fix`), ["draw"]);
+  await tell("I run out of cards"); assert.deepEqual(picks().main, ["card:Nazgûl"]);
+  run("goalReset()"); assert.equal(picks().auto, true);
+});
+test("a problem on its own doesn't freeze the app's reading of the themes", async () => {
+  const { tell, picks } = app(); await tell("its too slow"); assert.equal(picks().auto, true);
+});
+test("three main and three sub themes at most", () => {
+  const { run, picks } = app(); run(`for (const id of ["ring", "tok", "sac"]) goalSet(id, "main")`); assert.deepEqual(picks().main, ["type:Wraith", "p1", "ring"]);
+  run(`goalSet("p1", "sub")`); run(`goalSet("p1", null)`); assert.deepEqual(picks(), { main: ["type:Wraith", "ring"], sub: [], auto: false });
+});
+test("Fine tune ranks what feeds the picks above the rest, and the focus card is never a cut", () => {
+  const { run, json } = app(); run(`goalSet("dt", "off")`);
+  const pri = json(`ftRead(goalRead()).list.map(I => [I.key, I.pri])`); assert.equal(pri.find(x => x[0] === "typal|Wraith")[1], 2);
+  const cuts = json(`(() => { const cs = deckCards("D"), d = Store.get("decks", "D"), R = deckRead(cs), F = ftRead(R), G = { p: 4, tags: [] }; return swPlan({ R, F, G, BAL: ftBalance(d, cs, G, 2), pool: [], target: 10, combo: new Set(), kept: new Set() }).deck.filter(x => x.safe).map(x => x.name); })()`);
+  assert.ok(cuts.includes("Nazgûl"));
+});

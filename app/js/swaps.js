@@ -32,7 +32,7 @@ const SW = { deck: null, sig: "", busy: false, note: "", err: "", plan: null, ow
 
 const swKeepKey = id => "swapKeep:" + id;
 const swKept = id => { try { return new Set(JSON.parse(lsGet(swKeepKey(id), "[]"))); } catch { return new Set(); } };
-const swSig = (d, cs) => [d.id, cs.map(c => `${c.board}:${c.qty}:${c.name}`).sort().join(","), SYN.budget, [...swKept(d.id)].sort().join(",")].join("|");
+const swSig = (d, cs) => [d.id, cs.map(c => `${c.board}:${c.qty}:${c.name}`).sort().join(","), SYN.budget, [...swKept(d.id)].sort().join(","), goalKey(d.id)].join("|");
 const swMain = cd => { const j = balJobs(cd), r = cardRoles(cd); return r.fast || j.includes("ramp") ? "ramp" : ["wipe", "removal", "counter", "draw"].find(k => r[k] && (k !== "draw" || j.includes("draw"))) || null; };
 /** Does this card really do the job, well enough to be brought in for it? */
 function swDoes(k, c, t) {
@@ -51,7 +51,7 @@ function swFeed(fed) {
   const seen = new Set(); let s = 0;
   for (const I of fed.slice().sort((a, b) => b.weight - a.weight)) {
     const again = I.payoffs.every(r => seen.has(r)); I.payoffs.forEach(r => seen.add(r));
-    s += Math.min(I.weight, 5) * (I.w.gen || 1) ** 2 * Math.min(1, 15 / Math.max(1, I.n)) * (again ? 0.4 : 1) * (I.weak && !(I.w.gen < 0.8) ? 1.3 : 1);
+    s += Math.min(I.weight, 5) * (I.pri || 1) * (I.w.gen || 1) ** 2 * Math.min(1, 15 / Math.max(1, I.n)) * (again ? 0.4 : 1) * (I.weak && !(I.w.gen < 0.8) ? 1.3 : 1);
   }
   return s;
 }
@@ -104,32 +104,35 @@ async function swRanks(cards) {
 /** The pairing itself, with no lookups, so it can be tested on its own.
     x = { R, F, G, BAL, pool: [cards], target, combo: Set, kept: Set, gcN }. A pool card has own / maybe set when it's the user's. */
 function swPlan({ R, F, G, BAL, pool, target, combo, kept, basic = null }) {
-  const n = { ...BAL.n }, rows = Object.fromEntries(BAL.rows.map(r => [r.k, r])), strong = (G.p ?? 0) >= 6.5, commander = target === 100;
+  const n = { ...BAL.n }, fix = R.goals?.fix || [], P = F.P, built = new Set([...P.main, ...P.sub].map(e => e.th.card).filter(Boolean));
+  // a job the user asked for more of counts as short, whatever the averages say
+  BAL = { ...BAL, rows: BAL.rows.map(r => fix.includes(r.k) && SWAP[r.k] ? { ...r, lo: Math.max(r.lo, r.v + 3), hi: Math.max(r.hi, r.v + 4), st: "low" } : r) };
+  const rows = Object.fromEntries(BAL.rows.map(r => [r.k, r])), strong = (G.p ?? 0) >= 6.5, commander = target === 100;
   let size = BAL.size; const list = [], usedIn = new Set(), usedOut = new Map();
   const over = k => rows[k] && rows[k].st === "high" && n[k] > rows[k].hi, short = k => rows[k]?.st === "low" && n[k] < rows[k].lo;
   /** The payoff wants miss quieter fits (a creature with a good enter ability in a reanimator deck), so the deck's
       strongest themes (three at most) count a little too. */
-  const themeFit = (t, cd) => R.themes.slice(0, 3).reduce((s, T, k) => { const g = T.th.give(t, cd), u = T.th.use(t, cd); return s + (u ? 1.5 : g ? 1.5 * Math.min(1, 15 / Math.max(1, T.g.length)) : 0) * [1, 0.7, 0.5][k]; }, 0);
+  const themeFit = (t, cd) => P.steer ? goalFit(P, t, cd).s * 2 : R.themes.slice(0, 3).reduce((s, T, k) => { const g = T.th.give(t, cd), u = T.th.use(t, cd); return s + (u ? 1.5 : g ? 1.5 * Math.min(1, 15 / Math.max(1, T.g.length)) : 0) * [1, 0.7, 0.5][k]; }, 0);
   // ---- what each deck card is worth keeping for
   const act = F.active, feedsOf = r => (F.fedBy.get(r) || []), paysOf = r => act.filter(I => I.payoffs.includes(r));
   const deck = R.main.map(r => {
     const jobs = balJobs(r.cd), fed = feedsOf(r), pays = paysOf(r).filter(I => I.n >= 3 || I.w.noWeak);
     const pay = pays.reduce((s, I) => s + Math.min(5, 1 + I.n / 3), 0);
-    const safe = F.keepHard(r) || combo.has(r.c.name) || kept.has(r.c.name) || SW_STAY.has(r.c.name) || gcCategory(r.c.name) || cardRoles(r.cd).fast || (strong && (r.cd.edhrecRank ?? 99999) <= 1500);
+    const safe = F.keepHard(r) || combo.has(r.c.name) || kept.has(r.c.name) || built.has(r.c.name) || R.focus?.name === r.c.name || SW_STAY.has(r.c.name) || gcCategory(r.c.name) || cardRoles(r.cd).fast || (strong && (r.cd.edhrecRank ?? 99999) <= 1500);
     return { r, jobs, fed, pays, safe: !!safe, syn: swFeed(fed) + pay + themeFit(r.t, r.cd), starve: paysOf(r).filter(I => I.n < 3 && !I.w.noWeak), mv: r.cd.manaValue || 0 };
   });
   const jobWorth = k => over(k) ? 0.4 : short(k) ? 6 : 2.2;
-  const keepScore = x => x.syn + x.jobs.reduce((s, k) => s + jobWorth(k), 0) + swRank(x.r.cd) * 1.6 + (swBomb(x.r) ? 3 : -Math.max(0, x.mv - 5) * 0.4);
+  const keepScore = x => x.syn + x.jobs.reduce((s, k) => s + jobWorth(k), 0) + swRank(x.r.cd) * 1.6 + (swBomb(x.r) ? 3 : -Math.max(0, x.mv - 5) * 0.4) - (fix.includes("curve") ? Math.max(0, x.mv - 4) * 1.2 : 0);
   const left = x => (x.r.c.qty || 1) - (usedOut.get(x.r) || 0);
   /** Would taking this out leave a job short? (forJob: that job is being refilled by the same swap) */
   const hurts = (x, forJob) => x.jobs.some(k => k !== forJob && rows[k] && k !== "tutor" && n[k] - 1 < rows[k].lo);
   const pickCut = ({ job = null, inn = null, ok = () => true } = {}) => deck.filter(x => !x.safe && left(x) > 0 && !(F.keep(x.r) && x.syn + x.jobs.length > 0) && !hurts(x, job) && !(job && x.jobs.includes(job)) && ok(x))
     .map(x => ({ x, s: keepScore(x) - (x.jobs.some(over) ? 2.5 : 0) + (inn ? 0.25 * Math.max(0, (inn.manaValue || 0) - x.mv) : 0) })).sort((a, b) => a.s - b.s)[0]?.x || null;
   // ---- what each candidate brings
-  const cands = pool.map(c => { const t = cardT(c), fed = act.filter(I => I.w.feed(t, c, I.p));
+  const cands = pool.map(c => { const t = cardT(c), fed = wantFed(act, t, c);
     const pays = act.filter(I => { if (I.n < 6) return false; const v = I.w.pay(t, c, F.types); return I.p == null ? !!v : v === I.p; });
-    const syn = swFeed(fed) + pays.reduce((s, I) => s + Math.min(3, I.n / 4), 0) + themeFit(t, c);
-    return { c, t, fed, pays, syn, jobs: balJobs(c), own: !!c.own, maybe: !!c.maybe, mv: c.manaValue || 0 }; });
+    const syn = swFeed(fed) + pays.reduce((s, I) => s + Math.min(3, I.n / 4), 0) + themeFit(t, c) + (["protect", "evade", "finish"].some(k => fix.includes(k) && FIXES[k].test(t, c)) ? 3 : 0);
+    return { c, t, fed, pays, syn, hits: P.steer ? goalFit(P, t, c).hits : [], jobs: balJobs(c), own: !!c.own, maybe: !!c.maybe, mv: c.manaValue || 0 }; });
   const minRank = (G.p ?? 0) >= 8.5 ? 2500 : strong ? 6000 : 20000, played = c => (c.edhrecRank ?? 12000) <= minRank;
   /** Best first: cards you own (free ones before ones sitting in another deck), then everything else. */
   const order = xs => { const g = x => x.maybe ? 0 : x.own && !x.c.inDeck ? 0 : x.own ? 1 : 2; const free = y => usedIn.has(y.c.name) ? 1 : 0;
@@ -170,7 +173,7 @@ function swPlan({ R, F, G, BAL, pool, target, combo, kept, basic = null }) {
     const x = basic && over("lands") ? cutLand() : pickCut({ job: row.k, inn: alts[0].c }); if (!x) break;
     push("job", x, alts, { job: row.k });
   }
-  const fits = order(cands.filter(y => (y.fed.length || y.pays.length) && (y.maybe || (played(y.c) && (y.c.edhrecRank ?? 12000) <= 12000))).map(y => ({ ...y, s: Math.min(y.syn, 9) + swRank(y.c) * 2.2 + (y.maybe ? 1 : 0) })));
+  const fits = order(cands.filter(y => (y.fed.length || y.pays.length || (P.steer && y.syn >= 2)) && (y.maybe || (played(y.c) && (y.c.edhrecRank ?? 12000) <= 12000))).map(y => ({ ...y, s: Math.min(y.syn, 9) + swRank(y.c) * 2.2 + (y.maybe ? 1 : 0) })));
   /** Best-fitting cards still free that beat a score, near a mana value and (if there are any) of the same card type. */
   const best = (min, x) => { const ty = x && typeOf(x.r.cd.typeLine), near = order(fits.filter(y => y.s >= min && (!x || y.mv <= x.mv + 2) && !y.jobs.some(k => over(k))));
     if (!x) return near; const top = Math.max(...near.map(y => y.s)), own = near.filter(y => y.own && y.s >= top * 0.6), rest = near.filter(y => !own.includes(y) && (!y.own || y.s >= min)).sort((a, b) => b.s - a.s), same = ys => ys.filter(y => typeOf(y.c.typeLine) === ty).concat(ys.filter(y => typeOf(y.c.typeLine) !== ty));
@@ -207,23 +210,25 @@ async function swRun(d, cs) {
   try {
     await swRanks(cs.map(c => DV.cards.get(c.card_id)).filter(Boolean));
     const sb = await swCombos(d, cs), combosOk = !!sb && !sb.error, R = deckRead(cs), F = ftRead(R), G = ftGoal(d, cs), BAL = ftBalance(d, cs, G), B = BAL.B;
-    const inDeck = new Set(cs.filter(c => c.board !== "maybe").map(c => c.name)), base = ftBase(d);
+    const inDeck = new Set([...cs.filter(c => c.board !== "maybe").map(c => c.name), ...(R.goals.skip || [])]), base = ftBase(d), fix = R.goals.fix || [];
     // ---- candidates: the Considering board, what you own, then searches for each thing the deck wants
     const pool = new Map(), poison = F.active.some(I => I.w.id === "poison"), fmt = deckFmt(), ci = deckIdent(d.id);
     const twoCard = new Map((sb?.almost || []).filter(x => x.cards.length <= 2 && x.missing?.length === 1).map(x => [x.missing[0], x]));
     const gcN = cs.filter(c => c.board !== "maybe" && gcCategory(c.name)).length, gcOk = B === 5 || (B === 4 && (G.p ?? 0) >= 6.5 && gcN < 6);
     const fits = c => { const t = (c.oracleText || "").toLowerCase();
       return !inDeck.has(c.name) && !isGimmick(c) && !isType(c, /Land/) && !/Conspiracy|Vanguard|Plane |Scheme|Dungeon/.test(c.typeLine || "") && (poison || !POISON_RE.test(t))
-        && (!fmt || !c.legal || legalIn(c, fmt)) && (ci == null || [...(c.colorIdentity || "")].every(x => ci.includes(x))) && (gcOk || !gcCategory(c.name))
+        && (!fix.includes("curve") || (c.manaValue || 0) <= 4) && (!fmt || !c.legal || legalIn(c, fmt)) && (ci == null || [...(c.colorIdentity || "")].every(x => ci.includes(x))) && (gcOk || !gcCategory(c.name))
         && (B >= 4 || (!/takes? an extra turn/.test(t) && !twoCard.has(c.name))) && (B === 5 || !/(destroy|exile) all lands|each player sacrifices [^.]*lands/.test(t)); };
     const add = (c, how) => { if (!pool.has(c.name) && fits(c)) pool.set(c.name, { ...c, ...how }); };
     for (const c of cs.filter(c => c.board === "maybe")) { const cd = DV.cards.get(c.card_id); if (cd) add(cd, { maybe: true, own: ownedCount(cd.name) > 0 }); }
     const mine = await swOwned(d, cs, inDeck);
     for (const c of mine.cards) { const w = whereIs(c.name), free = w.find(x => !x.deck); add(c, { own: true, inDeck: free ? null : w[0]?.deck?.name || null, where: free?.label || "" }); }
     const ask = [...BAL.rows.filter(r => r.st === "low" && SWAP[r.k]).map(r => SWAP[r.k].q)];
+    for (const k of fix) if (FIXES[k]?.q) ask.push(SWAP[k]?.q || FIXES[k].q());
     if (!G.cedh) {
+      if (F.P.steer) ask.push(...goalQs(F.P, 5));
       const jobs = new Set(R.main.filter(r => swFeed(F.fedBy.get(r) || []) < 2).map(r => swMain(r.cd)).filter(k => SWAP[k]));
-      ask.push(...F.active.slice().sort((a, b) => b.weight * (a.weak ? 1 : 1.4) - a.weight * (b.weak ? 1 : 1.4)).slice(0, 9).map(I => I.w.q(I.p)), ...[...jobs].map(k => SWAP[k].q));
+      ask.push(...F.active.slice().sort((a, b) => b.pri * b.weight * (a.weak ? 1 : 1.4) - a.pri * a.weight * (b.weak ? 1 : 1.4)).slice(0, F.P.steer ? 6 : 9).map(I => I.w.q(I.p)), ...[...jobs].map(k => SWAP[k].q));
     }
     let missed = 0; const qs = [...new Set(ask)];
     for (const [k, q] of qs.entries()) { swSay(`Looking for better fits: ${k + 1} of ${qs.length}…`); const r = await ftSearch(q, base); if (!r) missed++; else for (const c of r.cards) add(c, {}); }
@@ -291,7 +296,7 @@ function swCard(s, d) {
   const pr = c && Cards.price(c), own = a && (a.own || a.maybe);
   const chip = !a ? "" : a.basic ? "" : a.maybe && !a.own ? `<span class="ownchip">${icon("decks", "s")} in Considering</span>` : a.own ? (c.inDeck ? `<span class="ownchip" style="color:var(--gold)">${icon("decks", "s")} yours, in ${esc(c.inDeck)}</span>` : `<span class="ownchip ok">${icon("inbox", "s")} you own ${ownPrint(c).here ? "this printing" : "another printing"}${c.where && c.where !== "Not in a binder" ? ` · ${esc(c.where)}` : ""}</span>`) : `<span class="ownchip">${pr != null ? moneyK(pr) + " · " : ""}you don't own it</span>`;
   const who = a ? ftWho(a.fed) : [], job = s.job && a?.jobs.includes(s.job) ? SW_JOB[s.job] : "";
-  const inWhy = a ? [job && s.kind !== "same" ? `is ${job === "lands" ? "another land" : job === "board wipes" ? "a board wipe" : job === "counterspells" ? "a counterspell" : job}` : "", who.length ? `feeds ${who.slice(0, 3).join(" · ")}` : "", a.pays.length ? `pays off your ${a.pays[0].label}` : "", a.combo ? `makes a combo with ${a.combo}` : ""].filter(Boolean).join("; ") : "";
+  const inWhy = a ? [job && s.kind !== "same" ? `is ${job === "lands" ? "another land" : job === "board wipes" ? "a board wipe" : job === "counterspells" ? "a counterspell" : job}` : "", who.length ? `feeds ${who.slice(0, 3).join(" · ")}` : "", a.pays.length ? `pays off your ${a.pays[0].label}` : "", a.combo ? `makes a combo with ${a.combo}` : "", a.hits?.length && !who.length ? `fits ${a.hits.join(" · ")}` : ""].filter(Boolean).join("; ") : "";
   return `<div class="card-s swcard ${s.out && c ? "" : "one"}"><div class="swpics">${s.out ? pic(s.out.cd.id, cardImg(s.out.cd.id, "normal"), s.out.name, "out", "Out") : ""}${s.out && c ? `<span class="swarrow">→</span>` : ""}${c ? pic(c.id, c.image || cardImg(c.id, "normal"), c.name, "in", "In", !own && pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : "") : ""}</div>
     <div class="swinfo">${s.out ? `<div class="small"><b>${esc(cpShort(s.out.name))}</b> ${s.out.name && BASICS.test(s.out.name) ? `is one of your ${SW.BAL.n.lands} lands (most run ${SW.BAL.rows.find(r => r.k === "lands")?.lo}–${SW.BAL.rows.find(r => r.k === "lands")?.hi})` : /^(one of|the least)/.test(s.out.why) ? "is " + esc(s.out.why) : esc(s.out.why)}.</div>` : ""}
       ${c ? `<div class="small" style="margin-top:6px"><b>${esc(cpShort(c.name))}</b> ${esc(inWhy || "fills the gap")}.</div><div style="margin-top:8px">${chip}</div>${sugLegalNote(c, d)}` : ""}
@@ -306,9 +311,9 @@ function swTab(d, cs) {
   swRun(d, cs);
   const kept = [...swKept(d.id)].filter(n => cs.some(c => c.name === n)), chip = (on, act, l) => `<button class="chip ${on ? "on" : ""}" onclick="${act}">${l}</button>`;
   const head = `<div class="card-s"><div class="t" style="text-align:left">Suggested swaps</div>
-    <div class="muted small">One card out, one card in. Cards you own come first. Combo pieces, finishers and protection are never suggested as cuts.</div>
+    <div class="muted small">One card out, one card in. Cards you own come first. Combo pieces, finishers and protection are never suggested as cuts.</div>${goalLine(deckRead(cs))}
     <div class="chips" style="margin-top:10px">${chip(!SW.ownOnly, "SW.ownOnly=false;redraw()", "Owned first")}${chip(SW.ownOnly, "SW.ownOnly=true;redraw()", "Only cards I own")}</div>
-    ${SW.ownOnly ? "" : `<div class="chips" style="margin-top:6px">${BUDGETS.map(([v, l]) => chip(SYN.budget === v, `SYN.budget=${v};SW.plan=null;SYN.groups=null;redraw()`, l)).join("")}</div>`}
+    ${SW.ownOnly ? "" : budgetChips("SW.plan=null;SYN.groups=null;")}
     ${kept.length ? `<div class="small" style="margin-top:10px"><span class="muted">Always keep (tap to undo):</span> ${kept.map(n => `<button class="btn text small" onclick="swUnkeep(${esc(JSON.stringify(n))})">${esc(cpShort(n))} ${icon("close", "s")}</button>`).join("")}</div>` : ""}</div>`;
   const done = SW.done.length ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">Done so far</div><div class="divs">${SW.done.map((u, k) => `<div class="row" style="padding:6px 0"><span class="grow small">${u.out ? esc(u.out.name) : ""}${u.out && u.add ? " → " : ""}${u.add ? `<b>${esc(u.add)}</b>` : u.out ? " taken out" : ""}</span><button class="btn text small" onclick="swUndo(${k})">Undo</button></div>`).join("")}</div></div>` : "";
   if (SW.busy || !SW.plan) return head + done + `<div class="empty"><span class="spinner"></span> <span id="swnote">${esc(SW.note)}</span></div>`;

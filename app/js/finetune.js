@@ -30,7 +30,7 @@ const WANTS = [
     pay: t => (t.match(/whenever [^.]*creatures? (?:you control )?with power (\d+) or less/) || [])[1] || null,
     feed: (t, cd, n) => (ftCreature(cd) && ftNum(cd.power) != null && ftNum(cd.power) <= +n) || ftTokCreature(t),
     q: n => `t:creature pow<=${n} (o:create or o:"when ~ dies" or o:"when ~ enters")` },
-  { id: "big", th: [], label: n => `casting creatures with mana value ${n}+`,
+  { id: "big", th: ["big"], label: n => `casting creatures with mana value ${n}+`,
     pay: t => (t.match(/cast a creature spell with mana value (\d+) or greater/) || [])[1] || null,
     feed: (t, cd, n) => ftCreature(cd) && ((cd.manaValue || 0) >= +n || /\{x\}/i.test(cd.manaCost || "")),
     q: n => `t:creature (mv>=${n} or m:x) (o:"when you cast" or o:"when ~ enters" or o:"when ~ dies")` },
@@ -58,7 +58,7 @@ const WANTS = [
     pay: t => /(a|another|one or more) (nontoken )?(permanents?|nonland permanents?|artifacts?|enchantments?) you control (leaves|left) the battlefield|\brevolt\b/.test(t),
     feed: (t, cd) => DO.outlet(t) || DO.blink(t) || (isType(cd, /Land/) && /search your library/.test(t) && /sacrifice this/.test(t)) || /create[^.]*(treasure|clue|food|blood) tokens?/.test(t),
     q: () => `(o:"sacrifice a creature:" or o:"sacrifice another creature:" or (o:create (o:"clue token" or o:"treasure token") (o:whenever or o:"at the beginning")))` },
-  { id: "discard", th: ["rean"], label: "players discarding",
+  { id: "discard", th: ["rean", "discard"], label: "players discarding",
     pay: t => /whenever (a player|an opponent|you|one or more (players|opponents)) discards?|who discarded a card|discarded (a card )?this turn|for each card discarded/.test(t),
     feed: t => /(each|target) (player|opponent)s? discards?|each player discards|discards? (their|your) hand|then discards? (a|two|that many)|discard (a|two|x) cards?|\bwheel\b|\bmadness\b/.test(t),
     q: () => `(o:"each opponent discards" or o:"each player discards" or o:"target opponent discards" or o:"each player draws" o:discard)` },
@@ -82,11 +82,11 @@ const WANTS = [
     pay: t => /creatures? an opponent controls (dies|die)|creatures? your opponents control (dies|die)|whenever a creature dealt damage by this[^.]*dies|whenever a creature dies\b(?! [^.]*you control)/.test(t),
     feed: (t, cd) => ROLES[2].test(t, cd) || ROLES[3].test(t, cd) || DO.dt(t),
     q: () => `((o:"destroy target creature" or o:"exile target creature" or o:"destroy all creatures") (t:instant or t:sorcery) mv<=4)` },
-  { id: "attack", gen: 0.6, th: [], label: "attacking", noWeak: true,
+  { id: "attack", gen: 0.6, th: ["combat"], label: "attacking", noWeak: true,
     pay: t => /whenever (this|this and[^,]*|a creature you control|one or more (other )?creatures you control|you|another creature you control|(a|an|another|one or more) [a-zà-ÿ]+s? you control) attacks?\b(?! you)|whenever equipped creature attacks|whenever you attack|at the beginning of combat on your turn/.test(t),
     feed: t => /additional combat phase|creatures you control (have|gain) haste|untap all creatures you control/.test(t),
     q: () => `(o:"additional combat phase" or o:"creatures you control have haste" or o:"creatures you control gain haste")` },
-  { id: "hits", gen: 0.35, th: ["eq"], label: "combat damage to players",
+  { id: "hits", gen: 0.35, th: ["eq", "combat"], label: "combat damage to players",
     pay: t => /whenever [^.]*deals? combat damage to (a player|an opponent|one or more players|that player)/.test(t),
     feed: (t, cd) => (ftCreature(cd) && /\b(flying|menace|trample|shadow|horsemanship)\b|can't be blocked/.test(t)) || (!ftCreature(cd) && /(has|have|gains?|gets? [^.]*and) (flying|menace|trample|double strike)|can't be blocked/.test(t)),
     q: () => `(o:"can't be blocked" or o:"gains flying" or o:"has flying" or o:"has double strike" or o:"have double strike") (t:equipment or t:aura or t:instant or t:sorcery)` },
@@ -102,7 +102,7 @@ const WANTS = [
     pay: t => /whenever (one or more )?\+1\/\+1 counters? (are|is) put|with (a|one or more) \+1\/\+1 counters? on (it|them)|for each \+1\/\+1 counter|if [^.]*\+1\/\+1 counters? would be put/.test(t),
     feed: t => DO.p1(t) || /proliferate/.test(t),
     q: () => `(o:"+1/+1 counter" (o:whenever or o:"at the beginning") or o:proliferate)` },
-  { id: "m1", th: ["p1", "dt"], label: "-1/-1 counters",
+  { id: "m1", th: ["m1"], label: "-1/-1 counters",
     pay: t => /whenever (you put )?one or more -1\/-1 counters? (are|is)? ?put|for each -1\/-1 counter|with (a|one or more) -1\/-1 counters? on (it|them)|if [^.]*-1\/-1 counters? would be put|creatures? with -1\/-1 counters/.test(t),
     feed: t => /put[^.]*-1\/-1 counters?|-1\/-1 counters? on (target|each|it|that|up to)|\bwither\b|\binfect\b|\bpersist\b/.test(t),
     q: () => `(o:"-1/-1 counter" or keyword:wither) -o:"with a -1/-1 counter on it"` },
@@ -142,7 +142,7 @@ const WANTS = [
     pay: t => /whenever this (enters or attacks|attacks or enters|enters)\b/.test(t),
     feed: t => DO.blink(t) || /additional combat phase/.test(t),
     q: () => `(o:"additional combat phase" or ${BLINK_Q})` },
-  { id: "legend", th: [], label: "legendary spells",
+  { id: "legend", th: ["legends"], label: "legendary spells",
     pay: t => /whenever you cast a legendary spell|legendary (creatures|permanents) you control|for each legendary/.test(t),
     feed: (t, cd) => isType(cd, /Legendary/),
     q: () => `t:legendary -t:land (o:draw or o:create) mv<=3` },
@@ -165,7 +165,7 @@ const WANTS = [
     pay: t => /(you're|you are|isn't|is) the monarch|the monarch controls|attacks you[^.]*loses? \d+ life/.test(t),
     feed: t => DO.crown(t),
     q: () => `(o:"become the monarch" or o:"becomes the monarch")` },
-  { id: "ring", th: [], label: "the Ring tempting you",
+  { id: "ring", th: ["ring"], label: "the Ring tempting you",
     pay: t => /whenever the ring tempts you|your ring-bearer|ring-bearer you control|if (you|your) ring-bearer/.test(t),
     feed: t => t.replace(/whenever the ring tempts you/g, "").includes("the ring tempts you"),
     q: () => `o:"the ring tempts you" -o:"whenever the ring tempts you"` },
@@ -205,7 +205,7 @@ function ftShared(rows, have) {
     if (have.some(I => I.payoffs.length && rs.every(r => I.payoffs.includes(r) || I.feeds?.includes(r)))) continue;
     taken.push(k);
     out.push({ w: { id: "shared", th: [], gen: 0.6, pay: () => null, feed: t => t.includes(k), q: () => `o:"${k.replace(/"/g, "")}"` }, p: k, key: "shared|" + k, label: `"${k}" (your cards keep saying it)`,
-      payoffs: rs, feeds: rs, n: c, weight: Math.min(3, c), cmd: rs.some(r => r.cmd), weak: false });
+      payoffs: rs, feeds: rs, n: c, pri: 1, weight: Math.min(3, c), cmd: rs.some(r => r.cmd), weak: false });
     if (out.length >= 3) break;
   }
   return out;
@@ -223,18 +223,18 @@ function ftRead(R) {
     if (!inst.has(key)) inst.set(key, { w, p: p === true ? null : p, key, payoffs: [], label: typeof w.label === "function" ? w.label(p) : w.label });
     const I = inst.get(key); if (!I.payoffs.includes(r)) I.payoffs.push(r);
   }
-  const list = [...inst.values()];
+  const list = [...inst.values()], P = goalPicks(R);
   for (const I of list) {
     I.feeds = feeders.filter(r => !(I.payoffs.length === 1 && I.payoffs[0] === r && (r.c.qty || 1) === 1) && I.w.feed(r.t, r.cd, I.p));
     I.n = I.feeds.reduce((s, r) => s + (r.c.qty || 1), 0);            // 24 Rat Colony count as 24
     I.weight = I.payoffs.reduce((s, r) => s + (r.cmd ? 4 : Math.min(r.c.qty || 1, 4)), 0);   // 9 Nazgûl count as a big payoff
-    I.cmd = I.payoffs.some(r => r.cmd);
+    I.cmd = I.payoffs.some(r => r.cmd); I.pri = wantPri(I, P);                    // the themes the user picked come first
     I.weak = !I.w.noWeak && I.n < Math.max(4, Math.min(10, I.weight * 3));
   }
   // thin deck (no strong payoff besides the commander): the commander's wants lead
   const strongest = Math.max(0, ...list.map(I => I.weight - (I.cmd ? 4 : 0)));
   if (strongest < 4) for (const I of list) if (I.cmd) I.weight += 3;
-  list.sort((a, b) => b.weight - a.weight || b.n - a.n);
+  list.sort((a, b) => b.weight * b.pri - a.weight * a.pri || b.n - a.n);
   const active = list;
   for (const I of ftShared(all, list)) list.push(I);
   // what each deck card feeds (for the cut list) and whether it's a payoff itself
@@ -248,7 +248,7 @@ function ftRead(R) {
   const role = r => keep(r) || ROLES.some(ro => ro.test(r.t, r.cd)) || STAPLE.test(r.t) || (typeof cardRoles === "function" && Object.values(cardRoles(r.cd)).some(Boolean));
   const cuts = R.main.filter(r => !fedBy.has(r) && !isPay.has(r) && !role(r)).sort((a, b) => (b.cd.edhrecRank ?? 99999) - (a.cd.edhrecRank ?? 99999));
   const keepHard = r => FINISH.test(r.t) || (copies && COPY.test(r.t)) || /\b(hexproof|shroud|indestructible|protection from|phase out)\b/.test(r.t) || DO.win(r.t);
-  return { list, active, fedBy, isPay, cuts, types, keep, keepHard };
+  return { list, active, fedBy, isPay, cuts, types, keep, keepHard, P };
 }
 
 /** How competitive the deck reads (from the Info tab's power score) and what that means for suggestions. */
@@ -327,47 +327,51 @@ async function ftSearch(q, base) {
 }
 /** What every suggestion search is limited to: the commander's colors, the format, paper cards, the budget. */
 function ftBase(d) { const ci = deckIdent(d.id);
-  return `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${NO_GIMMICK_Q} ${SYN.budget ? `usd<=${SYN.budget}` : ""}`; }
+  return `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${NO_GIMMICK_Q} ${goalBase(d.id)} ${SYN.budget ? `usd<=${SYN.budget}` : ""}`; }
 /** Which wants a card feeds, as chips: the payoffs' names when there are a few, the want itself when there are many. */
-const ftWho = fed => [...new Set(fed.map(I => I.payoffs.length <= 2 ? I.payoffs.map(r => cpShort(r.c.name)).join(" & ") : `${I.label} (${I.payoffs.length})`))];
+const ftWho = fed => [...new Set(fed.map(I => { const p = gUniq(I.payoffs); return p.length <= 2 ? p.map(r => cpShort(r.c.name)).join(" & ") : `${I.label} (${p.length})`; }))];
 
 const FT = { sig: "", busy: false, deck: null, read: null, cands: null, combos: null, err: "", theme: null, open: {} };
-function ftSig(d, cs) { return d.id + "|" + cs.filter(c => c.board === "main" || c.board === "commander").map(c => c.name).sort().join(",") + "|" + SYN.budget + "|" + (FT.theme || ""); }
+function ftSig(d, cs) { return d.id + "|" + cs.filter(c => c.board === "main" || c.board === "commander").map(c => c.name).sort().join(",") + "|" + SYN.budget + "|" + goalKey(d.id) + "|" + (FT.theme || ""); }
 
 async function ftRun(d, cs) {
   const sig = ftSig(d, cs); if (FT.busy || (FT.sig === sig && FT.cands)) return;
   FT.busy = true; FT.err = ""; FT.sig = sig; FT.deck = d.id;
   try {
-    const R = deckRead(cs), F = ftRead(R); FT.read = F;
-    const have = new Set(cs.map(c => c.name)), base = ftBase(d);
+    const R = deckRead(cs), F = ftRead(R), P = F.P; FT.read = F;
+    const have = new Set([...cs.map(c => c.name), ...(R.goals.skip || [])]), base = ftBase(d);
     const poisonDeck = F.active.some(I => I.w.id === "poison");
-    const inTheme = I => !FT.theme || I.w.th.includes(FT.theme);
+    const inTheme = I => !FT.theme || wantIn(I, FT.theme), only = FT.theme && goalTheme(R, FT.theme);
+    const fitP = only ? { main: [only], sub: [], off: new Set(), steer: true } : P;
     const act = F.active.filter(inTheme);
     // search the strongest wants (the weak ones a bit sooner), pool the results, score each by the payoffs it feeds
-    const order = act.slice().sort((a, b) => b.weight * (a.weak ? 1 : 1.4) - a.weight * (b.weak ? 1 : 1.4)).slice(0, 9);
-    const pool = new Map();
+    const order = act.slice().sort((a, b) => b.pri * b.weight * (a.weak ? 1 : 1.4) - a.pri * a.weight * (b.weak ? 1 : 1.4)).slice(0, fitP.steer ? 7 : 9);
+    const pool = new Map(), take = r => { for (const c of (r?.cards || []).slice(0, 60)) if (!have.has(c.name) && !pool.has(c.name) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase()))) pool.set(c.name, c); };
+    if (fitP.steer) for (const q of goalQs(fitP)) take(await ftSearch(q, base));      // the picked themes' own searches, even when no payoff in the deck asks for them yet
     for (const I of order) {
       const r = await ftSearch(I.w.q(I.p), base);
       const got = (r?.cards || []).map(x => x.name); I.maxed = got.length > 0 && r.total <= 175 && got.every(n => have.has(n) || have.has(n.split(" // ")[0]));
-      for (const c of (r?.cards || []).slice(0, 60)) { if (!have.has(c.name) && !pool.has(c.name) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase()))) pool.set(c.name, c); }
+      take(r);
     }
     const cands = [];
     for (const c of pool.values()) {
-      const t = cardT(c), fed = act.filter(I => I.w.feed(t, c, I.p));
+      const t = cardT(c), fed = wantFed(act, t, c);
       const pays = F.active.filter(I => { if (I.n < 6) return false; const v = I.w.pay(t, c, F.types); return I.p == null ? !!v : v === I.p; });     // it's a payoff for something the deck already does a lot
-      if (!fed.length) continue;
+      const fit = fitP.steer ? goalFit(fitP, t, c) : { s: 0, hits: [] };
+      if (!fed.length && !fit.s) continue;
       const who = ftWho(fed);
-      const score = fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1) * (I.weak ? 1.3 : 1), 0) + pays.reduce((s, I) => s + Math.min(3, I.n / 4), 0) - Math.log10((c.edhrecRank ?? 30000) + 10) * 0.6;
-      cands.push({ c, fed, pays, who, score });
+      const score = fit.s * 5 + fed.reduce((s, I) => s + Math.min(I.weight, 5) * I.pri * (I.w.gen || 1) * (I.weak ? 1.3 : 1), 0) + pays.reduce((s, I) => s + Math.min(3, I.n / 4), 0) - Math.log10((c.edhrecRank ?? 30000) + 10) * 0.6;
+      cands.push({ c, fed, pays, who, score, hits: fit.hits });
     }
     cands.sort((a, b) => b.score - a.score);
     // deck balance: for each job the deck is short on, cards that do that job AND feed its payoffs
-    const G = ftGoal(d, cs), BAL = ftBalance(d, cs, G); FT.bal = BAL; FT.fill = [];
-    for (const row of BAL.rows.filter(r => r.st === "low" && BAL_Q[r.k])) {
+    const G = ftGoal(d, cs), BAL = ftBalance(d, cs, G); FT.bal = BAL; FT.fill = []; FT.fix = [];
+    const byFit = cards => cards.map((c, k) => { const t = cardT(c), fed = wantFed(act, t, c), fit = goalFit(fitP, t, c); return { c, fed, who: ftWho(fed), hits: fitP.steer ? fit.hits : [], s: (fitP.steer ? fit.s * 5 : 0) + fed.reduce((s, I) => s + Math.min(I.weight, 5) * I.pri * (I.w.gen || 1), 0) * 1.5 - k * 0.08 }; }).sort((a, b) => b.s - a.s).slice(0, 8);
+    const asked = (R.goals.fix || []).filter(k => FIXES[k]?.q);
+    for (const k of asked) { const r = await ftSearch(FIXES[k].q(), base), list = byFit((r?.cards || []).slice(0, 80).filter(c => !have.has(c.name) && (G.p >= 6.5 || !gcCategory(c.name)))); if (list.length) FT.fix.push({ k, list }); }
+    for (const row of BAL.rows.filter(r => r.st === "low" && BAL_Q[r.k] && !asked.includes(r.k))) {
       const r = await ftSearch(BAL_Q[row.k], base);
-      const list = (r?.cards || []).slice(0, 80).filter(c => !have.has(c.name) && (row.k !== "ramp" || !G.p || G.p >= 6.5 || !gcCategory(c.name)) && (G.p >= 6.5 || !gcCategory(c.name)))
-        .map((c, k) => { const t = cardT(c), fed = act.filter(I => I.w.feed(t, c, I.p)); return { c, fed, who: ftWho(fed), s: fed.reduce((s, I) => s + Math.min(I.weight, 5) * (I.w.gen || 1), 0) * 1.5 - k * 0.08 }; })
-        .sort((a, b) => b.s - a.s).slice(0, 8);
+      const list = byFit((r?.cards || []).slice(0, 80).filter(c => !have.has(c.name) && (row.k !== "ramp" || !G.p || G.p >= 6.5 || !gcCategory(c.name)) && (G.p >= 6.5 || !gcCategory(c.name))));
       if (list.length) FT.fill.push({ row, list });
     }
     // combo decks: more ways to find the win, ways to protect it, faster mana
@@ -421,20 +425,19 @@ function ftMore(key, n, total) { return total > n ? `<button class="btn text sma
 function ftTab(d, cs) {
   if (FT.deck !== d.id) { FT.cands = null; FT.sig = ""; FT.theme = null; FT.open = {}; FT.combos = null; }
   ftRun(d, cs);
-  const R = SYN.read || deckRead(cs), F = FT.read && FT.deck === d.id ? FT.read : ftRead(R), G = ftGoal(d, cs);
+  const R = deckRead(cs), F = FT.read && FT.deck === d.id && FT.cands ? FT.read : ftRead(R), G = ftGoal(d, cs), P = F.P;
   const short = r => r.c.name.split(" // ")[0].split(",")[0];
-  const themes = R.themes.filter(t => F.active.some(I => I.w.th.includes(t.th.id))).slice(0, 6);
-  const head = `<div class="card-s"><div class="t" style="text-align:left">Fine tune</div>
-    <div class="muted small">Every payoff in your deck is read for exactly what it wants. Suggestions are ranked by how many of those payoffs they feed at once.</div>
+  const themes = [...P.main, ...P.sub];
+  const head = goalCard(d, R, budgetChips("FT.cands=null;SYN.groups=null;")) + `<div class="card-s"><div class="t" style="text-align:left">Fine tune</div>
+    <div class="muted small">Every payoff in your deck is read for exactly what it wants. Suggestions are ranked by your themes first, then by how many of those payoffs they feed at once.</div>
     ${G.kind ? `<div class="small" style="margin-top:8px"><b>Reads as:</b> ${esc(G.kind)} (power ${G.p.toFixed(1)}) · ${esc(G.why)}</div>` : ""}
-    ${themes.length ? `<div class="chips" style="margin-top:10px"><button class="chip ${!FT.theme ? "on" : ""}" onclick="ftOpen(null)">Everything</button>${themes.map(t => `<button class="chip ${FT.theme === t.th.id ? "on" : ""}" onclick="ftOpen('${t.th.id}')">${esc(t.th.label)}</button>`).join("")}</div>` : ""}
-    <div class="chips" style="margin-top:6px">${BUDGETS.map(([v, l]) => `<button class="chip ${SYN.budget === v ? "on" : ""}" onclick="SYN.budget=${v};FT.cands=null;SYN.groups=null;redraw()">${l}</button>`).join("")}</div></div>`;
+    ${themes.length > 1 || FT.theme ? `<div class="goalrow"><div class="gl muted">Show</div><div class="chips"><button class="chip ${!FT.theme ? "on" : ""}" onclick="ftOpen(null)">All your themes</button>${themes.map(t => `<button class="chip ${FT.theme === t.th.id ? "on" : ""}" onclick="ftOpen(${esc(JSON.stringify(t.th.id))})">Only ${esc(t.th.label)}</button>`).join("")}</div></div>` : ""}</div>`;
   // payoff map
-  const shown = F.active.filter(I => !FT.theme || I.w.th.includes(FT.theme));
+  const shown = F.active.filter(I => !FT.theme || wantIn(I, FT.theme)), names = rs => { const u = gUniq(rs); return u.slice(0, 4).map(r => R.copies.get(r.c.name) > 1 && !BASICS.test(r.c.name) ? `${R.copies.get(r.c.name)} ${short(r)}` : short(r)).join(", ") + (u.length > 4 ? ` +${u.length - 4}` : ""); };
   const mapOpen = FT.open.map, mapRows = mapOpen ? shown : shown.slice(0, 8);
   const map = shown.length ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">What your payoffs want</div><div class="divs">
     ${mapRows.map(I => `<div style="padding:8px 0"><b>${esc(I.label[0].toUpperCase() + I.label.slice(1))}</b> <span class="muted small">· ${I.w.noWeak ? `${I.payoffs.length} trigger on it` : `${I.n} card${I.n === 1 ? "" : "s"} feed it`}${I.maxed ? ` · <b>you already run every card in your colors that does this</b>` : I.weak ? ` · <b style="color:var(--warn,#d98b00)">needs more</b>` : ""}</span>
-      <div class="small">Wanted by ${esc(I.payoffs.slice(0, 4).map(short).join(", "))}${I.payoffs.length > 4 ? ` +${I.payoffs.length - 4}` : ""}${I.feeds.length ? `. Fed by ${esc(I.feeds.slice(0, 4).map(short).join(", "))}${I.feeds.length > 4 ? "…" : ""}` : ". Nothing in the deck feeds it yet"}.</div></div>`).join("")}</div>
+      <div class="small">Wanted by ${esc(names(I.payoffs))}${I.feeds.length ? `. Fed by ${esc(names(I.feeds))}` : ". Nothing in the deck feeds it yet"}.</div></div>`).join("")}</div>
     ${shown.length > 8 ? `<button class="btn text small" onclick="FT.open.map=${!mapOpen};redraw()">${mapOpen ? "Show fewer" : `Show all ${shown.length}`}</button>` : ""}</div>`
     : `<div class="card-s" style="margin-top:10px"><div class="muted small">No payoffs with clear conditions${FT.theme ? " in this theme" : ""} yet. Rough draft has the broad suggestions.</div></div>`;
   const BAL = FT.bal && FT.deck === d.id ? FT.bal : null;
@@ -467,16 +470,19 @@ function ftTab(d, cs) {
     if (!FT.open.syn) { out.push(`<button class="btn text small" style="margin-top:18px" onclick="FT.open.syn=true;redraw()">Show synergy picks →</button>`); DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card), FT.cedh ? [...FT.cedh.tut, ...FT.cedh.prot, ...FT.cedh.fast] : []); return out.join(""); }
     out.push(map);
   }
-  const multi = FT.cands.filter(x => x.fed.filter(I => !I.w.gen || I.w.gen >= 0.7).length + x.pays.length >= 2);
+  const multi = P.steer ? FT.cands : FT.cands.filter(x => x.fed.filter(I => !I.w.gen || I.w.gen >= 0.7).length + x.pays.length >= 2);
   const list = multi.length >= 4 ? multi : FT.cands;
-  const nb = FT.open.box ? 16 : 6;
-  out.push(sec("teal", "Checks the most boxes", multi.length >= 4 ? "each one feeds several of your payoffs at once" : "few cards feed more than one payoff here, so these are the best single fits"));
-  out.push(list.slice(0, nb).map(x => ftLine(x.c, d, `<div class="small" style="margin-top:5px"><b>${x.who.length + x.pays.length} box${x.who.length + x.pays.length === 1 ? "" : "es"}:</b> ${esc(x.who.slice(0, 5).join(" · "))}</div>${x.pays.length ? `<div class="muted small" style="margin-top:2px">also pays off your ${esc(x.pays[0].label)}</div>` : ""}`)).join("") + ftMore("box", 6, Math.min(16, list.length)));
+  const nb = FT.open.box ? 16 : 6, only = FT.theme && themes.find(t => t.th.id === FT.theme);
+  const fits = x => x.hits?.length ? `<div class="small" style="margin-top:5px"><b>Fits:</b> ${esc(x.hits.join(" · "))}</div>` : "";
+  out.push(sec("teal", P.steer ? only ? `Best for ${only.th.label}` : "Best for your themes" : "Checks the most boxes", P.steer ? "ranked by your main themes, then sub themes, then how many payoffs in the deck they feed" : multi.length >= 4 ? "each one feeds several of your payoffs at once" : "few cards feed more than one payoff here, so these are the best single fits"));
+  out.push(list.slice(0, nb).map(x => ftLine(x.c, d, fits(x) + (!x.who.length && !x.pays.length ? "" : `<div class="small" style="margin-top:5px"><b>${x.who.length + x.pays.length} box${x.who.length + x.pays.length === 1 ? "" : "es"}:</b> ${esc(x.who.slice(0, 5).join(" · "))}</div>${x.pays.length ? `<div class="muted small" style="margin-top:2px">also pays off your ${esc(x.pays[0].label)}</div>` : ""}`))).join("") + ftMore("box", 6, Math.min(16, list.length)));
+  for (const f of FT.fix || []) { const n = FT.open["fix" + f.k] ? 8 : 3;
+    out.push(sec("gold", FIXES[f.k].label, `you asked for this: ${FIXES[f.k].why}`) + f.list.slice(0, n).map(x => ftLine(x.c, d, fits(x))).join("") + ftMore("fix" + f.k, 3, f.list.length)); }
   // the weakest payoff gets its own short list if nothing above covers it
-  const weak = shown.filter(I => I.weak && I.weight >= 2).slice(0, 2);
+  const weak = shown.filter(I => I.weak && I.weight >= 2 && I.pri >= (P.auto ? 1 : 1.4)).slice(0, 2);
   for (const I of weak) {
     const fit = FT.cands.filter(x => x.fed.includes(I) && !list.slice(0, nb).includes(x)).slice(0, 3);
-    if (fit.length) out.push(sec("gold", `Feed ${I.label}`, `${I.payoffs.slice(0, 3).map(short).join(", ")} want it; only ${I.n} card${I.n === 1 ? "" : "s"} do it now`) + fit.map(x => ftLine(x.c, d, "")).join(""));
+    if (fit.length) out.push(sec("gold", `Feed ${I.label}`, `${names(I.payoffs)} want it; only ${I.n} card${I.n === 1 ? "" : "s"} do it now`) + fit.map(x => ftLine(x.c, d, "")).join(""));
   }
   if (!G.combo) out.push(comboBlock());
   // the balance check fills these gaps
@@ -486,6 +492,6 @@ function ftTab(d, cs) {
       + f.list.slice(0, n).map(x => ftLine(x.c, d, x.who.length ? `<div class="small" style="margin-top:5px"><b>also feeds:</b> ${esc(x.who.slice(0, 4).join(" · "))}</div>` : "")).join("") + ftMore("fill" + f.row.k, 3, f.list.length));
   }
   out.push(`<button class="btn text small" style="margin-top:18px" onclick="swOpen()">What to take out for these: see Swaps →</button>`);
-  DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card), FT.cedh ? [...FT.cedh.tut, ...FT.cedh.prot, ...FT.cedh.fast] : []);
+  DV.res = FT.cands.map(x => x.c).concat((FT.combos?.list || []).map(x => x.card), [...(FT.fix || []), ...(FT.fill || [])].flatMap(f => f.list.map(x => x.c)), FT.cedh ? [...FT.cedh.tut, ...FT.cedh.prot, ...FT.cedh.fast] : []);
   return out.join("");
 }

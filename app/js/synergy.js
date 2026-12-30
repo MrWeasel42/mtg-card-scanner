@@ -1,9 +1,9 @@
-/* Synergy suggestions v3: read every card in the 99, work out what each one MAKES (ETB triggers, stolen creatures,
+/* Synergy suggestions v4 (what the deck is about, and the user's say in it, is in deckgoals.js): read every card in the 99, work out what each one MAKES (ETB triggers, stolen creatures,
    the crown, tokens, creatures in the graveyard, spells, cards drawn…) and what it USES (blink, payoffs for stolen
    cards, reanimation, sac outlets, spell payoffs…). A theme is real only when the 99 has both sides: makers AND users.
    The commander adds to a theme but isn't needed for it, so the plan still works when the commander is dead.
    From that it writes how the deck plays (early turns → engine → how it wins, what it does without the commander,
-   what's missing) and suggests cards for the weak side of the main theme and one sub-theme, plus any gaps.
+   what's missing) and suggests cards for the weak side of each picked theme, plus any gaps.
    Our own logic on top of Scryfall search, not EDHREC's lists. */
 "use strict";
 
@@ -140,7 +140,7 @@ const THEMES = [
   { id: "p1", label: "+1/+1 counters", spec: 1.2, give: t => DO.p1(t), use: t => DO.p1Use(t),
     gv: "puts +1/+1 counters out", uv: "multiplies or pays off the counters", gl: "counter makers", ul: "counter payoffs",
     gq: [PAIR("make", "More counters", "more counters for your payoffs", `o:"+1/+1 counter" (o:"whenever" or o:"at the beginning")`)],
-    uq: [PAIR("mult", "Counter doublers", "multiplies every counter", `(o:"that many plus one" or o:"twice that many" or (o:"+1/+1 counter" o:"additional"))`),
+    uq: [PAIR("mult", "Counter doublers", "multiplies every counter", `((o:"+1/+1 counters" (o:"that many plus one" or o:"twice that many" or o:"double the number of")) or o:"additional +1/+1 counter")`),
          PAIR("pay", "Counter payoffs", "better for each counter on your creatures", `(o:"with a +1/+1 counter on it" or o:"for each +1/+1 counter" or o:proliferate)`)] },
   { id: "dt", label: "Deathtouch", spec: 1.6, give: t => DO.dt(t), use: t => DO.dtUse(t),
     gv: "has deathtouch creatures", uv: "turns deathtouch into removal", gl: "deathtouch creatures", ul: "fight, ping and first-strike cards",
@@ -169,11 +169,17 @@ const THEMES = [
     gv: "puts extra lands out", uv: "triggers off each land", gl: "extra land drops", ul: "landfall payoffs",
     gq: [PAIR("en", "Extra land drops", "more landfall each turn", `(o:"play an additional land" or o:"put a land card from your hand onto the battlefield")`)],
     uq: [PAIR("pay", "Landfall payoffs", "triggers off each land", `(o:landfall or o:"whenever a land enters")`)] },
+  { id: "ring", label: "The Ring tempts you", spec: 1.3, give: t => t.replace(/whenever the ring tempts you/g, "").includes("the ring tempts you"), use: t => /whenever the ring tempts you|ring-bearer(?!s)/.test(t),
+    gv: "has the Ring tempt you", uv: "gets paid each time", gl: "cards that tempt you", ul: "Ring payoffs",
+    gq: [PAIR("more", "More temptation", "each one sets off your {u} Ring payoffs", `o:"the ring tempts you" -o:"whenever the ring tempts you"`, true)],
+    uq: [PAIR("pay", "Ring payoffs", "does something every time the Ring tempts you", `(o:"whenever the ring tempts you" or o:"your ring-bearer")`)] },
   { id: "eq", label: "Equipment & Auras", spec: 1, give: (t, cd) => DO.eq(t, cd), use: t => DO.eqUse(t),
     gv: "suits up its creatures", uv: "pays off equipment and auras", gl: "equipment and auras", ul: "equipment payoffs",
     gq: [PAIR("more", "Strong equipment", "equipment worth the slot", `t:equipment o:"equipped creature"`)],
     uq: [PAIR("pay", "Equipment & aura payoffs", "rewards your equipment and auras", `(o:"equipped creature you control" or o:"for each aura" or o:"for each equipment" or o:"whenever an aura" or o:"equipment you control")`)] },
 ];
+
+const THEME_BY = Object.fromEntries(THEMES.map(t => [t.id, t]));
 
 /** A card's rules text, lowercase, with its own name (and the short name before the comma) turned into "this". */
 function cardT(cd) {
@@ -190,51 +196,51 @@ function deckRead(cs) {
     const cd = DV.cards?.get(c.card_id); if (!cd || isBasic(c)) continue; rows.push({ c, cd, t: cardT(cd), cmd: c.board === "commander" }); }
   const cmdRows = rows.filter(r => r.cmd), main = rows.filter(r => !r.cmd && !isType(r.cd, /Land/)), lands = rows.filter(r => !r.cmd && isType(r.cd, /Land/));
   const pop = r => r.cd.edhrecRank ?? 99999;
-  const themes = [];
-  for (const th of THEMES) {
-    const g = main.filter(r => th.give(r.t, r.cd)).sort((a, b) => pop(a) - pop(b)), u = main.filter(r => th.use(r.t, r.cd)).sort((a, b) => pop(a) - pop(b));
-    const cg = cmdRows.some(r => th.give(r.t, r.cd)), cu = cmdRows.some(r => th.use(r.t, r.cd));
-    if (th.needUse && !u.length && !cu) continue;
-    if (new Set(g.concat(u)).size < 4 && !(cg || cu)) continue;
-    const both = Math.max(g.length, 0.5) * (u.length + 0.5);
-    themes.push({ th, g, u, cg, cu, n: new Set(g.concat(u)).size, score: th.spec * Math.sqrt(both) * (cg || cu ? 1.25 : 1) });
-  }
+  const copies = new Map(); for (const r of rows) copies.set(r.c.name, (copies.get(r.c.name) || 0) + (r.c.qty || 1));
+  const themes = [], R = { rows, cmdRows, main, lands, themes, copies, goals: goalsOf(cs[0]?.deck_id) };
+  // a nonland card run many times over (9 Nazgûl, 25 Rat Colony) is what the deck is about: what it wants and what it does lead
+  const many = gUniq(main).filter(r => copies.get(r.c.name) >= (cmdRows.length ? 3 : 5)).sort((a, b) => copies.get(b.c.name) - copies.get(a.c.name))[0];
+  if (many) R.focus = { name: many.c.name, row: many, ...cardReads(many, R) };
+  const add = th => {
+    const e = themeStat(R, th), focus = R.focus?.ids.includes(th.id);
+    if (th.needUse && !e.u.length && !e.cu) return;
+    if (gUniq(e.g.concat(e.u)).length < 4 && !(e.cg || e.cu || focus)) return;
+    themes.push({ ...e, score: th.spec * Math.sqrt(Math.max(e.ge, 0.5) * (e.ue + 0.5)) * (e.cg || e.cu ? 1.25 : 1) * (focus ? 1.5 : 1) });
+  };
+  for (const th of THEMES) add(th);
   // a creature type the deck is built around (class types like Human need far more)
   const types = new Map();
-  for (const r of main) if (isType(r.cd, /Creature|Kindred|Tribal/)) for (const ty of ((r.cd.typeLine || "").split(" // ")[0].split(" — ")[1] || "").split(" ").filter(Boolean)) types.set(ty, (types.get(ty) || 0) + 1);
+  for (const r of main) if (isType(r.cd, /Creature|Kindred|Tribal/)) for (const ty of ((r.cd.typeLine || "").split(" // ")[0].split(" — ")[1] || "").split(" ").filter(Boolean)) types.set(ty, (types.get(ty) || 0) + (cmdRows.length ? r.c.qty || 1 : 1));
   const COMMON = /^(Human|Wizard|Soldier|Warrior|Cleric|Rogue|Shaman|Knight|Advisor|Noble|Peasant|Scout|Artificer|Citizen)$/;
-  const [ty, tn] = [...types.entries()].sort((a, b) => b[1] - a[1])[0] || [];
-  if (ty && tn >= (COMMON.test(ty) ? 16 : 8)) {
-    const tl = ty.toLowerCase();
-    const th = { id: "typal", label: `${ty}s`, spec: 1.4, give: (t, cd) => (cd.typeLine || "").includes(ty), use: t => new RegExp(`${tl}s you control|other ${tl}s|${tl} spells`).test(t),
-      gv: `plays a lot of ${ty}s`, uv: `pays them off`, gl: `${ty}s`, ul: `${ty} payoffs`,
-      gq: [PAIR("more", `More ${ty}s`, `another ${ty}`, `t:${ty}`, true)],
-      uq: [PAIR("lord", `${ty} payoffs`, `rewards your ${ty}s`, `(o:"${ty}s you control" or o:"${ty} spells" or o:"other ${ty}s") -t:${ty}`)] };
-    const g = main.filter(r => th.give(r.t, r.cd)), u = main.filter(r => th.use(r.t, r.cd) && !g.includes(r));
-    themes.push({ th, g, u, cg: cmdRows.some(r => th.give(r.t, r.cd)), cu: cmdRows.some(r => th.use(r.t, r.cd)), n: g.length + u.length, score: th.spec * Math.sqrt(g.length * (u.length + 0.5)) });
-  }
+  const [ty, tn] = [...types.entries()].sort((a, b) => b[1] - a[1])[0] || [], typal = new Set((R.focus?.ids || []).filter(id => id.startsWith("type:")).map(id => id.slice(5)));
+  if (ty && tn >= (COMMON.test(ty) ? 16 : 8)) typal.add(ty);
+  for (const x of typal) add(typalTheme(x));
   themes.sort((a, b) => b.score - a.score);
   const roles = {}; for (const ro of ROLES) roles[ro.id] = main.concat(ro.id === "ramp" ? [] : lands).filter(r => ro.test(r.t, r.cd)).sort((a, b) => pop(a) - pop(b));
   const creatures = main.filter(r => isType(r.cd, /Creature/));
   const evasive = creatures.filter(r => /\b(flying|trample|menace|can't be blocked|shadow|horsemanship)\b/.test(r.t)).sort((a, b) => (+b.cd.power || 0) - (+a.cd.power || 0));
   const avg = main.length ? main.reduce((s, r) => s + (r.cd.manaValue || 0), 0) / main.length : 0;
-  return { rows, cmdRows, main, lands, themes, roles, creatures, evasive, avg, wins: main.filter(r => DO.win(r.t)).concat(cmdRows.filter(r => DO.win(r.t))) };
+  return Object.assign(R, { roles, creatures, evasive, avg, wins: main.filter(r => DO.win(r.t)).concat(cmdRows.filter(r => DO.win(r.t))) });
 }
 
 /** How the deck plays, in short lines: early turns, the engine, how it wins, without the commander, gaps. */
-function deckPlan(R, pick) {
+function deckPlan(R, P) {
+  const pick = [...P.main, ...P.sub];
   const short = r => r.c.name.split(" // ")[0].split(",")[0];
-  const nm = rs => rs.slice(0, 3).map(short).join(", ");
+  const nm = rs => gUniq(rs).slice(0, 3).map(r => R.copies.get(r.c.name) > 1 ? `${R.copies.get(r.c.name)} ${short(r)}` : short(r)).join(", ");
   const cmd = R.cmdRows.map(short).join(" & ");
   const lines = [], ramp = R.roles.ramp, inter = R.roles.removal.length + R.roles.counter.length;
   lines.push({ k: "Early", v: `${ramp.length} ramp pieces${ramp.length ? ` (${nm(ramp)})` : ""}, average mana value ${R.avg.toFixed(1)}. ${inter} pieces of interaction (${R.roles.removal.length} removal, ${R.roles.counter.length} counterspells, ${R.roles.wipe.length} wipes).` });
+  const F = R.focus, cardOf = P.main.concat(P.sub).find(e => e.th.card)?.th;
+  if (F || cardOf) { const n = cardOf ? cardOf.card : F.name, k = cardOf ? cardOf.reads : cardTheme(F.row, R).reads, c = R.copies.get(n);
+    lines.push({ k: "Built around", v: `${c > 1 ? `${c} copies of ` : ""}${n}.${k.wants.length ? ` It wants ${k.wants.join(" and ")}.` : ""}${k.makes.length ? ` It works with ${k.makes.join(", ")}.` : ""}` }); }
   for (const [i, th] of pick.entries()) {
-    if (!th) continue; const T = th.th;
-    const uOnly = th.u.filter(r => !th.g.includes(r)), uShow = uOnly.length ? uOnly : th.u, gShow = th.g.filter(r => !uShow.slice(0, 3).includes(r));
+    const T = th.th;
+    const uOnly = th.u.filter(r => !th.g.includes(r)), lead = th.u.find(r => r.c.name === R.focus?.name), uShow = lead ? [lead, ...uOnly.filter(r => r.c.name !== lead.c.name)] : uOnly.length ? uOnly : th.u, top3 = gUniq(uShow).slice(0, 3).map(r => r.c.name), gShow = th.g.filter(r => !top3.includes(r.c.name));
     const pieces = `${T.gv}${gShow.length ? ` (${nm(gShow)})` : ""}, then ${T.uv}${uShow.length ? ` (${nm(uShow)})` : " — nothing in the 99 does that yet"}`;
-    const gk = gShow.find(r => r !== uShow[0]);
+    const gk = gShow[0];
     const key = gk && uShow[0] ? ` Key link: ${short(uShow[0])} + ${short(gk)}.` : "";
-    lines.push({ k: i === 0 ? "Engine" : "Backup plan", v: `It ${pieces}.${key}` });
+    lines.push({ k: i >= P.main.length ? `Sub theme (${T.label})` : P.main.length > 1 ? `Main theme (${T.label})` : "Engine", v: `It ${pieces}.${key}` });
   }
   const top = pick[0];
   if (cmd && top) {
@@ -244,8 +250,8 @@ function deckPlan(R, pick) {
   }
   const wins = [];
   if (R.wins.length) wins.push(`${nm(R.wins)} (win-the-game cards)`);
-  if (pick.some(p => p?.th.id === "steal")) wins.push("beating down with the opponents' own creatures");
-  if (pick.some(p => p?.th.id === "tok")) wins.push("a wide board of tokens and a pump effect");
+  if (pick.some(p => p.th.id === "steal")) wins.push("beating down with the opponents' own creatures");
+  if (pick.some(p => p.th.id === "tok")) wins.push("a wide board of tokens and a pump effect");
   if (R.evasive.length) wins.push(`combat with ${R.evasive.length} evasive creatures (${nm(R.evasive)})`);
   lines.push({ k: "Wins by", v: wins.length ? wins.join("; ") + "." : `combat with ${R.creatures.length} creatures. No clear finisher: consider adding one.` });
   const gaps = ROLES.filter(ro => ro.want && R.roles[ro.id].length < ro.want * 0.75 && !(ro.id === "removal" && R.roles.counter.length >= 8));
@@ -253,45 +259,55 @@ function deckPlan(R, pick) {
   return { lines, gaps };
 }
 
-const SYN = { mode: null, deck: null, sig: "", busy: false, groups: null, read: null, plan: null, pick: null, budget: 0, err: "", open: {} };
-/** Main theme + sub-theme: the two strongest from the 99, unless the user swapped the sub-theme. */
-function synPicked(R) { const ids = R.themes.map(t => t.th.id); if (!SYN.pick || !SYN.pick.every(id => ids.includes(id))) SYN.pick = ids.slice(0, 2); return SYN.pick; }
+const SYN = { mode: null, deck: null, sig: "", busy: false, groups: null, read: null, plan: null, budget: 0, err: "", open: {} };
 const BUDGETS = [[0, "Any price"], [10, "Under $10"], [3, "Under $3"], [1, "Under $1"], [0.25, "Under 25¢"]];
-function synSig(d, cs) { return d.id + "|" + cs.filter(c => c.board === "main" || c.board === "commander").map(c => c.name).sort().join(",") + "|" + (SYN.pick || []).join(",") + "|" + SYN.budget; }
+function synSig(d, cs) { return d.id + "|" + cs.filter(c => c.board === "main" || c.board === "commander").map(c => c.name).sort().join(",") + "|" + goalKey(d.id) + "|" + SYN.budget; }
 
 async function synRun(d, cs) {
   const sig = synSig(d, cs); if (SYN.busy || (SYN.sig === sig && SYN.groups)) return;
   SYN.busy = true; SYN.err = ""; SYN.sig = sig; SYN.deck = d.id;
   try {
     const R = deckRead(cs); SYN.read = R;
-    const on = synPicked(R).map(id => R.themes.find(t => t.th.id === id)).filter(Boolean);
-    const plan = deckPlan(R, on); SYN.plan = plan;
-    const ci = deckIdent(d.id), have = new Set(cs.map(c => c.name)), poisonDeck = on.some(t => t.th.id === "poison");
-    const base = `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${NO_GIMMICK_Q} ${SYN.budget ? `usd<=${SYN.budget} prefer:usd-low` : "prefer:default"}`;
+    const P = goalPicks(R), on = [...P.main, ...P.sub], G = R.goals;
+    const plan = deckPlan(R, P); SYN.plan = plan;
+    const have = new Set([...cs.map(c => c.name), ...(G.skip || [])]), poisonDeck = on.some(t => t.th.id === "poison");
+    const ci = deckIdent(d.id), base = `${ci == null ? "" : `id<=${(ci || "c").toLowerCase()}`} ${deckFmt() ? `f:${deckFmt()}` : ""} game:paper -t:basic -is:digital ${NO_GIMMICK_Q} ${goalBase(d.id)} ${SYN.budget ? `usd<=${SYN.budget} prefer:usd-low` : "prefer:default"}`;
     const cp = commanderPlan(cs);
-    const groups = [], seen = new Set();
+    const groups = [], seen = new Set(), pool = new Map();
+    const fitOf = c => { if (!pool.has(c.name)) pool.set(c.name, { c, ...goalFit(P, cardT(c), c) }); return pool.get(c.name); };
     const search = async (sec, p, why) => {
-      const r = await Cards.api(`/cards/search?unique=cards&order=edhrec&q=${encodeURIComponent(`(${p.q}) ${base}`)}`).catch(() => null);
-      await new Promise(res => setTimeout(res, 110));                  // Scryfall asks for ~10 requests a second at most
-      const fits = c => { const t = cardT(c); return on.filter(o => o.th.give(t, c) || o.th.use(t, c)).length; };
+      const r = await ftSearch(p.q, base);
       // rank: works with more of the chosen themes first, then how much it's played (the very top staples a bit lower)
-      const cards = (r?.data || []).map(x => Cards.fromScryfall(x)).filter(c => !have.has(c.name) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase())))
-        .map((c, k) => ({ c, k: k + (k < 15 && !p.more ? 6 : 0) - fits(c) * 12 })).sort((a, b) => a.k - b.k).map(x => x.c);
-      const fresh = cards.filter(c => !seen.has(c.name)).slice(0, 12); fresh.forEach(c => seen.add(c.name));
-      if (fresh.length) groups.push({ sec, p, why, cards: fresh });
+      const cards = (r?.cards || []).filter(c => !have.has(c.name) && (poisonDeck || !POISON_RE.test((c.oracleText || "").toLowerCase())))
+        .map((c, k) => ({ c, k: k + (k < 15 && !p.more ? 6 : 0) - fitOf(c).s * 14 })).sort((a, b) => a.k - b.k).map(x => x.c);
+      if (cards.length) groups.push({ sec, p, why, cards });
     };
+    // with several themes each one gets fewer searches, so the page stays quick (Scryfall takes about two a second)
+    const cap = on.length <= 2 ? 9 : 3;
     for (const [i, th] of on.entries()) {
-      const T = th.th, sec = { id: T.id, kind: i === 0 ? "Main theme" : "Sub-theme", label: T.label, n: th.n, sub: `${th.g.length} ${T.gl} · ${th.u.length} ${T.ul}${th.cg || th.cu ? " · your commander helps" : ""}` };
+      const T = th.th, isMain = i < P.main.length, sec = { id: T.id, kind: isMain ? "Main theme" : "Sub theme", label: T.label, n: th.n, sub: `${th.gn} ${T.gl} · ${th.un} ${T.ul}${th.cg || th.cu ? " · your commander helps" : ""}` };
       // the weak side first: lots of makers but few users → users; and the other way round
-      const usersWeak = th.u.length < th.g.length * 0.5, makersWeak = th.g.length < th.u.length;
+      const usersWeak = th.un < th.gn * 0.5, makersWeak = th.gn < th.un;
       const sides = makersWeak ? [["g", T.gq], ["u", T.uq]] : [["u", T.uq], ["g", T.gq]];
-      const fill = s => s.replace("{g}", th.g.length).replace("{u1}", (th.u[0] || R.wins[0])?.c.name.split(",")[0] || "your win card");
-      for (const [side, ps] of sides) for (const p of ps) await search(sec, { ...p, weak: side === "u" ? usersWeak : makersWeak }, fill(p.why));
+      const fill = s => s.replace("{g}", th.gn).replace("{u}", th.un || "").replace("  ", " ").replace("{u1}", (th.u[0] || R.wins[0])?.c.name.split(",")[0] || "your win card");
+      const qs = sides.flatMap(([side, ps]) => ps.map(p => ({ ...p, weak: side === "u" ? usersWeak : makersWeak })));
+      const other = qs.find((p, k) => k >= cap - 1 && sides[1][1].some(x => x.id === p.id && x.q === p.q));       // always look at both sides
+      for (const p of qs.length > cap && other ? [...qs.slice(0, cap - 1), other] : qs.slice(0, cap)) await search(sec, p, fill(p.why));
       if (cp) for (const p of cp.pairs.filter(p => p.theme === T.id)) await search(sec, p, p.why);   // the commander's own extras for this theme
     }
-    if (cp) { const extra = cp.pairs.filter(p => !on.some(t => t.th.id === p.theme));
+    const fixes = (G.fix || []).filter(k => FIXES[k]?.q);
+    for (const k of fixes) await search({ kind: "You asked for", label: "what to work on", n: 0, sub: "cards that also fit your themes come first" }, { id: "fix-" + k, label: FIXES[k].label, q: FIXES[k].q() }, FIXES[k].why);
+    if (cp) { const extra = cp.pairs.filter(p => !on.some(t => t.th.id === p.theme) && !P.off.has(p.theme));
       if (extra.length) { const sec = { kind: "With your commander", label: cp.who, n: 0, sub: "only matters while your commander is out" }; for (const p of extra.slice(0, 3)) await search(sec, p, p.why); } }
-    for (const ro of plan.gaps) if (ro.q) await search({ kind: "Gaps", label: "Fill the gaps", n: 0, sub: "every deck needs these to function" }, { id: "gap-" + ro.id, label: `More ${ro.label}`, q: ro.q }, `you have ${R.roles[ro.id].length} ${ro.label}; most decks want ~${ro.want}: ${ro.why}`);
+    for (const ro of plan.gaps) if (ro.q && !fixes.includes(ro.id)) await search({ kind: "Gaps", label: "Fill the gaps", n: 0, sub: "every deck needs these to function" }, { id: "gap-" + ro.id, label: `More ${ro.label}`, q: ro.q }, `you have ${R.roles[ro.id].length} ${ro.label}; most decks want ~${ro.want}: ${ro.why}`);
+    // cards that work with two or more of the picked themes, from everything found above
+    if (on.length > 1) {
+      const both = [...pool.values()].filter(x => x.hits.length > 1).sort((a, b) => b.s * 4 - Math.log10((b.c.edhrecRank ?? 30000) + 10) - (a.s * 4 - Math.log10((a.c.edhrecRank ?? 30000) + 10))).slice(0, 12);
+      if (both.length) groups.unshift({ sec: { kind: "Best fits", label: "more than one of your themes", n: 0, sub: "each card works with at least two of the themes you picked" }, p: { id: "both", label: "Do both jobs" }, why: "the cards that tie the deck together", cards: both.map(x => x.c), hits: true });
+    }
+    for (const g of groups) { g.cards = g.cards.filter(c => !seen.has(c.name)).slice(0, 12); g.cards.forEach(c => seen.add(c.name)); }
+    for (let k = groups.length - 1; k >= 0; k--) if (!groups[k].cards.length) groups.splice(k, 1);
+    SYN.fits = pool;
     SYN.groups = groups;
   } catch (e) { SYN.err = e.message || String(e); SYN.groups = []; }
   finally { SYN.busy = false; if (route.v === "deck" && DV.tab === "suggest") redrawBehind(); }
@@ -299,7 +315,7 @@ async function synRun(d, cs) {
 
 function deckSuggestTab(d, cs) {
   if (cs.some(c => !DV.cards?.get(c.card_id))) return `<div class="empty"><span class="spinner"></span></div>`;
-  if (SYN.deck !== d.id) { SYN.groups = null; SYN.pick = null; SYN.sig = ""; SYN.open = {}; SYN.plan = null; SYN.read = null; SYN.mode = null; SYN.deck = d.id; }
+  if (SYN.deck !== d.id) { SYN.groups = null; SYN.sig = ""; SYN.open = {}; SYN.plan = null; SYN.read = null; SYN.mode = null; SYN.deck = d.id; }
   // Rough draft for a deck still being built, Fine tune once it's close to full; either is one tap away
   if (typeof cpEnsure === "function") cpEnsure(d, cs);
   const CPv = typeof comboPlan === "function" ? comboPlan(d, cs) : null;
@@ -311,12 +327,7 @@ function deckSuggestTab(d, cs) {
 }
 function synRough(d, cs) {
   synRun(d, cs);
-  const R = SYN.read || deckRead(cs), pick = synPicked(R);
-  const role = id => pick[0] === id ? "Main" : pick[1] === id ? "Sub" : "";
-  const head = `<div class="card-s"><div class="t" style="text-align:left">Synergy suggestions</div>
-    <div class="muted small">Every card in your 99 is read for what it makes and what it uses. A theme is where the deck has both sides. Tap another theme to make it the sub-theme.</div>
-    <div class="chips" style="margin-top:10px">${R.themes.length ? R.themes.slice(0, 8).map(t => `<button class="chip ${role(t.th.id) ? "on" : ""}" onclick="synToggle('${t.th.id}')">${role(t.th.id) ? `<b>${role(t.th.id)}:</b> ` : ""}${esc(t.th.label)} <small>${t.n}</small></button>`).join("") : `<span class="muted">Not enough cards to read the deck yet.</span>`}</div>
-    <div class="chips" style="margin-top:6px">${BUDGETS.map(([v, l]) => `<button class="chip ${SYN.budget === v ? "on" : ""}" onclick="SYN.budget=${v};SYN.groups=null;redraw()">${l}</button>`).join("")}</div></div>`;
+  const R = deckRead(cs), head = goalCard(d, R, budgetChips("SYN.groups=null;"));
   const planHtml = SYN.plan && !SYN.busy ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">How it plays</div><div class="divs">${SYN.plan.lines.map(l => `<div style="padding:7px 0"><b>${esc(l.k)}:</b> <span class="small">${esc(l.v)}</span></div>`).join("")}</div></div>` : "";
   const CPh = typeof cpCard === "function" ? cpCard(d, cs) : "", CPx = typeof comboPlan === "function" ? comboPlan(d, cs) : null;
   const cedhNote = CPx?.verdict === "cedh" ? `<div class="muted small" style="margin-top:8px">This deck wins with its combo, so the themes below are side notes. Fine tune has the combo suggestions.</div>` : "";
@@ -328,20 +339,14 @@ function synRough(d, cs) {
   let lastSec = null, ci = -1;
   return CPh + head + cedhNote + planHtml + SYN.groups.map(g => {
     const sk = g.sec.kind + g.sec.label, key = sk + ":" + g.p.id, open = SYN.open[key], shown = open ? g.cards : g.cards.slice(0, 4);
-    const secHead = sk !== lastSec ? (lastSec = sk, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${esc(g.sec.kind)}: ${esc(g.sec.label)}${g.sec.n ? ` <span class="bn">${g.sec.n}</span>` : ""}<div class="bsub">${esc(g.sec.sub)}</div>${g.sec.id ? `<button class="btn text small" style="padding:2px 0" onclick="ftOpen('${g.sec.id}')">Fine tune this theme →</button>` : ""}</div>`) : "";
+    const secHead = sk !== lastSec ? (lastSec = sk, ci++, `<div class="bsec ${COLORS[ci % COLORS.length]}" style="margin-top:22px">${esc(g.sec.kind)}: ${esc(g.sec.label)}${g.sec.n ? ` <span class="bn">${g.sec.n}</span>` : ""}<div class="bsub">${esc(g.sec.sub)}</div>${g.sec.id ? `<button class="btn text small" style="padding:2px 0" onclick="ftOpen(${esc(JSON.stringify(g.sec.id))})">Fine tune this theme →</button>` : ""}</div>`) : "";
     return secHead + `<div class="hd" style="margin:10px 0 2px">${esc(g.p.label)}${g.p.weak ? ` <small class="muted">· needs more</small>` : ""}</div><div class="muted small" style="margin-bottom:4px">${esc(g.why)}</div>`
       + shown.map(c => `<div class="dline" onclick="resView('${c.id}')">${resArt(c, sugIllegal(c, d))}
-          <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${resPrint(c)}<div class="muted small" style="margin-top:4px">${esc((c.typeLine || "").split(" // ")[0])}</div>${sugLegalNote(c, d)}</div>
+          <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${resPrint(c)}<div class="muted small" style="margin-top:4px">${esc((c.typeLine || "").split(" // ")[0])}</div>${g.hits ? `<div class="small" style="margin-top:4px"><b>Fits:</b> ${esc((SYN.fits?.get(c.name)?.hits || []).join(" · "))}</div>` : ""}${sugLegalNote(c, d)}</div>
           <div class="qc">${resCtl(c, d.id)}</div></div>`).join("")
       + (g.cards.length > 4 ? `<button class="btn text small" onclick="SYN.open[${JSON.stringify(key).replace(/"/g, "&quot;")}]=${!open};redraw()">${open ? "Show fewer" : `Show ${g.cards.length - 4} more`}</button>` : "");
   }).join("");
 }
-function synToggle(id) {
-  const p = [...(SYN.pick || [])];
-  if (p[0] === id) return;                                         // the main theme stays (pick another sub-theme instead)
-  SYN.pick = p[1] === id ? [p[0]] : [p[0], id].filter(Boolean); SYN.groups = null; redraw();
-}
-
 /** Extras that only matter while the commander is out, read from its rules text (works for any commander). Each names
     the theme it belongs to, so it shows under that theme when the deck has it. */
 function commanderPlan(cs) {

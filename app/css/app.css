@@ -736,3 +736,10 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 @media (max-width: 640px) { .bline > .row { flex-wrap: wrap; } .bctl { flex-basis: 100%; flex-direction: row; justify-content: space-between; align-items: center; } }
 /* the add / edit card form: its buttons stay in view while the rest scrolls */
 .cfbtns { position: sticky; bottom: calc(-18px - var(--sab)); z-index: 2; background: var(--sheet); border-top: 1px solid var(--line); margin: 14px -18px calc(-18px - var(--sab)); padding: 12px 18px calc(14px + var(--sab)); }
+
+/* What this deck is about: the theme picks and the text box (deckgoals.js) */
+.goalrow { display: flex; gap: 12px; margin-top: 12px; align-items: flex-start; } .goalrow .gl { flex: 0 0 92px; padding-top: 8px; font-size: 14.5px; }
+.chip.add { border-style: dashed; color: var(--teal); } .chip.off { color: var(--muted); text-decoration: line-through; }
+.goalsay { display: flex; gap: 10px; align-items: flex-end; margin-top: 16px; } .goalsay textarea { flex: 1; font-size: 15.5px; padding: 12px 14px; resize: vertical; }
+.goalgot { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--s3); }
+@media (max-width: 640px) { .goalrow { flex-direction: column; gap: 4px; } .goalrow .gl { flex: none; padding: 0; } .goalsay { flex-direction: column; align-items: stretch; } .goalsay textarea { flex: none; height: 118px; } }
