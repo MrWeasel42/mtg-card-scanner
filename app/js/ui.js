@@ -92,13 +92,14 @@ const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", 
   trade: "Trade", settings: "Settings", import: "Import / export" };
 const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", label: "collection", trades: "home", games: "home" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
+const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
 function drawShell(body, v) {
   const navKey = NAV_OF[v] || v;
   const st = !Sync.user ? "" : Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>`
-    : Sync.error ? `<span class="bad" title="${esc(Sync.error)}">${icon("sync", "s")}</span>` : "";
+    : Sync.error ? syncBad() : "";
   const sub = history_.length && !TABS.includes(v);
   const t = V[v]?.title?.(route.arg) ?? esc(TITLES[v] ?? "");
-  const bar = NO_BAR.includes(v) ? "" : `<header class="appbar"><div>${sub ? `<button class="ib" onclick="back()">${icon("back")}</button>` : ""}</div>
+  const bar = NO_BAR.includes(v) ? "" : `<header class="appbar"><div>${sub ? `<button class="ib" onclick="back()" title="Back">${icon("back")}</button>` : ""}</div>
       <div class="title">${t}</div><div class="end"><span class="sync" onclick="Sync.run()">${st}</span>${V[v]?.actions?.(route.arg) || ""}</div></header>`;
   const said = $("#toast");                                          // a message on screen survives the redraw
   document.body.innerHTML = `${bar}<main>${body}</main>
@@ -115,7 +116,7 @@ function setInsets(j) {
 if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(NativeBridge.insets());
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
-  const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? `<span class="bad">${icon("sync", "s")}</span>` : "";
+  const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? syncBad() : "";
   if (!Sync.busy && ["home", "collection", "folder", "decks", "deck"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
 });
 window.addEventListener("hashchange", () => {
@@ -158,7 +159,7 @@ function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = 
     let shown = 60, loading = Cards._more.has(ps), failed = false;
     const done = v => { closeSheet(); ok(v); };
     const d = sheet(`<div class="pphead"><div class="shead">${backBtn()}Choose a printing</div>
-      ${ps.length > 5 ? `<div class="searchbar">${icon("search")}<input id="ppq" placeholder="Set name, code or number" autocomplete="off" enterkeyhint="search"><button class="ib" id="ppx" hidden>${icon("close")}</button></div>` : ""}</div>
+      ${ps.length > 5 ? `<div class="searchbar">${icon("search")}<input id="ppq" placeholder="Set name, code or number" autocomplete="off" enterkeyhint="search"><button class="ib" id="ppx" title="Clear" hidden>${icon("close")}</button></div>` : ""}</div>
       <div class="pick" id="ppr"></div>`, e => {
       if (e.target.closest("#ppx")) { inp.value = ""; typed(); return inp.focus(); }
       if (e.target.closest("#ppagain")) { load(); return draw(); }
@@ -190,7 +191,7 @@ const cb = (on, onclick) => `<button class="cb ${on ? "on" : ""}" onclick="${onc
 function fabMenu(items) {
   const d = document.createElement("div"); d.className = "fabmenu";
   d.innerHTML = `<div class="items">${items.map(([l, i, f], k) => `<div class="it" data-k="${k}"><span>${esc(l)}</span><b>${icon(i)}</b></div>`).join("")}</div>
-    <div class="fabs"><button class="fab">${icon("close")}</button></div>`;
+    <div class="fabs"><button class="fab" title="Close">${icon("close")}</button></div>`;
   d.onclick = e => { const it = e.target.closest("[data-k]"); d.remove(); if (it) window[items[+it.dataset.k][2]]?.(); };
   document.body.appendChild(d);
 }
@@ -328,14 +329,14 @@ function addSheet(c, preset = {}) {
     return `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}
     <div style="width:min(62vw,250px);margin:0 auto" class="gc"><div class="img" style="background-image:url('${esc(c.image)}')"></div></div>
     <div class="center" style="text-align:center;font-size:18px;margin:8px 0 6px">#${esc(c.number)}</div>
-    <div class="row center"><button class="drop-btn" style="max-width:100%" data-a="print">${setIcon(c.setCode)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.setName || c.setCode)}</span><span class="caret"></span></button></div>
-    <div class="row center" style="margin:12px 0;gap:26px"><button class="btn tonal" data-a="fin" style="min-width:130px">${(FINISHES.find(f => f[0] === st.finish) || FINISHES[0])[1]}${fins.length > 1 ? "" : ""}</button>
-      <div class="row"><button class="ib" data-q="-1">${icon("remove")}</button><span style="font-size:24px;min-width:30px;text-align:center">${st.qty}</span><button class="ib" data-q="1">${icon("add")}</button></div></div>
+    <div class="row center"><button class="drop-btn" style="max-width:100%" data-a="print" title="Choose a different printing">${setIcon(c.setCode)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.setName || c.setCode)}</span><span class="caret"></span></button></div>
+    <div class="row center" style="margin:12px 0;gap:26px"><button class="btn tonal" data-a="fin" style="min-width:130px" title="Finish: click to switch between normal, foil and etched">${(FINISHES.find(f => f[0] === st.finish) || FINISHES[0])[1]}${fins.length > 1 ? "" : ""}</button>
+      <div class="row"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:24px;min-width:30px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div></div>
     <div class="vtri" style="background:none;padding:4px 0"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${money(Cards.price(c, st.finish))}</div></div>
       <div><div class="k warn">FOIL</div><div class="v">${money(c.prices?.usd_foil)}</div></div><div><div class="k" style="color:var(--green)">EUR</div><div class="v">${c.prices?.eur != null ? "€" + Number(c.prices.eur).toFixed(2) : "–"}</div></div></div>
     ${preset.noDest ? "" : st.dest === "deck" ? `<label class="f" style="margin-top:12px"><span>Deck</span><select id="as_deck">${decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new">＋ New deck…</option></select></label>`
       : `<label class="f" style="margin-top:12px"><span>${st.dest === "wishlist" ? "Wishlist" : "Binder or box"}</span><select id="as_folder"><option value="">${st.dest === "wishlist" ? "Wishlist" : "None (just the collection)"}</option>${fs.filter(f => st.dest === "wishlist" ? f.kind === "wishlist" : f.kind !== "wishlist").map(f => `<option value="${f.id}" ${st.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}<option value="new">＋ New…</option></select></label>`}
-    ${st.dest === "collection" && !preset.noDest ? `<div class="chips center" style="margin-top:4px">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div>${marksHtml(st)}` : ""}
+    ${st.dest === "collection" && !preset.noDest ? `<div class="chips center" style="margin-top:4px">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>${marksHtml(st)}` : ""}
     <div class="row center" style="margin:18px 0 4px"><button class="btn primary big" data-a="add" style="min-width:170px">${icon("add")} ${preset.addLabel || "Add"}</button></div>`; };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return;
@@ -467,7 +468,7 @@ function cardFind(opts = {}) {
   const { title = "Add a card", onPick, keepOpen = false, more = null, price = c => money(Cards.price(c)), placeholder = "Card name", value = "", dock = false, was = null } = opts;
   const hint = `<div class="muted small" style="padding:16px 4px">Type at least 2 letters of a card name. Add a set or number for one printing, like <b>island ltr</b> or <b>island trk 562</b>.</div>`;
   const d = sheet(`<div class="shead" style="margin:-14px -18px 12px">${esc(title)}</div>
-    <div class="searchbar">${icon("search")}<input id="cfq" placeholder="${esc(placeholder)}" autocomplete="off" enterkeyhint="search" value="${esc(value)}"><button class="ib" id="cfx" ${value ? "" : "hidden"}>${icon("close")}</button></div>
+    <div class="searchbar">${icon("search")}<input id="cfq" placeholder="${esc(placeholder)}" autocomplete="off" enterkeyhint="search" value="${esc(value)}"><button class="ib" id="cfx" title="Clear" ${value ? "" : "hidden"}>${icon("close")}</button></div>
     <div id="cfr" class="divs" style="margin-top:8px;min-height:220px">${hint}</div>
     ${keepOpen ? `<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-x="1">Done</button></div>` : ""}`, e => {
     if (e.target.closest("[data-x]")) { closeSheet(); return redraw(); }

@@ -27,8 +27,8 @@ V.home = () => {
   const tiles = (PHONE ? [["scan", "camera", "Scan"], ["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"]]
     : [["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"], ["search", "search", "Search"]]).filter(t => !(WINAPP && t[0] === "life"));   // no life counter in the Windows app
   return `<div class="row" style="padding:14px 4px 6px"><img src="icon-512.png" alt="" style="width:40px;height:40px;border-radius:10px"><div class="grow" style="font-size:22px;font-weight:700">Schmidt TCG</div>
-      <span class="sync" onclick="Sync.run()" style="color:var(--muted)">${Sync.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span>` : Sync.error ? `<span class="bad">${icon("sync", "s")}</span>` : ""}</span>
-      <button class="ib" onclick="go('settings')">${icon("settings")}</button></div>
+      <span class="sync" onclick="Sync.run()" style="color:var(--muted)">${Sync.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span>` : Sync.error ? syncBad() : ""}</span>
+      <button class="ib" onclick="go('settings')" title="Settings">${icon("settings")}</button></div>
     <div class="card-s" onclick="go('collection')" style="cursor:pointer;display:flex;align-items:center;gap:16px"><div class="ico-c" style="background:var(--teal2);color:#cdeee8">${icon("inbox")}</div>
       <div class="grow">${Sync.partial() ? partialNote() : `<div class="muted small">Collection value</div><div style="font-size:30px;font-weight:700">${moneyK(value)}</div><div class="muted">${cards.toLocaleString()} cards · ${Store.rows("decks").length} decks</div>`}</div>${icon("chev")}</div>
     ${updateCard()}${alertsCard()}
@@ -107,7 +107,7 @@ V.collection = () => {
     : `${moveTxt}<b>${moneyK(value)}</b><span>${cards.toLocaleString()} cards</span>`;
   if (Sync.partial()) return `<div class="empty">${partialNote().replace('class="row"', 'class="row center"')}<p class="small">Your binders and totals show up here once every card has arrived.</p></div>`;
   return `<div style="position:relative">${donut(parts, mid)}<button class="ib" onclick="collCenter()" title="What's in the middle" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:150px;height:150px;border-radius:75px;opacity:0"></button></div>
-    <div class="row center" style="justify-content:center;margin:-4px 0 6px;gap:8px"><button class="chip" onclick="collWheel()">${icon("chart", "s")} ${esc(WHEELS.find(w => w[0] === CH.wheel)[1])}</button><button class="chip" onclick="collCenter()">${icon("info", "s")} ${esc(CENTERS.find(w => w[0] === CH.center)[1])}</button></div>
+    <div class="row center" style="justify-content:center;margin:-4px 0 6px;gap:8px"><button class="chip" onclick="collWheel()" title="What the ring shows">${icon("chart", "s")} ${esc(WHEELS.find(w => w[0] === CH.wheel)[1])}</button><button class="chip" onclick="collCenter()" title="What the middle of the ring shows">${icon("info", "s")} ${esc(CENTERS.find(w => w[0] === CH.center)[1])}</button></div>
     ${legend(parts.slice(0, 10).map(p => ({ ...p, v: CH.wheel === "color" || CH.wheel === "rarity" || CH.wheel === "type" ? p.v.toLocaleString() : moneyK(p.v) })))}
     ${(CH.center === "mover" || CH.center === "change") && movers.length ? `<div class="list" style="margin-top:8px">${movers.slice(0, 6).map(i => `<div class="li ${IB.sel?.has(i.id) ? "picked" : ""}" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><div class="thumb" style="background-image:url('${cardImg(i.card_id)}')"></div><div class="grow"><div class="t1">${esc(i.name)}</div><div class="t2">${setIcon(i.set_code)} ${esc((i.set_code || "").toUpperCase())} · ${money(i.price_prev)} → ${money(i.price)}</div></div><div class="end ${dayMove(i) > 0 ? "good" : "bad"}">${sign(dayMove(i))}</div></div>`).join("")}</div>` : ""}
     ${!lists && coll.length ? valueChart() : ""}
@@ -117,7 +117,7 @@ V.collection = () => {
     ${fs.map(f => card(f, f.id, f.name, f.kind)).join("")}${!lists && by[""] && !q ? card(null, "", "Not in a binder", "") : ""}
     ${!fs.length && !(by[""] && !lists) ? `<div class="empty">${icon(lists ? "wish" : "inbox")}${lists ? "Your wishlist is above. Make other lists (want lists, cube, gifts…) with the button below." : "No binders yet. Scan, search or import cards, or make a binder below."}</div>` : ""}
     <div style="height:90px"></div>
-    <div class="fabs"><button class="fab mini" onclick="collSort()">${icon("sort")}</button><button class="fab" onclick="newFolder('${lists ? "wishlist" : "binder"}')">${icon("newfolder")}</button></div>`;
+    <div class="fabs"><button class="fab mini" onclick="collSort()" title="Sort binders and boxes">${icon("sort")}</button><button class="fab" onclick="newFolder('${lists ? "wishlist" : "binder"}')" title="${lists ? "New wishlist or list" : "New binder or box"}">${icon("newfolder")}</button></div>`;
 };
 async function collWheel() { const v = await pick("Ring shows", WHEELS, CH.wheel); if (v) { CH.wheel = v; try { localStorage.setItem("wheel", v); } catch { /* */ } redraw(); } }
 async function collCenter() { const v = await pick("Middle shows", CENTERS, CH.center); if (v) { CH.center = v; try { localStorage.setItem("wheelCenter", v); } catch { /* */ } redraw(); } }
@@ -141,7 +141,7 @@ async function refreshPrices(force = false) {
   } catch (e) { console.warn("prices", e); } finally { refreshPrices.busy = false; }
 }
 V.collection.title = () => "Collection";
-V.collection.actions = () => `<button class="ib" onclick="collMenu()">${icon("more")}</button>`;
+V.collection.actions = () => `<button class="ib" onclick="collMenu()" title="Collection options: import, export, labels…">${icon("more")}</button>`;
 V.collection.after = () => { const i = $("#chq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { CH.q = i.value; redraw(); }, 200); }; } };
 async function collSort() { const v = await pick("Sort binders", [["custom", "Custom"], ["name", "Name"], ["value", "Value"], ["cards", "Number of cards"]], CH.sort); if (v) { CH.sort = v; redraw(); } }
 async function collMenu() {
@@ -280,8 +280,8 @@ V.folder = key => {
   }
   const cards = rows.reduce((t, i) => t + i.qty, 0), value = rows.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
   const fon = JSON.stringify(IB.f) !== JSON.stringify(IF_DEFAULT());
-  const head = `<div class="sbar"><div class="searchbar">${icon("search")}<input id="ibq" placeholder="Search" value="${esc(IB.q)}" autocomplete="off">${IB.q ? `<button class="ib" onclick="IB.q='';redraw()">${icon("close")}</button>` : ""}
-      <button class="ib f ${fon || ibQuery() || ibNcol() ? "on" : ""}" onclick="go('cfilter','${key}')">${icon("filter")}</button></div><button class="ib sq" onclick="ibMode()">${icon("caret")}</button></div>`;
+  const head = `<div class="sbar"><div class="searchbar">${icon("search")}<input id="ibq" placeholder="Search" value="${esc(IB.q)}" autocomplete="off">${IB.q ? `<button class="ib" onclick="IB.q='';redraw()" title="Clear the search">${icon("close")}</button>` : ""}
+      <button class="ib f ${fon || ibQuery() || ibNcol() ? "on" : ""}" onclick="go('cfilter','${key}')" title="Filter by condition, color, price…">${icon("filter")}</button></div><button class="ib sq" onclick="ibMode()" title="Show as (now: ${{ pages: "Binder pages", grid: "Grid", list: "List", collector: "Set completion" }[IB.mode] || ""})">${icon("caret")}</button></div>`;
   let body;
   if (IB.mode === "pages" && f?.pockets) body = pagesView(key, f, rows);
   else if (IB.mode === "collector") body = collectorView(rows);
@@ -302,7 +302,7 @@ V.folder = key => {
   return `${ibSelHtml()}${head}${fchips.length ? `<div class="chips" style="margin:6px 0">${fchips.map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="IB.fs=null;IB.f=IF_DEFAULT();redraw()">Clear filters</button></div>` : ""}
     <div class="count">${Sync.partial() ? partialNote() : `${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> checking your cards (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} card${cards === 1 ? "" : "s"}${IB.loading ? " so far" : ""} · ${moneyK(value)}`}</div>
     ${IB.failed ? `<div class="row" style="margin:8px 2px 14px;gap:12px"><span class="warn grow">Couldn't look up ${IB.failed.toLocaleString()} of your cards, so some may be missing here.</span><button class="btn tonal small" onclick="IB.failed=0;redraw()">Try again</button></div>` : ""}${close && IB.q ? closeNote(IB.q) : ""}${body}<div style="height:90px"></div>
-    <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="IB.mode=IB.mode==='collector'?'grid':'collector';redraw()">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="ibSort()">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()">${icon("add")}</button>` : ""}</div>`;
+    <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="IB.mode=IB.mode==='collector'?'grid':'collector';redraw()">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="ibSort()" title="Sort and group (now: ${IB_SORTS.find(s => s[0] === IB.sort)?.[1] || ""}, ${IB.dir === "asc" ? "low to high" : "high to low"})">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()" title="Add a card here">${icon("add")}</button>` : ""}</div>`;
 };
 function folderAddAsk() {
   const f = Store.get("folders", route.arg), fid = f?.id || "", wish = isWish({ folder_id: fid });
@@ -312,7 +312,7 @@ function folderAddAsk() {
     more: (c, back) => addSheet(c, { dest: wish ? "wishlist" : "collection", folder: fid, dock: true, back, added }) });
 }
 V.folder.title = key => key === "all" ? "All collection" : key === "tokens" ? "Tokens" : key === "none" ? "Not in a binder" : esc(Store.get("folders", key)?.name || "");
-V.folder.actions = () => `<button class="ib" onclick="folderMenu()">${icon("more")}</button>`;
+V.folder.actions = () => `<button class="ib" onclick="folderMenu()" title="Options: export, select, rename, label…">${icon("more")}</button>`;
 V.folder.after = () => { const i = $("#ibq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { IB.q = i.value; IB.limit = 150; IB.pageJump = true; redraw(); $("#ibq")?.focus(); }, 220); }; } };
 async function ibMode() { const f = Store.get("folders", IB.key); const v = await pick("Show as", [...(f?.pockets ? [["pages", "Binder pages", icon("collection")]] : []), ["grid", "Grid", icon("grid")], ["list", "List", icon("list")], ["collector", "Set completion", icon("box")]], IB.mode); if (v) { IB.mode = v; redraw(); } }
 function ibSort() {
@@ -329,9 +329,9 @@ function ibSort() {
 function itemFilters() {
   const f = JSON.parse(JSON.stringify(IB.f)); let tab = "collection";
   const langs = [...new Set(Store.rows("items").map(i => i.lang || "en"))].sort();
-  const chipset = (arr, items, key) => `<div class="chips">${items.map(([v, l]) => `<button class="chip ${arr.includes(v) ? "on" : ""}" data-t="${key}" data-v="${esc(v)}">${l}</button>`).join("")}</div>`;
+  const chipset = (arr, items, key) => `<div class="chips">${items.map(([v, l]) => `<button class="chip ${arr.includes(v) ? "on" : ""}" data-t="${key}" data-v="${esc(v)}" ${key === "cond" ? `title="${v}"` : ""}>${l}</button>`).join("")}</div>`;
   const read = () => { for (const k of ["tags", "type", "pmin", "pmax", "mvmin", "mvmax", "set"]) { const e = $("#if_" + k); if (e) f[k] = e.value; } };
-  const body = () => `<div class="shead" style="margin:-14px -18px 10px"><span class="l"><button class="ib" data-x="1">${icon("close")}</button></span>Filters</div>
+  const body = () => `<div class="shead" style="margin:-14px -18px 10px"><span class="l"><button class="ib" data-x="1" title="Close">${icon("close")}</button></span>Filters</div>
     <div class="row" style="gap:10px;margin-bottom:6px"><button class="fchip ${tab === "collection" ? "on" : ""}" data-tab="collection">Collection</button><button class="fchip ${tab === "general" ? "on" : ""}" data-tab="general">General</button></div>
     ${tab === "collection" ? `<div class="flt"><div class="lbl">Condition</div>${chipset(f.cond, CONDITIONS.map(c => [c, COND_SHORT[c]]), "cond")}</div>
       <div class="flt"><div class="lbl">Finish</div>${chipset(f.finish, FINISHES, "finish")}</div>
@@ -340,7 +340,7 @@ function itemFilters() {
       ${IB.key === "all" ? `<div class="flt"><div class="lbl">Binder</div>${chipset(f.folder, [["", "Not in a binder"], ...folders().filter(x => !["wishlist", "deckfolder"].includes(x.kind)).map(x => [x.id, esc(x.name)])], "folder")}</div>` : ""}
       <div class="flt"><div class="lbl">Tag</div><input id="if_tags" value="${esc(f.tags)}" placeholder="e.g. traded"></div>`
     : `<div class="flt"><div class="lbl">Colors</div><div class="seg">${[[">=", "Including"], ["=", "Exactly"], ["<=", "At most"]].map(([v, l]) => `<button class="${f.cmode === v ? "on" : ""}" data-cm="${v}">${l}</button>`).join("")}</div>
-        <div class="pips6">${["W", "U", "B", "R", "G", "C"].map(k => `<button class="${f.colors.includes(k) ? "on" : ""}" data-t="colors" data-v="${k}"><i class="ms ms-${k.toLowerCase()} ms-cost"></i></button>`).join("")}</div></div>
+        <div class="pips6">${["W", "U", "B", "R", "G", "C"].map(k => `<button class="${f.colors.includes(k) ? "on" : ""}" data-t="colors" data-v="${k}" title="${COLOR_NAMES[k][0]}"><i class="ms ms-${k.toLowerCase()} ms-cost"></i></button>`).join("")}</div></div>
       <div class="flt"><div class="lbl">Type line</div><input id="if_type" value="${esc(f.type)}" placeholder="Legendary, Creature, Angel"></div>
       <div class="flt"><div class="lbl">Rarity</div>${chipset(f.rarity, RARITY.slice(0, 5).map(([k, l, c]) => [k, `${star(c)} ${l}`]), "rarity")}</div>
       <div class="flt"><div class="lbl">Price</div><div class="line"><input id="if_pmin" inputmode="decimal" placeholder="from $0" value="${esc(f.pmin)}"><input id="if_pmax" inputmode="decimal" placeholder="to ∞" value="${esc(f.pmax)}"></div></div>
@@ -362,7 +362,7 @@ function itemFilters() {
 V.cfilter = key => {
   if (!IB.fs) IB.fs = FS_DEFAULT(); FS = IB.fs;
   const f = IB.f, langs = [...new Set(Store.rows("items").map(i => i.lang || "en"))].sort();
-  const chipset = (arr, items, k) => `<div class="chips">${items.map(([v, l]) => `<button class="chip ${f[k].includes(v) ? "on" : ""}" onclick="cfToggle('${k}','${esc(v)}')">${l}</button>`).join("")}</div>`;
+  const chipset = (arr, items, k) => `<div class="chips">${items.map(([v, l]) => `<button class="chip ${f[k].includes(v) ? "on" : ""}" onclick="cfToggle('${k}','${esc(v)}')" ${k === "cond" ? `title="${v}"` : ""}>${l}</button>`).join("")}</div>`;
   return `<div class="hd teal" style="margin-top:14px">Your copies</div>
     <div class="flt"><div class="lbl">Condition</div>${chipset(f.cond, CONDITIONS.map(c => [c, COND_SHORT[c]]), "cond")}</div>
     <div class="flt"><div class="lbl">Finish</div>${chipset(f.finish, FINISHES, "finish")}</div>
@@ -439,9 +439,9 @@ function editItem(id) {
   const body = () => `<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" onclick="closeSheet();go('card','${i.card_id}')"><div class="img" style="background-image:url('${cardImg(i.card_id)}')"></div></div>
       <div class="grow"><div style="font-size:20px;font-weight:600">${esc(i.name)}</div><div class="muted" style="margin:4px 0">${setIcon(i.set_code)} ${esc(i.set_name || i.set_code)} #${esc(i.number)}</div>
         <div id="ei_pr" style="font-size:22px">${money(shown())}</div><button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button></div></div>
-    <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1">${icon("add")}</button></div>
+    <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>
     <div class="row center wrap" style="gap:10px"><div class="seg">${FINISHES.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
-      <div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>
+      <div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>
     ${isWish(st) ? "" : marksHtml(st)}
     <label class="f" style="margin-top:14px"><span>Binder / list</span><select id="ei_f"><option value="">None</option>${folders().filter(f => f.kind !== "deckfolder").map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)} · ${KIND_LABEL[f.kind]}</option>`).join("")}</select></label>
     <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc(st.tags.join(", "))}"></label>

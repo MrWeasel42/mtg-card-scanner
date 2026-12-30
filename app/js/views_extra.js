@@ -47,7 +47,7 @@ function valueChart() {
   let s = valueSeries();
   const days = { "1m": 30, "3m": 91, "1y": 365 }[VH.range];
   if (days) { const cut = localDay(new Date(Date.now() - days * 864e5)); s = s.filter(p => p.day >= cut); }
-  const chips = `<div class="chips" style="margin:0">${[["1m", "1M"], ["3m", "3M"], ["1y", "1Y"], ["all", "All"]].map(([k, l]) => `<button class="chip ${VH.range === k ? "on" : ""}" onclick="vhRange('${k}')">${l}</button>`).join("")}</div>`;
+  const chips = `<div class="chips" style="margin:0">${[["1m", "1M"], ["3m", "3M"], ["1y", "1Y"], ["all", "All"]].map(([k, l]) => `<button class="chip ${VH.range === k ? "on" : ""}" onclick="vhRange('${k}')" title="${{ "1m": "Last month", "3m": "Last 3 months", "1y": "Last year", all: "Everything so far" }[k]}">${l}</button>`).join("")}</div>`;
   if (s.length < 2) return `<div class="card-s"><div class="row"><div class="t grow" style="margin:0">Value history</div></div><div class="muted" style="margin-top:6px">The chart starts today: there's a point every day the app updates prices, so check back tomorrow.</div></div>`;
   const W = 320, H = 110, P = 4, vs = s.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
   const t0 = dayNum(s[0].day), t1 = dayNum(s.at(-1).day), x = i => P + (W - 2 * P) * (dayNum(s[i].day) - t0) / (t1 - t0), y = v => H - P - (H - 2 * P) * (v - lo) / span;
@@ -114,9 +114,9 @@ function pagesView(key, f, matches) {
       <div class="pno">Page ${p + 1}</div></div>`; };
   const shown = [first, first + 1].slice(0, spread).filter(p => p < pages);
   return `${filtering ? `<div class="chips" style="margin:4px 0 8px">${found.length ? `<span class="muted small" style="align-self:center">Found on page${found.length > 1 ? "s" : ""}:</span>${found.slice(0, 30).map(p => `<button class="chip ${shown.includes(p) ? "on" : ""}" onclick="IB.page=${p};redraw()">${p + 1}</button>`).join("")}` : `<span class="muted">No pockets match.</span>`}</div>` : ""}
-    <div class="pnav"><button class="ib" ${first <= 0 ? "disabled" : ""} onclick="IB.page=Math.max(0,${first}-${spread});redraw()">${icon("back")}</button>
+    <div class="pnav"><button class="ib" ${first <= 0 ? "disabled" : ""} onclick="IB.page=Math.max(0,${first}-${spread});redraw()" title="Previous page">${icon("back")}</button>
       <input type="range" min="0" max="${pages - 1}" value="${IB.page}" style="flex:1;max-width:340px" oninput="IB.page=+this.value;redraw()"><span class="muted" style="min-width:92px;text-align:center">${shown.map(p => p + 1).join("–")} of ${pages}</span>
-      <button class="ib" style="transform:scaleX(-1)" ${first + spread >= pages ? "disabled" : ""} onclick="IB.page=${first}+${spread};redraw()">${icon("back")}</button></div>
+      <button class="ib" style="transform:scaleX(-1)" ${first + spread >= pages ? "disabled" : ""} onclick="IB.page=${first}+${spread};redraw()" title="Next page">${icon("back")}</button></div>
     <div class="bpages">${shown.map(page).join("")}</div>
     <div class="muted small" style="text-align:center;margin-top:8px">${pocketLabel(per)} · ${slots.length.toLocaleString()} cards on ${pages} pages · sorted by ${esc((IB_SORTS.find(s => s[0] === IB.sort) || ["", "price"])[1].toLowerCase())} (change it with the sort button)</div>`;
 }
