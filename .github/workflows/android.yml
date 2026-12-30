@@ -59,7 +59,7 @@ jobs:
         if: always()
         run: |
           cd android/app/build/scan-screen || exit 0
-          for f in *.png; do convert "$f" -resize 540x -quality 70 "$f.jpg"; echo "PIC $f $(base64 -w0 "$f.jpg")"; done
+          for f in *.png; do echo "PIC $f $(base64 -w0 "$f")"; done
 
       - name: Collect APK
         run: |

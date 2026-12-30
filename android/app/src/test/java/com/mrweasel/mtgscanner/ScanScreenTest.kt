@@ -62,7 +62,7 @@ class ScanScreenTest {
         assertTrue(a.all().any { it.text.startsWith("LP") }); assertTrue(a.all().any { it.text.startsWith("English") })
         a.see(armix, 3); a.press("Prefer foil"); a.see(ring, 6)
         a.shoot("settings")
-        a.press("Show total"); assertNull(a.all().firstOrNull { "$0.58" in it.text })
+        a.press("✓ Show total"); assertNull(a.all().firstOrNull { "$0.58" in it.text })
         a.press("Done")
         val back = org.robolectric.Shadows.shadowOf(a).resultIntent
         val cards = org.json.JSONArray(back.getStringExtra(ScanActivity.RESULT))
