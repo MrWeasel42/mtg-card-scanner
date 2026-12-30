@@ -128,6 +128,7 @@ test("Read from the text: one-sided wipes, tribe-only cost cuts, mana filters, c
   assert.ok(w("Sorcery", 8, "This spell deals damage to each creature your opponents control equal to the total mana value of other spells you've cast this turn.").clear >= 1);
   assert.ok(!w("Sorcery", 9, "Blast deals 13 damage to each creature.").clear); assert.ok(!(w("Instant", 3, "Creatures target player controls get -2/-0 and lose all creature types until end of turn.").clear >= 0.5));
   assert.ok(w("Artifact Creature — Shapeshifter", 2, "{1}: Add one mana of any color. Activate only once each turn.", { power: "2", toughness: "1" }).ramp < 0.5);
+  assert.ok(w("Artifact — Equipment", 2, "Equipped creature has hexproof and can't be blocked.").evade >= 0.5);
   const relic = w(...[T.relic[1], T.relic[2], T.relic[3]]); assert.ok(relic.ramp > 1 && relic.draw > 0.6);
   assert.ok(w("Instant", 2, "Choose one —\n• Counter target noncreature spell unless its controller pays {2}.\n• X deals 2 damage to target creature.\n• Draw two cards, then discard two cards.").removal < 0.5);
 });
