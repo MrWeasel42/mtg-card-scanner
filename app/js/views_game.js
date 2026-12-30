@@ -183,6 +183,8 @@ async function scanCommit() {
   if (SC.dest === "collection") scanSent(); else { SC.list = []; SC.from = ""; }
   redraw();
 }
+/** Tells the Windows app that session's cards are in the collection now (or not any more), so it doesn't add them again. */
+function scanTell(from, added) { if (from) try { window.chrome?.webview?.postMessage({ scans: from, added }); } catch { /* not in the Windows app */ } }
 /** The list went into the collection. */
 function scanSent() { SC.list = []; scanTell(SC.from, true); SC.from = ""; }
 

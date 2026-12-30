@@ -117,8 +117,6 @@ async function scanFrom(arg) {
 }
 V.fromscan = () => `<p class="muted" style="text-align:center;padding:60px 20px"><span class="spinner"></span><br><br>Getting your scanned cards…</p>`;
 V.fromscan.after = scanFrom;
-/** Tells the Windows app that session's cards are in the collection now (or not any more), so it doesn't add them again. */
-function scanTell(from, added) { if (from) try { window.chrome?.webview?.postMessage({ scans: from, added }); } catch { /* not in the Windows app */ } }
 
 /** Scans the camera wasn't sure of: each has to be fixed or OK'd before anything is added. */
 const scanUnsure = () => SC.list.filter(x => !x.sure);

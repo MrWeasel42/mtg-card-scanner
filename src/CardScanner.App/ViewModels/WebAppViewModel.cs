@@ -46,7 +46,7 @@ public sealed partial class WebAppViewModel : ObservableObject
         RouteAsked?.Invoke();
     }
 
-    /// <summary>A page's message: { scans: session id, added: true / false } (see scanTell in scan_deck.js). Anything else is ignored.</summary>
+    /// <summary>A page's message: { scans: session id, added: true / false } (see scanTell in views_game.js). Anything else is ignored.</summary>
     internal void Said(string json)
     {
         try
