@@ -143,7 +143,7 @@ async function peekAct(a, v, id) {
   else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection", finish: rowFin(c, cd) }); } return; }
   else if (a === "more") { cardPopClose(true); return deckLineMenu(id); }
   else if (a === "fin") { const cd = DV.cards?.get(c.card_id), fin = nextFin(cd, rowFin(c, cd)), n = await howMany(c, `Make it ${fin === "nonfoil" ? "normal" : fin}`); if (n) return peekMoved(c, deckSet(c, { finish: fin }, n)); }
-  else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))));
+  else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))), { mine: true });
     if (nv && nv !== c.card_id) { const p = ps.find(x => x.id === nv), n = await howMany(c, `${p.setCode} #${p.number}`); if (n) { DV.cards.set(nv, p); return peekMoved(c, deckSet(c, { card_id: nv }, n)); } } }
   cardPopPanel();
 }

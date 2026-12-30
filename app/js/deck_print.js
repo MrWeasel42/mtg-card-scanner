@@ -104,7 +104,7 @@ async function resPick(id) {
     const now = resCard(c, did), ps = await Cards.printings(now).catch(() => []);
     if (resDeck() !== did) return null;
     if (!ps.length) { toast("Couldn't load the printings. Try again in a moment."); return null; }
-    const v = await pickPrinting(ps, now.id, x => money(Cards.price(x, resFin(c, did, x)))), p = v && ps.find(x => x.id === v); if (!p) return null;
+    const v = await pickPrinting(ps, now.id, x => money(Cards.price(x, resFin(c, did, x))), { mine: true }), p = v && ps.find(x => x.id === v); if (!p) return null;
     (DV.cards = DV.cards || new Map()).set(p.id, p); resChoose(c, p, resFin(c, did, p));
     resPaint(id); return p;
   } finally { resPick.busy = false; }

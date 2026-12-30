@@ -313,7 +313,7 @@ async function deckLineMenu(id) {
   else if (k === "own" || k === "wish") { const cd = await Cards.get(c.card_id); if (cd) addSheet(cd, { dest: k === "wish" ? "wishlist" : "collection", finish: rowFin(c, cd) }); return; }
   else if (k === "print") {
     const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name);
-    const v = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))));
+    const v = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))), { mine: true });
     if (v && v !== c.card_id) { const p = ps.find(x => x.id === v), n = await howMany(c, `${p.setCode} #${p.number}`); if (n) { DV.cards.set(v, p); deckSet(c, { card_id: v }, n); } }
   }
   redraw();

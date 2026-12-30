@@ -152,9 +152,10 @@ function pick(title, items, current, { back = false, dock = false } = {}) {
     d.querySelector(".box").classList.add("list0");
   });
 }
-/** "Choose a printing" with a card thumbnail, set and number, and price for each printing (add screen, decks, trade). */
-function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = false } = {}) {
-  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span>${ownPrint(p).here ? `<span class="po">${ownMark(p)}</span>` : ""}${altTag(p)}</span><span class="ppr">${price(p)}</span></span></div>`;
+/** "Choose a printing" with a card thumbnail, set and number, price, and where your copies are, for each printing (add
+    screen, decks, trade). mine: the printings you own come first (decks). */
+function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = false, mine = false } = {}) {
+  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span>${ownPrint(p).here ? `<span class="po">${ownPlaceMarks(p)}</span>` : ""}${altTag(p)}</span><span class="ppr">${price(p)}</span></span></div>`;
   return new Promise(ok => {
     let shown = 60, loading = Cards._more.has(ps), failed = false;
     const done = v => { closeSheet(); ok(v); };
@@ -168,7 +169,7 @@ function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = 
     const box = d.querySelector(".box"), list = d.querySelector("#ppr"), inp = d.querySelector("#ppq");
     box.classList.add("list0", "prints");
     const draw = () => {
-      const q = inp?.value.trim() || "", hits = filterPrints(q, ps);
+      const q = inp?.value.trim() || "", hits = filterPrints(q, mine ? ownFirst(ps) : ps);
       list.innerHTML = hits.slice(0, shown).map(row).join("")
         + (loading ? `<div class="empty"><span class="spinner"></span> ${hits.length ? "Loading more printings" : "Checking every printing"}…</div>`
           : failed ? `<div class="empty">Couldn't load every printing. <button class="btn tonal small" id="ppagain">Try again</button></div>`

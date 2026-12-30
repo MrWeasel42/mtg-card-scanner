@@ -29,3 +29,14 @@ test("Library still loading: never says don't own", () => { const run = app(); r
 test("Deck search: the marker follows the printing you pick", async () => {
   const run = app(); run(`own("b", "LTR", "246"); var LTR = { ...CMM, id: "b", setCode: "LTR", number: "246" }; Store.save("decks", { id: "D", name: "Sauron", format: "commander" }); route = { v: "deck", arg: "D" }; DV.id = "D"; DV.q = "sol"; DV.res = [CMM]; DV.cards = new Map(); Cards._std = new Map([["Sol Ring", CMM]]);`);
   assert.match(run("resPrint(CMM)"), /om other/); run(`resChoose(CMM, LTR, "nonfoil")`); assert.match(run("resPrint(CMM)"), /om same/); });
+test("Choose a printing: says where the copies are, not \"Same printing\"", () => { const run = app();
+  run(`Store.save("folders", { id: "bb", name: "Black box", kind: "box" }); Store.save("folders", { id: "tb", name: "Trade binder", kind: "trade" }); Store.save("folders", { id: "w", name: "Want", kind: "wishlist" });
+    Store.save("folders", { id: "db", name: "Sauron", kind: "deckbox" }); Store.save("decks", { id: "D", name: "Sauron", box_id: "db" });
+    own("a", "CMM", "400", 11, { folder_id: "bb" }); own("a", "CMM", "400", 1, { folder_id: "bb", finish: "foil" }); own("a", "CMM", "400", 1, { folder_id: "tb" }); own("a", "CMM", "400", 20, { folder_id: "db" });
+    own("a", "CMM", "400", 2); own("a", "CMM", "400", 5, { folder_id: "w" }); own("b", "LTR", "246", 3, { folder_id: "bb" })`);
+  assert.equal(run(`ownPlaces(CMM).map(e => e.label + " " + e.qty).join("; ")`), "Black box 12; Not in a binder 2; Trade binder 1; Sauron (deck) 20");
+  const html = run("ownPlaceMarks(CMM)"); assert.match(html, /Black box<\/span> <span class="opn">×12, 1 foil/); assert.doesNotMatch(html, /Same printing|Want/);
+  run(`route = { v: "deck", arg: "D" }`); assert.equal(run("ownPlaces(CMM).at(-1).label"), "This deck's box"); });
+test("Owned printings come first, the rest keep their order, and a typed set still wins", () => { const run = app();
+  run(`own("c", "C21", "263"); own("d", "LTR", "246"); var PS = [["a", "CMM", "400"], ["b", "SLD", "1"], ["c", "C21", "263"], ["e", "LEA", "270"], ["d", "LTR", "246"]].map(([id, setCode, number]) => ({ id, name: "Sol Ring", setCode, setName: setCode, number }))`);
+  assert.equal(run(`ownFirst(PS).map(p => p.id).join("")`), "cdabe"); assert.equal(run(`filterPrints("sld", ownFirst(PS)).map(p => p.id).join("")`), "b"); });
