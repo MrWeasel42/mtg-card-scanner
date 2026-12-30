@@ -7,7 +7,7 @@ function app() {
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 400, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "binder", "views_search", "own_mark", "views_decks", "deck_add", "deck_build", "cardpop", "views_game", "scan_deck"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_decks", "deck_add", "deck_build", "cardpop", "views_game", "scan_deck"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = c => vm.runInContext(c, ctx);
   run(`redraw = () => {}; go = () => {}; Cards.getMany = async ids => new Map(ids.map(id => [id, { id, name: id, finishes: ["nonfoil", "foil"], prices: {} }]));`);
   return { run, j: c => JSON.parse(JSON.stringify(run(c))) };

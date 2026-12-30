@@ -8,7 +8,7 @@ function app(items, days = [], prices = {}) {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
     crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "cardpop", "views_library", "binder", "views_extra"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "cardpop", "views_library", "graded", "binder", "views_extra"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   Object.assign(ctx, { ITEMS: items, DAYS: days, PRICES: prices });
   const run = code => vm.runInContext(code, ctx);
   run(`redraw = draw = () => {}; Sync.soon = () => {}; Store._put = () => {}; Store.cacheSetMany = () => {}; ibKeep = () => {}; checkAlerts = () => {}; CH.center = "change";
