@@ -205,16 +205,20 @@ async function dsAdd(cardId) {
 // ------------------------------------------------------------------------------------------------ +/− on search results
 /** A search result's control: "+" when it isn't on the board you're adding to, "− n +" once it is (live). */
 function resCtl(c, did) {
-  const n = resRow(c, did)?.qty || 0, all = deckCards(did).filter(x => x.name === c.name && x.board === DV.board).reduce((t, x) => t + x.qty, 0);
+  const n = resRow(c, did)?.qty || 0, all = resLines(c, did).reduce((t, x) => t + x.qty, 0);
   return `<div class="rq" data-rq="${c.id}">${n ? `<div class="q"><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',-1)" title="One less in the deck">${icon("remove")}</button><b>${n}</b><button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)" title="One more in the deck">${icon("add")}</button></div>`
-    : `<button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)" title="Add to the deck (${esc(BOARDS.find(b => b[0] === DV.board)[1])})">${icon("add", "l")}</button>`}${all > n ? `<span class="muted small">${all} in all</span>` : ""}</div>`;
+    : `<button class="ib" onclick="event.stopPropagation();resQty('${c.id}',1)" title="Add to the deck (${esc(BOARDS.find(b => b[0] === DV.board)[1])})">${icon("add", "l")}</button>`}${all > n ? `<span class="muted small">${all} ${n ? "in all" : "in deck"}</span>` : ""}</div>`;
 }
-async function resQty(cardId, d) {
+const resQty = (cardId, d) => resTap(() => resQtyNow(cardId, d));
+async function resQtyNow(cardId, d) {
   const did = route.v === "dsearch" ? route.arg : DV.id;
   let c = (route.v === "dsearch" ? SR.res : DV.res)?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c) return;
-  const row = resRow(c, did);
+  const row = resRow(c, did), src = resSel(c, did).src;
   const was = DV.board;
-  if (d > 0) { if (row) Store.save("deck_cards", { ...row, qty: row.qty + 1 }); else { const q = route.v === "dsearch" ? searchQuery() : DV.q; const p = await resToAdd(c, q); const fin = resFin(c, did, p); deckAdd(did, p, 1, was, fin); toast(`Added ${c.name} (${p.setCode} #${p.number}${fin === "nonfoil" ? "" : ", " + fin})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
+  if (row) LAST_PRINT.set(c, resCard(c, did), rowFin(row, resCard(c, did)));      // − and + stay on this printing, also once it's at 0
+  if (d > 0) { if (row) Store.save("deck_cards", { ...row, qty: row.qty + 1 }); else {
+    const p = await resReal(c, did), fin = resFin(c, did, p); deckAdd(did, p, 1, was, fin); if (!["std", "c"].includes(src)) LAST_PRINT.set(c, p, fin);
+    toast(`Added ${c.name} (${p.setCode} #${p.number}${fin === "nonfoil" ? "" : ", " + fin})${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`); } }
   else if (row) { if (row.qty > 1) Store.save("deck_cards", { ...row, qty: row.qty - 1 }); else Store.remove("deck_cards", row.id); }
   if (was === "commander" && d > 0 && !row) {            // commander picked: back to adding the 99
     DV.board = "main"; if (DV.fs) DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander");

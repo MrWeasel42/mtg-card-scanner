@@ -28,4 +28,4 @@ test("Wishlist copies aren't owned", () => { const run = app(); run(`Store.save(
 test("Library still loading: never says don't own", () => { const run = app(); run("Sync.partial = () => true"); assert.equal(run("ownPrint(CMM).state"), "wait"); assert.equal(run("ownBadge(CMM)"), ""); });
 test("Deck search: the marker follows the printing you pick", async () => {
   const run = app(); run(`own("b", "LTR", "246"); var LTR = { ...CMM, id: "b", setCode: "LTR", number: "246" }; Store.save("decks", { id: "D", name: "Sauron", format: "commander" }); route = { v: "deck", arg: "D" }; DV.id = "D"; DV.q = "sol"; DV.res = [CMM]; DV.cards = new Map(); Cards._std = new Map([["Sol Ring", CMM]]);`);
-  assert.match(run("resPrint(CMM)"), /om other/); run(`PRINT_PICK.set("D|a", LTR)`); assert.match(run("resPrint(CMM)"), /om same/); });
+  assert.match(run("resPrint(CMM)"), /om other/); run(`resChoose(CMM, LTR, "nonfoil")`); assert.match(run("resPrint(CMM)"), /om same/); });

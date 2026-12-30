@@ -1,32 +1,59 @@
 /* Which printing goes into the deck. Every card you can add to a deck (the deck's search, its filter search, the
-   suggestions, and the card popup opened from them) shows the exact printing + will add, and tapping that printing
-   changes it first. Once the card is in the deck, the same button changes the printing that's in the deck. */
+   suggestions, and the card popup opened from them) shows the exact printing and finish + will add. Picking another
+   printing or foil here only changes what + adds: copies already in the deck are changed from the deck itself, never from
+   a search. The last printing picked for a card is suggested the next time you add that card to any deck (only here). */
 "use strict";
 
-/** Printings picked by hand, by deck + search result, so they stay picked while you keep searching. */
+/** Printings picked on a result of a search that named its printing: { p, fin } by resKey, for that search only. */
 const PRINT_PICK = new Map();
-const FIN_PICK = new Map();
 const resDeck = () => route.v === "dsearch" ? route.arg : DV.id;
 const resList = () => (route.v === "dsearch" ? SR.res : DV.res) || [];
-/** Is this result already the printing you mean (the search named a set or number, or it's the copy you own)? */
-const resExact = c => ASKED.has(c) || (route.v === "dsearch" ? wantsPrint(searchQuery()) : !!DV.q.trim() && (DV.fromColl || wantsPrint(DV.q)));
-/** The deck line a result stands for. A card can be on several lines (one per printing and finish): the one you last picked
-    here, else the first. A search for one printing ("island ltr") is only about that printing. */
-function resRow(c, did = resDeck()) {
-  const k = did + "|" + c.id, p = PRINT_PICK.get(k), f = FIN_PICK.get(k), rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board && (!ASKED.has(c) || x.card_id === (p || c).id));
-  const same = p ? rows.filter(x => x.card_id === p.id) : []; return same.find(x => rowFin(x, p) === f) || same[0] || rows[0];
+const resQ = () => route.v === "dsearch" ? searchQuery() : DV.q;
+const resColl = () => route.v !== "dsearch" && DV.fromColl && !!DV.q.trim();
+const resKey = c => [c.id, resQ().trim().toLowerCase(), resColl()].join("|");
+/** Did the search name this very printing (its set, number or alternate name)? */
+const resNamed = c => ASKED.has(c) || wantsPrint(resQ());
+
+/** The last printing and finish picked for each card while adding to decks, kept on this device. c is just enough to show
+    it at once; the whole card, with today's price, is looked up after. */
+const LAST_PRINT = {
+  max: 500, _m: null, key: c => c.oracleId || c.name,
+  all() { if (!this._m) { let a = []; try { a = JSON.parse(localStorage.getItem("deckPrints")) || []; } catch {} this._m = new Map(a); } return this._m; },
+  get(c) { return this.all().get(this.key(c)); },
+  set(c, p, fin) {
+    const m = this.all(), k = this.key(c), slim = {}; for (const f of ["id", "oracleId", "name", "setCode", "setName", "number", "typeLine", "manaValue", "colorIdentity", "finishes", "prices", "image", "imageBack", "altName"]) slim[f] = p[f];
+    m.delete(k); m.set(k, { c: slim, fin }); while (m.size > this.max) m.delete(m.keys().next().value);
+    try { localStorage.setItem("deckPrints", JSON.stringify([...m])); } catch {}
+  },
+};
+const resLines = (c, did) => deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
+/** What + adds for a result: { p, fin, src }. A printing the search named wins, then the last one you picked, then the one
+    already in the deck, then the standard one. src "c" = the standard one isn't known yet. */
+function resSel(c, did = resDeck()) {
+  const last = LAST_PRINT.get(c), lines = resLines(c, did), coll = resColl(), named = resNamed(c), pk = (named || coll) && PRINT_PICK.get(resKey(c)); let p, src;
+  const known = id => Cards._mem.get(id) || DV.cards?.get(id), std = Cards.stdKnown(c);
+  if (pk) return { ...pk, src: "pick" };
+  if (named) [p, src] = [c, "named"];
+  else if (last && (!coll || Store.byName(c.name).some(i => i.card_id === last.c.id && !isWant(i)))) [p, src] = [known(last.c.id) || last.c, "last"];
+  else if (coll) [p, src] = [c, "coll"];
+  else { const l = lines.find(x => known(x.card_id)); [p, src] = l ? [known(l.card_id), "deck"] : std ? [std, "std"] : [c, "c"]; }
+  const line = lines.find(x => x.card_id === p.id);
+  return { p, src, fin: last?.c.id === p.id ? last.fin : line ? rowFin(line, p) : coll ? ownFin(p) : null };
 }
-const resPicked = (c, did, row) => { const k = did + "|" + c.id, p = DV.cards?.get(row.card_id); if (p) PRINT_PICK.set(k, p); FIN_PICK.set(k, rowFin(row, p)); };
-/** The printing a result stands for: the one in the deck, else the one you picked, else the one + adds. */
-function resCard(c, did = resDeck()) {
-  const row = resRow(c, did);
-  return (row && DV.cards?.get(row.card_id)) || PRINT_PICK.get(did + "|" + c.id) || (!resExact(c) && Cards.stdKnown(c)) || c;
+const resCard = (c, did = resDeck()) => resSel(c, did).p;
+const resFin = (c, did = resDeck(), p = resCard(c, did)) => rowFin({ finish: resSel(c, did).fin }, p);
+/** The deck line with exactly that printing and finish: what − n + counts. */
+function resRow(c, did = resDeck()) { const p = resCard(c, did), fin = resFin(c, did, p); return resLines(c, did).find(x => x.card_id === p.id && rowFin(x, p) === fin); }
+/** The same printing with the whole card looked up, ready to go into the deck. */
+async function resReal(c, did = resDeck()) {
+  const { p, src } = resSel(c, did), full = src === "c" ? await pickPrint(c, resQ()) : p === LAST_PRINT.get(c)?.c ? await Cards.get(p.id).catch(() => null) : p;
+  if (full) (DV.cards = DV.cards || new Map()).set(full.id, full); return full || p;
 }
-/** The finish that goes with it: the deck line's, else the one you picked, else normal when it comes that way. */
-function resFin(c, did = resDeck(), p = resCard(c, did)) {
-  const row = resRow(c, did);
-  return rowFin(row || { finish: FIN_PICK.get(did + "|" + c.id) || (route.v === "deck" && DV.fromColl && DV.q.trim() ? ownFin(p) : null) }, p);
-}
+/** Foil, + and − taps, one after the other: a quick Foil then + must add a foil, even while the card is still being looked up. */
+let RES_TAPS = Promise.resolve();
+const resTap = fn => { const p = RES_TAPS.then(fn); RES_TAPS = p.catch(() => {}); return p; };
+/** From now on + adds this one. */
+function resChoose(c, p, fin) { if (resNamed(c) || resColl()) PRINT_PICK.set(resKey(c), { p, fin }); LAST_PRINT.set(c, p, fin); }
 /** Searching your collection: foil when that's how you own it. */
 const ownFin = p => { const xs = Store.byName(p.name).filter(i => i.card_id === p.id && !isWant(i)); return xs.length && xs.every(i => i.finish !== "nonfoil") ? xs[0].finish : null; };
 const resArt = (c, illegal = false) => { const p = resCard(c), pr = Cards.price(p, resFin(c)); resWant(c);
@@ -44,15 +71,17 @@ function resPaint(id) {
 // The search hands back one printing per card, not always the one + adds. Look those up together, once per card.
 const RES_WANT = { cards: new Map(), seen: new Set(), t: null };
 function resWant(c) {
-  if (RES_WANT.seen.has(c.id) || resExact(c) || Cards.stdKnown(c) !== undefined) return;
-  RES_WANT.seen.add(c.id); RES_WANT.cards.set(c.id, c); clearTimeout(RES_WANT.t);
+  const { p, src } = resSel(c), k = src === "last" ? p.id : c.id;
+  if (RES_WANT.seen.has(k) || !(src === "c" ? Cards.stdKnown(c) === undefined : src === "last" && !Cards._mem.has(p.id))) return;
+  RES_WANT.seen.add(k); RES_WANT.cards.set(c.id, c); clearTimeout(RES_WANT.t);
   RES_WANT.t = setTimeout(async () => {
-    const cards = [...RES_WANT.cards.values()]; RES_WANT.cards = new Map();
-    await Cards.standards(cards, cs => { cs.forEach(x => resPaint(x.id)); if (CPOP?.res) cardPopPanelRes(); });
+    const cards = [...RES_WANT.cards.values()], last = cards.filter(x => resSel(x).src === "last"), show = cs => { cs.forEach(x => resPaint(x.id)); if (CPOP?.res) cardPopPanelRes(); }; RES_WANT.cards = new Map();
+    if (last.length) Cards.getMany(last.map(x => resCard(x).id)).then(() => show(last)).catch(() => {});
+    const rest = cards.filter(x => !last.includes(x)); if (rest.length) await Cards.standards(rest, show);
   }, 150);
 }
 
-/** Choose a printing for a result. Not in the deck yet: + adds that one. Already in it: the deck switches to it. */
+/** Choose the printing + adds. The deck itself doesn't change. */
 async function resPick(id) {
   const did = resDeck(), c = resList().find(x => x.id === id); if (!c) return null;
   if (resPick.busy) return null; resPick.busy = true;
@@ -61,33 +90,16 @@ async function resPick(id) {
     if (resDeck() !== did) return null;
     if (!ps.length) { toast("Couldn't load the printings. Try again in a moment."); return null; }
     const v = await pickPrinting(ps, now.id, x => money(Cards.price(x, resFin(c, did, x)))), p = v && ps.find(x => x.id === v); if (!p) return null;
-    const row = resRow(c, did), d = Store.get("decks", did); (DV.cards = DV.cards || new Map()).set(p.id, p);
-    if (!row) PRINT_PICK.set(did + "|" + c.id, p);
-    else {
-      const one = CMD_FMTS.includes(d?.format) && copyLimit({ name: c.name, type_line: c.typeLine }, c) === 1, same = row.card_id === p.id, title = `${p.setCode} #${p.number}`;
-      // one more: normal or foil is picked right here, so it goes in the way you have it
-      const fins = FINISHES.filter(([f]) => p.finishes?.length ? p.finishes.includes(f) : f === "nonfoil"), price = f => { const v = Cards.price(p, f); return v == null ? "" : ` <small class="muted">· ${money(v)}</small>`; };
-      const adds = one ? [] : fins.map(([f, l]) => ["add:" + f, `Add 1 more, ${l.toLowerCase()}${price(f)}`, icon("add")]);
-      if (same && !adds.length) return p;
-      const n = same ? await pick(title, adds, "") : await howMany(row, title, adds); if (!n) return null;
-      const more = String(n).startsWith("add:") ? n.slice(4) : null;
-      resPicked(c, did, more ? deckAdd(did, p, 1, DV.board, more) : deckSet(row, { card_id: p.id }, n));
-      toast(more ? `Added ${c.name} (${title}${more === "nonfoil" ? "" : ", " + more})` : `${d?.name || "The deck"} now uses ${title}`);
-      if (route.v === "deck") legalityBarRefresh();
-    }
+    (DV.cards = DV.cards || new Map()).set(p.id, p); resChoose(c, p, resFin(c, did, p));
     resPaint(id); return p;
   } finally { resPick.busy = false; }
 }
-/** Normal <-> foil (etched too, when the printing has it), before or after it's in the deck. */
-async function resFoil(id) {
+/** Normal <-> foil (etched too, when the printing has it) for the next copy. The deck itself doesn't change. */
+const resFoil = id => resTap(() => resFoilNow(id));
+async function resFoilNow(id) {
   const did = resDeck(), c = resList().find(x => x.id === id); if (!c) return;
-  const p = resCard(c, did), fin = nextFin(p, resFin(c, did, p)), row = resRow(c, did);
-  if (!row) FIN_PICK.set(did + "|" + c.id, fin);
-  else { const n = await howMany(row, `Make it ${fin === "nonfoil" ? "normal" : fin}`); if (!n) return; resPicked(c, did, deckSet(row, { finish: fin }, n)); }
-  resPaint(id);
+  const p = await resReal(c, did); resChoose(c, p, nextFin(p, resFin(c, did, p))); resPaint(id);
 }
-/** The printing + adds for a result. */
-const resToAdd = async (c, q) => { const p = PRINT_PICK.get(resDeck() + "|" + c.id) || (resExact(c) ? c : await pickPrint(c, q)); (DV.cards = DV.cards || new Map()).set(p.id, p); return p; };
 
 // ------------------------------------------------------------------------------------------------ the popup on a result
 /** Tap a result's picture while adding to a deck: the card popup, turning through the results, with the printing button
@@ -96,13 +108,13 @@ function resView(id) {
   const list = resList(), did = resDeck(), byId = new Map(list.map(x => [x.id, x])); if (!byId.has(id)) return;
   const all = [...byId.values()];
   cardPop({ list: all.map(x => { const p = resCard(x, did); return { key: x.id, img: p.image || cardImg(p.id), back: p.imageBack || null }; }), index: all.findIndex(x => x.id === id), res: byId,
-    panel: k => { const x = byId.get(k), p = resCard(x, did), n = resRow(x, did)?.qty || 0, d = Store.get("decks", did); resWant(x);
+    panel: k => { const x = byId.get(k), p = resCard(x, did), n = resRow(x, did)?.qty || 0, all = resLines(x, did).reduce((t, l) => t + l.qty, 0), d = Store.get("decks", did); resWant(x);
       const to = DV.board === "main" ? d?.name || "deck" : BOARDS.find(b => b[0] === DV.board)[1];
       return `<div class="pk-n">${esc(p.name)}</div>${altTag(p)}
         <div class="pk-print"><button class="rprint" data-a="print" title="Choose a printing">${printLabel(p)}</button>${finChip(p, resFin(x, did, p), `data-a="fin"`)}</div>
         <div class="pk-chips">${ownPop(p, resFin(x, did, p))}${copyText(p.name, p) ? popChip(copyText(p.name, p)) : ""}</div>
         <div class="pk-s">${popMoney(Cards.price(p, resFin(x, did, p)), null)}${p.prices?.usd_foil && resFin(x, did, p) === "nonfoil" && p.finishes?.includes("nonfoil") ? ` <span class="warn" style="margin-left:10px">foil ${money(p.prices.usd_foil)}</span>` : ""}</div>
-        <div class="pk-add">${n ? `<span class="muted">In ${esc(to)}</span>${popQty(n)}` : `<button class="btn primary" data-a="qty" data-v="1">${icon("add")} Add to ${esc(to)}</button>`}</div>
+        <div class="pk-add">${n ? `<span class="muted">In ${esc(to)}</span>${popQty(n)}` : `<button class="btn primary" data-a="qty" data-v="1">${icon("add")} Add to ${esc(to)}</button>`}${all > n ? `<span class="muted small">${all} ${n ? "in all" : "in the deck already"}</span>` : ""}</div>
         ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to another deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["card", "info", "Card page: every version, rulings and prices"]])}`; },
     act: async (a, v, k) => { const x = byId.get(k), p = resCard(x, did);
       if (a === "qty") { const was = DV.board; await resQty(k, +v); if (was !== DV.board) return cardPopClose(); cardPopPanelRes(); }      // commander picked: back to the deck
