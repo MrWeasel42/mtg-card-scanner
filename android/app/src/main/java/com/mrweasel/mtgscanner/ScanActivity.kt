@@ -269,7 +269,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         val x = taken.lastOrNull()?.card
         if (x != null && x.name == m.name && (x.id == m.id || !m.sure || !x.sure)) {
             again = if (m.sure) m else x
-            last.text = "${m.name} again?"; hint.text = "Already scanned. For another copy, tap the picture or “+ Another copy”."
+            last.text = "${m.name} again?"; hint.text = "Already scanned  · tap for another copy"
             return
         }
         accept(m, shot)
