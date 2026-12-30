@@ -202,7 +202,7 @@ function deckRefresh() {
 function deckLine(c, cmdRow = false) {
   const cd = DV.cards.get(c.card_id), pr = Cards.price(cd);
   return `<div class="dline ${DV.probs?.cards.has(c.id) ? "hasprob" : ""}"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="deckPeek('${c.id}')">${probBadge(c.id)}${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
-    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div>${probLine(c.id)}</div>
+    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div>${copyTag(c.name, cd)}${probLine(c.id)}</div>
     <div class="qc">${(cmdRow && c.qty < 2) || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)">${icon("add")}</button></div>`}
       ${whereChip(Store.get("decks", DV.id), c)}</div></div>`;
 }
@@ -228,7 +228,7 @@ function deckListTab(d, cs) {
     const r = DV.res;
     return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()">Collection</button><button class="chip" onclick="deckBoard()">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
       ${r?.close ? closeNote(DV.q) : ""}${r ? r.map(c => `<div class="dline">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
-        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${resPrint(c)}</div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
+        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${copyTag(c.name, c)}${resPrint(c)}</div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);
   const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format), groups = deckGroups(main), extra = [["side", "Sideboard"], ["maybe", "Considering"]].map(([k, l]) => [l, cs.filter(c => c.board === k).sort(srt)]);

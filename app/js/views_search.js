@@ -313,7 +313,7 @@ V.card = id => {
     <div class="cname"><h1>${esc(c.name)}</h1><div style="margin-top:6px">${mana(c.manaCost)}</div></div>
     <div class="ctype"><span>${esc(c.typeLine)}</span>${c.power != null ? `<span class="pt">${esc(c.power)}/${esc(c.toughness)}</span>` : c.loyalty ? `<span class="pt">◆${esc(c.loyalty)}</span>` : ""}</div>
     ${c.oracleText ? `<div class="otext">${mana(c.oracleText)}</div>` : ""}
-    <div style="margin-top:10px">${c.gameChanger ? `<span class="tag gold">Game Changer</span>` : ""}${c.reserved ? `<span class="tag">Reserved List</span>` : ""}${c.banned.includes("commander") ? `<span class="tag red">Banned in Commander</span>` : ""}</div>
+    <div style="margin-top:10px">${c.gameChanger ? `<span class="tag gold">Game Changer</span>` : ""}${c.reserved ? `<span class="tag">Reserved List</span>` : ""}${copyText(c.name, c) ? `<span class="tag teal">${copyText(c.name, c)}</span>` : ""}${c.banned.includes("commander") ? `<span class="tag red">Banned in Commander</span>` : ""}</div>
     <div class="section">Pricing <span class="grow"></span>${c.tcgplayerId ? `<a class="btn text small" href="https://www.tcgplayer.com/product/${esc(c.tcgplayerId)}" target="_blank">TCGplayer</a>` : ""}</div>
     <div class="pricing"><div class="pc"><div class="k">MARKET</div><div class="v">${money(c.prices.usd)}</div></div><div class="pc"><div class="k">FOIL</div><div class="v warn">${money(c.prices.usd_foil)}</div></div>${c.prices.usd_etched ? `<div class="pc"><div class="k">ETCHED</div><div class="v">${money(c.prices.usd_etched)}</div></div>` : ""}</div>
     ${quickBar()}

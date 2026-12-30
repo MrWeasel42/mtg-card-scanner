@@ -488,6 +488,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; } table.t td,
 .dline.hasprob .art { box-shadow: 0 0 0 2px #e0a43a99; }
 .badge.warnb { background: #000c; color: var(--gold); width: 34px; height: 34px; padding: 0; justify-content: center; border-radius: 50%; cursor: pointer; }
 .badge.warnb .i { width: 22px; height: 22px; fill: var(--gold); }
+.copyn { color: var(--teal3); font-size: 13px; margin-top: 4px; display: flex; gap: 5px; align-items: center; }
+.copyn .i { width: 15px; height: 15px; fill: var(--teal3); flex: none; }
 .probl { color: var(--gold); font-size: 14px; margin-top: 4px; display: flex; gap: 4px; align-items: flex-start; line-height: 1.25; }
 .probl .i { width: 16px; height: 16px; fill: var(--gold); flex: none; margin-top: 1px; }
 .qx { color: var(--teal); margin-right: 6px; }
