@@ -51,9 +51,11 @@ public class CloudSyncTests : IDisposable
             if (req.Method == HttpMethod.Post)
             {
                 Assert.Single(body!.AsArray().Select(r => string.Join(",", r!.AsObject().Select(p => p.Key).Order())).Distinct());   // PGRST102
-                foreach (var r in body.AsArray()) Put(table, r!.AsObject());
+                foreach (var r in body.AsArray())                 // trigger keep_deleted: a deleted line stays deleted
+                    Put(table, table == "items" && rows.TryGetValue((string)r!["id"]!, out var was) && ((bool?)was["deleted"] ?? false)
+                        ? new JsonObject { ["id"] = (string)r["id"]! } : r!.AsObject());
                 return Json(new JsonArray([.. body.AsArray().Select(r => rows[(string)r!["id"]!]).Select(r => (JsonNode)new JsonObject
-                    { ["id"] = (string)r["id"]!, ["updated_at"] = (string)r["updated_at"]! })]));
+                    { ["id"] = (string)r["id"]!, ["updated_at"] = (string)r["updated_at"]!, ["deleted"] = (bool?)r["deleted"] ?? false })]));
             }
             if (req.Method == HttpMethod.Patch)
             {
@@ -321,4 +323,20 @@ public class CloudSyncTests : IDisposable
     [Fact]
     public void Box_ids_match_the_machine() =>
         Assert.Equal("2d370cd9-ce27-577e-8d4a-c5f38953b64b", CloudSync.BoxId("user-1", "Box 1"));
+
+    [Fact]
+    public async Task A_line_deleted_elsewhere_stays_deleted_when_this_pc_sends_an_edit()
+    {
+        await SignIn();
+        Add("Opt"); Add("Shock");
+        await _sync.RunAsync();
+        var id = (string)_cloud.Item("Opt")["id"]!;
+        _cloud.Put("items", new JsonObject { ["id"] = id, ["deleted"] = true });
+        Change("Opt", new() { Qty = 4 });
+        await _sync.RunAsync();
+        Assert.True((bool)_cloud.Tables["items"][id]["deleted"]!);
+        Assert.Null(Line("Opt"));
+        Assert.NotNull(Line("Shock"));
+        Assert.True((await _sync.RunAsync()).Nothing);
+    }
 }
