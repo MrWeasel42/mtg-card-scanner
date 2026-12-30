@@ -20,7 +20,7 @@ import java.io.File
 
 /** The scan screen without a camera: reads are handed to it, as the text reader would. Saves pictures of it in build/scan-screen. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w411dp-h914dp-420dpi")
+@Config(sdk = [35], qualifiers = "w411dp-h914dp-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScanScreenTest {
     private val armix = CardMatcher.Match("108", "Armix, Filigree Thrasher", "CMR", "108", mapOf("nonfoil" to 0.30, "foil" to 0.28), listOf("nonfoil", "foil"), true)

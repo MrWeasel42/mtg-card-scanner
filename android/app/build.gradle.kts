@@ -53,7 +53,7 @@ tasks.withType<Test>().configureEach {
 }
 
 dependencies {
-    testAndroid("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+    testAndroid("org.robolectric:android-all-instrumented:15-robolectric-12650502-i7")
     val camerax = "1.4.1"
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
