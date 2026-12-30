@@ -56,7 +56,8 @@ def grade_text(g) -> str | None:
     if not isinstance(g, dict) or not g.get("co"):
         return None
     tier = {"black": " Black Label", "pristine": " Pristine"}.get(g.get("tier") or "", "")
-    return f"{g['co']} {'Authentic' if g.get('g') == 'A' else g.get('g') or '?'}{tier}" + (f" #{g['cert']}" if g.get("cert") else "")
+    return (f"{g['co']} {'Authentic' if g.get('g') == 'A' else g.get('g') or '?'}{tier}" + (f" #{g['cert']}" if g.get("cert") else "")
+            + (" (est. price)" if g.get("est") and g.get("v") is None and g.get("my") is None else ""))
 
 
 class Cloud:

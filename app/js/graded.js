@@ -4,49 +4,85 @@
 "use strict";
 
 // ------------------------------------------------------------------------------------------------ prices
+const GRADED_RULE = " 2";                                              // change it when prices are worked out another way: slabs are priced again that day
 const GRADED_DAYS = 7;                                                   // a slab's sales are looked up again after this many days
 const gradedAsk = async body => {
   const { data, error } = await Sync.sb.functions.invoke("graded-cards", { body });
   if (error || !data) throw new Error(error?.message || "no answer"); return data;
 };
-/** The line with the newest sales of its grade in it. One average replacing another is a price move; the first one isn't. */
-function gradedApply(i, row) {
-  const s = row?.s?.[gradeKey(i.grade)], g = i.grade; if (!row) return null;
-  if (!s) return g.at ? null : { ...i, grade: { ...g, at: row.at } };                    // none now: an average from before stays, with its dates
-  if (s.v === g.v && s.n === g.n && s.to === g.to) return null;
-  const line = { ...i, grade: { ...g, v: s.v, n: s.n, from: s.from, to: s.to, at: row.at } }, p = gradeWorth(line.grade);
-  if (p === i.price) return line;
-  return g.my == null && g.v != null ? { ...reprice(i, p), grade: line.grade } : { ...line, price: p, price_prev: null, price_at: null };
+/** Nothing sold in that exact grade: what the rest of the graded market says. s = a card's sales by grade, with what sellers ask in
+    s.asks. The same grade from any company counts. Three sales or more: only those. Fewer: the asking prices (together as much as
+    one sale) count too, because one auction can go cheap and sellers ask high. Nothing in that grade: between the grades above and
+    below it, or at least the one below. raw = the ungraded price. -> {v, lo, hi, s, a, who, by} or null. */
+function gradeEst(s, g, raw = null) {
+  const rank = k => { const [, n, t] = k.split("|"); return n === "A" ? null : +n + (t === "black" ? 1 : t === "pristine" ? 0.5 : 0); };
+  const me = rank(gradeKey(g)); if (!s || !me) return null;
+  const all = [...Object.entries(s).filter(([k]) => k !== "asks").map(([k, x]) => ({ k, ...x, sold: true })), ...Object.entries(s.asks || {}).map(([k, x]) => ({ k, ...x }))].filter(x => rank(x.k) && x.v > 0 && x.n > 0);
+  const sum = xs => xs.reduce((t, x) => t + x.n, 0), avg = xs => xs.reduce((t, x) => t + x.v * x.n, 0) / sum(xs);
+  const name = k => { const [co, n, t] = k.split("|"); return gradeText({ co, g: n, tier: t }); }, round = v => v >= 1000 ? Math.round(v / 10) * 10 : v >= 100 ? Math.round(v) : Math.round(v * 100) / 100;
+  const at = r => { const xs = all.filter(x => rank(x.k) === r), sold = xs.filter(x => x.sold), asks = sum(sold) >= 3 ? [] : xs.filter(x => !x.sold), n = sum(sold), use = [...sold, ...asks]; if (!use.length) return null;
+    const v = !asks.length ? avg(sold) : !n ? avg(asks) : (avg(sold) * n + avg(asks)) / (n + 1);
+    return { v: round(v), lo: Math.min(...use.map(x => x.v)), hi: Math.max(...use.map(x => x.v)), s: n, a: sum(asks), who: [...new Set(use.map(x => name(x.k)))] }; };
+  const same = at(me); if (same) return { ...same, by: "same" };
+  const ranks = [...new Set(all.map(x => rank(x.k)))].sort((a, b) => a - b), dn = ranks.filter(r => r < me).pop(), up = ranks.find(r => r > me); if (dn == null) return null;      // only better ones sold: no idea
+  const b = at(dn); if (up == null) { const v = Math.max(b.v, raw || 0); return { ...b, v, lo: v, hi: v, by: "least" }; }
+  const t = at(up), v = b.v + (t.v - b.v) * (me - dn) / (up - dn);
+  return { v: round(v), lo: Math.min(b.v, t.v), hi: Math.max(b.v, t.v), s: b.s + t.s, a: b.a + t.a, who: [...b.who, ...t.who], by: "between" };
 }
+/** The line with the newest price for its grade: the average of its sales, or an estimate. null = nothing new. raw = the ungraded
+    price, if known. One average replacing another is a price move; anything else (an estimate too) isn't. */
+function gradedApply(i, row, raw = null) {
+  if (!row || !i.grade) return null;
+  const { est: _e, ...g } = i.grade, s = row.s?.[gradeKey(g)], est = s ? null : gradeEst(row.s, g, raw);
+  let to = { ...g, at: row.at };
+  if (s) to = { ...to, v: s.v, n: s.n, from: s.from, to: s.to };
+  else if (est) { delete to.v; delete to.n; delete to.from; delete to.to; to.est = est; }                        // else: an average from before stays, with its dates
+  const bare = x => { const { at, est, ...r } = x; return JSON.stringify([r.v ?? null, r.n ?? null, r.to ?? null, est ? [est.v, est.lo, est.hi, est.s, est.a, est.who, est.by] : null]); };
+  if (i.grade.at && bare(to) === bare(i.grade)) return null;
+  const line = { ...i, grade: to }, p = gradeWorth(to) ?? (_e ? raw : null) ?? i.price;
+  if (p === i.price) return line;
+  return to.my == null && to.v != null && g.v != null ? { ...reprice(i, p), grade: to } : { ...line, price: p, price_prev: null, price_at: null };
+}
+/** A slab's grade while it's being edited: another printing or finish forgets the old one's prices, and what's already looked up for
+    the new one counts at once. */
+function gradeNow(line, was = line) {
+  if (!line.grade) return line.grade;
+  const g = line.card_id === was.card_id && line.finish === was.finish ? line.grade : gradeBare(line.grade);
+  return gradedApply({ ...line, grade: g }, Store.meta.gradedSales?.[line.card_id + "|" + line.finish], gradeRaw(line))?.grade || g;
+}
+/** What the card in the slab sells for without a grade. null = not looked up yet. */
+const gradeRaw = i => finishPrice(i.card_id, i.finish, "Near Mint", i.lang) ?? null;
 /** Look up what your slabs sell for: these lines, or (once a day) all of them. The server only asks CardSight about ones it hasn't in a week. */
 async function gradedRefresh(ids = null) {
-  const today = localDay(); if (!Sync.user || navigator.onLine === false || Sync.partial() || (!ids && Store.meta.gradedDay === today)) return;
+  const today = localDay(); if (!Sync.user || navigator.onLine === false || Sync.partial() || (!ids && Store.meta.gradedDay === today + GRADED_RULE)) return;
   const lines = ids ? ids.map(id => Store.get("items", id)).filter(i => i?.grade) : Store.rows("items").filter(isGraded);
   if (!lines.length) return;
   try {
-    const cards = [...new Map(lines.map(i => [i.card_id + "|" + i.finish, { id: i.card_id, finish: i.finish, name: i.name, set: i.set_name, number: i.number }])).values()];
+    const info = await Cards.getMany([...new Set(lines.map(i => i.card_id))]).catch(() => new Map()), cards = [], seen = new Set(); ibKeep(info);
+    for (const i of lines) {
+      const k = i.card_id + "|" + i.finish, c = info.get(i.card_id); if (seen.has(k)) continue; seen.add(k);
+      const row = Store.meta.gradedSales?.[k], fresh = !ids && row && Date.now() - Date.parse(row.at) < GRADED_DAYS * 864e5;                      // the server won't ask again: no need to look this up
+      const ps = c && !fresh ? await Cards.printings(c).catch(() => []) : [];
+      cards.push({ id: i.card_id, finish: i.finish, name: i.name, set: i.set_name, number: i.number, only: !c || (c.finishes || []).length < 2, alone: ps.filter(p => p.setCode === c.setCode && (p.lang || "en") === (c.lang || "en")).length === 1 });
+    }
     const d = await gradedAsk({ cards, days: GRADED_DAYS });
-    Store.setMeta("gradedReady", !d.off); if (d.off) return Store.setMeta("gradedDay", today);
+    Store.setMeta("gradedReady", !d.off); if (d.off) return Store.setMeta("gradedDay", today + GRADED_RULE);
     Store.setMeta("gradedSales", { ...(Store.meta.gradedSales || {}), ...d.rows });
-    if (d.error) console.warn("graded prices", d.error); else if (!ids) Store.setMeta("gradedDay", today);
+    if (d.error) console.warn("graded prices", d.error); else if (!ids) Store.setMeta("gradedDay", today + GRADED_RULE);
     let n = 0;
-    for (const l of lines) { const i = Store.get("items", l.id), next = i?.grade && gradedApply(i, d.rows?.[i.card_id + "|" + i.finish]); if (next) { Store.save("items", next); n++; } }
+    for (const l of lines) { const i = Store.get("items", l.id), next = i?.grade && gradedApply(i, d.rows?.[i.card_id + "|" + i.finish], gradeRaw(i)); if (next) { Store.save("items", next); n++; } }
     if (n && ["collection", "folder", "home"].includes(route.v) && !$("#sheet")) redraw();
   } catch (e) { console.warn("graded prices", e); }
 }
-/** No finished sale of this grade: what sellers ask for it, or for the same grade from the other companies. Only shown, never the price. */
-function gradeAsks(i) {
-  const row = i.grade && Store.meta.gradedSales?.[i.card_id + "|" + i.finish]?.s; if (!row?.asks || row[gradeKey(i.grade)]) return "";
-  const own = row.asks[gradeKey(i.grade)], [, g, tier] = gradeKey(i.grade).split("|");
-  const xs = own ? [[gradeKey(i.grade), own]] : Object.entries(row.asks).filter(([k]) => { const p = k.split("|"); return p[1] === g && p[2] === tier; }).sort((a, b) => b[1].n - a[1].n).slice(0, 3);
-  if (!xs.length) return "";
-  return `<div class="muted small" style="margin-top:4px">Sellers ask about ${xs.map(([k, a]) => { const [co, n, t] = k.split("|"); return `${money(a.v)} for ${esc(gradeText({ co, g: n, tier: t }))} (${a.n} listing${a.n === 1 ? "" : "s"})`; }).join(", ")}. Asking prices aren't sales, so they don't count in the price.</div>`;
-}
-/** On the edit screen: the sales behind a slab's price. */
+/** On the edit screen: what's behind a slab's price: its own sales, or what the same grade sold for and what sellers ask. */
 function gradeSales(i) {
-  const asks = gradeAsks(i); if (asks) return asks;
-  const s = i.grade && Store.meta.gradedSales?.[i.card_id + "|" + i.finish]?.s?.[gradeKey(i.grade)]; if (!s?.last?.length) return "";
-  return `<details class="small" style="margin-top:4px"><summary style="cursor:pointer">Latest sales</summary>${s.last.map(([p, d]) => `<div class="row" style="gap:10px"><span class="muted grow">${esc(dayText(d))}</span><b>${money(p)}</b></div>`).join("")}</details>`;
+  const row = i.grade && Store.meta.gradedSales?.[i.card_id + "|" + i.finish]?.s, s = row?.[gradeKey(i.grade)]; if (!row) return "";
+  const line = (l, v) => `<div class="row" style="gap:10px"><span class="muted grow">${l}</span><b>${v}</b></div>`;
+  if (s?.last?.length) return `<details class="small" style="margin-top:4px"><summary style="cursor:pointer">Latest sales</summary>${s.last.map(([p, d]) => line(esc(dayText(d)), money(p))).join("")}</details>`;
+  const est = i.grade.est; if (!est) return "";
+  const of = xs => Object.entries(xs || {}).filter(([k]) => k !== "asks").map(([k, x]) => { const [co, g, tier] = k.split("|"); return { l: gradeText({ co, g, tier }), ...x }; }).filter(x => est.who.includes(x.l));
+  const sold = of(row).flatMap(x => (x.last || []).map(([p, d]) => line(`${esc(x.l)} sold ${esc(dayText(d))}`, money(p)))), asks = est.a ? of(row.asks).map(x => line(`${esc(x.l)}: sellers ask about <small>(${x.n} listing${x.n === 1 ? "" : "s"})</small>`, money(x.v))) : [];
+  return `<details class="small" style="margin-top:4px"><summary style="cursor:pointer">What the estimate is based on</summary>${[...sold, ...asks].join("")}</details>`;
 }
 
 // ------------------------------------------------------------------------------------------------ the section

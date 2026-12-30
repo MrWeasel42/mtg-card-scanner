@@ -242,6 +242,7 @@ public class CloudSyncTests : IDisposable
         Assert.Equal(grade.ToJsonString(), _cloud.Tables["items"][id]["grade"]!.ToJsonString());       // sent without touching the grade
         Assert.Empty(_inv.PackLines(graded));
         Assert.Equal("BGS 10 Black Label", Inventory.GradeText(new JsonObject { ["co"] = "BGS", ["g"] = "10", ["tier"] = "black" }));
+        Assert.Equal("TAG 10 (est. price)", Inventory.GradeText(new JsonObject { ["co"] = "TAG", ["g"] = "10", ["est"] = new JsonObject { ["v"] = 9 } }));
         Assert.Null(Inventory.GradeText(null));
     }
 

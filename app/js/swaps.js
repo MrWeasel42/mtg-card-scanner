@@ -234,7 +234,7 @@ async function swRun(d, cs) {
     for (const [k, q] of qs.entries()) { swSay(`Looking for better fits: ${k + 1} of ${qs.length}…`); const r = await ftSearch(q, base); if (!r) missed++; else for (const c of r.cards) add(c, {}); }
     const cards = [...pool.values()]; await swRanks(cards);
     const cards0 = cs.filter(c => c.board === "main" && isBasic(c)).sort((a, b) => b.qty - a.qty)[0];
-    const plan = swPlan({ R, F, G, BAL, pool: cards, target: deckTarget(d), combo: new Set((combosOk ? sb.combos || [] : []).flatMap(c => c.cards)), kept: swKept(d.id), basic: cards0 && { name: cards0.name, cd: DV.cards.get(cards0.card_id) } });
+    const plan = swPlan({ R, F, G, BAL, pool: cards, target: deckTarget(d), combo: new Set([...(combosOk ? sb.combos || [] : []), ...(typeof cpWins === "function" ? cpWins(d, cs).wins : [])].flatMap(c => c.cards)), kept: swKept(d.id), basic: cards0 && { name: cards0.name, cd: DV.cards.get(cards0.card_id) } });
     // full card details (set, number, prices) for the ones that can show up
     const full = await Cards.getMany(plan.list.flatMap(s => s.alts.filter(a => a.own).map(a => a.c.id)));
     for (const s of plan.list) for (const a of s.alts) { const c = full.get(a.c.id); if (c) a.c = { ...a.c, ...c }; const co = twoCard.get(a.c.name); if (co) a.combo = co.cards.filter(n => n !== a.c.name).map(cpShort).join(" + "); }

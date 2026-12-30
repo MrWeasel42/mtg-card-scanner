@@ -80,3 +80,14 @@ test("Adding cards to a built deck later only asks about those; condition and da
   assert.deepEqual(sum().filter(x => x[2]), [["Rhystic Study", 0, 1, 0]]);
   run(`go_({ condition: "Lightly Played", acquired_at: "2026-12-25" })`); assert.deepEqual(j(`Store.byName("Rhystic Study").map(i => [i.condition, i.acquired_at, folderName(i.folder_id)])`), [["Lightly Played", "2026-12-25", "Sauron"]]);
 });
+test("The Info tab counts cards, not lines, basic lands included", () => {
+  const { run } = app([["Badlands", "3ED-282", 1], ["Island", "LTR-715", 5], ["Island", "LTR-716", 4], ["Sol Ring", "CMM-1", 1, "maybe"]], [["Badlands", "3ED-282", 1, "dbox"], ["Island", "LTR-715", 5], ["Island", "LTR-716", 3]]);
+  run(`legalityCard = tokensCard = bracketCard = powerCard = cpCard = () => ""; deckRecord = () => null; Store.save("folders", { id: "dbox", name: "Sauron", kind: "deckbox" });
+    var info = built => { const d = Store.save("decks", { ...Store.get("decks", "D"), built, box_id: "dbox" }); return deckInfoTab(d, deckCards("D")); }, has = (h, ...xs) => xs.filter(x => !h.includes(x));`);
+  const all = (built, ...xs) => assert.deepEqual([...run(`has(info(${built}), ...${JSON.stringify(xs)})`)], []);
+  all(true, "1 of 10 cards tagged in its deck box. Only basic lands are left to tag.", "(9 to go)", "9 / 10", "(10 cards)", "1× Island");
+  all(false, "1 of 10 cards already set aside for it");
+  run(`for (const id of ["i1", "i2"]) moveQty(Store.get("items", id), 9, "dbox"); addCopies(CARDS.get("LTR-716"), { qty: 1, finish: "nonfoil", folder_id: "dbox" })`);
+  all(true, "10 of 10 cards tagged in its deck box<", "10 / 10"); assert.ok(!run("info(true)").includes("to go)"));
+  run(`Store.save("items", { ...Store.byName("Badlands")[0], folder_id: null })`); all(true, "9 of 10 cards tagged in its deck box<", "(1 to go)");
+});
