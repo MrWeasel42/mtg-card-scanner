@@ -7,13 +7,13 @@
     mode "missing": the list minus the copies you own; "all": the whole list minus the copies already in this deck's box.
     others: copies tagged in other decks' boxes count as owned. A card on two lines (main and sideboard) shares its copies. */
 function deckAddPlan(id, { mode = "missing", side = true, basics = true, others = true } = {}) {
-  const d = Store.get("decks", id), left = new Map(), order = { commander: 0, main: 1, side: 2 };
+  const d = Store.get("decks", id), order = { commander: 0, main: 1, side: 2 };
   return deckCards(id).filter(c => c.board !== "maybe" && c.qty > 0 && (side || c.board !== "side") && (basics || !isBasic(c)))
     .sort((a, b) => order[a.board] - order[b.board] || isBasic(a) - isBasic(b) || a.name.localeCompare(b.name))
     .map(c => {
       const own = ownedCount(c.name), s = cardStatus(d, c);
-      if (!left.has(c.name)) left.set(c.name, mode === "all" ? s.mine : Math.max(0, own - (others ? 0 : s.otherN)));
-      const used = Math.min(left.get(c.name), c.qty); left.set(c.name, left.get(c.name) - used);
+      const share = ownShare(d, c, isWant);                             // on two lines: this line's part of what you own
+      const used = Math.min(c.qty, mode === "all" ? s.mine : share ? share.mine + share.freeN + (others ? share.otherN : 0) : Math.max(0, own - (others ? 0 : s.otherN)));
       return { c, own, other: s.other, add: c.qty - used };
     });
 }

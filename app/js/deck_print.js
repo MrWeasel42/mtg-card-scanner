@@ -10,15 +10,21 @@ const resDeck = () => route.v === "dsearch" ? route.arg : DV.id;
 const resList = () => (route.v === "dsearch" ? SR.res : DV.res) || [];
 /** Is this result already the printing you mean (the search named a set or number, or it's the copy you own)? */
 const resExact = c => ASKED.has(c) || (route.v === "dsearch" ? wantsPrint(searchQuery()) : !!DV.q.trim() && (DV.fromColl || wantsPrint(DV.q)));
-const resRows = (c, did) => deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
+/** The deck line a result stands for. A card can be on several lines (one per printing and finish): the one you last picked
+    here, else the first. A search for one printing ("island ltr") is only about that printing. */
+function resRow(c, did = resDeck()) {
+  const k = did + "|" + c.id, p = PRINT_PICK.get(k), f = FIN_PICK.get(k), rows = deckCards(did).filter(x => x.name === c.name && x.board === DV.board && (!ASKED.has(c) || x.card_id === (p || c).id));
+  const same = p ? rows.filter(x => x.card_id === p.id) : []; return same.find(x => rowFin(x, p) === f) || same[0] || rows[0];
+}
+const resPicked = (c, did, row) => { const k = did + "|" + c.id, p = DV.cards?.get(row.card_id); if (p) PRINT_PICK.set(k, p); FIN_PICK.set(k, rowFin(row, p)); };
 /** The printing a result stands for: the one in the deck, else the one you picked, else the one + adds. */
 function resCard(c, did = resDeck()) {
-  const row = ASKED.has(c) ? null : resRows(c, did)[0];
+  const row = resRow(c, did);
   return (row && DV.cards?.get(row.card_id)) || PRINT_PICK.get(did + "|" + c.id) || (!resExact(c) && Cards.stdKnown(c)) || c;
 }
 /** The finish that goes with it: the deck line's, else the one you picked, else normal when it comes that way. */
 function resFin(c, did = resDeck(), p = resCard(c, did)) {
-  const row = ASKED.has(c) ? null : resRows(c, did)[0];
+  const row = resRow(c, did);
   return rowFin(row || { finish: FIN_PICK.get(did + "|" + c.id) || (route.v === "deck" && DV.fromColl && DV.q.trim() ? ownFin(p) : null) }, p);
 }
 /** Searching your collection: foil when that's how you own it. */
@@ -55,17 +61,22 @@ async function resPick(id) {
     if (resDeck() !== did) return null;
     if (!ps.length) { toast("Couldn't load the printings. Try again in a moment."); return null; }
     const v = await pickPrinting(ps, now.id, x => money(Cards.price(x, resFin(c, did, x)))), p = v && ps.find(x => x.id === v); if (!p) return null;
-    PRINT_PICK.set(did + "|" + c.id, p); (DV.cards = DV.cards || new Map()).set(p.id, p);
-    const row = resRows(c, did)[0];
-    if (row && row.card_id !== p.id) { Store.save("deck_cards", { ...row, card_id: p.id }); toast(`${Store.get("decks", did)?.name || "The deck"} now uses ${p.setCode} #${p.number}`); }
+    const row = resRow(c, did), d = Store.get("decks", did), fin = resFin(c, did, p); (DV.cards = DV.cards || new Map()).set(p.id, p);
+    if (!row) PRINT_PICK.set(did + "|" + c.id, p);
+    else if (row.card_id !== p.id) {
+      const one = CMD_FMTS.includes(d?.format) && copyLimit({ name: c.name, type_line: c.typeLine }, c) === 1;
+      const n = await howMany(row, `${p.setCode} #${p.number}`, one ? [] : [["add", "Add 1 more, this printing", icon("add")]]); if (!n) return null;
+      resPicked(c, did, n === "add" ? deckAdd(did, p, 1, DV.board, fin) : deckSet(row, { card_id: p.id }, n));
+      if (n === "add") toast(`Added ${c.name} (${p.setCode} #${p.number})`); else toast(`${d?.name || "The deck"} now uses ${p.setCode} #${p.number}`); }
     resPaint(id); return p;
   } finally { resPick.busy = false; }
 }
 /** Normal <-> foil (etched too, when the printing has it), before or after it's in the deck. */
-function resFoil(id) {
+async function resFoil(id) {
   const did = resDeck(), c = resList().find(x => x.id === id); if (!c) return;
-  const p = resCard(c, did), fin = nextFin(p, resFin(c, did, p)), row = ASKED.has(c) ? null : resRows(c, did)[0];
-  FIN_PICK.set(did + "|" + c.id, fin); if (row) Store.save("deck_cards", { ...row, finish: fin });
+  const p = resCard(c, did), fin = nextFin(p, resFin(c, did, p)), row = resRow(c, did);
+  if (!row) FIN_PICK.set(did + "|" + c.id, fin);
+  else { const n = await howMany(row, `Make it ${fin === "nonfoil" ? "normal" : fin}`); if (!n) return; resPicked(c, did, deckSet(row, { finish: fin }, n)); }
   resPaint(id);
 }
 /** The printing + adds for a result. */
@@ -78,7 +89,7 @@ function resView(id) {
   const list = resList(), did = resDeck(), byId = new Map(list.map(x => [x.id, x])); if (!byId.has(id)) return;
   const all = [...byId.values()];
   cardPop({ list: all.map(x => { const p = resCard(x, did); return { key: x.id, img: p.image || cardImg(p.id), back: p.imageBack || null }; }), index: all.findIndex(x => x.id === id), res: byId,
-    panel: k => { const x = byId.get(k), p = resCard(x, did), n = resRows(x, did).reduce((t, r) => t + r.qty, 0), d = Store.get("decks", did); resWant(x);
+    panel: k => { const x = byId.get(k), p = resCard(x, did), n = resRow(x, did)?.qty || 0, d = Store.get("decks", did); resWant(x);
       const to = DV.board === "main" ? d?.name || "deck" : BOARDS.find(b => b[0] === DV.board)[1];
       return `<div class="pk-n">${esc(p.name)}</div>
         <div class="pk-print"><button class="rprint" data-a="print" title="Choose a printing">${printLabel(p)}</button>${finChip(p, resFin(x, did, p), `data-a="fin"`)}</div>
@@ -89,7 +100,7 @@ function resView(id) {
     act: async (a, v, k) => { const x = byId.get(k), p = resCard(x, did);
       if (a === "qty") { const was = DV.board; await resQty(k, +v); if (was !== DV.board) return cardPopClose(); cardPopPanelRes(); }      // commander picked: back to the deck
       else if (a === "print") { await resPick(k); cardPopPanelRes(); }
-      else if (a === "fin") { resFoil(k); cardPopPanelRes(); }
+      else if (a === "fin") { await resFoil(k); cardPopPanelRes(); }
       else cardAct(a, p, resFin(x, did, p)); },
     onClose: () => { if (["deck", "dsearch"].includes(route.v)) redrawBehind(); } });
 }

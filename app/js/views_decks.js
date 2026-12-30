@@ -18,9 +18,31 @@ const deckTarget = d => ["commander", "oathbreaker"].includes(d.format) ? 100 : 
 /** Add a card to a deck. With a finish, it's exactly this printing in that finish, and other printings keep their own
     line; without one, a copy of a card that's already there joins its line. */
 function deckAdd(deckId, c, qty = 1, board = "main", finish = null) {
-  const same = deckCards(deckId).find(x => x.name === c.name && x.board === board && (!finish || (x.card_id === c.id && rowFin(x, c) === finish)));
+  const rows = deckCards(deckId).filter(x => x.name === c.name && x.board === board), exact = rows.filter(x => x.card_id === c.id);
+  const same = finish ? exact.find(x => rowFin(x, c) === finish) : exact[0] || rows[0];
   if (same) return Store.save("deck_cards", { ...same, qty: same.qty + qty });
   return Store.save("deck_cards", { ...(finish ? { finish } : {}), deck_id: deckId, card_id: c.id, name: c.name, qty, board, mana_value: c.manaValue ?? null, type_line: c.typeLine || "", colors: c.colorIdentity || c.colors || "" });
+}
+/** Change n copies of a deck line (to: { card_id, finish, board }). The rest stay as they are, and copies that end up the
+    same printing, finish and board share one line. Returns the line the changed copies are on. */
+function deckSet(row, to, n = row.qty) {
+  const next = { ...row, ...to }, cd = DV.cards?.get(next.card_id), fin = rowFin(next, cd);
+  if (n <= 0) return row;
+  const twin = deckCards(row.deck_id).find(x => x.id !== row.id && x.name === row.name && x.board === next.board && x.card_id === next.card_id && rowFin(x, cd) === fin);
+  if (n < row.qty) Store.save("deck_cards", { ...row, qty: row.qty - n });
+  else if (!twin) return Store.save("deck_cards", next);
+  else Store.remove("deck_cards", row.id);
+  if (twin) return Store.save("deck_cards", { ...twin, qty: twin.qty + n, category: [...new Set([twin.category, row.category].flatMap(x => (x || "").split(",")).filter(Boolean))].join(",") });
+  const { id, updated_at, _dirty, ...rest } = next; return Store.save("deck_cards", { ...rest, qty: n });
+}
+/** How many copies to change: null when cancelled. extra: choices listed first. One copy needs no question. */
+async function howMany(row, title, extra = []) {
+  if (row.qty < 2 && !extra.length) return row.qty;
+  const few = Math.min(row.qty - 1, row.qty > 8 ? 4 : 7), nums = Array.from({ length: few }, (_, i) => [i + 1, `Change ${i + 1} of the ${row.qty}`]);
+  const v = await pick(title, [...extra, ...nums, ...(row.qty > 8 ? [["n", "Change another number…"]] : []), [row.qty, row.qty > 1 ? `Change all ${row.qty}` : "Change the one in the deck"]], "");
+  if (v == null) return null;
+  if (v !== "n") return extra.some(x => x[0] === v) ? v : +v;
+  const n = parseInt(await ask(`How many of the ${row.qty}?`, "", "Number of copies"), 10); return n > 0 ? Math.min(n, row.qty) : null;
 }
 /** The finish of a deck line: what was picked if that printing comes in it, else normal (or foil for foil-only cards). */
 const rowFin = (row, cd) => row?.finish && (!cd?.finishes?.length || cd.finishes.includes(row.finish)) ? row.finish : quickFinish(cd || {});
@@ -214,7 +236,7 @@ function deckRefresh() {
 function deckLine(c, cmdRow = false) {
   const cd = DV.cards.get(c.card_id), pr = rowPrice(c);
   return `<div class="dline ${DV.probs?.cards.has(c.id) ? "hasprob" : ""}"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="deckPeek('${c.id}')">${probBadge(c.id)}${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
-    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${finBadge(rowFin(c, cd))}${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div>${copyTag(c.name, cd)}${probLine(c.id)}</div>
+    <div class="info" onclick="deckPeek('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${finBadge(rowFin(c, cd))}${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${cd && DV.split?.has(c.name) ? ` <span class="muted small">${esc(cd.setCode)} #${esc(cd.number)}</span>` : ""}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div>${copyTag(c.name, cd)}${probLine(c.id)}</div>
     <div class="qc">${(cmdRow && c.qty < 2) || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)">${icon("add")}</button></div>`}
       ${whereChip(Store.get("decks", DV.id), c)}</div></div>`;
 }
@@ -244,6 +266,7 @@ function deckListTab(d, cs) {
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);
   const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format), groups = deckGroups(main), extra = [["side", "Sideboard"], ["maybe", "Considering"]].map(([k, l]) => [l, cs.filter(c => c.board === k).sort(srt)]);
+  const seen = new Set(); DV.split = new Set(cs.filter(c => seen.has(c.name) || !seen.add(c.name)).map(c => c.name));      // cards on more than one line say which printing
   DV.order = [...cmd, ...groups.flatMap(([, xs]) => xs), ...extra.flatMap(([, xs]) => xs)].map(c => c.id);
   return bar + `<div id="dres">` + (isCmdFmt || cmd.length ? head("Commander", cmd, `<button class="ib" onclick="deckCmdAdd()">${icon("add")}</button>`) + cmd.map(c => deckLine(c, true)).join("") : "")
     + groups.map(([t, xs]) => head(t, xs) + xs.map(c => deckLine(c)).join("")).join("")
@@ -265,16 +288,16 @@ async function deckLineMenu(id) {
   const k = await menu(c.name, [["card", "info", "Card page"], ["print", "swap", "Change printing"], ...((DV.cards?.get(c.card_id)?.finishes || []).length > 1 ? [["fin", "star", `Make it ${{ nonfoil: "normal", foil: "foil", etched: "etched foil" }[nextFin(DV.cards.get(c.card_id), rowFin(c, DV.cards.get(c.card_id)))]}`]] : []), ...BOARDS.filter(([b]) => b !== c.board).map(([b, l]) => ["b:" + b, "decks", "Move to " + l]),
     ["cover", "star", "Use as deck image"], ["own", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["rm", "trash", "Remove", "bad"]]);
   if (!k) return;
-  if (k.startsWith("b:")) Store.save("deck_cards", { ...c, board: k.slice(2) });
+  if (k.startsWith("b:")) deckSet(c, { board: k.slice(2) });
   else if (k === "rm") Store.remove("deck_cards", id);
-  else if (k === "fin") { const cd = DV.cards.get(c.card_id); Store.save("deck_cards", { ...c, finish: nextFin(cd, rowFin(c, cd)) }); }
+  else if (k === "fin") { const cd = DV.cards.get(c.card_id); const fin = nextFin(cd, rowFin(c, cd)), n = await howMany(c, `Make it ${fin === "nonfoil" ? "normal" : fin}`); if (n) deckSet(c, { finish: fin }, n); }
   else if (k === "card") return go("card", c.card_id);
   else if (k === "cover") Store.save("decks", { ...Store.get("decks", c.deck_id), cover_card_id: c.card_id });
   else if (k === "own" || k === "wish") { const cd = await Cards.get(c.card_id); if (cd) addSheet(cd, { dest: k === "wish" ? "wishlist" : "collection", finish: rowFin(c, cd) }); return; }
   else if (k === "print") {
     const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name);
     const v = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))));
-    if (v) Store.save("deck_cards", { ...c, card_id: v });
+    if (v && v !== c.card_id) { const p = ps.find(x => x.id === v), n = await howMany(c, `${p.setCode} #${p.number}`); if (n) { DV.cards.set(v, p); deckSet(c, { card_id: v }, n); } }
   }
   redraw();
 }
@@ -301,7 +324,7 @@ async function deckMenu(id) {
     if (d.box_id) Store.remove("folders", d.box_id); cs.forEach(c => Store.remove("deck_cards", c.id)); Store.remove("decks", id); back(); } }
 }
 function buyMissing(id) {
-  const rows = deckCards(id).filter(c => c.board !== "maybe").map(c => ({ qty: Math.max(0, c.qty - ownedCount(c.name)), name: c.name })).filter(r => r.qty);
+  const rows = deckCards(id).filter(c => c.board !== "maybe").map(c => ({ qty: c.qty - lineOwn(Store.get("decks", id), c), name: c.name })).filter(r => r.qty);
   if (!rows.length) return toast("You own everything!");
   buyCards(rows, `Buy ${rows.reduce((t, r) => t + r.qty, 0)} missing cards`);
 }
@@ -387,7 +410,7 @@ function deckInfoTab(d, cs) {
   const gc = main.filter(c => get(c)?.gameChanger);
   const sum = f => counted.reduce((t, c) => t + (f(get(c)) || 0) * c.qty, 0);
   const market = counted.reduce((t, c) => t + (rowPrice(c) || 0) * c.qty, 0), foil = sum(cd => cd?.prices?.usd_foil ?? Cards.price(cd)), eur = sum(cd => cd?.prices?.eur);
-  const rows = counted.map(c => ({ c, own: ownedCount(c.name) })), miss = rows.filter(r => r.own < r.c.qty), missCost = miss.reduce((t, r) => t + (rowPrice(r.c) || 0) * (r.c.qty - r.own), 0);
+  const rows = counted.map(c => ({ c, own: lineOwn(d, c) })), miss = rows.filter(r => r.own < r.c.qty), missCost = miss.reduce((t, r) => t + (rowPrice(r.c) || 0) * (r.c.qty - r.own), 0);
   const isCmd = ["commander", "brawl", "oathbreaker"].includes(d.format);
   const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
   return `<div style="margin-top:12px">
@@ -504,7 +527,7 @@ function askLong(title, value = "") {
 async function wishMissing(dcId, n) { const dc = Store.get("deck_cards", dcId); const c = await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: n, finish: rowFin(dc, c), folder_id: wishFolder() }); toast(`Wishlisted ${c.name}`); } }
 async function wishAllMissing(deckId) {
   const f = wishFolder(); let n = 0;
-  for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = dc.qty - ownedCount(dc.name); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, finish: rowFin(dc, c), folder_id: f }); n++; } } }
+  for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = dc.qty - lineOwn(Store.get("decks", deckId), dc); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, finish: rowFin(dc, c), folder_id: f }); n++; } } }
   toast(`Added ${n} cards to your wishlist.`);
 }
 
@@ -525,8 +548,27 @@ function whereIs(name) {
     const e = m.get(k) || m.set(k, { fid: k, qty: 0, deck: boxDeck(k), label: k ? folderName(k) : "Not in a binder" }).get(k); e.qty += i.qty; }
   return [...m.values()].sort((a, b) => (!!a.deck - !!b.deck) || b.qty - a.qty);
 }
+/** A card on several lines of a deck (two printings, or main and sideboard) shares the copies you own: each line gets its
+    own printing and finish first, then whatever is left, from this deck's box, then free ones, then other decks. The
+    same shape as cardStatus, or null for a card on one line. skip(item): lines that don't count as owned. */
+function ownShare(d, c, skip) {
+  if (!d || c.board === "maybe") return null;
+  const order = { commander: 0, main: 1, side: 2 }, lines = deckCards(d.id).filter(x => x.name === c.name && x.board !== "maybe"); if (lines.length < 2) return null;
+  lines.sort((a, b) => order[a.board] - order[b.board] || (a.id < b.id ? -1 : 1));
+  const pool = Store.byName(c.name).filter(i => !skip(i)).map(i => { const fid = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : "", deck = boxDeck(fid) || null;
+    return { i, fid, deck, left: i.qty, at: d.box_id && fid === d.box_id ? 0 : deck ? 2 : 1 }; }).sort((a, b) => a.at - b.at);
+  const got = new Map(lines.map(l => [l.id, { need: l.qty, by: [0, 0, 0], free: new Map(), other: new Map() }]));
+  for (const exact of [true, false]) for (const l of lines) { const g = got.get(l.id), fin = rowFin(l, DV.cards?.get(l.card_id));
+    for (const p of pool) { const n = Math.min(g.need, p.left); if (!n || (exact && (p.i.card_id !== l.card_id || p.i.finish !== fin))) continue;
+      g.need -= n; p.left -= n; g.by[p.at] += n;
+      if (p.at) { const m = p.at === 1 ? g.free : g.other, e = m.get(p.fid) || m.set(p.fid, { fid: p.fid, qty: 0, deck: p.deck, label: p.fid ? folderName(p.fid) : "Not in a binder" }).get(p.fid); e.qty += n; } } }
+  const g = got.get(c.id); return g ? { mine: g.by[0], freeN: g.by[1], otherN: g.by[2], free: [...g.free.values()], other: [...g.other.values()], need: c.qty } : null;
+}
+/** How many copies of a deck line you own, up to the number it needs. */
+function lineOwn(d, c) { const s = ownShare(d, c, isWant); return Math.min(c.qty, s ? s.mine + s.freeN + s.otherN : ownedCount(c.name)); }
 /** For one card of a deck: how many are in this deck's box, free elsewhere, and in other decks. */
 function cardStatus(d, c) {
+  const split = ownShare(d, c, isWish); if (split) return split;
   const w = whereIs(c.name), mine = w.filter(x => d.box_id && x.fid === d.box_id).reduce((t, x) => t + x.qty, 0);
   const free = w.filter(x => !x.deck), other = w.filter(x => x.deck && x.deck.id !== d.id);
   return { mine, free, freeN: free.reduce((t, x) => t + x.qty, 0), other, otherN: other.reduce((t, x) => t + x.qty, 0), need: c.qty };
@@ -538,9 +580,10 @@ function moveQty(item, qty, to) {
   Store.save("items", { ...item, qty: item.qty - qty });
   const { id, ...rest } = item; Store.save("items", { ...rest, qty, folder_id: to || null, prev_folder_id: item.folder_id || null });
 }
-function takeCopies(name, qty, to, fromFilter) {
-  let left = qty;
-  const its = Store.byName(name).filter(i => !isWish(i) && fromFilter(i)).sort((a, b) => isSpecial(a) - isSpecial(b) || (a.price || 0) - (b.price || 0));
+/** Tag copies of a deck line's card into a folder: its own printing and finish first, then the cheapest. */
+function takeCopies(row, qty, to, fromFilter) {
+  let left = qty; const name = row.name, fin = rowFin(row, DV.cards?.get(row.card_id)), off = i => i.card_id !== row.card_id ? 2 : i.finish !== fin ? 1 : 0;
+  const its = Store.byName(name).filter(i => !isWish(i) && fromFilter(i)).sort((a, b) => off(a) - off(b) || isSpecial(a) - isSpecial(b) || (a.price || 0) - (b.price || 0));
   for (const i of its) { if (left <= 0) break; const n = Math.min(left, i.qty); moveQty(i, n, to); left -= n; }
   return qty - left;
 }
@@ -566,8 +609,8 @@ async function deckBuild(id) {
     else if (t.dataset.w) { await wishAllMissing(id); }
     else if (t.dataset.go) {
       closeSheet(); const box = deckBox(Store.get("decks", id)); let n = 0;
-      for (const p of plan) if (p.fromFree) n += takeCopies(p.c.name, p.fromFree, box.id, i => !boxDeck(i.folder_id));
-      inOther().forEach((p, k) => { if (take.has(k)) n += takeCopies(p.c.name, p.short, box.id, i => { const bd = boxDeck(i.folder_id); return bd && bd.id !== id; }); });
+      for (const p of plan) if (p.fromFree) n += takeCopies(p.c, p.fromFree, box.id, i => !boxDeck(i.folder_id));
+      inOther().forEach((p, k) => { if (take.has(k)) n += takeCopies(p.c, p.short, box.id, i => { const bd = boxDeck(i.folder_id); return bd && bd.id !== id; }); });
       Store.save("decks", { ...Store.get("decks", id), built: true }); toast(`Built: ${n} cards tagged in the ${box.name} deck box.`); return redraw();
     }
     sh.querySelector(".box").innerHTML = body();
@@ -584,7 +627,7 @@ async function deckUnbuild(id) {
   // other decks still being built that use these cards
   const others = Store.rows("decks").filter(x => x.id !== id && !x.built);
   const wants = new Map(); // item.id -> [{deck, need}]
-  for (const i of cards) for (const o of others) { const dc = deckCards(o.id).find(c => c.name === i.name && c.board !== "maybe"); if (!dc) continue; const have = cardStatus(o, dc).mine; if (dc.qty - have > 0) (wants.get(i.id) || wants.set(i.id, []).get(i.id)).push({ deck: o, need: dc.qty - have }); }
+  for (const i of cards) for (const o of others) { const need = deckCards(o.id).filter(c => c.name === i.name && c.board !== "maybe").reduce((t, c) => t + Math.max(0, c.qty - cardStatus(o, c).mine), 0); if (need > 0) (wants.get(i.id) || wants.set(i.id, []).get(i.id)).push({ deck: o, need }); }
   const st = { to: {}, rest: "back", per: {} }; // to[item.id] = deckId
   const dests = folders().filter(f => ["binder", "box", "trade"].includes(f.kind));
   const opt = (v, cur) => `<option value="back" ${cur === "back" ? "selected" : ""}>Where it came from</option><option value="" ${cur === "" ? "selected" : ""}>Not in a binder</option>${dests.map(f => `<option value="${f.id}" ${cur === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}`;

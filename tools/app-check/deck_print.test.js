@@ -29,7 +29,7 @@ test("A picked printing is the one added, and stays picked", async () => {
 });
 test("Already in the deck: picking switches the deck's card, keeping the quantity", async () => {
   const { run, deck } = app();
-  await run("resQty('found', 1)"); await run("resQty('found', 1)"); await run("resPick('found')");
+  await run("resQty('found', 1)"); await run("resQty('found', 1)"); run("pick = async () => '2'"); await run("resPick('found')");
   assert.equal(deck(), "fancy x2"); assert.equal(run("resCard(FOUND).id"), "fancy");
 });
 test("Backing out changes nothing", async () => {
@@ -49,12 +49,12 @@ test("Standard printings are looked up 15 to a request", async () => {
 const two = `for (const x of [FOUND, STD, FANCY]) { x.finishes = ["nonfoil", "foil"]; x.prices.usd_foil = x.prices.usd * 10; }`;
 const fins = run => run(`deckCards("D").map(c => c.card_id + " " + rowFin(c, DV.cards.get(c.card_id)) + " x" + c.qty).join()`);
 test("Foil picked before adding goes in as foil, at the foil price", async () => {
-  const { run } = app(); run(two + "resFoil('found')");
+  const { run } = app(); run(two); await run("resFoil('found')");
   await run("resQty('found', 1)"); assert.equal(fins(run), "std foil x1"); assert.equal(run(`rowPrice(deckCards("D")[0])`), 10);
 });
 test("Foil can be switched on a card that's already in the deck", async () => {
   const { run } = app(); run(two);
-  await run("resQty('found', 1)"); assert.equal(fins(run), "std nonfoil x1"); run("resFoil('found')"); assert.equal(fins(run), "std foil x1"); run("resFoil('found')"); assert.equal(fins(run), "std nonfoil x1");
+  await run("resQty('found', 1)"); assert.equal(fins(run), "std nonfoil x1"); await run("resFoil('found')"); assert.equal(fins(run), "std foil x1"); await run("resFoil('found')"); assert.equal(fins(run), "std nonfoil x1");
 });
 test("A foil-only printing is foil without asking; a printing without foil isn't", () => {
   const { run } = app();
@@ -66,4 +66,29 @@ test("Lists: *F* and *E* come in and go out", async () => {
   await run(`importDeckList("D", "2 Opt (AAA) 1 *F*\\n1 Opt (AAA) 1\\n3 Opt (BBB) 1 *E* #Draw")`);
   assert.equal(fins(run), "aaa foil x2,aaa nonfoil x1,bbb etched x3");
   assert.equal(run(`deckText(Store.get("decks", "D"))`), "2 Opt (AAA) 1 *F*\n1 Opt (AAA) 1\n3 Opt (BBB) 1 *E*");
+});
+const lines = run => run(`deckCards("D").map(c => c.card_id + " " + rowFin(c, DV.cards.get(c.card_id)) + " x" + c.qty).sort().join()`);
+const four = async run => { run(two + `for (const x of [FOUND, STD, FANCY]) DV.cards.set(x.id, x); Store.save("decks", { id: "D", name: "Mine", format: "modern" }); Store.save("deck_cards", { id: "L", deck_id: "D", card_id: "std", name: "Sol Ring", qty: 4, board: "main", category: "Ramp" });`); };
+test("Some copies of a stack can change; matching copies stack again", async () => {
+  const { run } = app(); await four(run);
+  run(`deckSet(Store.get("deck_cards", "L"), { card_id: "fancy" }, 1)`); assert.equal(lines(run), "fancy nonfoil x1,std nonfoil x3");
+  run(`deckSet(Store.get("deck_cards", "L"), { card_id: "fancy" }, 1)`); assert.equal(lines(run), "fancy nonfoil x2,std nonfoil x2");
+  run(`deckSet(Store.get("deck_cards", "L"), { finish: "foil" }, 1)`); assert.equal(lines(run), "fancy nonfoil x2,std foil x1,std nonfoil x1");
+  run(`for (const c of deckCards("D").filter(c => c.id !== "L")) deckSet(Store.get("deck_cards", c.id), { card_id: "std", finish: "nonfoil" })`);
+  assert.equal(lines(run), "std nonfoil x4"); assert.equal(run(`deckCards("D")[0].category`), "Ramp");
+});
+test("From the search: add one of another printing, then + and − work on that one", async () => {
+  const { run } = app(); await four(run); run("pick = async () => 'add'");
+  await run("resPick('found')"); assert.equal(lines(run), "fancy nonfoil x1,std nonfoil x4");
+  await run("resQty('found', 1)"); assert.equal(lines(run), "fancy nonfoil x2,std nonfoil x4");
+  await run("resQty('found', -1)"); await run("resQty('found', -1)"); assert.equal(lines(run), "std nonfoil x4");
+});
+test("Backing out of how many changes nothing", async () => {
+  const { run } = app(); await four(run); run("pick = async () => null");
+  await run("resPick('found')"); await run("resFoil('found')"); assert.equal(lines(run), "std nonfoil x4");
+});
+test("Split lines share the copies you own, own printing first", async () => {
+  const { run } = app(); await four(run); run(`deckSet(Store.get("deck_cards", "L"), { card_id: "fancy" }, 2); Store.save("items", { id: "i", card_id: "fancy", name: "Sol Ring", qty: 3, finish: "nonfoil" });`);
+  const own = () => run(`deckCards("D").map(c => c.card_id + lineOwn(Store.get("decks", "D"), c)).sort().join()`);
+  assert.equal(own(), "fancy2,std1"); assert.equal(run(`deckCards("D").map(c => cardStatus(Store.get("decks", "D"), c).freeN).sort().join()`), "1,2");
 });
