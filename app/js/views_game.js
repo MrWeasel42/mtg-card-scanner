@@ -316,7 +316,8 @@ function tradeCondNote() {
   const due = new Set(tradeCondDue().map(x => x.c.id)).size, est = played.filter(x => trWorth(x).est).length;
   if (TC.busy) return `<div class="muted small" style="margin-top:6px">Looking up prices by condition…</div>`;
   if (due) return `<div class="small" style="margin-top:6px">${TC.failed ? `<span class="warn">Couldn't look up the played cards.</span> ` : ""}<button class="btn tonal small" onclick="tradeCondLook()" title="Looks up every played card in this trade together">${icon("search", "s")} Get prices for ${due} played card${due === 1 ? "" : "s"}</button></div>`;
-  return est ? `<div class="muted small" style="margin-top:6px">${est} played card${est === 1 ? " is" : "s are"} estimated from the market price.</div>` : "";
+  const at = Math.min(...played.filter(x => !trWorth(x).est).map(x => Date.parse(trWorth(x).at)));            // the oldest one
+  return `<div class="muted small" style="margin-top:6px">${[isFinite(at) ? `Played cards: JustTCG prices from ${new Date(at).toLocaleDateString([], { month: "short", day: "numeric" })}.` : "", est ? `${est} played card${est === 1 ? " is" : "s are"} estimated from the market price.` : ""].filter(Boolean).join(" ")}</div>`;
 }
 async function tradeCond(side, k) {
   const x = TR.sides[side][k]; if (!x) return;
