@@ -71,8 +71,32 @@ const RAR_COL = { common: "#d0d0d0", uncommon: "#6fa7c8", rare: "#c9a85a", mythi
 const TYPE_C = { Creature: "#ff6b63", Artifact: "#d0d0d0", Land: "#8d6e63", Instant: "#6b8cff", Sorcery: "#7bd14f", Enchantment: "#ffd75e", Planeswalker: "#b07cff", Battle: "#ff9f43", Other: "#888" };
 const colorKey = i => { const c = (i.colors || "").replace(/[^WUBRG]/g, ""); return !c ? ((i.type_line || "").includes("Land") ? "L" : "C") : c.length > 1 ? "M" : c; };
 const COLOR_NAMES = { W: ["White", "#f4efc0"], U: ["Blue", "#2196f3"], B: ["Black", "#5f5f5f"], R: ["Red", "#f44336"], G: ["Green", "#4caf50"], M: ["Multicolor", "#ffc107"], C: ["Colorless", "#9e9e9e"], L: ["Land", "#795548"] };
-/** A card's change since the last price update (only counted when that update was in the last ~36 hours). */
-const dayMove = i => i.price_prev != null && i.price != null && i.price_at && Date.now() - Date.parse(i.price_at) < 36 * 3600e3 ? (i.price - i.price_prev) * i.qty : 0;
+/** A card's change in today's price update. price_prev is what it was before today's first update. */
+const dayMove = i => i.price_prev != null && i.price != null && i.price_at && Date.parse(i.price_at) >= new Date().setHours(0, 0, 0, 0) ? (i.price - i.price_prev) * i.qty : 0;
+/** What the change is measured from: "today", or "since Dec 24" when the prices weren't checked on the days between. */
+function moveSince() {
+  const today = localDay(), prev = logs("value").map(l => l.day).filter(d => d < today).sort().pop();
+  if (!prev || Date.parse(today) - Date.parse(prev) <= 864e5) return "today";
+  return "since " + new Date(prev + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+/** Today's movers, one entry per printing and finish however many binders it's in, biggest first. Their moves add up to the total. */
+function dayMovers(coll) {
+  const m = new Map();
+  for (const i of coll) { const mv = dayMove(i); if (!mv) continue;
+    const k = i.card_id + "|" + (i.finish || "nonfoil"), e = m.get(k) || m.set(k, { i, qty: 0, move: 0, lo: i.price_prev, hi: i.price_prev }).get(k);
+    e.qty += i.qty; e.move += mv; e.lo = Math.min(e.lo, i.price_prev); e.hi = Math.max(e.hi, i.price_prev); }
+  return [...m.values()].filter(e => Math.abs(e.move) >= 0.005).sort((a, b) => Math.abs(b.move) - Math.abs(a.move));
+}
+const moverWas = e => `${money(e.lo)}${e.hi - e.lo >= 0.005 ? ` to ${money(e.hi)}` : ""} → ${money(e.i.price)}`;
+/** The cards behind the change: what went up, then what went down, each with its total. */
+function moverLists(movers) {
+  const row = e => `<div class="li" data-item="${e.i.id}" onclick="itemTap(this)"><div class="thumb" style="background-image:url('${cardImg(e.i.card_id)}')"></div><div class="grow"><div class="t1">${esc(e.i.name)}</div><div class="t2" style="white-space:normal">${setIcon(e.i.set_code)} ${esc((e.i.set_code || "").toUpperCase())}${e.i.finish && e.i.finish !== "nonfoil" ? ` · ${cap(e.i.finish)}` : ""} · ${moverWas(e)}${e.qty > 1 ? ` · ${e.qty} copies` : ""}</div></div><div class="end ${e.move > 0 ? "good" : "bad"}">${e.move > 0 ? "+" : "−"}${money(Math.abs(e.move))}</div></div>`;
+  const part = (key, title, xs) => { if (!xs.length) return ""; const n = CH[key] || 5, sum = xs.reduce((t, e) => t + e.move, 0);
+    return `<div class="hd row" data-movers="${key}"><span class="grow">${title} <span class="muted small">${xs.length.toLocaleString()} card${xs.length === 1 ? "" : "s"}</span></span><span class="${sum > 0 ? "good" : "bad"}">${sum > 0 ? "+" : "−"}${money(Math.abs(sum))}</span></div>
+      <div class="list">${xs.slice(0, n).map(row).join("")}</div>${xs.length > n ? `<div class="row center" style="justify-content:center;margin:-4px 0 6px"><button class="chip" onclick="CH.${key}=${n + 25};redraw()">Show more</button></div>` : ""}`; };
+  const ups = movers.filter(e => e.move > 0), downs = movers.filter(e => e.move < 0), tot = xs => money(Math.abs(xs.reduce((t, e) => t + e.move, 0)));
+  return (ups.length && downs.length ? `<div class="center" style="text-align:center;margin-top:8px"><span class="good">+${tot(ups)} up</span> <span class="muted">and</span> <span class="bad">−${tot(downs)} down</span></div>` : "") + part("ups", "Went up", ups) + part("downs", "Went down", downs);
+}
 function wheelParts(coll) {
   const add = (m, k, v, c, label) => { const e = m.get(k) || m.set(k, { v: 0, c, label }).get(k); e.v += v; };
   const m = new Map(), val = i => (i.price || 0) * i.qty;
@@ -98,18 +122,18 @@ V.collection = () => {
   const card = (f, id, name, kind) => { const s = by[id] || { n: 0, v: 0 }, mv = Store.rows("items").filter(i => (i.folder_id || "") === id).reduce((t, i) => t + dayMove(i), 0);
     return `<div class="binder" style="--c:${f ? folderColor(f) : "#3d3d3d"}" onclick="go('folder','${id || "none"}')"><div class="grow"><div class="n">${esc(name)}</div><div class="c">${s.n.toLocaleString()} card${s.n === 1 ? "" : "s"}</div><div class="k">${icon(KIND_ICON[kind] || "inbox", "s")} ${KIND_LABEL[kind] || "Not in a binder"}</div></div>
       <div class="v">${moneyK(s.v)}${Math.abs(mv) >= 0.005 ? `<div class="${mv > 0 ? "good" : "bad"}" style="font-size:15px;font-weight:500">${mv > 0 ? "+" : "−"}${Math.abs(mv).toFixed(2)}</div>` : ""}</div></div>`; };
-  const movers = coll.filter(i => dayMove(i)).sort((a, b) => Math.abs(dayMove(b)) - Math.abs(dayMove(a)));
+  const wantMovers = CH.center === "mover" || CH.center === "change", movers = wantMovers ? dayMovers(coll) : [];
   const pct = base ? ` (${move >= 0 ? "+" : "−"}${Math.abs(move / base * 100).toFixed(2)}%)` : "", sign = v => (v >= 0 ? "+" : "−") + moneyK(Math.abs(v));
   const top = movers[0];
   const mid = CH.center === "cards" ? `<b>${cards.toLocaleString()}</b><span>cards · ${new Set(coll.map(i => i.name)).size.toLocaleString()} unique</span><span class="muted" style="font-size:13px">${moneyK(value)}</span>`
-    : CH.center === "change" ? `<b class="${move >= 0 ? "good" : "bad"}" style="font-size:26px">${sign(move)}</b><span>${pct ? pct.trim() : "no change yet"} today</span><span class="muted" style="font-size:13px">${moneyK(value)}</span>`
-    : CH.center === "mover" ? (top ? `<span style="font-size:13px;max-width:150px;text-align:center;line-height:1.2">${esc(top.name)}</span><b class="${dayMove(top) > 0 ? "good" : "bad"}" style="font-size:24px">${sign(dayMove(top))}</b><span class="muted" style="font-size:13px">${money(top.price_prev)} → ${money(top.price)}</span>` : `<span class="muted">No price moves yet</span>`)
+    : CH.center === "change" ? `<b class="${move >= 0 ? "good" : "bad"}" style="font-size:26px">${sign(move)}</b><span>${Math.abs(move) >= 0.005 ? `${pct.trim()} ${moveSince()}` : "No change yet today"}</span><span class="muted" style="font-size:13px">${moneyK(value)}</span>`
+    : CH.center === "mover" ? (top ? `<span style="font-size:13px;max-width:150px;text-align:center;line-height:1.2">${esc(top.i.name)}</span><b class="${top.move > 0 ? "good" : "bad"}" style="font-size:24px">${sign(top.move)}</b><span class="muted" style="font-size:13px">${moverWas(top)}</span>` : `<span class="muted">No price moves yet</span>`)
     : `${moveTxt}<b>${moneyK(value)}</b><span>${cards.toLocaleString()} cards</span>`;
   if (Sync.partial()) return `<div class="empty">${partialNote().replace('class="row"', 'class="row center"')}<p class="small">Your binders and totals show up here once every card has arrived.</p></div>`;
   return `<div style="position:relative">${donut(parts, mid)}<button class="ib" onclick="collCenter()" title="What's in the middle" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:150px;height:150px;border-radius:75px;opacity:0"></button></div>
     <div class="row center" style="justify-content:center;margin:-4px 0 6px;gap:8px"><button class="chip" onclick="collWheel()" title="What the ring shows">${icon("chart", "s")} ${esc(WHEELS.find(w => w[0] === CH.wheel)[1])}</button><button class="chip" onclick="collCenter()" title="What the middle of the ring shows">${icon("info", "s")} ${esc(CENTERS.find(w => w[0] === CH.center)[1])}</button></div>
     ${legend(parts.slice(0, 10).map(p => ({ ...p, v: CH.wheel === "color" || CH.wheel === "rarity" || CH.wheel === "type" ? p.v.toLocaleString() : moneyK(p.v) })))}
-    ${(CH.center === "mover" || CH.center === "change") && movers.length ? `<div class="list" style="margin-top:8px">${movers.slice(0, 6).map(i => `<div class="li ${IB.sel?.has(i.id) ? "picked" : ""}" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><div class="thumb" style="background-image:url('${cardImg(i.card_id)}')"></div><div class="grow"><div class="t1">${esc(i.name)}</div><div class="t2">${setIcon(i.set_code)} ${esc((i.set_code || "").toUpperCase())} · ${money(i.price_prev)} → ${money(i.price)}</div></div><div class="end ${dayMove(i) > 0 ? "good" : "bad"}">${sign(dayMove(i))}</div></div>`).join("")}</div>` : ""}
+    ${wantMovers ? moverLists(movers) : ""}
     ${!lists && coll.length ? valueChart() : ""}
     <div class="tabbar"><button class="${!lists ? "on" : ""}" onclick="CH.tab='collection';redraw()">${icon("inbox")} Collection</button><button class="${lists ? "on" : ""}" onclick="CH.tab='lists';redraw()">${icon("wish")} Lists</button></div>
     ${!lists ? `<button class="allbtn" onclick="go('folder','all')">${icon("inbox")} View entire collection</button>${(() => { const tk = Store.rows("items").filter(i => isToken(i) && !isWish(i)); return tk.length || !tokensWithCards() ? `<button class="allbtn" onclick="go('folder','tokens')">${icon("copy")} Tokens <span class="muted" style="margin-left:6px">${tk.reduce((t, i) => t + i.qty, 0).toLocaleString()}</span></button>` : ""; })()}` : `<button class="allbtn" onclick="go('folder',wishFolder())">${icon("wish")} Wishlist</button>`}
@@ -121,19 +145,32 @@ V.collection = () => {
 };
 async function collWheel() { const v = await pick("Ring shows", WHEELS, CH.wheel); if (v) { CH.wheel = v; try { localStorage.setItem("wheel", v); } catch { /* */ } redraw(); } }
 async function collCenter() { const v = await pick("Middle shows", CENTERS, CH.center); if (v) { CH.center = v; try { localStorage.setItem("wheelCenter", v); } catch { /* */ } redraw(); } }
+/** The line with its new price. Several updates in one day keep the price the day started with, and copies of the same
+    printing all measure from the same old price (a copy imported later can carry an older or different one). */
+function reprice(i, p, was) {
+  const now = new Date(), today = i.price_at && Date.parse(i.price_at) >= new Date().setHours(0, 0, 0, 0);
+  return { ...i, price_prev: today && i.price_prev != null ? i.price_prev : was ?? i.price ?? p, price: p, price_at: now.toISOString() };
+}
+/** card|finish -> the old price to measure from: the one on the copy whose price was updated last, or today's starting price. */
+function oldPrices(items) {
+  const last = new Map(), day = new Date().setHours(0, 0, 0, 0);
+  for (const i of items) if (i.price_at && i.price != null) { const k = i.card_id + "|" + (i.finish || "nonfoil"), at = Date.parse(i.price_at), e = last.get(k);
+    if (!e || at > e.at) last.set(k, { at, p: at >= day && i.price_prev != null ? i.price_prev : i.price }); }
+  return last;
+}
 /** Once a day: refresh every collection line's price from the card data, keeping the old price for "today's movers". */
 async function refreshPrices(force = false) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();                                            // your day, not London's: that one starts at 7 PM Eastern
   if (!force && (Store.meta.priceDay === today || refreshPrices.busy)) return;
   if (!Cards.offline() && navigator.onLine === false) return;
   refreshPrices.busy = true;
   try {
     const items = Store.rows("items"); const ids = [...new Set(items.map(i => i.card_id).filter(Boolean))];
-    let changed = 0, missed = false;
+    let changed = 0, missed = false; const was = oldPrices(items);
     for (let k = 0; k < ids.length; k += 750) {
       const m = await Cards.getMany(ids.slice(k, k + 750), { today: true }); ibKeep(m); if (m.failed.length) missed = true;
       for (const i of items) { const c = m.get(i.card_id); if (!c) continue; const p = Cards.price(c, i.finish);
-        if (p != null && i.price !== p) { Store.save("items", { ...i, price_prev: i.price ?? p, price: p, price_at: new Date().toISOString() }); changed++; } }
+        if (p != null && i.price !== p) { Store.save("items", reprice(i, p, was.get(i.card_id + "|" + (i.finish || "nonfoil"))?.p)); changed++; } }
     }
     if (!missed) Store.setMeta("priceDay", today);                     // some couldn't be looked up: try again next time
     snapValue(); checkAlerts();
