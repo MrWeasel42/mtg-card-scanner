@@ -43,7 +43,7 @@ public static class CsvExport
         var usable = items.Where(r => r.HasResult && r.ShownCard is not null && r.Verdict is not (Verdict.NotListed or Verdict.NameOnly)).ToList();
         var rows = usable
             .GroupBy(r => (r.ShownCard!.Id, Finish: r.SelectedFinish?.Key ?? "nonfoil", r.Condition, r.Altered, r.Misprint,
-                           Unchecked: r.Verdict == Verdict.None && (r.Bin?.WantedBin == 0 || r.IsFlagged),
+                           Unchecked: r.Verdict == Verdict.None && (r.NeedsLook || r.IsFlagged),
                            Binder: r.Bin is { } b ? bins?.TargetOf(b.Bin) : null,
                            r.Signed, SignedBy: r.Signed ? r.SignedBy.Trim() : ""))
             .Select(g => new Row(g.First().ShownCard!, g.Key.Finish, g.Key.Condition, g.Key.Altered, g.Key.Misprint, g.Key.Unchecked, g.Count(), g.Key.Binder, g.Key.Signed, g.Key.SignedBy))

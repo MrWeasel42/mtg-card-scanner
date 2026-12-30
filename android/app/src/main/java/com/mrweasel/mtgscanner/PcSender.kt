@@ -20,7 +20,7 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
     interface Listener {
         /** @param ready pictures can be taken; false while looking for the PC, or paused / stopped there */
         fun pcState(text: String, ready: Boolean)
-        /** What the PC made of a picture. [ScanReply.held]: the same card again, waiting for [again]. */
+        /** What the PC made of a picture. [ScanReply.held]: the same card again, wait for the person to ask for another copy, which is a new picture. */
         fun pcReply(r: PcLink.ScanReply)
     }
 
@@ -34,8 +34,6 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
     private var ours = false                        // this phone started the session, so Done ends it
     private var misses = 0
     private var vpn = false                         // not found, and a VPN is on
-    private var last: Picture? = null
-    private var heldBack: Picture? = null           // the repeat the PC just asked about
     private val scans = ArrayDeque<String>()        // what the PC calls the cards it listed, for undo
 
     /** Pictures the PC doesn't have yet. */
@@ -56,30 +54,27 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
     }
 
     /** Stops talking to the PC. Pictures that weren't sent are dropped. */
-    fun stop() { jobs.forEach { it.cancel() }; jobs.clear(); queue.clear(); lose(); last = null; heldBack = null; scans.clear(); ours = false }
+    fun stop() { jobs.forEach { it.cancel() }; jobs.clear(); queue.clear(); lose(); scans.clear(); ours = false }
 
     val connected get() = pc != null
     /** Paused or stopped on the PC: [resume] carries on. */
     val halted get() = pc != null && status?.let { !it.active || it.paused || it.stop } == true
 
-    /** Sends one card. [options]: finish / condition picked on the phone; [jpeg] makes the picture, off the main thread. */
-    fun send(options: String = "", jpeg: () -> ByteArray) =
-        add(Picture(scope.async(Dispatchers.Default) { try { jpeg() } catch (_: Exception) { ByteArray(0) } }, options, hold = true))
-
-    /** One more copy of the last card, whether it was held or added. False when there isn't one. */
-    fun again(): Boolean { val p = heldBack ?: last ?: return false; add(Picture(p.jpeg, p.options, hold = false)); return true }
-
-    private fun add(p: Picture) { queue.addLast(p); last = p; heldBack = null; tell() }
+    /** Sends one card. [options]: finish / condition picked on the phone; [jpeg] makes the picture, off the main thread.
+     * [hold]: false for a copy the person asked for; otherwise the PC asks first when it's the last card again. */
+    fun send(options: String = "", hold: Boolean = true, jpeg: () -> ByteArray) {
+        queue.addLast(Picture(scope.async(Dispatchers.Default) { try { jpeg() } catch (_: Exception) { ByteArray(0) } }, options, hold)); tell()
+    }
 
     /** Takes the last card back off the PC's list. Returns what went wrong, or null. */
     suspend fun undo(): String? {
-        if (queue.size > 1) { queue.removeLast(); last = null; tell(); return null }        // not on its way yet
+        if (queue.size > 1) { queue.removeLast(); tell(); return null }        // not on its way yet
         if (queue.isNotEmpty()) return "Still sending that one, try again in a second"
         val target = pc ?: return "Not connected to the PC"
         val scan = scans.lastOrNull() ?: return "Nothing to undo"
         val error = io { link.undo(target, scan) }
         if (error.isFailure) return "The PC didn't answer"
-        if (error.getOrNull() == null) { scans.removeLast(); last = null; heldBack = null; status = status?.let { it.copy(count = maxOf(0, it.count - 1)) }; tell() }
+        if (error.getOrNull() == null) { scans.removeLast(); status = status?.let { it.copy(count = maxOf(0, it.count - 1)) }; tell() }
         return error.getOrNull()
     }
 
@@ -149,7 +144,7 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
         }
         if (queue.firstOrNull() !== p) return true      // stopped meanwhile
         queue.removeFirst()
-        if (r.ok) scans.addLast(r.scan) else if (r.held) heldBack = p
+        if (r.ok) scans.addLast(r.scan)
         status = status?.let { it.copy(count = if (r.ok || r.held) r.count else it.count, session = r.session ?: it.session) }
         tell()
         ui.pcReply(r)

@@ -131,6 +131,12 @@
                   <Button Content="✓ Mark" Command="{Binding MarkPinnedCommand}" />
                 </StackPanel>
               </StackPanel>
+              <StackPanel Spacing="8" IsVisible="{Binding CanDeck}">
+                <TextBlock Text="Put in a deck" FontWeight="SemiBold" Margin="0,6,0,0" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"
+                           Text="Opens Decks with these cards: make a new deck from them, or add them to one you have. It can put them in your collection too." />
+                <Button Classes="accent" Content="🃏 Put in a deck" Command="{Binding PutInDeckCommand}" ToolTip.Tip="A new deck from this session's cards, or one you have" />
+              </StackPanel>
               <StackPanel Spacing="8" IsVisible="{Binding CanAdd}">
                 <TextBlock Text="Add to collection" FontWeight="SemiBold" Margin="0,6,0,0" />
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap"

@@ -51,7 +51,7 @@ V.scan = arg => {
   const n = SC.list.reduce((t, x) => t + x.qty, 0), box = SC.dest === "opened" && scanBox();
   return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
       <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()" title="Scan settings: finish, condition, language…">${icon("settings")}</button></div>
-      ${PHONE ? `<button class="go" onclick="${scanTo() === "pc" ? "startPcScan()" : "startScan()"}">${icon("camera")}Scan</button>${scanPcCan() ? `<div class="seg scanto">${[["phone", "On this phone"], ["pc", "On my PC"]].map(([k, l]) => `<button class="${scanTo() === k ? "on" : ""}" onclick="scanToSet('${k}')">${l}</button>`).join("")}</div>` : ""}${scanTo() === "pc" ? `<div class="muted small scantip" id="scpc">${scanPcTip()}</div>` : ""}` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
+      ${PHONE ? `<button class="go" onclick="${scanTo() === "pc" ? "startPcScan()" : "startScan()"}">${icon("camera")}Scan</button>${scanPcCan() ? `<div class="seg scanto">${[["phone", "On this phone"], ["pc", "On my PC"]].map(([k, l]) => `<button class="${scanTo() === k ? "on" : ""}" onclick="scanToSet('${k}')">${l}</button>`).join("")}</div>` : ""}${scanTo() === "pc" ? `<div class="muted small scantip" id="scpc">${scanPcTip()}</div>` : ""}` : `<div class="muted" style="text-align:center;padding:0 30px">${WINAPP ? "Scan with your phone set to On my PC: the cards come in on this app's Scan page." : "Scanning uses the phone's camera: open this in the Schmidt TCG phone app."}</div>`}
 </div>
     <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()" title="Add a card by name">${icon("add")}</button></div>
       ${box ? `<div class="row" style="margin:12px 2px 4px;gap:10px"><button class="btn text grow" style="justify-content:flex-start;text-align:left;padding:0" onclick="go('opened','${box.id}')" title="Open its page">${icon("box", "s")} Scanning into: ${esc(box.data.name)}</button><button class="ib" onclick="SC.box='';SC.dest='collection';redraw()" title="Stop scanning into it">${icon("close")}</button></div>` : ""}
@@ -65,7 +65,7 @@ V.scan = arg => {
 };
 V.scan.after = () => pcWatch();
 function scanQty(i, d) { const x = SC.list[i]; x.qty += d; if (x.qty <= 0) SC.list.splice(i, 1); redraw(); }
-async function scanClear() { if (await confirmBox("Clear the scanned cards?", "They haven't been added anywhere yet.", "Clear")) { SC.list = []; redraw(); } }
+async function scanClear() { if (await confirmBox("Clear the scanned cards?", "They haven't been added anywhere yet.", "Clear")) { SC.list = []; SC.from = ""; redraw(); } }
 async function scanDef(k) {
   if (k === "finish") { const v = await pick("Finish for new scans", FINISHES, SC.finish); if (v) SC.finish = v; }
   if (k === "cond") { const v = await pick("Condition for new scans", CONDITIONS.map(c => [c, c]), SC.condition); if (v) SC.condition = v; }
@@ -105,7 +105,7 @@ function scanPcTip() {
   if (!NativeBridge.pcCheck) return "Tap Scan to connect. In the PC app, turn on Settings → Phone link. Same Wi-Fi, and any VPN on the phone off.";
   const typed = NativeBridge.pcAddress(), change = `<br><button class="btn text small" onclick="pcType()" title="Only needed when the phone can't find the PC by itself">${typed ? "Change its address" : "Type its address"}</button>`;
   if (!PCL) return "Looking for your PC…";
-  if (PCL.found) return `<b style="color:var(--teal3)">✓ Connected to ${esc(PCL.name)}</b><br>Tap Scan. You review the cards there.`;
+  if (PCL.found) return `<b style="color:var(--teal3)">✓ Connected to ${esc(PCL.name)}</b><br>Tap Scan. You review the cards there, then put them in a deck or your collection.`;
   return `<b style="color:var(--gold,#fbbf24)">${typed ? `Can't reach the PC at ${esc(typed)}` : "PC not found"}</b><br>${PCL.vpn ? "Your phone's VPN may be blocking it: turn it off." : "In the PC app, turn on Settings → Phone link and sign in to the same account. Same Wi-Fi."}${change}`;
 }
 /** The Windows app saves its address to the account it's signed in to (table devices): the phone never needs it typed. */
@@ -174,14 +174,17 @@ async function scanCommit() {
     if (!scanBox()) { const id = await openedForm(); if (!id) { SC.box = ""; return; } SC.box = id; }
     const id = SC.box;
     for (const x of SC.list) { const it = openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
-    SC.list = []; openedSplit(id); snapValue(); redraw(); return openedResult(id, n);
+    scanSent(); openedSplit(id); snapValue(); redraw(); return openedResult(id, n);
   }
-  if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); SC.list = []; return go("trade"); }
+  if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); SC.list = []; SC.from = ""; return go("trade"); }
   { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
     for (const x of SC.list) { const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
     toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
-  SC.list = []; redraw();
+  if (SC.dest === "collection") scanSent(); else { SC.list = []; SC.from = ""; }
+  redraw();
 }
+/** The list went into the collection. */
+function scanSent() { SC.list = []; scanTell(SC.from, true); SC.from = ""; }
 
 // ------------------------------------------------------------------------------------------------ rules
 let RU = { q: "", hits: null, card: null, answer: null, asking: false, text: null };

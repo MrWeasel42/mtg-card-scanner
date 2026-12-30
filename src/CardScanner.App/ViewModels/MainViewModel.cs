@@ -119,7 +119,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public string NavKey => CurrentPage switch
     {
         IdentifyViewModel or TokensViewModel or PlannerViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel or PacksViewModel => "collection", SettingsViewModel => "settings",
-        WebAppViewModel w => w.Route is "collection" or "opened" ? "library" : w.Route, _ => "home",
+        WebAppViewModel w => w.Route is "collection" or "opened" ? "library" : w.Route.StartsWith("fromscan/") ? "decks" : w.Route, _ => "home",
     };
     /// <summary>The name in the bar on top; blank for a page that has its own heading.</summary>
     public string PageTitle => CurrentPage switch
@@ -247,7 +247,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CatalogText = $"App v{AppVersion} · Database {_recognizer.Manifest.CatalogVersion} · {_recognizer.Manifest.Cards:N0} printings";
             bool wasHome = Scan is null || CurrentPage is HomeViewModel || CurrentPage is SetupViewModel;
             Scan?.FlushSessionCards();
-            Scan = new IdentifyViewModel(_recognizer, Paths) { RequestSettings = ShowSettings };
+            Scan = new IdentifyViewModel(_recognizer, Paths) { RequestSettings = ShowSettings, RequestWeb = ShowWeb };
             Home = new HomeViewModel(this, Scan);
             SettingsPage = new SettingsViewModel(this, Scan);
             MachinePage = new MachineViewModel(this, Scan);
