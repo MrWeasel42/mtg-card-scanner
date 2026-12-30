@@ -65,7 +65,7 @@ class ScanActivity : AppCompatActivity() {
     private val reader = Executors.newSingleThreadExecutor()        // reads the text, a few times a second
     private val tracker = CardTracker()
     private var flip = false                                        // the card lies upside down
-    private val ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val ocrReader = lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private val matcher by lazy { CardMatcher.get(this) }
     private val beeper by lazy { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }
 
@@ -210,7 +210,7 @@ class ScanActivity : AppCompatActivity() {
     private fun bitmap(px: IntArray, w: Int, h: Int) = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
     /** The text lines and where each starts, top to bottom. */
     private fun ocr(b: Bitmap): List<Pair<String, Int>> =
-        Tasks.await(ocr.process(InputImage.fromBitmap(b, 0))).textBlocks.flatMap { it.lines }.map { it.text to (it.boundingBox?.top ?: 0) }.sortedBy { it.second }
+        Tasks.await(ocrReader.value.process(InputImage.fromBitmap(b, 0))).textBlocks.flatMap { it.lines }.map { it.text to (it.boundingBox?.top ?: 0) }.sortedBy { it.second }
 
     /** What the text reader made of the last picture. */
     internal fun onRead(m: CardMatcher.Match?, place: Quad?, shot: Shot) {
@@ -293,5 +293,5 @@ class ScanActivity : AppCompatActivity() {
         finish()
     }
 
-    override fun onDestroy() { super.onDestroy(); exec.shutdown(); reader.shutdown(); ocr.close() }
+    override fun onDestroy() { super.onDestroy(); exec.shutdown(); reader.shutdown(); if (ocrReader.isInitialized()) ocrReader.value.close() }
 }

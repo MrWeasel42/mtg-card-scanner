@@ -55,6 +55,12 @@ jobs:
             android/app/build/reports/tests/
           if-no-files-found: ignore
 
+      - name: Print the test pictures (temporary)
+        if: always()
+        run: |
+          cd android/app/build/scan-screen || exit 0
+          for f in *.png; do convert "$f" -resize 540x -quality 70 "$f.jpg"; echo "PIC $f $(base64 -w0 "$f.jpg")"; done
+
       - name: Collect APK
         run: |
           mkdir -p dist
