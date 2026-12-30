@@ -107,7 +107,7 @@ function scanCommitSheet() {
 function scanCommit() {
   const n = SC.list.reduce((t, x) => t + x.qty, 0);
   if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish); SC.list = []; return go("trade"); }
-  if (SC.dest === "deck") { const id = SC.deck || Store.rows("decks")[0]?.id; if (!id) return toast("Make a deck first."); for (const x of SC.list) deckAdd(id, x.c, x.qty); toast(`Added ${n} cards to ${Store.get("decks", id).name}`); }
+  if (SC.dest === "deck") { const id = SC.deck || Store.rows("decks")[0]?.id; if (!id) return toast("Make a deck first."); for (const x of SC.list) deckAdd(id, x.c, x.qty, "main", x.finish); toast(`Added ${n} cards to ${Store.get("decks", id).name}`); }
   else { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
     for (const x of SC.list) { const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
     toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
