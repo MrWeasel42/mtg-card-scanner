@@ -1,0 +1,31 @@
+/* The "do I own it" marker: this printing, another printing, or not at all.  node --test tools/app-check/ */
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+const JS = path.join(__dirname, "../../app/js");
+function app() {
+  const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : k === "querySelectorAll" ? () => [] : el, apply: () => el, set: () => true });
+  const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
+    localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
+  ctx.window = ctx;
+  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  const run = code => vm.runInContext(code, ctx);
+  run(`Sync.soon = () => {}; Store._put = () => {};
+    var CMM = { id: "a", name: "Sol Ring", setCode: "CMM", number: "400", finishes: ["nonfoil", "foil"] };
+    var own = (id, set, number, qty = 1, x = {}) => Store.save("items", { id: id + set + (x.finish || "") + (x.folder_id || ""), card_id: id, name: "Sol Ring", set_code: set, number, qty, finish: "nonfoil", ...x });`);
+  return run;
+}
+test("No copies: don't own", () => { const run = app(); assert.equal(run("ownPrint(CMM).state"), "none"); assert.match(run("ownMark(CMM)"), /om none.*Don&#39;t own/); });
+test("This very printing: same", () => { const run = app(); run(`own("a", "CMM", "400", 2)`); assert.equal(run("ownPrint(CMM).state"), "same"); assert.match(run("ownMark(CMM)"), /Same printing ×2/); });
+test("Only other printings: other, and says which", () => { const run = app(); run(`own("b", "LTR", "246"); own("c", "C21", "263", 2)`);
+  assert.equal(run("ownPrint(CMM).state"), "other"); assert.equal(run("ownWords(ownPrint(CMM))"), "Other printing ×3 (LTR +1)"); assert.match(run("ownTip(ownPrint(CMM))"), /1× LTR #246, 2× C21 #263/); });
+test("Both: same wins, others counted in the popup", () => { const run = app(); run(`own("a", "CMM", "400"); own("b", "LTR", "246", 3)`); assert.match(run("ownPop(CMM)"), /Same printing ×1.*\+3 other/); });
+test("Another language of the same set and number is the same printing; the same number in another set isn't", () => {
+  const run = app(); run(`own("ja", "cmm", "400")`); assert.equal(run("ownPrint(CMM).state"), "same");
+  const b = app(); b(`own("z", "CLB", "400")`); assert.equal(b("ownPrint(CMM).state"), "other"); });
+test("Same printing in another finish still counts, and says so", () => { const run = app(); run(`own("a", "CMM", "400", 1, { finish: "foil" })`);
+  assert.equal(run(`ownWords(ownPrint(CMM), "nonfoil")`), "Same printing ×1, foil"); assert.equal(run(`ownWords(ownPrint(CMM), "foil")`), "Same printing ×1"); });
+test("Wishlist copies aren't owned", () => { const run = app(); run(`Store.save("folders", { id: "w", name: "Want", kind: "wishlist" }); own("a", "CMM", "400", 1, { folder_id: "w" })`); assert.equal(run("ownPrint(CMM).state"), "none"); });
+test("Library still loading: never says don't own", () => { const run = app(); run("Sync.partial = () => true"); assert.equal(run("ownPrint(CMM).state"), "wait"); assert.equal(run("ownBadge(CMM)"), ""); });
+test("Deck search: the marker follows the printing you pick", async () => {
+  const run = app(); run(`own("b", "LTR", "246"); var LTR = { ...CMM, id: "b", setCode: "LTR", number: "246" }; Store.save("decks", { id: "D", name: "Sauron", format: "commander" }); route = { v: "deck", arg: "D" }; DV.id = "D"; DV.q = "sol"; DV.res = [CMM]; DV.cards = new Map(); Cards._std = new Map([["Sol Ring", CMM]]);`);
+  assert.match(run("resPrint(CMM)"), /om other/); run(`PRINT_PICK.set("D|a", LTR)`); assert.match(run("resPrint(CMM)"), /om same/); });

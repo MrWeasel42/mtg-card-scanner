@@ -712,3 +712,15 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 /* ---- hover labels (js/tips.js) */
 #tip { position: fixed; z-index: 1000; max-width: min(300px, calc(100vw - 12px)); padding: 6px 11px; border-radius: 8px; background: #e8edf8; color: #131a2e; font: 500 13.5px/1.35 system-ui, "Segoe UI", Roboto, sans-serif; text-align: center; box-shadow: 0 4px 16px #0009; pointer-events: none; white-space: pre-line; }
 #tip[hidden] { display: none; }
+
+/* ---- "do I own it" marker (js/own_mark.js): green same printing, gold other printing, gray don't own */
+.om.same { color: var(--green); } .om.other { color: var(--gold); } .om.none, .om.wait { color: var(--muted); }
+.ownchip.om { max-width: 100%; } .ownchip.om .i { width: 16px; height: 16px; } .rpr .ownchip.om { flex: none; }
+.ownchip.om.none { background: none; padding-left: 0; }
+.rpr .ownchip.om { margin-top: 8px; }
+.pchip.om:disabled.same { color: var(--green); } .pchip.om:disabled.other { color: var(--gold); } .pchip.om:disabled.none, .pchip.om:disabled.wait { color: var(--muted); }
+.omrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; } .omrow .copyn { margin: 0; }
+.gc .badge.om { height: 28px; min-width: 28px; font-size: 14px; padding: 0 7px; } .gc .badge.om .i { width: 16px; height: 16px; }
+.ownkey { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 2px 10px; font-size: 13px; } .ownkey span { display: inline-flex; align-items: center; gap: 4px; } .ownkey .i { width: 16px; height: 16px; }
+.pp .po { margin-top: 5px; }
+@media (max-width: 640px) { .dline .ownchip.om { font-size: 12px; padding: 2px 6px; gap: 3px; } .dline .ownchip.om .i { width: 14px; height: 14px; } .dline .ownchip.om.none { padding-left: 0; } }

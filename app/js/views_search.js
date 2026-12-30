@@ -63,24 +63,18 @@ function resultsBlock() {
   const r = SR.res;
   const fl = FS.added.length || FS.legal.length || FS.colors.length ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...FS.added.map(f => f.label)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="setFS(FS_DEFAULT());runSearch()">Clear filters</button></div>` : "";
   if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
-  const owned = ownedMap();
-  const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>` + (SR.close && r.length ? closeNote(SR.close) : "");
+  const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>` + (SR.close && r.length ? closeNote(SR.close) : "") + (r.length && SR.view === "grid" ? ownKey() : "");
   if (!r.length) return fl + head + `<div class="empty">${icon("search")}No cards found.</div>`;
-  return fl + head + (SR.view === "grid" ? `<div class="grid">${r.map(c => cardTile(c, owned.get(c.name))).join("")}</div>`
-    : `<div class="list plain">${r.map(c => resultRow(c, owned.get(c.name))).join("")}</div>`);
+  return fl + head + (SR.view === "grid" ? `<div class="grid">${r.map(c => cardTile(c, { own: true })).join("")}</div>`
+    : `<div class="list plain">${r.map(c => resultRow(c)).join("")}</div>`);
 }
 /** ManaBox list row: image with price, name, type, mana cost on the right, oracle text in a box. */
-function resultRow(c, q) {
+function resultRow(c) {
   const pr = Cards.price(c);
   return `<div class="dline res" onclick="go('card','${c.id}')">
-      <div class="rimg"><div class="gc"><div class="img" style="background-image:url('${esc(c.image)}')">${q ? `<span class="badge q" style="height:24px;font-size:14px">${q}</span>` : ""}${pr != null ? `<span class="badge p" style="height:26px;font-size:15px">${moneyK(pr)}</span>` : ""}</div></div><div style="margin-top:4px">${setIcon(c.setCode)}</div></div>
+      <div class="rimg"><div class="gc"><div class="img" style="background-image:url('${esc(c.image)}')">${pr != null ? `<span class="badge p" style="height:26px;font-size:15px">${moneyK(pr)}</span>` : ""}</div></div><div style="margin-top:4px">${setIcon(c.setCode)}</div></div>
       <div class="grow"><div class="row"><div class="grow" style="font-size:18px">${esc(c.name)}</div><div style="flex:none">${mana(c.manaCost)}</div></div>
-        <div class="muted">${esc(c.typeLine)}</div>${c.oracleText ? `<div class="otext" style="margin-top:8px;font-size:15px">${mana(c.oracleText)}</div>` : ""}</div></div>`;
-}
-function ownedMap() {
-  const m = new Map();
-  for (const i of Store.rows("items")) if (!isWant(i)) m.set(i.name, (m.get(i.name) || 0) + i.qty);
-  return m;
+        <div class="muted">${esc(c.typeLine)}</div><div style="margin-top:6px">${ownMark(c)}</div>${c.oracleText ? `<div class="otext" style="margin-top:8px;font-size:15px">${mana(c.oracleText)}</div>` : ""}</div></div>`;
 }
 /** Copies owned of each exact printing, by set and number: "LTR|293" -> copies. Any language or finish counts. */
 const printKey = (set, num) => `${(set || "").toUpperCase()}|${String(num ?? "").toLowerCase()}`;
@@ -285,7 +279,7 @@ V.set = code => {
     <div class="togrow setgray"><span>Gray out cards I don't own</span>${sw(gray, "setOpt('setGray')")}</div>
     ${SV.res ? part ? `<div class="count">${partialNote()}</div>` : `<div class="sprog ${have && have >= all.length ? "full" : ""}"><div class="pbar"><i style="width:${setPct(have, all.length)}%"></i></div></div>
       <div class="count">${list.length === all.length ? "" : `Showing ${list.length} · `}You own ${have.toLocaleString()} of ${all.length.toLocaleString()} (${pctText(have, all.length)})</div>` : ""}
-    ${SV.res ? `<div class="grid">${list.map(c => { const n = mine(c); return cardTile(c, n, { miss: gray && !part && !n }); }).join("")}</div>` : `<div class="empty"><span class="spinner"></span></div>`}`;
+    ${SV.res ? ownKey() + `<div class="grid">${list.map(c => { const n = mine(c); return cardTile(c, { own: true, miss: gray && !part && !n }); }).join("")}</div>` : `<div class="empty"><span class="spinner"></span></div>`}`;
 };
 V.set.title = code => { const s = (SETS_LIST || []).find(x => x.code === code); return `${setIcon(code)} ${esc(s?.name || code)}<span class="sub">${s ? `${s.n} cards &nbsp; ${usDate(s.released)}` : ""}</span>`; };
 V.set.after = () => { const i = $("#svq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { SV.q = i.value; redraw(); }, 200); }; } };
@@ -304,7 +298,7 @@ V.card = id => {
   const inDecks = Store.rows("deck_cards").filter(d => d.name === c.name && Store.get("decks", d.deck_id));
   const fm = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper", "brawl", "historic", "timeless", "oathbreaker", "premodern"];
   const tabBody = CP.tab === "versions" ? `<div class="list vers">${(CP.prints || []).map(p => `<div class="li" onclick="go('card','${p.id}')"><div class="thumb" style="background-image:url('${esc(p.image)}')"></div>
-        <div class="grow"><div class="t1">${setIcon(p.setCode)} ${esc(p.setName || p.setCode)}</div><div class="t2">${esc(p.setCode)} · #${esc(p.number)} · ${esc(p.rarity)}${p.lang && p.lang !== "en" ? " · " + esc(p.lang) : ""}</div></div>
+        <div class="grow"><div class="t1">${setIcon(p.setCode)} ${esc(p.setName || p.setCode)}</div><div class="t2">${esc(p.setCode)} · #${esc(p.number)} · ${esc(p.rarity)}${p.lang && p.lang !== "en" ? " · " + esc(p.lang) : ""}</div>${ownPrint(p).here ? `<div style="margin-top:4px">${ownMark(p)}</div>` : ""}</div>
         <div class="end"><div class="price">${money(p.prices.usd)}</div>${p.prices.usd_foil ? `<div class="price f small">${money(p.prices.usd_foil)}</div>` : ""}</div><button class="ib" title="Add this printing to…" aria-label="Add this printing to…" onclick="event.stopPropagation();quickMenu(CP.prints.find(x=>x.id==='${p.id}'))">${icon("more")}</button></div>`).join("") || `<div class="empty"><span class="spinner"></span></div>`}</div>`
     : CP.tab === "rulings" ? (CP.rulings ? (CP.rulings.length ? `<div class="list divs" style="padding:4px 14px">${CP.rulings.map(r => `<p><span class="muted small">${esc(r.date)}</span><br>${mana(r.text)}</p>`).join("")}</div>` : `<div class="empty">No rulings.</div>`) : `<div class="empty"><span class="spinner"></span></div>`)
     : `<div class="card-s legal">${fm.map(f => { const s = c.legal.includes(f) ? ["Legal", "good"] : c.banned.includes(f) ? ["Banned", "bad"] : ["Not legal", "muted"]; return `<div><span>${f[0].toUpperCase() + f.slice(1)}</span><span class="${s[1]}">${s[0]}</span></div>`; }).join("")}</div>`;
@@ -317,7 +311,7 @@ V.card = id => {
     <div class="section">Pricing <span class="grow"></span>${c.tcgplayerId ? `<a class="btn text small" href="https://www.tcgplayer.com/product/${esc(c.tcgplayerId)}" target="_blank">TCGplayer</a>` : ""}</div>
     <div class="pricing"><div class="pc"><div class="k">MARKET</div><div class="v">${money(c.prices.usd)}</div></div><div class="pc"><div class="k">FOIL</div><div class="v warn">${money(c.prices.usd_foil)}</div></div>${c.prices.usd_etched ? `<div class="pc"><div class="k">ETCHED</div><div class="v">${money(c.prices.usd_etched)}</div></div>` : ""}</div>
     ${quickBar()}
-    <div class="list" style="margin-top:12px"><div class="li" onclick="viewCard(CP.c)"><div class="thumb lg" style="background-image:url('${esc(c.image)}')"></div><div class="grow"><div class="t1">${setIcon(c.setCode)} ${esc(c.setName || c.setCode)}</div><div class="t2">${esc(c.setCode)} · #${esc(c.number)} · ${esc(c.rarity)}</div></div>${icon("chev")}</div></div>
+    <div class="list" style="margin-top:12px"><div class="li" onclick="viewCard(CP.c)"><div class="thumb lg" style="background-image:url('${esc(c.image)}')"></div><div class="grow"><div class="t1">${setIcon(c.setCode)} ${esc(c.setName || c.setCode)}</div><div class="t2">${esc(c.setCode)} · #${esc(c.number)} · ${esc(c.rarity)}</div><div style="margin-top:6px">${ownMark(c)}</div></div>${icon("chev")}</div></div>
     ${ownC.length || wish.length || inDecks.length ? `<div class="section">In your library</div><div class="list">${ownC.map(i => `<div class="li" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><span class="qty">${i.qty}</span><div class="grow"><div class="t1">${esc(folderName(i.folder_id) || "Collection")}</div><div class="t2">${esc(i.set_code)} · ${FINISHES.find(f => f[0] === i.finish)?.[1] || i.finish} · ${COND_SHORT[i.condition] || ""}</div></div><div class="price">${money(i.price)}</div></div>`).join("")}
       ${wish.map(i => `<div class="li" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><span class="qty">${i.qty}</span><div class="grow"><div class="t1">${icon("wish", "s")} ${esc(folderName(i.folder_id))}</div></div></div>`).join("")}
       ${inDecks.map(dc => `<div class="li" onclick="go('deck','${dc.deck_id}')"><span class="qty">${dc.qty}</span><div class="grow"><div class="t1">${icon("decks", "s")} ${esc(Store.get("decks", dc.deck_id).name)}</div></div></div>`).join("")}</div>` : ""}
