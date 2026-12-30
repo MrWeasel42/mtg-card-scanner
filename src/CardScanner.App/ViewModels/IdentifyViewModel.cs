@@ -174,7 +174,7 @@ public partial class IdentifyViewModel : ObservableObject
         SessionCardsChanged();
         if (SessionActive) UpdateSessionText();
         var close = SearchText.Trim().Length == 0 || Results.Any(r => r.MatchesSearch(SearchText)) ? []      // a misspelled name: show the closest ones
-            : NameSearch.Close(SearchText, [.. Results.SelectMany(r => r.Candidates).Select(c => c.Card.Name).Distinct()]);
+            : NameSearch.Close(SearchText, [.. Results.SelectMany(r => r.Candidates).SelectMany(c => new[] { c.Card.Name, NameSearch.AltOf(c.Card.SetCode, c.Card.CollectorNumber) }).Where(n => n.Length > 0).Distinct()]);
         foreach (var r in Results) r.IsShown = Matches(r, Filter) && r.MatchesSearch(SearchText, close) && MatchesRarity(r) && MatchesPrice(r);
         var list = Sorted(Results.Where(r => r.IsShown)).ToList();
         SyncShown(list);

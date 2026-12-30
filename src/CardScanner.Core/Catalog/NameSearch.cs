@@ -68,6 +68,16 @@ public static class NameSearch
         : $" {full}".Contains($" {t}", StringComparison.Ordinal) ? 5
         : full.Contains(t, StringComparison.Ordinal) ? 6 : NotInName;
 
+    /// <summary>Alternate names printed on special versions, by printing: "ltc|358" → Barrow-Downs (really Bojuka Bog).
+    /// Filled in when the card catalog loads; empty with catalogs from before Dec 2026.</summary>
+    public static IReadOnlyDictionary<string, string> AltNames { get; set; } = new Dictionary<string, string>();
+    public static string AltKey(string? setCode, string? number) => $"{setCode}|{number}".ToLowerInvariant();
+    public static string AltOf(string? setCode, string? number) => AltNames.GetValueOrDefault(AltKey(setCode, number), "");
+
+    /// <summary>Rank by the card's real name or the alternate one printed on it, whichever fits better.</summary>
+    public static int CardRank(string name, string? setCode, string? number, string q) =>
+        AltOf(setCode, number) is { Length: > 0 } alt ? Math.Min(Rank(name, q), Rank(alt, q)) : Rank(name, q);
+
     /// <summary>The names that have the typed text in them, best match first (then shortest).</summary>
     public static List<string> Find(string q, IEnumerable<string> names, int limit = 30)
     {
@@ -78,6 +88,10 @@ public static class NameSearch
         return [.. names.Select(n => (Rank: Rank(Of(n), norm, tight, run), Name: n)).Where(x => x.Rank < NotInName)
             .OrderBy(x => x.Rank).ThenBy(x => x.Name.Length).ThenBy(x => x.Name, StringComparer.Ordinal).Take(limit).Select(x => x.Name)];
     }
+
+    /// <summary>Printings whose alternate name fits the text better than the card's real name does, best first.</summary>
+    public static List<AltName> FindAlts(string q, IEnumerable<AltName> alts) =>
+        [.. alts.Select(a => (Rank: Rank(a.Alt, q), Alt: a)).Where(x => x.Rank < Rank(x.Alt.Name, q)).OrderBy(x => x.Rank).Select(x => x.Alt)];
 
     /// <summary>Names that almost match typed text, closest first, for when nothing has it as typed: "gaeas youch" → Gaea's
     /// Touch. Every typed word must be in the name with at most 1 mistake (2 from 8 letters on, none under 3). Empty when

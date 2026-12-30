@@ -33,7 +33,7 @@ const resArt = (c, illegal = false) => { const p = resCard(c), pr = Cards.price(
   return `<div class="art full" data-ra="${c.id}" data-bad="${illegal ? 1 : ""}" style="background-image:url('${esc(p.image || cardImg(p.id))}')" onclick="event.stopPropagation();resView('${c.id}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${illegal ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>`; };
 /** The printing button: "Commander Masters #400 ▾". */
 const printLabel = p => `${setIcon(p.setCode)}<span class="sn">${esc(p.setName || p.setCode)}</span><span class="sc">${esc((p.setCode || "").toUpperCase())}</span><span class="no">#${esc(p.number || "")}</span>${icon("caret", "s")}`;
-const resPrint = c => `<div class="rpr" data-rp="${c.id}"><button class="rprint" title="Choose a printing" onclick="event.stopPropagation();resPick('${c.id}')">${printLabel(resCard(c))}</button>${finChip(resCard(c), resFin(c), `onclick="event.stopPropagation();resFoil('${c.id}')"`)}${ownMark(resCard(c), resFin(c))}</div>`;
+const resPrint = c => `<div data-rp="${c.id}">${altTag(resCard(c))}<div class="rpr"><button class="rprint" title="Choose a printing" onclick="event.stopPropagation();resPick('${c.id}')">${printLabel(resCard(c))}</button>${finChip(resCard(c), resFin(c), `onclick="event.stopPropagation();resFoil('${c.id}')"`)}${ownMark(resCard(c), resFin(c))}</div></div>`;
 /** Redraw one result where it stands, so the list and the keyboard stay put. */
 function resPaint(id) {
   const c = resList().find(x => x.id === id); if (!c) return;
@@ -98,7 +98,7 @@ function resView(id) {
   cardPop({ list: all.map(x => { const p = resCard(x, did); return { key: x.id, img: p.image || cardImg(p.id), back: p.imageBack || null }; }), index: all.findIndex(x => x.id === id), res: byId,
     panel: k => { const x = byId.get(k), p = resCard(x, did), n = resRow(x, did)?.qty || 0, d = Store.get("decks", did); resWant(x);
       const to = DV.board === "main" ? d?.name || "deck" : BOARDS.find(b => b[0] === DV.board)[1];
-      return `<div class="pk-n">${esc(p.name)}</div>
+      return `<div class="pk-n">${esc(p.name)}</div>${altTag(p)}
         <div class="pk-print"><button class="rprint" data-a="print" title="Choose a printing">${printLabel(p)}</button>${finChip(p, resFin(x, did, p), `data-a="fin"`)}</div>
         <div class="pk-chips">${ownPop(p, resFin(x, did, p))}${copyText(p.name, p) ? popChip(copyText(p.name, p)) : ""}</div>
         <div class="pk-s">${popMoney(Cards.price(p, resFin(x, did, p)), null)}${p.prices?.usd_foil && resFin(x, did, p) === "nonfoil" && p.finishes?.includes("nonfoil") ? ` <span class="warn" style="margin-left:10px">foil ${money(p.prices.usd_foil)}</span>` : ""}</div>

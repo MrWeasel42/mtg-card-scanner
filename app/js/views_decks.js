@@ -226,9 +226,15 @@ V.deck.after = () => {
 const deckFmt = () => { const f = Store.get("decks", DV.id)?.format; return f && !["casual", "cube"].includes(f) ? f : ""; };
 async function deckSearch() {
   const q = DV.q.trim(); if (!q) { DV.res = null; return deckRefresh(); }
-  if (DV.fromColl) { const mine = new Map(); for (const it of Store.rows("items")) if (!isWish(it) && !mine.has(it.name)) mine.set(it.name, it.card_id);
-    let hits = [...mine.keys()].filter(n => n.toLowerCase().includes(q.toLowerCase()) || nameHas(n, q)); const close = hits.length ? [] : closeNames(q, [...mine.keys()]); if (close.length) hits = close;
-    const m = await Cards.getMany(hits.map(n => mine.get(n))), cs = [...m.values()]; DV.res = (close.length ? cs.sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name)) : rankByName(q, cs)).filter(c => (!deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())) && (!deckColorQ() || cardMatches(c, deckColorQ()))); DV.res.close = close.length > 0 && DV.res.length > 0; }
+  if (DV.fromColl) {
+    await Cards.alts();
+    const mine = new Map(), special = new Map(); for (const it of Store.rows("items")) if (!isWish(it)) { if (!mine.has(it.name)) mine.set(it.name, it.card_id); if (altOf(it) && !special.has(it.card_id)) special.set(it.card_id, it); }
+    let hits = [...mine.keys()].filter(n => n.toLowerCase().includes(q.toLowerCase()) || nameHas(n, q)), alts = [...special.values()].filter(it => nameHas(altOf(it), q) && altMeant(q, it));      // owned printings with the typed name printed on them
+    const close = hits.length || alts.length ? [] : closeNames(q, [...new Set([...mine.keys(), ...[...special.values()].map(altOf)])]); if (close.length) { hits = [...mine.keys()].filter(n => close.includes(n)); alts = [...special.values()].filter(it => close.includes(altOf(it))); }
+    const byAlt = new Set(alts.map(it => it.card_id)), m = await Cards.getMany([...byAlt, ...hits.map(n => mine.get(n))]);
+    const cs = [...m.values()].map(c => { if (!byAlt.has(c.id)) return c; const x = { ...c }; ASKED.add(x); return x; });      // a copy: the shared card isn't always meant as this printing
+    DV.res = (close.length ? cs.sort((a, b) => closeAt(close, a) - closeAt(close, b)) : rankByName(q, cs)).filter(c => (!deckFmt() || !c.legal?.length || c.legal.includes(deckFmt())) && (!deckColorQ() || cardMatches(c, deckColorQ()))); DV.res.close = close.length > 0 && DV.res.length > 0;
+  }
   else DV.res = await cardNameSearch(q, 60, deckFmt(), deckColorQ());
   if (route.v === "deck" && DV.q.trim() === q) deckRefresh();
 }

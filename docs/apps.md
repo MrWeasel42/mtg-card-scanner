@@ -15,7 +15,7 @@ fingers on the 7″ touchscreen.
 | Identify photos (drop / pick photos, no machine) | Scan page | 🖼 Identify photos (web page) |
 | Review tabs: to check / pinned / reviewed, search | ✓ | ✓ |
 | ✓ Correct · ≈ printing not listed · ✗ wrong · pick another printing | ✓ | ✓ |
-| Every printing of the card, search a name | ✓ | ✓ |
+| Every printing of the card, search a name (or the alternate name printed on it, like Barrow-Downs) | ✓ | ✓ |
 | Finish, condition, Altered, Misprint, Signed (+ who signed it), note | ✓ | ✓ |
 | Identify again / turned around (F) | ✓ | ✓ |
 | Big side-by-side compare, bottoms only (Z) | ✓ | ✓ (tap the photo) |
