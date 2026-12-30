@@ -35,6 +35,11 @@ public sealed partial class Inventory
         bool learn = !have.Contains("acquired_ref");             // collections from before this app knew how a card was acquired
         if (learn)
             foreach (var col in new[] { "acquired_at TEXT", "acquired_how TEXT", "acquired_ref TEXT", "acquired_value REAL" }) Run($"ALTER TABLE items ADD COLUMN {col}", []);
+        if (!have.Contains("grade"))                              // and from before graded cards
+        {
+            Run("ALTER TABLE items ADD COLUMN grade TEXT", []);
+            learn = true;
+        }
         Run("""
             CREATE INDEX IF NOT EXISTS idx_items_cloud ON items(cloud_id);
             CREATE TABLE IF NOT EXISTS cloud_deleted (cloud_id TEXT PRIMARY KEY);
@@ -185,6 +190,15 @@ public sealed partial class Inventory
     }
 
     // ---------------------------------------------------------------- receiving
+    /// <summary>A graded card's label as this app shows it: "TAG 10 #Y6304908", null = not graded. It's only read here, never sent.</summary>
+    internal static string? GradeText(JsonNode? grade)
+    {
+        if (grade is not JsonObject g || (string?)g["co"] is not { Length: > 0 } company) return null;
+        string number = g["g"]?.ToString() ?? "", tier = g["tier"]?.ToString() ?? "", cert = g["cert"]?.ToString() ?? "";
+        return $"{company} {(number == "A" ? "Authentic" : number.Length > 0 ? number : "?")}" +
+               (tier == "black" ? " Black Label" : tier == "pristine" ? " Pristine" : "") + (cert.Length > 0 ? " #" + cert : "");
+    }
+
     /// <summary>Away longer than the cloud keeps deletes: lines the cloud no longer has go, except this PC's own changes
     /// from the last <paramref name="keepDays"/> days.</summary>
     internal int DropPurged(HashSet<string> live, int keepDays)
@@ -254,18 +268,18 @@ public sealed partial class Inventory
             object?[] values = [S(o, "card_id"), S(o, "name"), S(o, "set_code").ToLowerInvariant(), S(o, "set_name"), S(o, "number"), S(o, "rarity"),
                 S(o, "colors"), S(o, "type_line"), N(o, "mana_value"), finish, condition, lang, qty, N(o, "price"), location, tags, S(o, "note"),
                 B(o, "altered") ? 1 : 0, B(o, "misprint") ? 1 : 0, B(o, "signed") ? 1 : 0, S(o, "signed_by"), Now(), at,
-                Blank(S(o, "acquired_at")), Blank(S(o, "acquired_how")), Blank(S(o, "acquired_ref")), N(o, "acquired_value")];
+                Blank(S(o, "acquired_at")), Blank(S(o, "acquired_how")), Blank(S(o, "acquired_ref")), N(o, "acquired_value"), GradeText(o["grade"])];
             // dirty = 0 in the WHERE: a change made on this PC a moment ago (another connection) isn't overwritten
             if (have)
                 changed += Run("UPDATE items SET card_id=$1, name=$2, set_code=$3, set_name=$4, number=$5, rarity=$6, colors=$7, type_line=$8, " +
                     "mana_value=$9, finish=$10, condition=$11, lang=$12, qty=$13, price=$14, location=$15, tags=$16, note=$17, altered=$18, " +
-                    "misprint=$19, signed=$20, signed_by=$21, updated_at=$22, cloud_at=$23, acquired_at=$24, acquired_how=$25, acquired_ref=$26, acquired_value=$27, dirty=-1 WHERE id=$28 AND dirty=0", [.. values, mine.Id], tx);
+                    "misprint=$19, signed=$20, signed_by=$21, updated_at=$22, cloud_at=$23, acquired_at=$24, acquired_how=$25, acquired_ref=$26, acquired_value=$27, grade=$28, dirty=-1 WHERE id=$29 AND dirty=0", [.. values, mine.Id], tx);
             else
             {
                 var card = cards.GetValueOrDefault(S(o, "card_id")) ?? CardFrom(o);
                 Run("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, " +
-                    "qty, price, location, tags, note, altered, misprint, signed, signed_by, updated_at, cloud_at, acquired_at, acquired_how, acquired_ref, acquired_value, added_at, session_id, session_name, store, card_json, " +
-                    "cloud_id, dirty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,'','','',$29,$30,-1)",
+                    "qty, price, location, tags, note, altered, misprint, signed, signed_by, updated_at, cloud_at, acquired_at, acquired_how, acquired_ref, acquired_value, grade, added_at, session_id, session_name, store, card_json, " +
+                    "cloud_id, dirty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,'','','',$30,$31,-1)",
                     [.. values, S(o, "added_at") is { Length: > 18 } a ? a[..19] : Now(), CardJson.Write(card), id], tx);
                 changed++;
             }

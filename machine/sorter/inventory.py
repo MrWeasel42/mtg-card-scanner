@@ -20,7 +20,7 @@ from namesearch import NOT_IN_NAME, alt_of, card_rank, close_names
 
 COLUMNS = ("id, card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, "
            "qty, price, store, location, tags, added_at, updated_at, session_id, session_name, note, altered, misprint, signed, signed_by, "
-           "card_json")
+           "grade, card_json")
 SORTS = {"name": "name COLLATE NOCASE", "price": "price", "added": "added_at", "set": "set_code COLLATE NOCASE, number",
          "qty": "qty", "value": "price * qty", "rarity": "rarity", "updated": "updated_at"}
 EDITABLE = ("condition", "finish", "store", "location", "note", "lang")
@@ -29,12 +29,12 @@ TEXT_FILTERS = {"set": "set_code", "rarity": "rarity", "finish": "finish", "cond
 
 
 # the collection's search box looks in all of these
-TYPED = ("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ? "
+TYPED = ("(name LIKE ? OR set_code LIKE ? OR set_name LIKE ? OR tags LIKE ? OR note LIKE ? OR signed_by LIKE ? OR grade LIKE ? "
          f"OR card_rank(name, set_code, number, ?) < {NOT_IN_NAME})")
 
 
 def _typed_args(q: str) -> list:
-    return [f"%{q}%"] * 6 + [q]
+    return [f"%{q}%"] * 7 + [q]
 
 
 def _now() -> str:
@@ -73,7 +73,8 @@ class Inventory:
         """)
         have = {r[1] for r in self.con.execute("PRAGMA table_info(items)")}      # collections from before signed cards
         for col, kind in (("signed", "INTEGER DEFAULT 0"), ("signed_by", "TEXT DEFAULT ''"),
-                          ("acquired_at", "TEXT"), ("acquired_how", "TEXT"), ("acquired_ref", "TEXT"), ("acquired_value", "REAL")):
+                          ("acquired_at", "TEXT"), ("acquired_how", "TEXT"), ("acquired_ref", "TEXT"), ("acquired_value", "REAL"),
+                          ("grade", "TEXT")):          # a graded card: "TAG 10 #Y6304908" (the web app sets it; see cloud.grade_text)
             if col not in have:
                 self.con.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
         self.con.commit()
@@ -115,6 +116,7 @@ class Inventory:
         row = self.con.execute("SELECT id, qty, tags FROM items WHERE card_id = ? AND finish = ? AND condition = ? AND lang = ? "
                                "AND store = ? AND location = ? AND altered = ? AND misprint = ? "
                                "AND COALESCE(signed, 0) = ? AND COALESCE(signed_by, '') = ? COLLATE NOCASE "
+                               "AND grade IS NULL "                             # a card in a slab is its own line
                                # copies you got another way (a trade, a box) keep their own line, with what they cost
                                "AND COALESCE(acquired_ref, '') = ? AND (acquired_ref IS NOT NULL OR (acquired_at IS NULL AND acquired_how IS NULL))",
                                (card["id"], finish, cond, lang, store, location, alt, mis, sig, by, box["id"] if box else "")).fetchone()
@@ -163,6 +165,8 @@ class Inventory:
                 args += [str(x) for x in vs]
         if f.get("special") in ("signed", "altered", "misprint"):
             sql.append(f"{f['special']} = 1")
+        if f.get("special") == "graded":
+            sql.append("grade IS NOT NULL")
         if f.get("tag"):
             sql.append("(',' || LOWER(tags) || ',') LIKE ?")
             args.append(f"%,{str(f['tag']).lower()},%")
@@ -212,7 +216,7 @@ class Inventory:
         d = {k: r[k] for k in r.keys() if k != "card_json"}
         d["tags"] = _tags(d["tags"])
         d["altered"], d["misprint"] = bool(d["altered"]), bool(d["misprint"])
-        d["signed"], d["signed_by"] = bool(d["signed"]), d["signed_by"] or ""
+        d["signed"], d["signed_by"], d["grade"] = bool(d["signed"]), d["signed_by"] or "", d["grade"] or ""
         try:
             d["imageUrl"] = json.loads(r["card_json"]).get("imageUrl", "")
         except (TypeError, ValueError):
@@ -310,6 +314,7 @@ class Inventory:
     def bulk_edit(self, f: dict, changes: dict, price_of=None) -> int:
         """Changes every line the filter picks (or the chosen ids). changes: condition / finish / store / location /
         note / lang (set), signed (+ signedBy) / altered / misprint (true or false), qty (set), priceSet, priceFactor (x), addTags, removeTags, delete (true).
+        Prices of graded cards stay as they are: they come from sales of that grade, or your own value, in the web app.
         A line whose finish changes takes that finish's price: price_of(card_id, finish) -> float | None (None = blank)."""
         where, args = self._where(f)
         with self.lock:
@@ -322,7 +327,7 @@ class Inventory:
                 return n
             if changes.get("finish") is not None:              # before the rest, so a price typed in (or a factor) still counts
                 fin = str(changes["finish"])
-                for r in self.con.execute(f"SELECT id, card_id FROM items WHERE {where} AND finish IS NOT ?", (*args, fin)).fetchall():
+                for r in self.con.execute(f"SELECT id, card_id FROM items WHERE {where} AND finish IS NOT ? AND grade IS NULL", (*args, fin)).fetchall():
                     self.con.execute("UPDATE items SET price = ? WHERE id = ?", (price_of(r["card_id"], fin) if price_of else None, r["id"]))
             sets, sargs = ["updated_at = ?"], [_now()]
             for k in EDITABLE:
@@ -340,10 +345,10 @@ class Inventory:
                 sets.append("qty = ?")
                 sargs.append(max(0, int(changes["qty"])))
             if changes.get("priceSet") not in (None, ""):
-                sets.append("price = ?")
+                sets.append("price = CASE WHEN grade IS NULL THEN ? ELSE price END")
                 sargs.append(float(changes["priceSet"]))
             if changes.get("priceFactor") not in (None, ""):
-                sets.append("price = ROUND(price * ?, 2)")
+                sets.append("price = CASE WHEN grade IS NULL THEN ROUND(price * ?, 2) ELSE price END")
                 sargs.append(float(changes["priceFactor"]))
             n = 0
             if len(sets) > 1:
@@ -394,7 +399,7 @@ def daily_value(inv: "Inventory", price_of=None) -> dict:
         moved = 0
         if price_of:
             con.execute("DELETE FROM price_moves WHERE day = ?", (day,))
-            for r in con.execute("SELECT id, card_id, name, finish, price, qty, condition FROM items").fetchall():
+            for r in con.execute("SELECT id, card_id, name, finish, price, qty, condition FROM items WHERE grade IS NULL").fetchall():
                 if r[4] is not None and (r[6] or "Near Mint") != "Near Mint":
                     continue                                   # a played copy keeps its price by condition (the web app looks it up)
                 new = price_of(r[1], r[3])
@@ -419,7 +424,7 @@ def build_packs(inv: "Inventory", f: dict, packs: int, recipe: dict, seed: int |
     rnd = random.Random(seed)
     where, args = inv._where(f)
     with inv.lock:
-        rows = inv.con.execute(f"SELECT id, name, set_code, number, rarity, price, qty, location FROM items WHERE {where}", args).fetchall()
+        rows = inv.con.execute(f"SELECT id, name, set_code, number, rarity, price, qty, location FROM items WHERE {where} AND grade IS NULL", args).fetchall()
     pool: dict[str, list] = {"common": [], "uncommon": [], "rare": [], "any": []}
     for r in rows:
         rar = (r[4] or "").lower()

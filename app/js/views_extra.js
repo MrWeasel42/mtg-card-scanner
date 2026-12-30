@@ -243,7 +243,7 @@ function buildPacks(items, count, recipe, random = Math.random) {
 /** Cards that can go in a pack: one binder or box, or everything outside deck boxes, lists and wishlists. Never tokens. */
 function packItems() {
   const out = new Set(folders().filter(f => ["deckbox", "list", "wishlist"].includes(f.kind)).map(f => f.id));
-  return Store.rows("items").filter(i => !isToken(i) && (PK.from ? i.folder_id === PK.from : !out.has(i.folder_id)));
+  return Store.rows("items").filter(i => !isToken(i) && !isGraded(i) && (PK.from ? i.folder_id === PK.from : !out.has(i.folder_id)));
 }
 V.packs = () => {
   const num = (k, l) => `<label class="f" style="width:104px"><span>${l}</span><input data-pk="${k}" type="number" min="0" inputmode="numeric" value="${+PK[k] || 0}"></label>`;

@@ -185,3 +185,29 @@ def test_cards_out_of_a_box_keep_their_own_line_and_say_which_box():
         rows[0].update(purchase_price=80, updated_at=srv.stamp()); c.push(inv)
         inv.bulk_edit({"q": rows[0]["name"]}, {"condition": "Damaged"}); c.push(inv)
         assert srv.tables["items"][rows[0]["id"]]["purchase_price"] == 80 and srv.tables["items"][rows[0]["id"]]["acquired_ref"] == "b1"
+
+
+def test_a_graded_card_comes_in_keeps_its_price_and_never_joins_a_plain_copy():
+    srv = FakeServer(); cloud._call = srv
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        settings = {}; c = cloud.Cloud(settings, lambda: None, log=lambda t: None)
+        c.sign_in("e@x", "pw"); c.relink(inv)
+        inv.commit_session(_session_with_cards(d), "", "", []); c.push(inv)
+        bolt = next(r for r in srv.tables["items"].values() if r["name"] == "Lightning Bolt")
+        grade = {"co": "TAG", "g": "10", "tier": "", "cert": "Y1", "my": None, "v": 450}
+        bolt.update(grade=grade, price=450, updated_at=srv.stamp())
+        settings["cloudPullV"] = 3; c.push(inv)                                  # an older machine takes everything once more
+        slab = inv.query({"special": "graded"})["items"]
+        assert [x["grade"] for x in slab] == ["TAG 10 #Y1"] and inv.query({"q": "tag 10"})["cards"] == slab[0]["qty"] == inv.query({"q": "y1"})["cards"]
+        inventory.daily_value(inv, lambda card, fin: 1.0)
+        inv.bulk_edit({}, {"finish": "etched", "priceFactor": 2, "store": "Home"}, lambda card, fin: 5.0)
+        now = inv.query({"special": "graded"})["items"][0]
+        assert now["price"] == 450 and now["store"] == "Home"
+        c.push(inv); assert srv.tables["items"][bolt["id"]]["grade"] == grade    # sent back without touching the grade
+        inv.bulk_edit({}, {"finish": slab[0]["finish"], "store": ""})
+        inv.commit_session(_session_with_cards(d), "", "", [])
+        assert inv.query({"special": "graded"})["cards"] == slab[0]["qty"] and inv.query({"q": "Lightning Bolt"})["lines"] == 2
+        assert all(k["name"] != "Lightning Bolt" or k["price"] != 450 for p in inventory.build_packs(inv, {"special": "graded"}, 1, {"any": 1})["packs"] for k in p["cards"])
+    assert cloud.grade_text({"co": "BGS", "g": "10", "tier": "black"}) == "BGS 10 Black Label" and cloud.grade_text(None) is None
+    assert cloud.grade_text({"co": "PSA", "g": "A"}) == "PSA Authentic"

@@ -51,6 +51,14 @@ def _call(method: str, path: str, body=None, token: str | None = None, headers: 
         raise RuntimeError(f"{e.code}: {msg}") from None
 
 
+def grade_text(g) -> str | None:
+    """A graded card's label as this machine shows it: "TAG 10 #Y6304908". None = not graded. It's only read here, never sent."""
+    if not isinstance(g, dict) or not g.get("co"):
+        return None
+    tier = {"black": " Black Label", "pristine": " Pristine"}.get(g.get("tier") or "", "")
+    return f"{g['co']} {'Authentic' if g.get('g') == 'A' else g.get('g') or '?'}{tier}" + (f" #{g['cert']}" if g.get("cert") else "")
+
+
 class Cloud:
     def __init__(self, settings: dict, save, log=print):
         self.s, self.save, self.log = settings, save, log
@@ -271,9 +279,9 @@ class Cloud:
 
     def _since(self) -> str:
         # Pull format 2 sorts by id after updated_at: a 500-row upload shares one timestamp, and paging on the timestamp
-        # alone could skip rows at a page edge. Format 3 also takes how a card was acquired. Machines on an older format
+        # alone could skip rows at a page edge. Format 3 also takes how a card was acquired, format 4 its grade. Machines on an older format
         # re-download everything once.
-        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 3 else None) or "1970-01-01T00:00:00+00:00"
+        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 4 else None) or "1970-01-01T00:00:00+00:00"
 
     def _pull_folders(self, inv, tok) -> None:
         """Binders and boxes: their names are the machine's "locations". One renamed in an app is renamed on its lines too."""
@@ -365,11 +373,11 @@ class Cloud:
                             it.get("finish") or "nonfoil", it.get("condition") or "Near Mint", it.get("lang") or "en", it.get("qty") or 1,
                             it.get("price"), loc, ",".join(it.get("tags") or []), it.get("note") or "", int(bool(it.get("altered"))),
                             int(bool(it.get("misprint"))), int(bool(it.get("signed"))), it.get("signed_by") or "",
-                            it.get("acquired_at"), it.get("acquired_how"), it.get("acquired_ref"), it.get("acquired_value"))
+                            it.get("acquired_at"), it.get("acquired_how"), it.get("acquired_ref"), it.get("acquired_value"), grade_text(it.get("grade")))
                     if local:
                         con.execute("UPDATE items SET card_id=?, name=?, set_code=?, set_name=?, number=?, rarity=?, colors=?, type_line=?, "
                                     "mana_value=?, finish=?, condition=?, lang=?, qty=?, price=?, location=?, tags=?, note=?, altered=?, "
-                                    "misprint=?, signed=?, signed_by=?, acquired_at=?, acquired_how=?, acquired_ref=?, acquired_value=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
+                                    "misprint=?, signed=?, signed_by=?, acquired_at=?, acquired_how=?, acquired_ref=?, acquired_value=?, grade=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
                     else:
                         card = None
                         try:
@@ -383,8 +391,8 @@ class Cloud:
                         now = dt.datetime.now().isoformat(timespec="seconds")
                         con.execute("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, "
                                     "condition, lang, qty, price, location, tags, note, altered, misprint, signed, signed_by, "
-                                    "acquired_at, acquired_how, acquired_ref, acquired_value, added_at, updated_at, session_id, "
-                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
+                                    "acquired_at, acquired_how, acquired_ref, acquired_value, grade, added_at, updated_at, session_id, "
+                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
                                     vals + (now, now, json.dumps(card), it["id"]))
                     changed += 1
                 con.execute("UPDATE items SET dirty = 0 WHERE dirty = -1")
@@ -393,6 +401,6 @@ class Cloud:
                 break
             off += 1000
         self.s["cloudPullSince"] = newest
-        self.s["cloudPullV"] = 3
+        self.s["cloudPullV"] = 4
         self.s["cloudLastPull"] = dt.datetime.now().isoformat(timespec="seconds")
         return {"changed": changed}

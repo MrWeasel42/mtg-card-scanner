@@ -72,9 +72,23 @@ function go(v, arg = null, push = true) {
 function back() { const r = history_.pop(); if (r) { route = r; location.hash = r.arg ? `${r.v}/${encodeURIComponent(r.arg)}` : r.v; draw(); } else go("home", null, false); }
 function draw() {
   if (!Sync.user && route.v !== "login") return drawShell(V.login(), "login");
-  const html = V[route.v] ? V[route.v](route.arg) : V.home();
+  let html;
+  try { html = V[route.v] ? V[route.v](route.arg) : V.home(); }
+  catch (e) { console.error(e); drawShell(brokenHtml(), route.v); if (e instanceof ReferenceError) mendApp(); return; }
   drawShell(html, route.v);
   V[route.v]?.after?.(route.arg);
+}
+/** A page that can't be drawn says so. Without this a tap on it did nothing at all. */
+const brokenHtml = () => `<div class="empty">${icon("sync")}This page didn't load right.<div style="margin-top:14px"><button class="btn primary" onclick="mendApp(true)">Reload the app</button></div></div>`;
+/** Something the page needs is missing: the browser started an older copy of index.html with newer scripts. Get both again
+    and restart, by itself at most once every 10 minutes. */
+async function mendApp(asked = false) {
+  if (!asked) try { if (Date.now() - (+sessionStorage.getItem("mended") || 0) < 6e5) return; sessionStorage.setItem("mended", Date.now()); } catch { return; }
+  try {
+    const page = await fetch("/", { cache: "reload" }); if (!page.ok) throw new Error(page.status);
+    if (window.caches) await (await caches.open("schmidt-tcg")).put("/", page);
+  } catch (e) { console.warn("reload", e); if (!asked) return; }
+  location.reload();
 }
 function redraw() { const a = document.activeElement, y = window.scrollY, f = a?.id, txt = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox" ? a.value : null;
   draw(); window.scrollTo(0, y);
@@ -94,7 +108,7 @@ const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
 function drawShell(body, v) {
-  const navKey = NAV_OF[v] || v;
+  const navKey = NAV().some(([k]) => k === v) ? v : NAV_OF[v] || v;      // Import and Account have their own buttons on the web
   const st = !Sync.user ? "" : Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>`
     : Sync.error ? syncBad() : "";
   const sub = history_.length && !TABS.includes(v);
@@ -304,8 +318,56 @@ function itemFromCard(c, extra = {}) {
 // ---- altered / misprint / signed: these make a copy special, so it stays on its own collection line
 const MARKS = [["signed", "Signed"], ["altered", "Altered"], ["misprint", "Misprint"]];
 const marksOf = x => ({ altered: !!x.altered, misprint: !!x.misprint, signed: !!x.signed, signed_by: x.signed ? (x.signed_by || "").trim() : "" });
-const sameMarks = (a, b) => { const x = marksOf(a), y = marksOf(b); return x.altered === y.altered && x.misprint === y.misprint && x.signed === y.signed && x.signed_by.toLowerCase() === y.signed_by.toLowerCase(); };
-const isSpecial = i => !!(i.signed || i.altered || i.misprint);
+const sameMarks = (a, b) => { if (a.grade || b.grade) return false; const x = marksOf(a), y = marksOf(b); return x.altered === y.altered && x.misprint === y.misprint && x.signed === y.signed && x.signed_by.toLowerCase() === y.signed_by.toLowerCase(); };
+const isSpecial = i => !!(i.signed || i.altered || i.misprint || i.grade);
+// ---- graded cards: items.grade = {co, g, tier, cert, v, n, from, to, at, my}. Every slab is its own line: no two are the same.
+const GRADERS = ["PSA", "BGS", "CGC", "TAG", "SGC", "ACE"];
+/** The grades a company gives, as [value, name]. "10|pristine" = a 10 above its normal 10. */
+function gradeList(co, now = "") {
+  const tens = { PSA: [["10", "10 Gem Mint"]], BGS: [["10|black", "10 Black Label"], ["10|pristine", "10 Pristine"]], CGC: [["10|pristine", "10 Pristine"], ["10", "10 Gem Mint"]], SGC: [["10|pristine", "10 Pristine"], ["10", "10 Gem Mint"]], TAG: [["10|pristine", "10 Pristine"], ["10", "10 Gem Mint"]] }[co] || [["10", "10"]];
+  const out = [...tens, ...(["PSA", "TAG"].includes(co) ? [] : [["9.5", "9.5"]]), ["9", "9"]]; for (let g = 8.5; g >= 1; g -= 0.5) out.push([String(g), String(g)]); out.push(["A", "Authentic, no grade"]);
+  if (now && !out.some(([k]) => k === now)) out.unshift([now, now.replace("|", " ")]);
+  return out;
+}
+const gradeVal = g => g ? g.g + (g.tier ? "|" + g.tier : "") : "";
+const gradeKey = g => g ? `${g.co}|${g.g}|${g.tier || ""}` : "";
+/** "TAG 10", "BGS 10 Black Label", "PSA Authentic". */
+const gradeText = g => !g ? "" : `${g.co} ${g.g === "A" ? "Authentic" : g.g || "?"}${g.tier ? ` ${g.tier === "black" ? "Black Label" : "Pristine"}` : ""}`;
+/** What a slab is worth: the value you typed, else the recent average for that grade. null = neither is known. */
+const gradeWorth = g => g?.my ?? g?.v ?? null;
+/** The price of a collection line: a slab's own price; without one, what the card sells for ungraded. */
+const linePrice = (i, c) => gradeWorth(i.grade) ?? copyPrice(c, i.finish, i.grade ? "Near Mint" : i.condition, i.lang);
+/** Where its price comes from, in words. */
+function gradeNote(g) {
+  if (!g) return ""; const day = d => dayText(String(d).slice(0, 10));
+  if (g.my != null) return "Your own value for it";
+  if (g.v != null) return g.n === 1 ? `Only 1 recent ${gradeText(g)} sale: ${day(g.to)}` : `Average of the last ${g.n} ${gradeText(g)} sales, ${day(g.from)} to ${day(g.to)}`;
+  return g.at ? `No ${gradeText(g)} sales found in the past year. This is the ungraded price.` : "No graded price yet. This is the ungraded price.";
+}
+/** Its page at the grading company, for the ones whose address is known. */
+const certUrl = g => !g?.cert ? "" : { PSA: "https://www.psacard.com/cert/", TAG: "https://my.taggrading.com/card/", CGC: "https://www.cgccards.com/certlookup/" }[g.co] ? { PSA: "https://www.psacard.com/cert/", TAG: "https://my.taggrading.com/card/", CGC: "https://www.cgccards.com/certlookup/" }[g.co] + encodeURIComponent(g.cert) : "";
+/** The Graded chip on the card form, and the slab's details under it. */
+function gradeHtml(st) {
+  const g = st.grade; if (!g) return `<div class="chips center" style="margin-top:8px"><button class="chip" data-grade="on" title="It's in a grading company's case">${icon("star", "s")} Graded</button></div>`;
+  return `<div class="chips center" style="margin-top:8px"><button class="chip on" data-grade="off" title="Take the grade off">${icon("star", "s")} Graded</button></div>
+    <div class="chips center" style="margin-top:10px">${[...GRADERS, ...(g.co && !GRADERS.includes(g.co) ? [g.co] : [])].map(c => `<button class="chip ${g.co === c ? "on" : ""}" data-gco="${esc(c)}">${esc(c)}</button>`).join("")}</div>
+    <div class="row" style="gap:10px;margin-top:10px"><label class="f grow" style="flex-basis:0;min-width:0"><span>Grade</span><select id="gr_g">${gradeList(g.co, gradeVal(g)).map(([k, l]) => `<option value="${esc(k)}" ${gradeVal(g) === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      <label class="f grow" style="flex-basis:0;min-width:0"><span>Cert number</span><input id="gr_c" autocomplete="off" value="${esc(g.cert || "")}"></label></div>
+    <label class="f"><span>My own value <small class="muted">(leave empty to use recent sales)</small></span><input id="gr_my" inputmode="decimal" value="${g.my == null ? "" : (+g.my).toFixed(2)}"></label>
+    ${certUrl(g) ? `<a class="btn text small" style="padding:0" href="${esc(certUrl(g))}" target="_blank" rel="noopener">See this cert at ${esc(g.co)} ›</a>` : ""}`;
+}
+/** Another company or grade: the old one's sales don't count for it. */
+function gradeSet(g, to) { const next = { ...g, ...to }; return gradeKey(next) === gradeKey(g) ? next : { co: next.co, g: next.g, tier: next.tier || "", cert: next.cert || "", my: next.my ?? null }; }
+function gradeRead(st) {
+  const s = $("#gr_g"), c = $("#gr_c"), my = $("#gr_my"); if (!st.grade || !s) return;
+  const [g, tier = ""] = s.value.split("|"), mine = my ? dollars(my.value) : null;
+  st.grade = gradeSet(st.grade, { g, tier, cert: c ? c.value.trim() : st.grade.cert || "", my: mine != null && mine >= 0 ? mine : null });
+}
+function gradeTap(t, st) {
+  if (t.dataset.grade) { st.grade = t.dataset.grade === "on" ? { co: "PSA", g: "10", tier: "", cert: "", my: null } : null; return; }
+  const co = t.dataset.gco, has = gradeList(co).map(x => x[0]), v = gradeVal(st.grade), pick_ = has.includes(v) ? v : st.grade.g === "10" ? has.find(x => x === "10") || "10|pristine" : st.grade.g;
+  const [g, tier = ""] = pick_.split("|"); st.grade = gradeSet(st.grade, { co, g, tier });
+}
 const signedText = i => i.signed_by ? "Signed by " + i.signed_by : "Signed";
 /** The Signed / Altered / Misprint chips, plus who signed it. */
 const marksHtml = st => `<div class="chips center" style="margin-top:10px">${MARKS.map(([k, l]) => `<button class="chip ${st[k] ? "on" : ""}" data-mark="${k}">${k === "signed" ? icon("edit", "s") + " " : ""}${l}</button>`).join("")}</div>
@@ -332,7 +394,7 @@ function addCopies(c, { pocket = null, qty = 1, finish = "nonfoil", condition = 
     && (!("purchase_price" in got) || (i.purchase_price ?? null) === (got.purchase_price ?? null)) && (!lang || (i.lang || "en") === lang) && (!note || (i.note || "") === note)
     && (!tags.length || tags.join() === (i.tags || []).join()) && (alert_price == null || i.alert_price === alert_price) && (!pocket || i.pocket === pocket));
   if (same) return Store.save("items", { ...same, qty: same.qty + qty });
-  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...(lang ? { lang } : {}), ...(note ? { note } : {}), ...(alert_price != null ? { alert_price } : {}), ...(pocket ? { pocket } : {}), ...marksOf(marks) }));
+  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...(lang ? { lang } : {}), ...(note ? { note } : {}), ...(alert_price != null ? { alert_price } : {}), ...(pocket ? { pocket } : {}), ...marksOf(marks), ...(marks.grade ? { grade: marks.grade, price: linePrice({ finish, lang: lang || c.lang, grade: marks.grade }, c) ?? null } : {}) }));
 }
 // ---- one copy at a time: changing a card never changes the other copies on its line
 /** The binder pocket (from 0) a line was put in. It only counts in the binder it was picked for. */
@@ -395,15 +457,15 @@ function cardForm(st, o) {
   return `${o.top || ""}<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" ${o.page ? `data-a="card" title="See the card big, with every version, rulings and prices"` : ""}><div class="img" style="background-image:url('${esc(o.img)}')"></div></div>
       <div class="grow" style="min-width:0"><div style="font-size:20px;font-weight:600">${esc(o.name)}</div>
         <button class="drop-btn" style="max-width:100%;height:42px;font-size:15px;padding:0 12px;margin:6px 0 8px" data-a="print" title="Choose a different printing">${setIcon(o.set)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(o.setName || o.set)}</span><span class="ps" style="flex:none">#${esc(o.number)}</span><span class="caret"></span></button>
-        <div id="ei_pr" style="font-size:22px">${money(o.price)}</div>${o.cond && isPlayed(st) ? `<div class="muted small">${esc(condNote(o.id, st.finish, st.condition, st.lang))}</div>` : ""}
+        <div id="ei_pr" style="font-size:22px">${money(o.price)}</div>${o.cond && st.grade ? `<div class="muted small">${esc(gradeNote(st.grade))}</div>` : o.cond && isPlayed(st) ? `<div class="muted small">${esc(condNote(o.id, st.finish, st.condition, st.lang))}</div>` : ""}
         <div class="muted small" id="ei_mk" style="margin-top:2px">${marketLine(o.c)}</div>${o.own ? `<div style="margin-top:6px">${o.own}</div>` : ""}${o.info || ""}
         ${o.page ? `<button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button>` : ""}</div></div>
     ${o.acts?.length ? `<div class="cfacts">${o.acts.map(([k, ic, l, tip]) => `<button class="chip" data-a="${k}" ${tip ? `title="${esc(tip)}"` : ""}>${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}
-    <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>
-    ${o.copies > 1 ? `<div class="seg copies"><button class="${o.all ? "" : "on"}" data-copies="1">Change just 1 copy</button><button class="${o.all ? "on" : ""}" data-copies="all">Change all ${o.copies}</button></div>` : ""}${o.say ? `<div class="muted small" style="text-align:center;margin-top:12px">${o.say}</div>` : ""}
+    ${mine && st.grade ? `<div class="muted small" style="text-align:center;margin:14px 0">1 graded copy, on its own line</div>` : `<div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>`}
+    ${o.copies > 1 && !(mine && st.grade) ? `<div class="seg copies"><button class="${o.all ? "" : "on"}" data-copies="1">Change just 1 copy</button><button class="${o.all ? "on" : ""}" data-copies="all">Change all ${o.copies}</button></div>` : ""}${o.say ? `<div class="muted small" style="text-align:center;margin-top:12px">${o.say}</div>` : ""}
     <div class="row center wrap" style="gap:10px;margin-top:14px"><div class="seg">${fins.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
-      ${o.cond ? `<div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}</div>
-    ${mine ? marksHtml(st) : ""}
+      ${o.cond && !(mine && st.grade) ? `<div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}</div>
+    ${mine ? marksHtml(st) + gradeHtml(st) : ""}
     ${o.dest === "line" ? `<div class="f" style="margin:16px 0 14px"><span>Part of the deck</span><div class="chips" style="margin-top:6px">${o.boards.map(([k, l]) => `<button class="chip ${st.board === k ? "on" : ""}" data-board="${k}">${l}</button>`).join("")}</div></div>
       <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc((st.tags || []).join(", "))}"></label>` : ""}
     ${o.dest === "deck" ? `<label class="f" style="margin-top:14px"><span>Deck</span><select id="ei_d">${o.decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new" ${st.deck === "new" ? "selected" : ""}>＋ New deck…</option></select></label>` : ""}
@@ -431,16 +493,16 @@ function cfPocketRead(st) {
 }
 /** Reads the boxes back into st, before the form is redrawn or saved. A box that isn't on screen leaves its value alone. */
 function cardFormRead(st) {
-  marksRead(st); const val = (id, f) => { const e = $("#" + id); if (e) f(e.value); };
+  marksRead(st); gradeRead(st); const val = (id, f) => { const e = $("#" + id); if (e) f(e.value); };
   val("ei_f", v => st.folder_id = v || null); cfPocketRead(st); val("ei_d", v => st.deck = v);
   val("ei_t", v => st.tags = v.split(",").map(x => x.trim()).filter(Boolean)); val("ei_n", v => st.note = v); val("ei_l", v => st.lang = (v.trim() || "en").toLowerCase());
   val("ei_pp", v => { if (v.trim() !== paidShown(st)) st.purchase_price = dollars(v); }); val("ei_got", v => st.acquired_at = dayRead(v)); val("ei_al", v => st.alert_price = dollars(v));
 }
 /** The taps both screens share: quantity, finish, condition, marks, how you got it. True when it was one of them. */
 async function cardFormTap(t, st, cardId, least) {
-  const { q, fin, cond, how, mark, board } = t.dataset; if (!q && !fin && !cond && !how && !mark && !board) return false;
+  const { q, fin, cond, how, mark, board, grade, gco } = t.dataset; if (!q && !fin && !cond && !how && !mark && !board && !grade && !gco) return false;
   cardFormRead(st);
-  if (q) st.qty = Math.max(least, st.qty + +q); else if (fin) st.finish = fin; else if (cond) st.condition = cond; else if (board) st.board = board; else if (how) st.acquired_how = st.acquired_how === how ? null : how;
+  if (grade || gco) gradeTap(t, st); else if (q) st.qty = Math.max(least, st.qty + +q); else if (fin) st.finish = fin; else if (cond) st.condition = cond; else if (board) st.board = board; else if (how) st.acquired_how = st.acquired_how === how ? null : how;
   else { await marksTap(mark, st, cardId); if ($("#mk_by")) cardFormRead(st); }
   return true;
 }
@@ -477,10 +539,10 @@ async function cardFormFolder(st, wish) {
 function addSheet(c, preset = {}) {
   const st = { c, qty: preset.qty || 1, finish: preset.finish && (!c.finishes?.length || c.finishes.includes(preset.finish)) ? preset.finish : quickFinish(c), condition: preset.condition || "Near Mint", dest: preset.dest || "collection", folder_id: preset.folder || null, deck: preset.deck || "",
     pocket: preset.folder && preset.pocket != null ? pkVal(preset.folder, preset.pocket) : null,
-    tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null, prints: null };
+    grade: preset.grade || null, tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null, prints: null };
   Cards.printings(c).then(p => { st.prints = p; }).catch(() => {});
   const body = () => { const c = st.c, wish = st.dest === "wishlist", cond = preset.noDest ? !!preset.condition : st.dest !== "deck";
-    return cardForm(st, { id: c.id, name: c.name, set: c.setCode, setName: c.setName, number: c.number, img: c.image, c, price: cond ? copyPrice(c, st.finish, st.condition, st.lang) : Cards.price(c, st.finish), cond,
+    return cardForm(st, { id: c.id, name: c.name, set: c.setCode, setName: c.setName, number: c.number, img: c.image, c, price: cond ? linePrice(st.dest === "collection" ? st : { ...st, grade: null }, c) : Cards.price(c, st.finish), cond,
       say: preset.say, own: ownMark(c, st.finish), page: !preset.noDest && !preset.back && route.v !== "card", dest: preset.noDest ? "" : st.dest,
       folders: folders().filter(f => f.kind !== "deckfolder" && (f.kind === "wishlist") === wish), folderLabel: wish ? "Wishlist" : "Binder or box", noFolder: wish ? "Wishlist" : "None (just the collection)",
       decks: Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name)),
@@ -510,9 +572,10 @@ function addSheet(c, preset = {}) {
     } else {
       const wish = st.dest === "wishlist"; if (!await cardFormFolder(st, wish)) return again();
       closeSheet(); const fid = st.folder_id || (wish ? wishFolder() : null);
-      const line = addCopies(c, { pocket: pkPut(itemFromCard(c, { folder_id: fid, pocket: st.pocket })), qty: st.qty, finish: st.finish, condition: st.condition, folder_id: fid, lang: st.lang, note: st.note.trim(), tags: st.tags,
+      const line = addCopies(c, { pocket: pkPut(itemFromCard(c, { folder_id: fid, pocket: st.pocket })), qty: st.grade && !wish ? 1 : st.qty, finish: st.finish, condition: st.condition, folder_id: fid, lang: st.lang, note: st.note.trim(), tags: st.tags,
         ...(wish ? { alert_price: st.alert_price } : { marks: st, acquired_at: st.acquired_at, got: { acquired_how: st.acquired_how, purchase_price: st.acquired_how === "gift" ? null : st.purchase_price } }) });
-      toast(`Added ${st.qty}× ${c.name}${fid ? " to " + folderName(fid) : ""}`);
+      if (line.grade) gradedRefresh([line.id]);
+      toast(`Added ${st.grade && !wish ? `${gradeText(st.grade)} ` : `${st.qty}× `}${c.name}${fid ? " to " + folderName(fid) : ""}`);
       preset.added?.(line);
     }
     if (preset.back) { preset.back(); return redrawBehind(!!preset.dock); }

@@ -10,7 +10,7 @@ function app() {
     fetch: async (u, o) => { if (!u.includes("/cards/collection")) return { ok: false, status: 404 }; net.asked++; if (!net.status) throw new TypeError("Failed to fetch");
       return { ok: net.status === 200, status: net.status, json: async () => ({ data: net.knows ? JSON.parse(o.body).identifiers.map(i => ({ id: i.id, name: "Badlands", prices: { usd: net.usd, eur: "8.00" } })) : [] }) }; } });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "binder", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "views_game", "views_extra"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "views_game", "views_extra"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   run(`Sync.soon = () => {}; Store._put = () => {}; var draws = 0, said = [], answer = true; redraw = redrawBehind = () => { draws++; if (draws > 50) throw new Error("redraws forever"); V.trade.after(); }; toast = () => {}; route = { v: "trade" };
     pick = async () => "log"; confirmBox = async (t, x) => { said.push(t + " " + x); return answer; };

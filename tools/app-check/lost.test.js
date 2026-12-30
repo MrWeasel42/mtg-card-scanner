@@ -10,7 +10,7 @@ function app() {
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout: (f, ms) => ms >= 3000 ? timers.push([f, ms]) : setTimeout(f, 0), clearTimeout() {}, setInterval() {}, addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0,
     fetch: async u => { if (!u.includes("api.scryfall.com")) return { ok: false, status: 404 }; net.asked++; if (!net.status) throw new TypeError("Failed to fetch"); return { ok: net.status === 200, status: net.status, json: async () => ({ data: [BAD] }) }; } });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "binder", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   run(`Sync.soon = () => {}; Store._put = () => {}; Store.cacheGet = async () => null; Store.cacheSet = () => {}; redraw = deckRefresh = legalityBarRefresh = () => {};
     Store.save("decks", { id: "D", name: "Sauron", format: "commander" }); Store.save("deck_cards", { deck_id: "D", card_id: "sau", name: "Sauron, the Dark Lord", qty: 1, board: "commander" });

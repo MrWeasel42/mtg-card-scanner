@@ -22,7 +22,7 @@ public sealed partial class CollectionRow(InventoryItem item, Action changed, Th
     public string SetLine => $"{Item.SetCode.ToUpperInvariant()} #{Item.Number}";
     public string Extras => string.Join(" · ", new[]
     {
-        Item.Finish == "nonfoil" ? "" : Item.Finish, Item.Altered ? "altered" : "", Item.Misprint ? "misprint" : "",
+        Item.Grade, Item.Finish == "nonfoil" ? "" : Item.Finish, Item.Altered ? "altered" : "", Item.Misprint ? "misprint" : "",
         Item.Signed ? Item.SignedBy.Length > 0 ? "signed by " + Item.SignedBy : "signed" : "",
     }.Where(x => x.Length > 0));
     public string Line => $"{Item.SetCode.ToUpperInvariant()} #{Item.Number} · {Item.Condition} · {(Item.Store.Length > 0 ? Item.Store : "no store")} / " +
@@ -50,7 +50,7 @@ public partial class CollectionViewModel : ObservableObject
     public static readonly string[] SortList = [.. SortKeys.Select(k => k.Text)];
     public static readonly string[] ColorList = [.. ColorKeys.Select(k => k.Text)];
     public static readonly string[] RarityList = [Any, "common", "uncommon", "rare", "mythic", "special"];
-    public static readonly string[] SpecialList = [Any, "signed", "altered", "misprint"];
+    public static readonly string[] SpecialList = [Any, "graded", "signed", "altered", "misprint"];
     public static readonly string[] EditSignedList = [Leave, "Signed", "Not signed"];
     public static readonly string[] EditConditions = [Leave, .. RunOptions.Conditions];
     public static readonly string[] EditFinishes = [Leave, "nonfoil", "foil", "etched"];

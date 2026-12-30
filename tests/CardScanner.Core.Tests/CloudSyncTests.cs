@@ -212,6 +212,40 @@ public class CloudSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_graded_card_comes_in_keeps_its_price_and_never_joins_a_plain_copy()
+    {
+        Add("Opt");
+        await SignIn(); await _sync.RunAsync();
+        var path = Path.Combine(_dir, "inventory.sqlite");
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            con.Open();                                                                      // a collection from before graded cards
+            using var c = con.CreateCommand();
+            c.CommandText = "ALTER TABLE items DROP COLUMN grade";
+            c.ExecuteNonQuery();
+        }
+        var id = (string)_cloud.Item("Opt")["id"]!;
+        var grade = new JsonObject { ["co"] = "TAG", ["g"] = "10", ["tier"] = "", ["cert"] = "Y1", ["my"] = null, ["v"] = 450 };
+        _cloud.Put("items", new JsonObject { ["id"] = id, ["grade"] = grade, ["price"] = 450 });
+        using (var again = new Inventory(path)) { }
+        Assert.Equal(new SyncResult(0, 0, 1), await _sync.RunAsync());
+        var graded = new InventoryFilter { Special = "graded" };
+        var slab = Assert.Single(_inv.Query(graded).Items);
+        Assert.Equal(("TAG 10 #Y1", 450m), (slab.Grade, slab.Price));
+        Assert.Equal(1, _inv.Query(new() { Text = "tag 10" }).Lines);
+
+        Add("Opt");                                                                          // a plain copy: a line of its own
+        Assert.Equal((2, 1), (_inv.Query(new()).Lines, _inv.Query(graded).Cards));
+        _inv.Edit(graded, new() { Finish = "foil", PriceFactor = 2, PriceSet = 1, Store = "Home" }, (_, _) => 5m);
+        Assert.Equal((450m, "Home"), (_inv.Query(graded).Items[0].Price, _inv.Query(graded).Items[0].Store));
+        await _sync.RunAsync();
+        Assert.Equal(grade.ToJsonString(), _cloud.Tables["items"][id]["grade"]!.ToJsonString());       // sent without touching the grade
+        Assert.Empty(_inv.PackLines(graded));
+        Assert.Equal("BGS 10 Black Label", Inventory.GradeText(new JsonObject { ["co"] = "BGS", ["g"] = "10", ["tier"] = "black" }));
+        Assert.Null(Inventory.GradeText(null));
+    }
+
+    [Fact]
     public async Task Existing_binders_are_used_renames_come_in_and_wishlists_stay_out()
     {
         Add("Opt");

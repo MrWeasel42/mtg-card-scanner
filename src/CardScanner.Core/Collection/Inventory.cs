@@ -10,7 +10,7 @@ namespace CardScanner.Core.Collection;
 public sealed record InventoryItem(long Id, string CardId, string Name, string SetCode, string SetName, string Number, string Rarity,
     string Finish, string Condition, string Lang, int Qty, decimal? Price, string Store, string Location, IReadOnlyList<string> Tags,
     string AddedAt, string SessionName, string Note, bool Altered, bool Misprint, string ImageUrl,
-    bool Signed = false, string SignedBy = "");
+    bool Signed = false, string SignedBy = "", string Grade = "");
 
 /// <summary>Which lines: blank / null = any. The same filters as the machine app's collection page.</summary>
 public sealed record InventoryFilter
@@ -25,7 +25,7 @@ public sealed record InventoryFilter
     public string? Lang { get; init; }
     public string? Tag { get; init; }
     public string? Type { get; init; }
-    /// <summary>signed, altered or misprint.</summary>
+    /// <summary>graded, signed, altered or misprint.</summary>
     public string? Special { get; init; }
     /// <summary>W, U, B, R, G (several = all of them), C (colorless, not a land) or L (lands).</summary>
     public string? Color { get; init; }
@@ -172,6 +172,7 @@ public sealed partial class Inventory : IDisposable
         using (var find = Command("SELECT id, tags FROM items WHERE card_id = $1 AND finish = $2 AND condition = $3 AND lang = $4 " +
                                   "AND store = $5 AND location = $6 AND altered = $7 AND misprint = $8 " +
                                   "AND COALESCE(signed, 0) = $9 AND COALESCE(signed_by, '') = $10 COLLATE NOCASE " +
+                                  "AND grade IS NULL " +                                  // a card in a slab is its own line
                                   // copies you got another way (a trade, a box) keep their own line, with what they cost
                                   "AND COALESCE(acquired_ref, '') = $11 AND ($11 <> '' OR (acquired_at IS NULL AND acquired_how IS NULL))",
                    [card.Id, c.Finish, c.Condition, card.Lang, store, location, c.Altered ? 1 : 0, c.Misprint ? 1 : 0, c.Signed ? 1 : 0, c.Signed ? c.SignedBy.Trim() : "", from?.Id ?? ""], tx))
@@ -204,7 +205,7 @@ public sealed partial class Inventory : IDisposable
         if (f.Text.Trim() is { Length: > 0 } q)
         {
             var p = P($"%{q}%");
-            var typed = $"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p} OR card_rank(name, set_code, number, {P(q)}) < {NameSearch.NotInName})";
+            var typed = $"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p} OR grade LIKE {p} OR card_rank(name, set_code, number, {P(q)}) < {NameSearch.NotInName})";
             if (!Any(typed, args, tx)) close = NameSearch.Close(q, Names(tx));     // nothing as typed: a slip of the keys?
             var names = string.Join(",", close.Select(n => P(n)));
             sql.Add(close.Count == 0 ? typed : $"(name IN ({names}) OR alt_name(set_code, number) IN ({names}))");
@@ -213,6 +214,7 @@ public sealed partial class Inventory : IDisposable
                                          (f.Store, "store"), (f.Location, "location"), (f.Lang, "lang") })
             if (!string.IsNullOrEmpty(v)) sql.Add($"{col} = {P(v)} COLLATE NOCASE");
         if (f.Special is "signed" or "altered" or "misprint") sql.Add($"{f.Special} = 1");
+        if (f.Special == "graded") sql.Add("grade IS NOT NULL");
         if (!string.IsNullOrEmpty(f.Tag)) sql.Add($"(',' || LOWER(tags) || ',') LIKE {P($"%,{f.Tag.ToLowerInvariant()},%")}");
         if (!string.IsNullOrWhiteSpace(f.Type)) sql.Add($"type_line LIKE {P($"%{f.Type.Trim()}%")}");
         if (f.Color?.ToUpperInvariant() is { Length: > 0 } color)
@@ -267,14 +269,14 @@ public sealed partial class Inventory : IDisposable
         }
         var items = new List<InventoryItem>();
         using (var c = Command("SELECT id, card_id, name, set_code, set_name, number, rarity, finish, condition, lang, qty, price, store, " +
-                               "location, tags, added_at, session_name, note, altered, misprint, card_json, signed, signed_by " +
+                               "location, tags, added_at, session_name, note, altered, misprint, card_json, signed, signed_by, grade " +
                                $"FROM items WHERE {where} ORDER BY {order}, id LIMIT {Math.Clamp(limit, 1, 1000)} OFFSET {Math.Max(0, offset)}", args))
         using (var r = c.ExecuteReader())
             while (r.Read())
                 items.Add(new InventoryItem(r.GetInt64(0), Str(r, 1), Str(r, 2), Str(r, 3), Str(r, 4), Str(r, 5), Str(r, 6), Str(r, 7),
                     Str(r, 8), Str(r, 9), r.GetInt32(10), Dec(r, 11), Str(r, 12), Str(r, 13), SplitTags(Str(r, 14)), Str(r, 15), Str(r, 16),
                     Str(r, 17), r.GetInt64(18) != 0, r.GetInt64(19) != 0, CardJson.Read(Str(r, 20))?.ImageUrl ?? "",
-                    !r.IsDBNull(21) && r.GetInt64(21) != 0, Str(r, 22)));
+                    !r.IsDBNull(21) && r.GetInt64(21) != 0, Str(r, 22), Str(r, 23)));
         return new InventoryPage(items, lines, cards, value, close.Count > 0);
     }
 
@@ -307,7 +309,8 @@ public sealed partial class Inventory : IDisposable
     }
 
     /// <summary>Changes every line the filter picks. Returns how many. A quantity of 0 removes the line. A line whose finish
-    /// changes takes that finish's price: priceOf(card id, finish), null = blank.</summary>
+    /// changes takes that finish's price: priceOf(card id, finish), null = blank. Prices of graded cards
+    /// stay as they are: they come from sales of that grade, or your own value, in the web app.</summary>
     public int Edit(InventoryFilter f, InventoryChanges ch, Func<string, string, decimal?>? priceOf = null)
     {
         if (ch.IsNothing) return 0;
@@ -320,7 +323,7 @@ public sealed partial class Inventory : IDisposable
         if (ch.Finish is { } fin)
         {
             var other = new List<(long Id, string Card)>();
-            using (var c = Command($"SELECT id, card_id FROM items WHERE id IN ({list}) AND finish IS NOT $1", [fin], tx))
+            using (var c = Command($"SELECT id, card_id FROM items WHERE id IN ({list}) AND finish IS NOT $1 AND grade IS NULL", [fin], tx))
             using (var r = c.ExecuteReader())
                 while (r.Read()) other.Add((r.GetInt64(0), Str(r, 1)));
             foreach (var (id, card) in other) Run("UPDATE items SET price = $1 WHERE id = $2", [priceOf?.Invoke(card, fin), id], tx);
@@ -329,8 +332,8 @@ public sealed partial class Inventory : IDisposable
         if (ch.Store is { } store) Set("store = $1", store);
         if (ch.Location is { } loc) Set("location = $1", loc);
         if (ch.Qty is { } qty) Set("qty = $1", Math.Max(0, qty));
-        if (ch.PriceSet is { } price) Set("price = $1", price);
-        if (ch.PriceFactor is { } factor) Set("price = ROUND(price * $1, 2)", factor);
+        if (ch.PriceSet is { } price) Set("price = CASE WHEN grade IS NULL THEN $1 ELSE price END", price);
+        if (ch.PriceFactor is { } factor) Set("price = CASE WHEN grade IS NULL THEN ROUND(price * $1, 2) ELSE price END", factor);
         if (ch.Signed is { } signed)
         {
             Set("signed = $1", signed ? 1 : 0);
@@ -368,7 +371,7 @@ public sealed partial class Inventory : IDisposable
         var spoken = f.Location is null
             ? Binders().Where(b => b.Kind is "deckbox" or "list").Select(b => b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase) : [];
         var (where, args, _) = Where(f);
-        using var c = Command($"SELECT name, set_code, number, rarity, price, location, qty FROM items WHERE {where}", args);
+        using var c = Command($"SELECT name, set_code, number, rarity, price, location, qty FROM items WHERE {where} AND grade IS NULL", args);
         using var r = c.ExecuteReader();
         var list = new List<(PackCard, int)>();
         while (r.Read())
