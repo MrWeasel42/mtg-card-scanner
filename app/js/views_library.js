@@ -384,6 +384,8 @@ V.folder = key => {
     <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="ibModeSet(IB.mode==='collector'?'${f?.pockets ? "pages" : "grid"}':'collector')">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="${f?.pockets && IB.mode === "pages" ? `bkLayout()" title="Binder pages: which pocket cards go in` : `ibSort()" title="Sort and group (now: ${IB_SORTS.find(s => s[0] === IB.sort)?.[1] || ""}, ${IB.dir === "asc" ? "low to high" : "high to low"})`}">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()" title="Add a card here">${icon("add")}</button>` : key === "graded" ? `<button class="fab" onclick="slabAdd()" title="Add a graded card">${icon("add")}</button>` : ""}</div>`;
 };
 function folderAddAsk() {
+  const f0 = Store.get("folders", route.arg);
+  if (f0?.pockets && IB.mode === "pages" && bkOpts(f0).layout === "hand") return pkFill(pkNextFree(f0, Math.max(0, IB.two ? 2 * bkSpread(IB.page) - 1 : IB.page) * f0.pockets - 1));      // the first empty pocket from the page you're on
   const f = Store.get("folders", route.arg), fid = f?.id || "", wish = isWish({ folder_id: fid });
   const added = i => { IB.show = i.id; IB.fresh = [i.id, ...IB.fresh.filter(x => x !== i.id)]; };
   cardFind({ title: wish ? "Add to the wishlist" : `Add to ${f ? f.name : "the collection"}`, keepOpen: true, dock: true,
@@ -516,7 +518,7 @@ async function finishFill(lines) {
 
 /** Edit one collection line, on the same form as adding a card (cardForm in ui.js). This is what a tap on any card you have
     opens. order: the cards on screen, to go through them one by one. */
-function editItem(id, order = null) {
+function editItem(id, order = null, back = null) {
   const i = Store.get("items", id); if (!i) return;
   const ids = (order || []).filter(x => Store.get("items", x));
   const st = { ...i, tags: [...(i.tags || [])] }, many = i.qty > 1; let all = !many;      // several copies: only one changes, unless you say all
@@ -529,6 +531,7 @@ function editItem(id, order = null) {
       acts: [["deck", "decks", "Add to a deck"], ...(pkOf(i) == null ? [] : [["pocket", "book", "Its pocket", "Add a card to this pocket, or move this one to another"]]), ...(route.v === "folder" ? [["sel", "checkc", "Select", "Select it, then pick more to move or delete"]] : [])],
       dest: wish ? "wishlist" : "collection", folderLabel: "Binder / list", noFolder: "None", folders: folders().filter(f => f.kind !== "deckfolder"),
       buttons: `<button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button>` }); };
+  const finish = () => { redraw(); back?.(); };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button,[data-a]"); if (!t) return;
     const a = t.dataset.a, leave = then => cardFormLeave(changed(), save, again, then);
@@ -537,7 +540,7 @@ function editItem(id, order = null) {
     if (await cardFormTap(t, st, st.card_id, 0)) { if (!document.body.contains(d)) return; cfCount(st, i, more);
       if ((t.dataset.fin || t.dataset.cond || t.dataset.grade || t.dataset.gco) && shown() == null) lookUp();
       return draw(); }
-    if (a === "x") return closeSheet();
+    if (a === "x") { closeSheet(); return back?.(); }
     if (t.dataset.step) return leave(() => editItem(t.dataset.step, ids));
     if (a === "card") return leave(() => { if (route.v !== "card" || route.arg !== st.card_id) go("card", st.card_id); else window.scrollTo(0, 0); });
     if (a === "from") return leave(() => gotFrom(i));
@@ -545,7 +548,7 @@ function editItem(id, order = null) {
     if (a === "sel") return leave(() => { IB.sel = new Set([id]); redraw(); });
     if (a === "deck") return leave(async () => { const c = await Cards.get(st.card_id).catch(() => null); c ? addSheet(c, { dest: "deck", finish: st.finish }) : toast("Couldn't look it up. Try again in a moment."); });
     if (a === "del") { cardFormRead(st); const part = !all && i.qty > 1; if (!await confirmBox(part ? `Delete 1 of your ${i.qty} copies of ${i.name}?` : `Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, isWish(i) ? "Removes it from your wishlist." : "Removes it from your collection.", "Delete")) return again();
-      const now = Store.get("items", id); part && now?.qty > 1 ? Store.save("items", { ...now, qty: now.qty - 1 }) : Store.remove("items", id); toast(part ? `Deleted 1 of ${i.qty} copies.` : "Deleted."); return redraw(); }
+      const now = Store.get("items", id); part && now?.qty > 1 ? Store.save("items", { ...now, qty: now.qty - 1 }) : Store.remove("items", id); toast(part ? `Deleted 1 of ${i.qty} copies.` : "Deleted."); return finish(); }
     if (a === "print") {
       cardFormRead(st); const c = await Cards.get(st.card_id).catch(() => null), ps = c ? await Cards.printings(c).catch(() => []) : []; if (!document.body.contains(d)) return;
       if (!ps.length) return toast("Couldn't look up its printings. Try again in a moment.");
@@ -555,7 +558,7 @@ function editItem(id, order = null) {
       return again();
     }
     if (a === "save") return save();
-  });
+  }, { back: back && (() => { closeSheet(); back(); }) });
   const draw = () => { d.querySelector(".box").innerHTML = body(); }, again = () => { sheetAgain(d); draw(); };
   const now = () => { cardFormRead(st); return JSON.stringify(st); }, first = now(), changed = () => now() !== first;
   const save = async () => {
@@ -571,11 +574,11 @@ function editItem(id, order = null) {
     if (pkSlot(st) !== pkSlot(i) || st.folder_id !== i.folder_id) { st.pocket = pkPut(st); st.pocket_pos = null; }
     const fill = (...lines) => { if (other() && st.price == null) finishFill(lines); };
     if (n > 0) {                                  // more copies: only the new ones get the changes
-      const have = Store.get("items", id); if (have) { const { qty: _q, ...to } = { ...st, ...marksOf(st) }, line = itemSet(Store.save("items", { ...have, qty: have.qty + n }), to, st.grade && gradeKey(st.grade) !== gradeKey(i.grade) ? 1 : n); fill(line); look(line); } return redraw(); }
+      const have = Store.get("items", id); if (have) { const { qty: _q, ...to } = { ...st, ...marksOf(st) }, line = itemSet(Store.save("items", { ...have, qty: have.qty + n }), to, st.grade && gradeKey(st.grade) !== gradeKey(i.grade) ? 1 : n); fill(line); look(line); } return finish(); }
     if ((!all || st.grade) && st.qty > 1) {        // the count is for the whole line, everything else for one copy
       let now = Store.get("items", id); if (now && now.qty !== st.qty) now = Store.save("items", { ...now, qty: st.qty });
-      if (now) { const { qty: _q, ...to } = { ...st, ...marksOf(st) }, line = itemSet(now, to, 1); fill(line); look(line); } return redraw(); }
-    if (st.qty <= 0) Store.remove("items", id); else { const line = itemSet({ ...Store.get("items", id), qty: st.qty }, { ...st, ...marksOf(st) }); fill(line); look(line); } return redraw();
+      if (now) { const { qty: _q, ...to } = { ...st, ...marksOf(st) }, line = itemSet(now, to, 1); fill(line); look(line); } return finish(); }
+    if (st.qty <= 0) Store.remove("items", id); else { const line = itemSet({ ...Store.get("items", id), qty: st.qty }, { ...st, ...marksOf(st) }); fill(line); look(line); } return finish();
   };
   /** The card's prices and finishes, when they aren't here yet. While you're typing only the prices are filled in, so nothing is lost. */
   const lookUp = () => finishLoad(st.card_id).then(() => { if (!document.body.contains(d)) return;

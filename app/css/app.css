@@ -792,3 +792,24 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .minis { display: inline-flex; gap: 5px; vertical-align: middle; } .minis .medal { width: 24px; height: 24px; font-size: 12px; box-shadow: none !important; }
 .bkey .row { padding: 10px 0; gap: 14px; } .bkey .row + .row { border-top: 1px solid var(--line); } .bkey .medal { width: 46px; height: 46px; }
 @media (max-width: 700px) { .bdgs.slide { display: flex; overflow-x: auto; margin: 4px -12px 14px; padding: 8px 12px; scrollbar-width: none; } .bdgs.slide .bdg { flex: none; width: 136px; } }   /* one row on a phone: the cards stay in reach */
+
+/* ---- filling a binder pocket: a panel that leaves the pages in view, and lets you tap another pocket while it's open */
+#sheet.tray { background: none; pointer-events: none; } #sheet.tray .box { pointer-events: auto; padding-top: 0; }
+body:has(#sheet.tray) :is(nav.tabs, .fabs, .appbar, main) { pointer-events: none; } body:has(#sheet.tray) .fabs { display: none; } body:has(#sheet.tray) #bkwrap { pointer-events: auto; }
+body:has(#sheet.tray) .pk.aim { box-shadow: 0 0 0 3px var(--teal), 0 0 16px var(--teal); z-index: 3; }
+@media (max-width: 899px) { body:has(#sheet.tray) main { padding-bottom: 60vh; } #sheet.tray .box { height: 58vh; } #pf { min-height: 100%; display: flex; flex-direction: column; } #pfr { flex: 1; } #pf .pfh { top: calc(74px - var(--pfh, 74px)); } #pf .pff .btn { height: 42px; } }
+@media (max-height: 560px) { #pf .pff { position: static; } }
+@media (min-width: 900px) { #sheet.tray .box { height: calc(100vh - 48px); display: flex; } #pf { width: 100%; display: flex; flex-direction: column; } #pfr { flex: 1; } }
+.pfh { position: sticky; top: 0; z-index: 3; background: var(--sheet); padding: 12px 0 8px; } .pfh .searchbar { margin: 8px 0 0; } .pfh .ib:disabled { opacity: .25; } .flipx { display: inline-flex; transform: scaleX(-1); }
+.pfs { display: flex; margin-top: 8px; } .pfs button { flex: 1; height: 36px; font-size: 14px; padding: 0 6px; }
+.pfin { display: flex; gap: 8px; overflow-x: auto; align-items: center; min-height: 40px; padding: 4px 3px; }
+.pfi { position: relative; flex: none; width: 52px; aspect-ratio: 63/88; border: 0; border-radius: 4px; background: var(--s3) center/cover no-repeat; cursor: pointer; } .pfi.on { outline: 3px solid var(--teal); }
+.pfi .fl { position: absolute; right: 2px; top: 2px; font-size: 10px; font-weight: 700; background: #000b; color: #ffd75e; border-radius: 3px; padding: 0 4px; } .pfi .n { position: absolute; left: 2px; bottom: 2px; font-size: 11px; font-weight: 700; background: #000d; color: #fff; border-radius: 8px; padding: 0 5px; }
+.pfact { gap: 8px; min-height: 34px; } .pfhint { padding: 16px 4px; line-height: 1.5; }
+.li.pfr { padding: 10px 2px; } .li.pfr[data-c] { cursor: default; } .li.pfr .grow { min-width: 0; } .pfl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; } .pfl .chip, .pft .chip, .pfact .chip { height: 30px; padding: 0 10px; font-size: 13px; }
+.pfb { display: flex; flex-direction: column; gap: 6px; flex: none; } .pfa { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 96px; min-height: 38px; padding: 0 10px; border: 1.5px solid var(--line2); border-radius: 12px; background: var(--s2); color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.pfa.foil, .pfa.etched { color: var(--gold); } .pfa.did { background: var(--teal2); border-color: var(--teal); }
+.pftiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 14px 10px; padding: 8px 0; } .pft { display: flex; flex-direction: column; gap: 6px; min-width: 0; } .pft .img { aspect-ratio: 63/88; border-radius: 6px; background: var(--s3) center/cover no-repeat; } .pft .t2 { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pft .chip { justify-content: center; }
+.pff { position: sticky; bottom: calc(-18px - var(--sab)); z-index: 3; display: flex; gap: 10px; background: var(--sheet); padding: 10px 0 calc(14px + var(--sab)); margin-bottom: calc(-18px - var(--sab)); }
+.pka { position: absolute; right: 4%; bottom: 4%; z-index: 13; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 13px; background: var(--teal); color: #04201c; display: grid; place-items: center; cursor: pointer; } .pka .i { width: 18px; height: 18px; }
+@media (hover: hover) { .pka { opacity: 0; } .pk:hover .pka, .pka:focus-visible { opacity: 1; } } @media (hover: none) { .pka { opacity: .85; width: 22px; height: 22px; } }
