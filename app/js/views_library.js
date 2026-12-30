@@ -231,7 +231,7 @@ async function newFolder(kind = "binder") {
     if (t.dataset.k) { kind = t.dataset.k; d.querySelectorAll("[data-k]").forEach(b => b.classList.toggle("on", b === t)); $("#nf_pw").hidden = !["binder", "trade"].includes(kind); }
     if (t.dataset.p) { pockets = +t.dataset.p; d.querySelectorAll("[data-p]").forEach(b => b.classList.toggle("on", b === t)); }
     if (t.dataset.a === "x") closeSheet();
-    if (t.dataset.a === "ok") { const n = $("#nf_n").value.trim(); if (!n) return; closeSheet(); const f = Store.save("folders", { name: n, kind, pockets: ["binder", "trade"].includes(kind) && pockets ? pockets : null }); if (kind === "deckfolder") go("deckfolder", f.id); else go("folder", f.id); }
+    if (t.dataset.a === "ok") { const n = $("#nf_n").value.trim(); if (!n) return; closeSheet(); const f = Store.save("folders", { name: n, kind, pockets: ["binder", "trade"].includes(kind) && pockets ? pockets : null }); if (kind === "deckfolder") return go("deckfolder", f.id); go("folder", f.id); if (f.pockets) bkLayout(f.id); }
   });
   setTimeout(() => $("#nf_n")?.focus(), 50);
 }
@@ -323,7 +323,7 @@ function ibRows(key) {
       if (ibNcol()) { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; if (n < IB.fs.ncol[0] || n > IB.fs.ncol[1]) return false; }
       return !cq || cardMatches(c, cq, i); }); }
   const d = IB.dir === "asc" ? 1 : -1;
-  const by = { printed: i => IBC.get(i.card_id)?.released || "", color: i => COLOR_ORDER[colorKey(i)] + (i.colors || ""), change: i => dayMove(i), created: i => i.created_at || i.added_at || "", acquired: i => i.acquired_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => (parseInt(i.number) || 0) + (i.set_code || "") , price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
+  const by = { printed: i => IBC.get(i.card_id)?.released || "", color: i => COLOR_ORDER[colorKey(i)] + (i.colors || ""), change: i => dayMove(i), created: i => i.created_at || i.added_at || "", acquired: i => i.acquired_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => String(parseInt(i.number) || 0).padStart(5, "0") + (i.set_code || ""), price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
     value: i => (i.price || 0) * i.qty, qty: i => i.qty, mv: i => i.mana_value ?? 99, set: i => (i.set_code || "") + String(parseInt(i.number) || 0).padStart(5, "0"), rarity: i => RANKR[i.rarity] ?? 9 }[IB.sort] || (i => i.name);
   rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * d || a.name.localeCompare(b.name); });
   IB.close = !!close && rows.length > 0;
@@ -342,7 +342,7 @@ const groupKey = i => ({ binder: () => folderName(i.folder_id) || "Not in a bind
   color: () => { const c = (i.colors || "").replace(/[^WUBRG]/g, ""); return !c ? ((i.type_line || "").includes("Land") ? "Land" : "Colorless") : c.length > 1 ? "Multicolor" : { W: "White", U: "Blue", B: "Black", R: "Red", G: "Green" }[c]; },
   rarity: () => cap(i.rarity || "other"), type: () => typeOf(i.type_line), finish: () => (FINISHES.find(f => f[0] === i.finish) || ["", "Normal"])[1], how: () => HOWS.find(h => h[0] === i.acquired_how)?.[1] || "Not set" }[IB.group] || (() => ""))();
 V.folder = key => {
-  if (IB.key !== key) { const pf = Store.get("folders", key); IB = { ...IB, key, q: "", f: IF_DEFAULT(), limit: 150, page: 0, sel: null, fresh: [], failed: 0, mode: pf?.pockets ? "pages" : IB.mode === "pages" ? "grid" : IB.mode }; }
+  if (IB.key !== key) { const pf = Store.get("folders", key); const lib = IB.paged ? IB.lib : IB.mode; IB = { ...IB, key, q: "", f: IF_DEFAULT(), limit: 150, page: 0, sel: null, place: null, show: null, fresh: [], failed: 0, lib, paged: !!pf?.pockets, mode: pf?.pockets ? lsGet("bkMode", "pages") : lib === "pages" ? "grid" : lib }; }
   const f = Store.get("folders", key);
   if (key !== "all" && key !== "none" && !f) return `<div class="empty">This binder was deleted.</div>`;
   let rows = ibRows(key);
@@ -374,21 +374,24 @@ V.folder = key => {
     ...IB.f.cond.map(c => COND_SHORT[c]), ...IB.f.finish.map(f => (FINISHES.find(x => x[0] === f) || ["", f])[1]), ...MARKS.filter(([k]) => IB.f.marks.includes(k)).map(([, l]) => l), ...IB.f.how.map(k => HOWS.find(h => h[0] === k)?.[1] || "How I got it: not set"), ...IB.f.lang.map(l => l.toUpperCase()), ...IB.f.folder.map(id => folderName(id) || "Not in a binder"),
     ...(IB.f.tags ? ["Tag: " + IB.f.tags] : []), ...(IB.f.pmin ? ["From $" + IB.f.pmin] : []), ...(IB.f.pmax ? ["Up to $" + IB.f.pmax] : [])];
   return `${ibSelHtml()}${head}${fchips.length ? `<div class="chips" style="margin:6px 0">${fchips.map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="IB.fs=null;IB.f=IF_DEFAULT();redraw()">Clear filters</button></div>` : ""}
-    <div class="count">${Sync.partial() ? partialNote() : `${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> checking your cards (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} card${cards === 1 ? "" : "s"}${IB.loading ? " so far" : ""} · ${moneyK(value)}`}</div>
+    <div class="${f?.pockets ? "bkbar" : ""}"><div class="count">${Sync.partial() ? partialNote() : `${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> checking your cards (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} card${cards === 1 ? "" : "s"}${IB.loading ? " so far" : ""} · ${moneyK(value)}`}</div>${f?.pockets ? `<div class="seg">${BK_MODES.map(([k, l, ic]) => `<button class="${IB.mode === k ? "on" : ""}" onclick="ibModeSet('${k}')" title="Show it as ${k === "pages" ? "binder pages" : "a " + l.toLowerCase()}">${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}</div>
     ${IB.failed ? `<div class="row" style="margin:8px 2px 14px;gap:12px"><span class="warn grow">Couldn't look up ${IB.failed.toLocaleString()} of your cards, so some may be missing here.</span><button class="btn tonal small" onclick="IB.failed=0;redraw()">Try again</button></div>` : ""}${close && IB.q ? closeNote(IB.q) : ""}${body}<div style="height:90px"></div>
-    <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="IB.mode=IB.mode==='collector'?'grid':'collector';redraw()">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="ibSort()" title="Sort and group (now: ${IB_SORTS.find(s => s[0] === IB.sort)?.[1] || ""}, ${IB.dir === "asc" ? "low to high" : "high to low"})">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()" title="Add a card here">${icon("add")}</button>` : ""}</div>`;
+    <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="ibModeSet(IB.mode==='collector'?'${f?.pockets ? "pages" : "grid"}':'collector')">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="${f?.pockets && IB.mode === "pages" ? `bkLayout()" title="Binder pages: which pocket cards go in` : `ibSort()" title="Sort and group (now: ${IB_SORTS.find(s => s[0] === IB.sort)?.[1] || ""}, ${IB.dir === "asc" ? "low to high" : "high to low"})`}">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()" title="Add a card here">${icon("add")}</button>` : ""}</div>`;
 };
 function folderAddAsk() {
   const f = Store.get("folders", route.arg), fid = f?.id || "", wish = isWish({ folder_id: fid });
-  const added = i => { IB.fresh = [i.id, ...IB.fresh.filter(x => x !== i.id)]; };
+  const added = i => { IB.show = i.id; IB.fresh = [i.id, ...IB.fresh.filter(x => x !== i.id)]; };
   cardFind({ title: wish ? "Add to the wishlist" : `Add to ${f ? f.name : "the collection"}`, keepOpen: true, dock: true,
     onPick: c => { added(addCopies(c, { qty: 1, folder_id: fid || null })); redrawBehind(true); },      // it shows up behind the popup right away
     more: (c, back) => addSheet(c, { dest: wish ? "wishlist" : "collection", folder: fid, dock: true, back, added }) });
 }
 V.folder.title = key => key === "all" ? "All collection" : key === "tokens" ? "Tokens" : key === "none" ? "Not in a binder" : esc(Store.get("folders", key)?.name || "");
 V.folder.actions = () => `<button class="ib" onclick="folderMenu()" title="Options: export, select, rename, label…">${icon("more")}</button>`;
-V.folder.after = () => { const i = $("#ibq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { IB.q = i.value; IB.limit = 150; IB.pageJump = true; redraw(); $("#ibq")?.focus(); }, 220); }; } };
-async function ibMode() { const f = Store.get("folders", IB.key); const v = await pick("Show as", [...(f?.pockets ? [["pages", "Binder pages", icon("collection")]] : []), ["grid", "Grid", icon("grid")], ["list", "List", icon("list")], ["collector", "Set completion", icon("box")]], IB.mode); if (v) { IB.mode = v; redraw(); } }
+V.folder.after = () => { if ($("#bk")) { bkFit(); bkPin(); } const i = $("#ibq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { IB.q = i.value; IB.limit = 150; IB.pageJump = true; redraw(); $("#ibq")?.focus(); }, 220); }; } };
+async function ibMode() { const f = Store.get("folders", IB.key); const v = await pick("Show as", [...(f?.pockets ? [["pages", "Binder pages", icon("collection")]] : []), ["grid", "Grid", icon("grid")], ["list", "List", icon("list")], ["collector", "Set completion", icon("box")]], IB.mode); if (v) ibModeSet(v); }
+const BK_MODES = [["pages", "Binder", "book"], ["grid", "Grid", "grid"], ["list", "List", "list"]];
+/** A binder remembers how you like to look at binders; everything else keeps its own choice. */
+function ibModeSet(v) { IB.mode = v; IB.place = null; if (IB.paged && v !== "collector") try { localStorage.setItem("bkMode", v); } catch { /* full */ } redraw(); }
 function ibSort() {
   const body = () => `<div class="shead" style="margin:-14px -18px 14px">Sort</div><div class="sortbox"><div class="dir" data-dir="1">${icon(IB.dir === "asc" ? "up" : "down", "l")}${IB.dir.toUpperCase()}</div>
       <div class="chips grow">${IB_SORTS.map(([k, l]) => `<button class="chip ${IB.sort === k ? "on" : ""}" data-s="${k}">${l}</button>`).join("")}</div></div>
@@ -467,12 +470,12 @@ async function folderMenu() {
   const items = [["csv", "download", "Export CSV (ManaBox format)"]];
   if (f?.kind === "wishlist" || f?.kind === "list") items.push(["tcg", "cart", "Buy these cards"]);
   items.push(["add", "add", "Add a card"], ["sel", "checkc", "Select cards (to move or delete)"]);
-  if (f && ["binder", "trade"].includes(f.kind)) items.push(["pages", "grid", `Binder pages: ${f.pockets ? POCKET_COLS[f.pockets] + " × " + f.pockets / POCKET_COLS[f.pockets] : "off"}`]);
+  if (f && ["binder", "trade"].includes(f.kind)) items.push(["pages", "grid", `Binder pages and pockets: ${f.pockets ? POCKET_COLS[f.pockets] + " × " + f.pockets / POCKET_COLS[f.pockets] : "off"}`]);
   if (f && f.kind !== "wishlist" && f.kind !== "list") items.push(["label", "box", "Print a label (QR)"]);
   if (f) items.push(["ren", "edit", "Rename"], ["kind", "folder", "Change type"], ["del", "trash", "Delete", "bad"]);
   if (key === "all") items.push(["clear", "trash", "Delete all cards in my collection", "bad"]);
   const k = await menu("", items);
-  if (k === "pages") return pickPockets(key);
+  if (k === "pages") return bkLayout(key);
   if (k === "label") return go("label", "folder:" + key);
   if (k === "csv") exportRows(rows, f ? f.name : "Collection");
   else if (k === "tcg") tcgMassEntry(key);
@@ -511,19 +514,20 @@ async function finishFill(lines) {
 function editItem(id, order = null) {
   const i = Store.get("items", id); if (!i) return;
   const ids = (order || []).filter(x => Store.get("items", x));
-  const st = { ...i, tags: [...(i.tags || [])] };
+  const st = { ...i, tags: [...(i.tags || [])] }, many = i.qty > 1; let all = !many;      // several copies: only one changes, unless you say all
   const other = () => st.card_id !== i.card_id || st.finish !== i.finish || st.condition !== i.condition;      // a different copy: a different price
   const shown = () => other() ? finishPrice(st.card_id, st.finish, st.condition, st.lang) : i.price;
   const when = i.created_at || i.added_at;
   const body = () => { const wish = isWish(st);
-    return cardForm(st, { edit: true, id: st.card_id, name: st.name, set: st.set_code, setName: st.set_name, number: st.number, img: cardImg(st.card_id), c: IBC.get(st.card_id), price: shown(), cond: true, page: true, top: cardFormNav(ids, id),
+    return cardForm(st, { edit: true, copies: many ? st.qty : 1, all, id: st.card_id, name: st.name, set: st.set_code, setName: st.set_name, number: st.number, img: cardImg(st.card_id), c: IBC.get(st.card_id), price: shown(), cond: true, page: true, top: cardFormNav(ids, id),
       info: (other() ? "" : dayChange(i)) + (i.acquired_ref && st.acquired_how === i.acquired_how ? `<div class="small">${gotLine(i)}</div>` : ""), own: ownPop(itemAsCard(st), st.finish, id), foot: when ? `Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}` : "",
-      acts: [["deck", "decks", "Add to a deck"], ...(route.v === "folder" ? [["sel", "checkc", "Select", "Select it, then pick more to move or delete"]] : [])],
+      acts: [["deck", "decks", "Add to a deck"], ...(pkOf(i) == null ? [] : [["pocket", "book", "Its pocket", "Add a card to this pocket, or move this one to another"]]), ...(route.v === "folder" ? [["sel", "checkc", "Select", "Select it, then pick more to move or delete"]] : [])],
       dest: wish ? "wishlist" : "collection", folderLabel: "Binder / list", noFolder: "None", folders: folders().filter(f => f.kind !== "deckfolder"),
       buttons: `<button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button>` }); };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button,[data-a]"); if (!t) return;
     const a = t.dataset.a, leave = then => cardFormLeave(changed(), save, again, then);
+    if (t.dataset.copies) { cardFormRead(st); all = t.dataset.copies === "all"; return draw(); }
     if (await cardFormTap(t, st, st.card_id, 0)) { if (!document.body.contains(d)) return;
       if ((t.dataset.fin || t.dataset.cond) && shown() == null) lookUp();
       return draw(); }
@@ -531,10 +535,11 @@ function editItem(id, order = null) {
     if (t.dataset.step) return leave(() => editItem(t.dataset.step, ids));
     if (a === "card") return leave(() => { if (route.v !== "card" || route.arg !== st.card_id) go("card", st.card_id); else window.scrollTo(0, 0); });
     if (a === "from") return leave(() => gotFrom(i));
+    if (a === "pocket") return leave(() => pkMenu(id));
     if (a === "sel") return leave(() => { IB.sel = new Set([id]); redraw(); });
     if (a === "deck") return leave(async () => { const c = await Cards.get(st.card_id).catch(() => null); c ? addSheet(c, { dest: "deck", finish: st.finish }) : toast("Couldn't look it up. Try again in a moment."); });
-    if (a === "del") { cardFormRead(st); if (!await confirmBox(`Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, isWish(i) ? "Removes it from your wishlist." : "Removes it from your collection.", "Delete")) return again();
-      Store.remove("items", id); toast("Deleted."); return redraw(); }
+    if (a === "del") { cardFormRead(st); const part = !all && i.qty > 1; if (!await confirmBox(part ? `Delete 1 of your ${i.qty} copies of ${i.name}?` : `Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, isWish(i) ? "Removes it from your wishlist." : "Removes it from your collection.", "Delete")) return again();
+      const now = Store.get("items", id); part && now?.qty > 1 ? Store.save("items", { ...now, qty: now.qty - 1 }) : Store.remove("items", id); toast(part ? `Deleted 1 of ${i.qty} copies.` : "Deleted."); return redraw(); }
     if (a === "print") {
       cardFormRead(st); const c = await Cards.get(st.card_id).catch(() => null), ps = c ? await Cards.printings(c).catch(() => []) : []; if (!document.body.contains(d)) return;
       if (!ps.length) return toast("Couldn't look up its printings. Try again in a moment.");
@@ -553,14 +558,18 @@ function editItem(id, order = null) {
     if (st.acquired_how === "gift") st.purchase_price = null;
     if (other()) { Object.assign(st, finishReprice(st)); if ((st.finish !== i.finish || st.card_id !== i.card_id) && st.acquired_value != null) st.acquired_value = st.price; }
     if ((st.acquired_how || null) !== (i.acquired_how || null)) st.acquired_ref = st.acquired_value = null;               // not from that trade or box after all
+    if (pkSlot(st) !== pkSlot(i) || st.folder_id !== i.folder_id) { st.pocket = pkPut(st); st.pocket_pos = null; }
     const fill = (...lines) => { if (other() && st.price == null) finishFill(lines); };
-    if (st.qty > 1 && !sameMarks(i, st) && isSpecial(st)) {                       // 3 copies, one of them signed: give that one its own line
+    if (!all && st.qty > 1) {                      // the count is for the whole line, everything else for one copy
+      let now = Store.get("items", id); if (now && now.qty !== st.qty) now = Store.save("items", { ...now, qty: st.qty });
+      if (now) { const { qty: _q, ...to } = { ...st, ...marksOf(st) }; fill(itemSet(now, to, 1)); } return redraw(); }
+    if (!many && st.qty > 1 && !sameMarks(i, st) && isSpecial(st)) {                       // 3 copies, one of them signed: give that one its own line
       const what = MARKS.filter(([k]) => st[k]).map(([, l]) => l.toLowerCase()).join(" and ");
       const v = await pick(`How many of these ${st.qty} are ${what}?`, [["one", "Just 1 (it gets its own line)"], ["all", `All ${st.qty}`]], "");
       if (!v) return redraw();
       if (v === "one") { const { id: _id, ...rest } = st; fill(Store.save("items", { ...st, ...marksOf(i), qty: st.qty - 1 }), Store.save("items", { ...rest, ...marksOf(st), qty: 1 })); return redraw(); }
     }
-    if (st.qty <= 0) Store.remove("items", id); else fill(Store.save("items", { ...st, ...marksOf(st) })); return redraw();
+    if (st.qty <= 0) Store.remove("items", id); else fill(itemSet({ ...Store.get("items", id), qty: st.qty }, { ...st, ...marksOf(st) })); return redraw();
   };
   /** The card's prices and finishes, when they aren't here yet. While you're typing only the prices are filled in, so nothing is lost. */
   const lookUp = () => finishLoad(st.card_id).then(() => { if (!document.body.contains(d)) return;

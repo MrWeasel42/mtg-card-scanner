@@ -37,15 +37,9 @@ function deckSet(row, to, n = row.qty) {
   if (twin) return Store.save("deck_cards", { ...twin, qty: twin.qty + n, category: [...new Set([twin.category, row.category].flatMap(x => (x || "").split(",")).filter(Boolean))].join(",") });
   const { id, updated_at, _dirty, ...rest } = next; return Store.save("deck_cards", { ...rest, qty: n });
 }
-/** How many copies to change: null when cancelled. extra: choices listed first. One copy needs no question. */
-async function howMany(row, title, extra = []) {
-  if (row.qty < 2 && !extra.length) return row.qty;
-  const few = Math.min(row.qty - 1, row.qty > 8 ? 4 : 7), nums = Array.from({ length: few }, (_, i) => [i + 1, `Change ${i + 1} of the ${row.qty}`]);
-  const v = await pick(title, [...extra, ...nums, ...(row.qty > 8 ? [["n", "Change another number…"]] : []), [row.qty, row.qty > 1 ? `Change all ${row.qty}` : "Change the one in the deck"]], "");
-  if (v == null) return null;
-  if (v !== "n") return extra.some(x => x[0] === v) ? v : +v;
-  const n = parseInt(await ask(`How many of the ${row.qty}?`, "", "Number of copies"), 10); return n > 0 ? Math.min(n, row.qty) : null;
-}
+/** Change one copy of a deck line, and offer to change the others. Returns the line that copy is on. */
+function deckOne(row, to, said, after = redraw) { const line = deckSet(row, to, 1); oneDone("deck_cards", row, said, now => { deckSet(now, to); after(); }); return line; }
+const finWord = f => f === "nonfoil" ? "normal" : f;
 /** The finish of a deck line: what was picked if that printing comes in it, else normal (or foil for foil-only cards). */
 const rowFin = (row, cd) => row?.finish && (!cd?.finishes?.length || cd.finishes.includes(row.finish)) ? row.finish : quickFinish(cd || {});
 const rowPrice = c => { const cd = DV.cards?.get(c.card_id); return Cards.price(cd, rowFin(c, cd)); };

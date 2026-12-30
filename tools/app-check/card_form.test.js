@@ -8,7 +8,7 @@ function app() {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
     crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "binder", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   // F = what's typed in the boxes. Only boxes the form is showing can be read, like on the page.
   run(`redraw = draw = redrawBehind = () => {}; Sync.soon = Sync.run = () => {}; Store._put = () => {}; Store.cacheSetMany = () => {}; closeSheet = () => {}; toast = () => {}; sheetAgain = () => {};
@@ -59,7 +59,10 @@ test("wishlist and deck tabs, scans and trades don't ask how you got it", async 
 test("a wrong printing can be fixed on the edit screen, and takes that printing's price", async () => {
   const { run, rows } = app();
   run(`IBC.set("a", A); pickPrinting = async () => "b"; editItem(addCopies(A, { qty: 3 }).id)`); await run(`tap({ a: "print" })`); await run(`tap({ a: "save" })`);
-  const [i] = rows(); assert.deepEqual([i.card_id, i.number, i.price, i.qty], ["b", "2", 25, 3]);
+  const one = () => rows().filter(i => !i.deleted).map(i => [i.card_id, i.number, i.price, i.qty]);
+  assert.deepEqual(one(), [["a", "1", 10, 2], ["b", "2", 25, 1]]);                       // just the one copy
+  run(`editItem(Store.rows("items").find(i => i.card_id === "a").id)`); await run(`tap({ copies: "all" })`); await run(`tap({ a: "print" })`); await run(`tap({ a: "save" })`);
+  assert.deepEqual(one(), [["b", "2", 25, 3]]);                                          // the rest, when asked: they stack again
 });
 test("a new binder made while adding; cancelling its name keeps the form open", async () => {
   const { run, rows } = app();
@@ -87,4 +90,17 @@ test("a card in a deck: same form, with commander, sideboard and considering, an
   assert.ok(!html().includes("How I got it"));
   await run(`tap({ board: "side" })`); await run(`tap({ fin: "foil" })`); run(`F = { ei_t: "ramp" }`); await run(`tap({ a: "save" })`);
   assert.equal(run(`deckCards(d.id).map(c => [c.board, c.finish, c.category, c.qty].join()).join("|")`), "side,foil,ramp,1");
+});
+test("several copies: the count is for all of them, an edit is for one unless you say all", async () => {
+  const { run, html, rows } = app(), see = () => rows().map(i => i.qty + (i.note || "")).sort();
+  run(`IBC.set("a", A); editItem(addCopies(A, { qty: 3 }).id)`); await run(`tap({ q: "1" })`); await run(`tap({ a: "save" })`); assert.deepEqual(see(), ["4"]);
+  run(`F = { ei_n: "x" }; editItem(Store.rows("items")[0].id)`); assert.match(html(), /Change just 1 copy/); await run(`tap({ a: "save" })`); assert.deepEqual(see(), ["1x", "3"]);
+  run(`F = {}; var big = Store.rows("items").find(i => i.qty === 3).id; confirmBox = async () => true; editItem(big)`); await run(`tap({ a: "del" })`); assert.deepEqual(see(), ["1x", "2"]);
+  run(`editItem(big)`); await run(`tap({ copies: "all" })`); await run(`tap({ a: "del" })`); assert.deepEqual(see(), ["1x"]);
+});
+test("several copies in a deck: one moves to the sideboard, or all of them", async () => {
+  const { run } = app(), see = () => run(`deckCards(d.id).map(c => c.qty + c.board).sort().join()`);
+  run(`var d = Store.save("decks", { name: "D", format: "modern" }); DV.id = d.id; DV.cards = new Map([["a", A]]); route = { v: "home" }; deckAdd(d.id, A, 4); var id = deckCards(d.id)[0].id; deckEdit(id)`);
+  await run(`tap({ board: "side" })`); await run(`tap({ a: "save" })`); assert.equal(see(), "1side,3main");
+  run("deckEdit(id)"); await run(`tap({ copies: "all" })`); await run(`tap({ board: "side" })`); await run(`tap({ a: "save" })`); assert.equal(see(), "4side");
 });

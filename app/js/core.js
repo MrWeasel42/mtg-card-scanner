@@ -27,6 +27,8 @@ const nowIso = () => new Date().toISOString();
 /** Little popup message: stays at least 5 seconds, then fades out. */
 function toast(t, ms = 5000) { const el = $("#toast"); el.textContent = t; el.hidden = false; el.classList.remove("out"); clearTimeout(toast.t); clearTimeout(toast.f);
   toast.t = setTimeout(() => { el.classList.add("out"); toast.f = setTimeout(() => { el.hidden = true; el.classList.remove("out"); }, 600); }, Math.max(5000, ms)); }
+/** A message with a button on it. It stays 10 seconds. */
+function toastAct(t, label, fn) { toast(t, 10000); const el = $("#toast"), b = document.createElement("button"); b.className = "tact"; b.textContent = label; b.onclick = () => { el.hidden = true; fn(); }; el.append(b); }
 
 // ------------------------------------------------------------------------------------------------ local store
 const Store = {

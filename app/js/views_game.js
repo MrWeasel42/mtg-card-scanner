@@ -102,7 +102,9 @@ function scanToSet(k) { try { localStorage.setItem("scanTo", k); } catch { /* fu
 function startPcScan() { if (NativeBridge.scanToPc) { SC.target = null; NativeBridge.scanStart(scanSettingsOut("pc")); } else NativeBridge.openPcLink(); }
 async function scanFix(i, back = null) {
   const x = SC.list[i];
-  addSheet(x.c, { noDest: true, addLabel: "Save", back, finish: x.finish, qty: x.qty, done: (c2, st) => { Object.assign(x, { c: c2, qty: st.qty, finish: st.finish, sure: true, finSure: true }); redraw(); } });
+  addSheet(x.c, { noDest: true, addLabel: "Save", back, finish: x.finish, qty: 1, say: x.qty > 1 ? `Changes 1 of the ${x.qty} copies. Raise the number to change more.` : "",
+    done: (c2, st) => { const to = { c: c2, qty: st.qty, finish: st.finish, sure: true, finSure: true };
+      if (x.qty > st.qty) { x.qty -= st.qty; SC.list.splice(SC.list.indexOf(x) + 1, 0, { ...x, ...to }); } else Object.assign(x, to); redraw(); } });
 }
 /** The pack or box scans go into, while it's still being filled. */
 const scanBox = () => { const l = openedLog(SC.box); return l && !l.data.done ? l : null; };

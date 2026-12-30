@@ -116,11 +116,13 @@ const LEGAL_ASKED = new Set();
 async function deckEdit(dcId) {
   const c = Store.get("deck_cards", dcId); if (!c) return;
   const d0 = Store.get("decks", c.deck_id), ids = (DV.order || []).filter(id => Store.get("deck_cards", id)), cd0 = DV.cards?.get(c.card_id), fin0 = rowFin(c, cd0);
-  const st = { card_id: c.card_id, qty: c.qty, finish: fin0, board: c.board, tags: (c.category || "").split(",").map(x => x.trim()).filter(Boolean) };
+  const tagsOf = x => (x.category || "").split(",").map(t => t.trim()).filter(Boolean);
+  const st = { card_id: c.card_id, qty: c.qty, finish: fin0, board: c.board, tags: tagsOf(c) };
+  const many = c.qty > 1; let all = !many;                                     // several copies: only one changes, unless you say all
   const card = () => DV.cards?.get(st.card_id) || { id: st.card_id, name: c.name, setCode: "", number: "", prices: {} };
   const copies = () => Store.byName(c.name).filter(i => i.card_id === st.card_id && !isWant(i)).sort((a, b) => (b.folder_id === d0?.box_id) - (a.folder_id === d0?.box_id) || (b.finish === st.finish) - (a.finish === st.finish));
   const body = () => { const x = card(), probs = DV.probs?.cards.get(dcId) || [], where = isBasic(c) ? "" : peekWhere(c), limit = copyText(c.name, x);
-    return cardForm(st, { edit: true, id: x.id, name: c.name, set: x.setCode, setName: x.setName, number: x.number, img: cardImg(st.card_id), c: DV.cards?.get(st.card_id), price: Cards.price(x, st.finish), page: true, dest: "line", boards: BOARDS, top: cardFormNav(ids, dcId),
+    return cardForm(st, { edit: true, copies: many ? st.qty : 1, all, id: x.id, name: c.name, set: x.setCode, setName: x.setName, number: x.number, img: cardImg(st.card_id), c: DV.cards?.get(st.card_id), price: Cards.price(x, st.finish), page: true, dest: "line", boards: BOARDS, top: cardFormNav(ids, dcId),
       own: ownPop(x, st.finish) + [where && popChip(esc(where)), limit && popChip(limit)].filter(Boolean).join("") + (gcCategory(c.name) ? ` <span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">Game Changer</span>` : ""),
       info: probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join(""),
       acts: [...(copies().length ? [["mine", "edit", "Edit my copy", "Condition, what you paid, which binder…"]] : []), ["own", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["cover", "star", "Use as deck image"]],
@@ -128,6 +130,7 @@ async function deckEdit(dcId) {
   const d = sheet(body(), async e => {
     const t = e.target.closest("button,[data-a]"); if (!t) return;
     const a = t.dataset.a, leave = then => cardFormLeave(changed(), save, again, then);
+    if (t.dataset.copies) { cardFormRead(st); all = t.dataset.copies === "all"; return draw(); }
     if (await cardFormTap(t, st, st.card_id, 0)) return draw();
     if (t.dataset.step) return leave(() => deckEdit(t.dataset.step));
     if (a === "x") return closeSheet();
@@ -136,7 +139,8 @@ async function deckEdit(dcId) {
     if (a === "own" || a === "wish") return leave(async () => { const x = await Cards.get(st.card_id).catch(() => null); x ? addSheet(x, { dest: a === "wish" ? "wishlist" : "collection", finish: st.finish }) : toast("Couldn't look it up. Try again in a moment."); });
     if (a === "mine") return leave(async () => { const mine = copies(); if (!mine.length) return;
       const v = mine.length < 2 ? mine[0].id : await pick("Which copy?", mine.map(i => [i.id, `${i.qty}× ${esc(folderName(i.folder_id) || "No binder")} <small class="muted">· ${FINISHES.find(f => f[0] === i.finish)?.[1] || i.finish} · ${COND_SHORT[i.condition] || "NM"}</small>`]), ""); if (v) editItem(v); });
-    if (a === "del") { closeSheet(); Store.remove("deck_cards", dcId); toast(`Removed ${c.name}`); return afterDeckChange(); }
+    if (a === "del") { closeSheet(); const now = Store.get("deck_cards", dcId), part = !all && now?.qty > 1;
+      part ? Store.save("deck_cards", { ...now, qty: now.qty - 1 }) : Store.remove("deck_cards", dcId); toast(`Removed ${part ? `1 of ${now.qty} copies of ` : ""}${c.name}`); return afterDeckChange(); }
     if (a === "print") {
       cardFormRead(st); const ps = await Cards.printings(DV.cards?.get(st.card_id) || c.name).catch(() => []); if (!document.body.contains(d)) return;
       if (!ps.length) return toast("Couldn't look up its printings. Try again in a moment.");
@@ -151,12 +155,11 @@ async function deckEdit(dcId) {
   const save = async () => {
     cardFormRead(st);
     if (st.qty <= 0) { closeSheet(); Store.remove("deck_cards", dcId); toast(`Removed ${c.name}`); return afterDeckChange(); }
-    const to = {}, tags = st.tags.join(",");
-    if (st.card_id !== c.card_id) to.card_id = st.card_id; if (st.finish !== fin0 || to.card_id) to.finish = st.finish;
-    if (st.board !== c.board) to.board = st.board; if (tags !== (c.category || "").split(",").map(x => x.trim()).filter(Boolean).join(",")) to.category = tags;
-    const n = Object.keys(to).length ? await howMany({ ...c, qty: st.qty }, "How many of them?") : 0; if (n == null) { again(); return false; }
-    closeSheet(); const row = st.qty !== c.qty ? Store.save("deck_cards", { ...c, qty: st.qty }) : c;
-    if (n) deckSet(row, to, n);
+    closeSheet();
+    const was = Store.get("deck_cards", dcId), tags = st.tags.join(","), tagged = tags !== tagsOf(c).join(","), to = {}; if (!was) return;
+    if (st.card_id !== c.card_id) to.card_id = st.card_id; if (st.finish !== fin0 || to.card_id) to.finish = st.finish; if (st.board !== c.board) to.board = st.board;
+    const row = st.qty !== was.qty || tagged ? Store.save("deck_cards", { ...was, qty: st.qty, ...(tagged ? { category: tags } : {}) }) : was;      // the count and the tags are the whole line's
+    if (Object.keys(to).length) deckSet(row, to, all ? row.qty : 1);
     afterDeckChange();
   };
 }

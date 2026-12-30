@@ -327,13 +327,42 @@ async function artistOf(cardId) {
 }
 /** Adds copies to the line they belong to, or to a new one. Copies you got on another day or another way keep their own line, and so
     do copies with another price (when got says what they cost), language, note, tags or price alert than the line has. */
-function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {}, lang = "", note = "", alert_price = null } = {}) {
+function addCopies(c, { pocket = null, qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {}, lang = "", note = "", alert_price = null } = {}) {
   const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && (i.acquired_how || null) === (got.acquired_how || null) && (i.acquired_ref || null) === (got.acquired_ref || null) && sameMarks(i, marks)
     && (!("purchase_price" in got) || (i.purchase_price ?? null) === (got.purchase_price ?? null)) && (!lang || (i.lang || "en") === lang) && (!note || (i.note || "") === note)
-    && (!tags.length || tags.join() === (i.tags || []).join()) && (alert_price == null || i.alert_price === alert_price));
+    && (!tags.length || tags.join() === (i.tags || []).join()) && (alert_price == null || i.alert_price === alert_price) && (!pocket || i.pocket === pocket));
   if (same) return Store.save("items", { ...same, qty: same.qty + qty });
-  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...(lang ? { lang } : {}), ...(note ? { note } : {}), ...(alert_price != null ? { alert_price } : {}), ...marksOf(marks) }));
+  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...(lang ? { lang } : {}), ...(note ? { note } : {}), ...(alert_price != null ? { alert_price } : {}), ...(pocket ? { pocket } : {}), ...marksOf(marks) }));
 }
+// ---- one copy at a time: changing a card never changes the other copies on its line
+/** The binder pocket (from 0) a line was put in. It only counts in the binder it was picked for. */
+const pkVal = (folder, s) => `${folder}:${s}`;
+const pkSlot = i => { const [f, s] = String(i.pocket || "").split(":"); return f && f === i.folder_id && s !== "" && +s >= 0 ? +s : null; };
+/** Two lines that are the same in every way, so their copies can share one. */
+function itemTwin(a, b) {
+  const v = (x, k) => x[k] ?? "";
+  return ["card_id", "finish", "condition", "folder_id", "prev_folder_id", "acquired_at", "acquired_how", "acquired_ref", "acquired_value", "purchase_price", "alert_price", "note"].every(k => String(v(a, k)) === String(v(b, k)))
+    && (a.lang || "en") === (b.lang || "en") && (a.tags || []).join() === (b.tags || []).join() && pkSlot(a) === pkSlot(b) && sameMarks(a, b);
+}
+/** Change n copies of a collection line; the rest stay as they are. Copies that end up the same share a line.
+    Returns the line the changed copies are on. */
+function itemSet(row, to, n = row.qty) {
+  const next = { ...row, ...to }, whole = n >= row.qty; if (n <= 0 || (!whole && itemTwin(row, next))) return row;
+  const twin = Store.byName(next.name).find(x => x.id !== row.id && itemTwin(x, next));
+  if (whole && !twin) return Store.save("items", { ...next, qty: row.qty });
+  if (whole) Store.remove("items", row.id); else Store.save("items", { ...row, qty: row.qty - n });
+  if (twin) return Store.save("items", { ...twin, qty: twin.qty + n });
+  const { id, updated_at, _dirty, restored_at, ...rest } = next; return Store.save("items", { ...rest, qty: n });
+}
+/** Say what changed on one copy, and offer to do the same to the others. again(line) does it to the rest of the line. */
+function oneDone(table, row, said, again) {
+  const left = row.qty > 1 && Store.get(table, row.id); if (!left) return toast(said);
+  toastAct(`${said} (1 of ${row.qty} copies)`, left.qty === 1 ? "Do the other one too" : `Do the other ${left.qty} too`, () => { const now = Store.get(table, row.id); if (now) again(now); });
+}
+/** Change one copy of a collection line. after: redraws once the rest follow. */
+function itemOne(row, to, said, after = () => redrawBehind()) { const line = itemSet(row, to, 1); oneDone("items", row, said, now => { itemSet(now, to); after(); }); return line; }
+/** The same for a list in memory (scans, a trade): one copy of list[j] gets an entry of its own. Returns its index. */
+function splitOne(list, j) { const x = list[j]; if (!(x.qty > 1)) return j; x.qty--; list.splice(j + 1, 0, { ...x, qty: 1 }); return j + 1; }
 /** How you got a card (acquired_how). A trade or an opened pack or box also has its row in the logs (acquired_ref). */
 const HOWS = [["bought", "Bought"], ["traded", "Traded"], ["opened", "Opened"], ["gift", "Gift"]];
 /** Where a copy starts in the value history. Bought and traded: the price then. Opened: its market price that day, not its share
@@ -372,12 +401,13 @@ function cardForm(st, o) {
     ${o.acts?.length ? `<div class="cfacts">${o.acts.map(([k, ic, l, tip]) => `<button class="chip" data-a="${k}" ${tip ? `title="${esc(tip)}"` : ""}>${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}
     <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>
     <div class="row center wrap" style="gap:10px"><div class="seg">${fins.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
+    ${o.copies > 1 ? `<div class="seg copies"><button class="${o.all ? "" : "on"}" data-copies="1">Change just 1 copy</button><button class="${o.all ? "on" : ""}" data-copies="all">Change all ${o.copies}</button></div>` : ""}${o.say ? `<div class="muted small" style="text-align:center;margin-top:12px">${o.say}</div>` : ""}
       ${o.cond ? `<div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}</div>
     ${mine ? marksHtml(st) : ""}
     ${o.dest === "line" ? `<div class="f" style="margin:16px 0 14px"><span>Part of the deck</span><div class="chips" style="margin-top:6px">${o.boards.map(([k, l]) => `<button class="chip ${st.board === k ? "on" : ""}" data-board="${k}">${l}</button>`).join("")}</div></div>
       <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc((st.tags || []).join(", "))}"></label>` : ""}
     ${o.dest === "deck" ? `<label class="f" style="margin-top:14px"><span>Deck</span><select id="ei_d">${o.decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new" ${st.deck === "new" ? "selected" : ""}>＋ New deck…</option></select></label>` : ""}
-    ${mine || wish ? `<label class="f" style="margin-top:14px"><span>${o.folderLabel}</span><select id="ei_f"><option value="">${o.noFolder}</option>${o.folders.map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)}${wish && !o.edit ? "" : ` · ${KIND_LABEL[f.kind]}`}</option>`).join("")}<option value="new" ${st.folder_id === "new" ? "selected" : ""}>＋ New…</option></select></label>` : ""}
+    ${mine || wish ? `<label class="f" style="margin-top:14px"><span>${o.folderLabel}</span><select id="ei_f" onchange="cfPocket(this.value)"><option value="">${o.noFolder}</option>${o.folders.map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)}${wish && !o.edit ? "" : ` · ${KIND_LABEL[f.kind]}`}</option>`).join("")}<option value="new" ${st.folder_id === "new" ? "selected" : ""}>＋ New…</option></select></label>${cfPocketHtml(st)}` : ""}
     ${mine ? `<div class="f" style="margin:4px 0 14px"><span>How I got it</span><div class="chips" style="margin-top:6px">${HOWS.map(([k, l]) => `<button class="chip ${st.acquired_how === k ? "on" : ""}" data-how="${k}">${l}</button>`).join("")}</div></div>
       <div class="row" style="gap:10px;align-items:stretch">${st.acquired_how === "gift" ? "" : `<label class="f grow" style="flex-basis:0;min-width:0"><span>${paidLabel(st)}</span><input id="ei_pp" inputmode="decimal" value="${paidShown(st)}"></label>`}<label class="f grow" style="flex-basis:0;min-width:0"><span>Date I got it</span><input id="ei_got" type="date" style="color-scheme:dark" value="${esc(st.acquired_at || "")}"></label></div>` : ""}
     ${wish ? `<label class="f"><span>🔔 Alert me when it drops to (each)</span><input id="ei_al" inputmode="decimal" placeholder="e.g. ${o.price ? (Math.floor(o.price * 0.8 * 100) / 100).toFixed(2) : "5.00"}" value="${st.alert_price ?? ""}"></label>` : ""}
@@ -386,10 +416,23 @@ function cardForm(st, o) {
     ${o.foot ? `<div class="muted small">${o.foot}</div>` : ""}
     <div class="row cfbtns">${o.buttons}</div>`;
 }
+/** Page and pocket, for a binder with pages. Empty = the binder decides. */
+function cfPocketHtml(st) {
+  const per = Store.get("folders", st.folder_id)?.pockets || 0, s = per ? pkSlot(st) : null;
+  return `<div id="ei_pkt" class="row" style="gap:10px;margin-bottom:4px" ${per ? "" : "hidden"}><label class="f grow" style="flex-basis:0;min-width:0"><span>Binder page</span><input id="ei_pg" inputmode="numeric" placeholder="Automatic" value="${s == null ? "" : Math.floor(s / per) + 1}"></label>
+    <label class="f grow" style="flex-basis:0;min-width:0"><span>Pocket <small class="muted">(1 = top left)</small></span><input id="ei_pk" inputmode="numeric" placeholder="Automatic" value="${s == null ? "" : s % per + 1}"></label></div>`;
+}
+function cfPocket(folder) { const r = $("#ei_pkt"); if (!r) return; r.hidden = !Store.get("folders", folder)?.pockets; $("#ei_pg").value = $("#ei_pk").value = ""; }
+/** The page and pocket typed in, as items.pocket. A page alone means its first pocket. */
+function cfPocketRead(st) {
+  const pg = $("#ei_pg"), pk = $("#ei_pk"); if (!pg || !pk) return;
+  const per = Store.get("folders", st.folder_id)?.pockets || 0, p = parseInt(pg.value, 10), k = parseInt(pk.value, 10);
+  st.pocket = per && (p > 0 || k > 0) ? pkVal(st.folder_id, ((p > 0 ? p : 1) - 1) * per + Math.min(per, k > 0 ? k : 1) - 1) : null;
+}
 /** Reads the boxes back into st, before the form is redrawn or saved. A box that isn't on screen leaves its value alone. */
 function cardFormRead(st) {
   marksRead(st); const val = (id, f) => { const e = $("#" + id); if (e) f(e.value); };
-  val("ei_f", v => st.folder_id = v || null); val("ei_d", v => st.deck = v);
+  val("ei_f", v => st.folder_id = v || null); cfPocketRead(st); val("ei_d", v => st.deck = v);
   val("ei_t", v => st.tags = v.split(",").map(x => x.trim()).filter(Boolean)); val("ei_n", v => st.note = v); val("ei_l", v => st.lang = (v.trim() || "en").toLowerCase());
   val("ei_pp", v => { if (v.trim() !== paidShown(st)) st.purchase_price = dollars(v); }); val("ei_got", v => st.acquired_at = dayRead(v)); val("ei_al", v => st.alert_price = dollars(v));
 }
@@ -433,14 +476,15 @@ async function cardFormFolder(st, wish) {
     there, and so does adding. preset.added(item): a line was added. */
 function addSheet(c, preset = {}) {
   const st = { c, qty: preset.qty || 1, finish: preset.finish && (!c.finishes?.length || c.finishes.includes(preset.finish)) ? preset.finish : quickFinish(c), condition: preset.condition || "Near Mint", dest: preset.dest || "collection", folder_id: preset.folder || null, deck: preset.deck || "",
+    pocket: preset.folder && preset.pocket != null ? pkVal(preset.folder, preset.pocket) : null,
     tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null, prints: null };
   Cards.printings(c).then(p => { st.prints = p; }).catch(() => {});
   const body = () => { const c = st.c, wish = st.dest === "wishlist", cond = preset.noDest ? !!preset.condition : st.dest !== "deck";
     return cardForm(st, { id: c.id, name: c.name, set: c.setCode, setName: c.setName, number: c.number, img: c.image, c, price: cond ? copyPrice(c, st.finish, st.condition, st.lang) : Cards.price(c, st.finish), cond,
-      own: ownMark(c, st.finish), page: !preset.noDest && !preset.back && route.v !== "card", dest: preset.noDest ? "" : st.dest,
+      say: preset.say, own: ownMark(c, st.finish), page: !preset.noDest && !preset.back && route.v !== "card", dest: preset.noDest ? "" : st.dest,
       folders: folders().filter(f => f.kind !== "deckfolder" && (f.kind === "wishlist") === wish), folderLabel: wish ? "Wishlist" : "Binder or box", noFolder: wish ? "Wishlist" : "None (just the collection)",
       decks: Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name)),
-      top: `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}`,
+      top: `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.top || ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}`,
       buttons: `<span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="add" style="min-width:130px">${icon("add")} ${preset.addLabel || "Add"}</button>` }); };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button,[data-a]"); if (!t) return;
@@ -449,6 +493,7 @@ function addSheet(c, preset = {}) {
     if (t.dataset.dest) { cardFormRead(st); st.dest = t.dataset.dest; st.folder_id = null; return draw(); }
     if (a === "x") return sheetBack();
     if (a === "card") { closeSheet(); return go("card", st.c.id); }
+    if (a === "other") return preset.other?.();
     if (a === "print") {
       cardFormRead(st); const ps = st.prints || await Cards.printings(st.c).catch(() => []); if (!document.body.contains(d)) return;
       const v = await pickPrinting(ps, st.c.id, undefined, { dock: preset.dock }), n = v && ps.find(x => x.id === v);
@@ -465,7 +510,7 @@ function addSheet(c, preset = {}) {
     } else {
       const wish = st.dest === "wishlist"; if (!await cardFormFolder(st, wish)) return again();
       closeSheet(); const fid = st.folder_id || (wish ? wishFolder() : null);
-      const line = addCopies(c, { qty: st.qty, finish: st.finish, condition: st.condition, folder_id: fid, lang: st.lang, note: st.note.trim(), tags: st.tags,
+      const line = addCopies(c, { pocket: pkPut(itemFromCard(c, { folder_id: fid, pocket: st.pocket })), qty: st.qty, finish: st.finish, condition: st.condition, folder_id: fid, lang: st.lang, note: st.note.trim(), tags: st.tags,
         ...(wish ? { alert_price: st.alert_price } : { marks: st, acquired_at: st.acquired_at, got: { acquired_how: st.acquired_how, purchase_price: st.acquired_how === "gift" ? null : st.purchase_price } }) });
       toast(`Added ${st.qty}× ${c.name}${fid ? " to " + folderName(fid) : ""}`);
       preset.added?.(line);
@@ -518,8 +563,8 @@ function parseCsv(text) {
   function target(scope) {
     const tb = [...scope.querySelectorAll(".tabbar")].find(t => t.querySelector(":scope > button.on"));
     if (tb) { const bs = [...tb.querySelectorAll(":scope > button")]; return { tb, n: bs.length, i: bs.findIndex(b => b.classList.contains("on")), go: k => bs[k].click() }; }
-    const r = scope.querySelector(".pnav input[type=range]");
-    if (r && typeof IB !== "undefined") { const step = innerWidth > 720 ? 2 : 1; return { pages: true, n: +r.max + 1, i: IB.page || 0, go: k => { IB.page = k; redraw(); }, step }; }
+    const r = scope.querySelector("#bk") && scope.querySelector(".pnav input[type=range]");
+    if (r) return { pages: true, n: +r.max + 1, i: +r.value };
     return null;
   }
   const movers = (scope, tb) => [...scope.children].filter(c => !(tb && c.contains(tb)) && !c.classList.contains("fabs") && getComputedStyle(c).position !== "fixed");
@@ -533,7 +578,7 @@ function parseCsv(text) {
     if (!st) return; const dx = e.touches[0].clientX - st.x, dy = e.touches[0].clientY - st.y;
     if (st.horiz === null && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
       st.T = Math.abs(dx) > Math.abs(dy) * 1.5 ? target(st.scope) : null; st.horiz = !!st.T;
-      if (st.horiz && st.scope.tagName === "MAIN") st.els = movers(st.scope, st.T.tb);
+      if (st.horiz && st.scope.tagName === "MAIN" && !st.T.pages) st.els = movers(st.scope, st.T.tb);
     }
     if (!st.horiz) return;
     const k = st.T.i + (dx < 0 ? 1 : -1), edge = k < 0 || k >= st.T.n;            // nothing that way: rubber-band
@@ -543,11 +588,12 @@ function parseCsv(text) {
     if (!st?.horiz) { st = null; return; }
     const s = st; st = null;
     const dx = e.changedTouches[0].clientX - s.x, fast = Math.abs(dx) / Math.max(1, Date.now() - s.t) > 0.45;
-    const dir = dx < 0 ? 1 : -1, k = s.T.i + dir * (s.T.step || 1);
-    const go = (Math.abs(dx) > innerWidth * 0.22 || (fast && Math.abs(dx) > 40)) && (s.T.pages ? k >= 0 && k < s.T.n || (k >= s.T.n && s.T.i < s.T.n - 1) : k >= 0 && k < s.T.n);
+    const dir = dx < 0 ? 1 : -1, k = s.T.i + dir;
+    const go = (Math.abs(dx) > innerWidth * 0.22 || (fast && Math.abs(dx) > 40)) && k >= 0 && k < s.T.n;
+    if (s.T.pages) return go && bkTurn(dir);                                     // a binder page turns over instead of sliding
     if (!go) { for (const el of s.els) { el.style.transition = "transform .2s ease-out"; el.style.transform = ""; } return; }
     const finish = () => {
-      s.T.go(s.T.pages ? Math.min(Math.max(0, k), s.T.n - 1) : k);
+      s.T.go(k);
       if (s.scope.tagName !== "MAIN") return;                                    // sheets just switch
       const T2 = $("main") && target($("main")), els = $("main") ? movers($("main"), T2?.tb) : [];
       for (const el of els) { el.style.transition = "none"; el.style.transform = `translateX(${dir * innerWidth * 0.35}px)`; el.style.opacity = "0"; }
