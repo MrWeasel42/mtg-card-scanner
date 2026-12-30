@@ -185,6 +185,19 @@ class NativeBridge(private val app: AppActivity) {
     @JavascriptInterface fun openPcLink() = scanStart("""{"to":"pc"}""")
     /** The camera screen can send to the PC (options "to"). */
     @JavascriptInterface fun scanToPc(): Boolean = true
+    /** Is the PC there? Comes back as onNative("pc", {found, name, vpn}). */
+    @JavascriptInterface fun pcCheck() {
+        if (!app.trusted) return
+        app.lifecycleScope.launch(Dispatchers.IO) {
+            val link = PcLink(app); val pc = link.find()
+            app.send("pc", JSONObject().put("found", pc != null).put("name", pc?.name ?: "").put("vpn", link.vpn()).toString())
+        }
+    }
+    /** Where the PC is, from the account (views_game.js, pcLookUp): "10.0.0.5,10.0.0.6". The camera screen uses it too. */
+    @JavascriptInterface fun setPcKnown(addresses: String) { if (app.trusted) PcLink(app).known = addresses }
+    /** The PC's address when it was typed in; "" = found by itself. The camera screen uses the same one. */
+    @JavascriptInterface fun pcAddress(): String = PcLink(app).typed
+    @JavascriptInterface fun setPcAddress(host: String) { if (app.trusted) PcLink(app).typed = host }
 
     companion object {
         fun fetch(url: String): ByteArray {

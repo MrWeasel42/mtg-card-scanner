@@ -30,6 +30,7 @@ public sealed partial class CloudLink : ObservableObject
     private readonly AppPaths _paths;
     private readonly string _file;
     private readonly CloudSync _sync;
+    private readonly DeviceShare _share;
     private readonly DispatcherTimer _soon = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly DispatcherTimer _every = new() { Interval = TimeSpan.FromMinutes(1) };
     private Saved _saved;
@@ -65,6 +66,7 @@ public sealed partial class CloudLink : ObservableObject
         var login = token.Length > 0 ? new CloudLogin(_saved.Email, _saved.UserId, token) : null;
         Account = new CloudAccount(http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, login, Keep);
         _sync = new CloudSync(Account, paths.Inventory) { Lookup = Look };
+        _share = new DeviceShare(Account, Environment.MachineName);
         _soon.Tick += (_, _) => { _soon.Stop(); _ = SyncAsync(); };
         _every.Tick += (_, _) => _ = SyncAsync();
         Email = _saved.Email;
@@ -74,8 +76,21 @@ public sealed partial class CloudLink : ObservableObject
     public void Start()
     {
         Inventory.Changed += () => Dispatcher.UIThread.Post(Soon);
+        PhoneLink.Instance.StatusChanged += text => _ = ShareAsync();
+        _every.Tick += (_, _) => _ = ShareAsync();
+        AccountChanged += () => _ = ShareAsync();
         _every.Start();
+        _ = ShareAsync();
         _ = SyncAsync();
+    }
+
+    /// <summary>Tells the phone, through the account, where this PC is. Quiet: the phone can also find the PC by itself.</summary>
+    private async Task ShareAsync(bool off = false)
+    {
+        if (!SignedIn) return;
+        try { await Task.Run(() => _share.SaveAsync(off ? "" : PhoneLink.Instance.Shared())); }
+        catch (Exception ex) when (ex is CloudException or HttpRequestException or TaskCanceledException) { /* tried again in a minute */ }
+        catch (Exception ex) { Log.Error("Save this PC's address", ex); }
     }
 
     private void Soon() { _soon.Stop(); _soon.Start(); }
@@ -195,6 +210,7 @@ public sealed partial class CloudLink : ObservableObject
     [RelayCommand]
     private async Task SignOut()
     {
+        await ShareAsync(off: true);
         await Account.SignOutAsync();
         Status = Note = "";
         AccountChanged?.Invoke();

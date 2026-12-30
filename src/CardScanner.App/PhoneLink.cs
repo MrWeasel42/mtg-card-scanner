@@ -118,18 +118,29 @@ public sealed class PhoneLink
     {
         try
         {
-            var ips = System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
-                            && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
-                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
-                .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
-                .Select(a => a.Address.ToString())
-                .Where(a => !a.StartsWith("169.254."))
-                .Distinct().ToList();
+            var ips = AddressList();
             return ips.Count == 0 ? "no network" : string.Join(", ", ips);
         }
         catch { return "?"; }
     }
+
+    /// <summary>For the phone, through the account (DeviceShare): "" while the link is off.</summary>
+    public string Shared()
+    {
+        try { return IsRunning ? string.Join(",", AddressList().Take(4)) : ""; }
+        catch { return ""; }
+    }
+
+    /// <summary>Real networks (with a router) before the made-up ones of virtual machines.</summary>
+    private static List<string> AddressList() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up
+                            && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                .Select(n => n.GetIPProperties()).OrderBy(p => p.GatewayAddresses.Any(g => g.Address.AddressFamily == AddressFamily.InterNetwork) ? 0 : 1)
+                .SelectMany(p => p.UnicastAddresses)
+                .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+                .Select(a => a.Address.ToString())
+                .Where(a => !a.StartsWith("169.254."))
+                .Distinct().ToList();
 
     private async Task DiscoveryLoop(CancellationToken ct)
     {
