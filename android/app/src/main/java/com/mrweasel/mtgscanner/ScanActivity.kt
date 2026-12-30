@@ -353,7 +353,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         if (!toPc) return
         val number = listOfNotNull(r.setCode, r.number?.let { "#$it" }).joinToString(" ")
         when {
-            r.held -> { last.text = "${r.name} again?"; hint.text = "Already on the PC. For another copy, tap the picture or “+ Another copy”." }
+            r.held -> { last.text = "${r.name} again?"; hint.text = "Already on the PC. Tap for another copy." }
             r.ok -> {
                 last.text = "✓ ${r.name}  ${r.price?.let { "$%.2f".format(it) } ?: ""}"
                 hint.text = number + (if (r.finish.isNullOrEmpty()) "" else "  · ${r.finish}") + (if (r.bin > 0) "  · bin ${r.bin}" else "") +
