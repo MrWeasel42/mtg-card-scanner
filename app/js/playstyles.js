@@ -158,7 +158,7 @@ const THEME_AKA = { steal: "theft, take their cards", crown: "monarch", etb: "bl
   altwin: "laboratory maniac, thassa's oracle", p1: "plus one counters, modular", dt: "", poison: "infect, toxic", life: "gain life", art: "affinity", ench: "enchantress", land: "lands, extra land drops", ring: "ring-bearer", eq: "enchant creatures", discard: "make them discard",
   m1: "minus one counters, wither", combat: "aggro, extra combats, haste", mill: "", legends: "legendary matters", walkers: "superfriends", big: "stompy, fatties, ramp into big creatures" };
 /** Playstyle names shown right in the picker next to the app's plainer label. */
-const THEME_NICK = { sac: "aristocrats", spell: "spellslinger", tok: "go wide", big: "stompy", walkers: "superfriends", rean: "reanimator", ench: "enchantress" };
+const THEME_NICK = { sac: "aristocrats", spell: "spellslinger", tok: "go wide", big: "stompy", walkers: "superfriends" };
 /** The picker's sections: every theme is in exactly one (checked in tools/app-check/deckgoals.test.js). */
 const THEME_GROUPS = [
   ["Creatures and combat", ["voltron", "eq", "combat", "tok", "flying", "evas", "vehicles", "big", "small", "walls", "legends", "clone", "etb", "dt"]],
