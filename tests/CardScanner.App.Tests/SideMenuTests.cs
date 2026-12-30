@@ -1,4 +1,6 @@
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using CardScanner.App.ViewModels;
 using CardScanner.App.Views;
@@ -35,6 +37,18 @@ public class SideMenuTests
         Assert.Equal("decks", main.NavKey);
         main.ShowWeb("collection", "Library");
         Assert.Equal("library", main.NavKey);
+        w.Close();
+    }
+
+    /// <summary>Eric's order, top to bottom. Collection only shows when it's switched on in Settings.</summary>
+    [AvaloniaFact]
+    public void Menu_is_in_the_order_picked()
+    {
+        var w = new MainWindow { DataContext = new MainViewModel(), Width = 1200, Height = 840 };
+        w.Show();
+        var rail = w.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("rail"));
+        Assert.Equal(["home", "search", "library", "collection", "decks", "scan", "sorter", "trade", "rules", "settings"],
+            rail.Select(b => (string)b.CommandParameter!));
         w.Close();
     }
 
