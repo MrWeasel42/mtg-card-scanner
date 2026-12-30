@@ -163,6 +163,7 @@ function itemPanel(id) {
       <div class="pk-n">${i.qty}× ${esc(i.name)} ${fin}</div>
       <div class="pk-set">${setIcon(i.set_code)} ${esc(i.set_name || (i.set_code || "").toUpperCase())} <span class="muted">#${esc(i.number || "")}</span></div></div>${popQty(i.qty)}</div>
     <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond")}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move")}${popChip(`${icon("inbox", "s")} ${own}`)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit")).join("")}</div>
+    ${i.acquired_at || i.purchase_price != null ? `<div style="margin-top:6px">${[i.acquired_at ? `Got it ${dayText(i.acquired_at)}` : "", i.purchase_price != null ? `Paid ${money(i.purchase_price)}${i.qty > 1 ? " each" : ""}` : ""].filter(Boolean).join(" · ")}</div>` : ""}
     ${when ? `<div class="muted" style="margin-top:6px">Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>` : ""}
     <div class="pk-s" style="margin-top:6px">${popMoney(i.price, i.price_prev, i.qty)}</div>
     ${popActs([["edit", "edit", "Edit"], ["move", "folder", "Move to a binder"], ["deck", "decks", "Add to a deck"], ["card", "info", "Card page"], ["sel", "checkc", "Select"], ["del", "trash", "Delete", "danger"]])}`;

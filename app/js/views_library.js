@@ -164,7 +164,7 @@ async function newFolder(kind = "binder") {
 }
 
 // ------------------------------------------------------------------------------------------------ All collection / one binder: card grid
-const IB_SORTS = [["created", "Date added"], ["edited", "Edit date"], ["printed", "Date printed"], ["name", "Name"], ["color", "Color"], ["number", "Number"], ["price", "Price"], ["purchase", "Purchase price"], ["value", "Total value"], ["qty", "Quantity"], ["mv", "Mana value"], ["set", "Set"], ["rarity", "Rarity"], ["change", "Today's change"]];
+const IB_SORTS = [["created", "Date added"], ["acquired", "Date I got it"], ["edited", "Edit date"], ["printed", "Date printed"], ["name", "Name"], ["color", "Color"], ["number", "Number"], ["price", "Price"], ["purchase", "Purchase price"], ["value", "Total value"], ["qty", "Quantity"], ["mv", "Mana value"], ["set", "Set"], ["rarity", "Rarity"], ["change", "Today's change"]];
 const COLOR_ORDER = { W: 0, U: 1, B: 2, R: 3, G: 4, M: 5, C: 6, L: 7 };
 const IB_GROUPS = [["none", "No group"], ["binder", "Binder"], ["set", "Set"], ["color", "Color"], ["rarity", "Rarity"], ["type", "Type"], ["finish", "Finish"]];
 const RANKR = { common: 0, uncommon: 1, rare: 2, mythic: 3, special: 4, bonus: 5 };
@@ -249,7 +249,7 @@ function ibRows(key) {
       if (ibNcol()) { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; if (n < IB.fs.ncol[0] || n > IB.fs.ncol[1]) return false; }
       return !cq || cardMatches(c, cq, i); }); }
   const d = IB.dir === "asc" ? 1 : -1;
-  const by = { printed: i => IBC.get(i.card_id)?.released || "", color: i => COLOR_ORDER[colorKey(i)] + (i.colors || ""), change: i => dayMove(i), created: i => i.created_at || i.added_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => (parseInt(i.number) || 0) + (i.set_code || "") , price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
+  const by = { printed: i => IBC.get(i.card_id)?.released || "", color: i => COLOR_ORDER[colorKey(i)] + (i.colors || ""), change: i => dayMove(i), created: i => i.created_at || i.added_at || "", acquired: i => i.acquired_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => (parseInt(i.number) || 0) + (i.set_code || "") , price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
     value: i => (i.price || 0) * i.qty, qty: i => i.qty, mv: i => i.mana_value ?? 99, set: i => (i.set_code || "") + String(parseInt(i.number) || 0).padStart(5, "0"), rarity: i => RANKR[i.rarity] ?? 9 }[IB.sort] || (i => i.name);
   rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * d || a.name.localeCompare(b.name); });
   IB.close = !!close && rows.length > 0;
@@ -446,10 +446,11 @@ function editItem(id) {
     <label class="f" style="margin-top:14px"><span>Binder / list</span><select id="ei_f"><option value="">None</option>${folders().filter(f => f.kind !== "deckfolder").map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)} · ${KIND_LABEL[f.kind]}</option>`).join("")}</select></label>
     <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc(st.tags.join(", "))}"></label>
     <div class="row" style="gap:10px"><label class="f grow"><span>Language</span><input id="ei_l" value="${esc(st.lang || "en")}"></label><label class="f grow"><span>Paid (each)</span><input id="ei_pp" inputmode="decimal" value="${st.purchase_price ?? ""}"></label></div>
+    ${isWish(st) ? "" : `<label class="f"><span>Date I got it</span><input id="ei_got" type="date" style="color-scheme:dark" value="${esc(st.acquired_at || "")}"></label>`}
     ${isWish(st) ? `<label class="f"><span>🔔 Alert me when it drops to (each)</span><input id="ei_al" inputmode="decimal" placeholder="e.g. ${i.price ? (Math.floor(i.price * 0.8 * 100) / 100).toFixed(2) : "5.00"}" value="${st.alert_price ?? ""}"></label>` : ""}
     <label class="f"><span>Note</span><input id="ei_n" value="${esc(st.note || "")}"></label>
     <div class="row"><button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button></div>`;
-  const read = () => { marksRead(st); st.folder_id = $("#ei_f").value || null; st.tags = $("#ei_t").value.split(",").map(x => x.trim()).filter(Boolean); st.note = $("#ei_n").value; st.lang = ($("#ei_l").value.trim() || "en").toLowerCase(); const pp = parseFloat($("#ei_pp").value); st.purchase_price = isNaN(pp) ? null : pp; const al = $("#ei_al"); if (al) { const v = parseFloat(al.value); st.alert_price = isNaN(v) ? null : v; } };
+  const read = () => { marksRead(st); st.folder_id = $("#ei_f").value || null; st.tags = $("#ei_t").value.split(",").map(x => x.trim()).filter(Boolean); st.note = $("#ei_n").value; st.lang = ($("#ei_l").value.trim() || "en").toLowerCase(); const pp = parseFloat($("#ei_pp").value); st.purchase_price = isNaN(pp) ? null : pp; const got = $("#ei_got"); if (got) st.acquired_at = dayRead(got.value); const al = $("#ei_al"); if (al) { const v = parseFloat(al.value); st.alert_price = isNaN(v) ? null : v; } };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return;
     if (t.dataset.q) { read(); st.qty = Math.max(0, st.qty + +t.dataset.q); }
@@ -477,9 +478,9 @@ function editItem(id) {
 
 // ------------------------------------------------------------------------------------------------ import / export
 function exportRows(rows, name = "Collection") {
-  const out = [["Name", "Set code", "Set name", "Collector number", "Foil", "Rarity", "Quantity", "Scryfall ID", "Purchase price", "Misprint", "Altered", "Signed", "Condition", "Language", "Binder Name", "Binder Type", "Signed By"]];
+  const out = [["Name", "Set code", "Set name", "Collector number", "Foil", "Rarity", "Quantity", "Scryfall ID", "Purchase price", "Misprint", "Altered", "Signed", "Condition", "Language", "Binder Name", "Binder Type", "Signed By", "Date Acquired"]];
   for (const i of rows) out.push([i.name, i.set_code, i.set_name, i.number, i.finish === "nonfoil" ? "normal" : i.finish, i.rarity, i.qty, i.card_id, i.purchase_price ?? "", !!i.misprint, !!i.altered, !!i.signed,
-    (i.condition || "Near Mint").toLowerCase().replace(/ /g, "_"), i.lang, folderName(i.folder_id), Store.get("folders", i.folder_id)?.kind === "wishlist" ? "wishlist" : "binder", i.signed ? i.signed_by || "" : ""]);
+    (i.condition || "Near Mint").toLowerCase().replace(/ /g, "_"), i.lang, folderName(i.folder_id), Store.get("folders", i.folder_id)?.kind === "wishlist" ? "wishlist" : "binder", i.signed ? i.signed_by || "" : "", i.acquired_at || ""]);
   download(`${name} - ManaBox.csv`, toCsv(out));
 }
 V.import = () => `<div class="panel"><h2 style="margin-top:0">Import</h2><p class="muted small">ManaBox, Moxfield, Deckbox or the sorter's CSV exports. Each card is matched by its Scryfall ID (or set + number, or name). ManaBox's binder names become binders here.</p>
@@ -496,7 +497,7 @@ async function importCsv(text, defaultFolder) {
   const iName = col("name", "card name", "card"), iSet = col("set code", "edition code", "set", "edition"), iNum = col("collector number", "card number", "number", "collector_number");
   const iQty = col("quantity", "count", "qty"), iId = col("scryfall id", "scryfall_id", "scryfallid"), iFoil = col("foil", "finish", "printing"), iCond = col("condition"), iLang = col("language", "lang");
   const iBinder = col("binder name", "binder"), iBType = col("binder type"), iPP = col("purchase price");
-  const iMis = col("misprint"), iAlt = col("altered", "altered art", "alter"), iSig = col("signed"), iBy = col("signed by");
+  const iMis = col("misprint"), iAlt = col("altered", "altered art", "alter"), iSig = col("signed"), iBy = col("signed by"), iGot = col("date acquired", "acquired date", "date i got it", "purchase date");
   const yes = (r, k) => k >= 0 && !/^(|false|no|0)$/i.test((r[k] || "").trim());
   if (iName < 0 && iId < 0) { msg.textContent = ""; return importReport({ added: 0, cards: 0, skipped: [], fatal: `Couldn't find a "Name" or "Scryfall ID" column in the first row, so nothing was imported. The first row has: ${rows[0].slice(0, 8).join(", ")}` }); }
   msg.innerHTML = `<span class="spinner"></span> Reading ${rows.length - 1} lines…`;
@@ -527,7 +528,7 @@ async function importCsv(text, defaultFolder) {
     const bn = iBinder >= 0 ? r[iBinder].trim() : "";
     if (bn) { if (!binders.has(bn.toLowerCase())) binders.set(bn.toLowerCase(), Store.save("folders", { name: bn, kind: (iBType >= 0 && r[iBType].toLowerCase().includes("wish")) ? "wishlist" : (iBType >= 0 && r[iBType].toLowerCase() === "list") ? "list" : (iBType >= 0 && r[iBType].toLowerCase() === "box") ? "box" : "binder" }).id); folder_id = binders.get(bn.toLowerCase()); }
     const q = Math.max(1, parseInt(qv || "1") || 1); cards += q;
-    const it = addCopies(c, { qty: q, finish, condition, folder_id, source: "import",
+    const it = addCopies(c, { qty: q, finish, condition, folder_id, source: "import", acquired_at: iGot >= 0 ? dayRead(r[iGot]) : null,
       marks: { misprint: yes(r, iMis), altered: yes(r, iAlt), signed: yes(r, iSig) || yes(r, iBy), signed_by: iBy >= 0 ? (r[iBy] || "").trim() : "" } });
     const pp = iPP >= 0 ? parseFloat(r[iPP]) : NaN; if (!isNaN(pp)) Store.save("items", { ...it, purchase_price: pp });
     if (iLang >= 0 && r[iLang] && !/^en/i.test(r[iLang])) Store.save("items", { ...Store.get("items", it.id), lang: r[iLang].slice(0, 3).toLowerCase() });

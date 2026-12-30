@@ -303,11 +303,19 @@ async function artistOf(cardId) {
   if (ARTISTS.has(cardId)) return ARTISTS.get(cardId);
   try { const r = await fetch(`${SCRY}/cards/${encodeURIComponent(cardId)}`); if (!r.ok) return ""; const a = (await r.json()).artist || ""; ARTISTS.set(cardId, a); return a; } catch { return ""; }
 }
-function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {} } = {}) {
-  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && sameMarks(i, marks));
+function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null } = {}) {
+  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && sameMarks(i, marks));   // copies you got on another day keep their own line
   if (same) return Store.save("items", { ...same, qty: same.qty + qty });
-  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...marksOf(marks) }));
+  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...marksOf(marks) }));
 }
+/** The day you got a card, kept as YYYY-MM-DD with no time zone. Reads 2025-12-22, 12/22/2025 and 12/22/25; null if it's not a date. */
+function dayRead(v) {
+  const s = String(v ?? "").trim(); let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/), y, mo, d;
+  if (m) [, y, mo, d] = m; else if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})$/))) { [, mo, d, y] = m; if (y.length === 2) y = "20" + y; } else return null;
+  const t = new Date(Date.UTC(+y, +mo - 1, +d)), iso = `${y}-${mo.padStart(2, "0")}-${d.padStart(2, "0")}`;
+  return !isNaN(t) && t.toISOString().slice(0, 10) === iso ? iso : null;
+}
+const dayText = d => new Date(d + "T12:00").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 function wishFolder() { return folders("wishlist")[0]?.id || Store.save("folders", { name: "Wishlist", kind: "wishlist" }).id; }
 /** "Add to…" like ManaBox's add screen: the card big, its printing (set picker), finish, quantity, prices, and where it
     goes: the collection (optionally a binder or box), a wishlist, or a deck. preset.done(c, st) replaces the default add.
