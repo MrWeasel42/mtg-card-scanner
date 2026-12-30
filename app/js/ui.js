@@ -72,9 +72,23 @@ function go(v, arg = null, push = true) {
 function back() { const r = history_.pop(); if (r) { route = r; location.hash = r.arg ? `${r.v}/${encodeURIComponent(r.arg)}` : r.v; draw(); } else go("home", null, false); }
 function draw() {
   if (!Sync.user && route.v !== "login") return drawShell(V.login(), "login");
-  const html = V[route.v] ? V[route.v](route.arg) : V.home();
+  let html;
+  try { html = V[route.v] ? V[route.v](route.arg) : V.home(); }
+  catch (e) { console.error(e); drawShell(brokenHtml(), route.v); if (e instanceof ReferenceError) mendApp(); return; }
   drawShell(html, route.v);
   V[route.v]?.after?.(route.arg);
+}
+/** A page that can't be drawn says so. Without this a tap on it did nothing at all. */
+const brokenHtml = () => `<div class="empty">${icon("sync")}This page didn't load right.<div style="margin-top:14px"><button class="btn primary" onclick="mendApp(true)">Reload the app</button></div></div>`;
+/** Something the page needs is missing: the browser started an older copy of index.html with newer scripts. Get both again
+    and restart, by itself at most once every 10 minutes. */
+async function mendApp(asked = false) {
+  if (!asked) try { if (Date.now() - (+sessionStorage.getItem("mended") || 0) < 6e5) return; sessionStorage.setItem("mended", Date.now()); } catch { return; }
+  try {
+    const page = await fetch("/", { cache: "reload" }); if (!page.ok) throw new Error(page.status);
+    if (window.caches) await (await caches.open("schmidt-tcg")).put("/", page);
+  } catch (e) { console.warn("reload", e); if (!asked) return; }
+  location.reload();
 }
 function redraw() { const a = document.activeElement, y = window.scrollY, f = a?.id, txt = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox" ? a.value : null;
   draw(); window.scrollTo(0, y);
@@ -94,7 +108,7 @@ const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
 function drawShell(body, v) {
-  const navKey = NAV_OF[v] || v;
+  const navKey = NAV().some(([k]) => k === v) ? v : NAV_OF[v] || v;      // Import and Account have their own buttons on the web
   const st = !Sync.user ? "" : Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>`
     : Sync.error ? syncBad() : "";
   const sub = history_.length && !TABS.includes(v);
