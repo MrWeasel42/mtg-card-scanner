@@ -36,6 +36,8 @@ class ScanScreenTest {
     private fun ScanActivity.count() = all().first { "card" in it.text && "·" in it.text }.text.toString()
     private fun ScanActivity.shoot(name: String) {
         val v = findViewById<View>(android.R.id.content).rootView
+        val (w, h) = v.width to v.height // changed labels get their new width, as they would on the next frame
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
         File("build/scan-screen").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }

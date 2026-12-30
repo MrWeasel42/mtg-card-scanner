@@ -65,7 +65,7 @@ class OptionStrip(ctx: Context, private val o: ScanOptions, private val changed:
     }
 
     private fun chip(): TextView = TextView(context).apply {
-        textSize = 14f; gravity = Gravity.CENTER; minHeight = (40 * dp).toInt(); setPadding((14 * dp).toInt(), 0, (14 * dp).toInt(), 0)
+        textSize = 14f; maxLines = 1; gravity = Gravity.CENTER; minHeight = (40 * dp).toInt(); setPadding((14 * dp).toInt(), 0, (14 * dp).toInt(), 0)
         row.addView(this, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = (8 * dp).toInt() })
     }
     private fun paint(v: TextView, on: Boolean) {
