@@ -43,7 +43,7 @@ async function scanResults(cards) {
     SC.list.unshift({ c, qty: 1, finish, condition: SC.condition, lang: SC.lang, sure: s.sure !== false }); }
   if (route.v !== "scan") go("scan"); else redraw();
 }
-const scanTotal = () => SC.list.reduce((t, x) => { const p = Cards.price(x.c, x.finish) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
+const scanTotal = () => SC.list.reduce((t, x) => { const p = copyPrice(x.c, x.finish, x.condition, x.lang) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
 V.scan = arg => {
   if (arg && arg.startsWith("deck:") && !SC.deck) { SC.dest = "deck"; SC.deck = arg.slice(5); }
   const n = SC.list.reduce((t, x) => t + x.qty, 0), box = SC.dest === "opened" && scanBox();
@@ -55,7 +55,7 @@ V.scan = arg => {
       ${box ? `<div class="row" style="margin:12px 2px 4px;gap:10px"><button class="btn text grow" style="justify-content:flex-start;text-align:left;padding:0" onclick="go('opened','${box.id}')" title="Open its page">${icon("box", "s")} Scanning into: ${esc(box.data.name)}</button><button class="ib" onclick="SC.box='';SC.dest='collection';redraw()" title="Stop scanning into it">${icon("close")}</button></div>` : ""}
       ${!n ? `<div class="bigc"><img src="img/logo-card.png" alt="" style="height:96px;width:auto;opacity:.9;margin-bottom:8px"><b>0 cards scanned</b></div>`
         : `<div class="row" style="margin:8px 2px"><div class="grow muted">${n} card${n === 1 ? "" : "s"} scanned</div><button class="btn text danger" onclick="scanClear()">Clear</button><button class="btn tonal small" onclick="scanCommitSheet()">${icon("check", "s")} Add all</button></div>
-          ${SC.list.map((x, i) => { const p = Cards.price(x.c, x.finish); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="scanPop(${i})">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
+          ${SC.list.map((x, i) => { const p = copyPrice(x.c, x.finish, x.condition, x.lang); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="scanPop(${i})">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
             <div class="info" onclick="scanPop(${i})"><div class="n">${esc(x.c.name)}</div><div class="muted" style="margin-top:2px">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)} · ${COND_SHORT[x.condition] || ""}${x.lang !== "en" ? " · " + esc(x.lang.toUpperCase()) : ""}</div>
               ${x.sure ? "" : `<span class="tag gold" style="margin-top:4px">check printing</span>`}${SC.opt.showOwned ? `<div style="margin-top:4px">${ownMark(x.c, x.finish)}</div>` : ""}</div>
             <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)" title="One less">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)" title="One more">${icon("add")}</button></div></div></div>`; }).join("")}`}
@@ -115,7 +115,7 @@ async function scanCommit() {
     for (const x of SC.list) { const it = openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
     SC.list = []; openedSplit(id); snapValue(); redraw(); return openedResult(id, n);
   }
-  if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish); SC.list = []; return go("trade"); }
+  if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); SC.list = []; return go("trade"); }
   if (SC.dest === "deck") { const id = SC.deck || Store.rows("decks")[0]?.id; if (!id) return toast("Make a deck first."); for (const x of SC.list) deckAdd(id, x.c, x.qty, "main", x.finish); toast(`Added ${n} cards to ${Store.get("decks", id).name}`); }
   else { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
     for (const x of SC.list) { const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
@@ -201,24 +201,32 @@ const tradeSave = () => { try { localStorage.setItem("trade", JSON.stringify(TR)
 const TR_SRC = [["tcg", "TCGplayer market (USD)", "$"], ["tcglow", "TCGplayer, foils at normal price", "$"], ["cm", "Cardmarket (EUR)", "€"]];
 const trCur = () => TR_SRC.find(s => s[0] === TR.src)[2];
 const trMoney = v => v == null ? "–" : trCur() + (v >= 1000 ? Math.round(v).toLocaleString() : v.toFixed(2));
-function trPrice(x) {
+const trCond = x => x.condition || "Near Mint";
+/** What one copy counts for, in its condition: { p, est }. JustTCG is in dollars, so with Cardmarket prices a played card is always a share of the price. */
+function trWorth(x) {
   const p = x.c.prices || {};
-  if (TR.src === "cm") return x.finish !== "nonfoil" ? p.eur_foil ?? p.eur ?? null : p.eur ?? p.eur_foil ?? null;
-  if (TR.src === "tcglow") return p.usd ?? p.usd_foil ?? null;
-  return Cards.price(x.c, x.finish) ?? null;
+  if (TR.src === "cm") return condPrice(null, x.finish, trCond(x), x.finish !== "nonfoil" ? p.eur_foil ?? p.eur : p.eur ?? p.eur_foil);
+  if (TR.src === "tcglow") return condPrice(x.c.id, "nonfoil", trCond(x), p.usd ?? p.usd_foil, x.c.lang);
+  return condPrice(x.c.id, x.finish, trCond(x), Cards.price(x.c, x.finish), x.c.lang);
+}
+const trPrice = x => trWorth(x).p;
+/** Your own copy's condition: what you give is what's in the collection. More than one: the Near Mint one, else the first. */
+function ownCond(c, finish) {
+  const xs = Store.byName(c.name).filter(i => i.card_id === c.id && (i.finish || "nonfoil") === finish && !isWant(i));
+  return !xs.length || xs.some(i => !isPlayed(i)) ? "Near Mint" : xs[0].condition;
 }
 const trSide = i => TR.sides[i].reduce((t, x) => t + (trPrice(x) || 0) * x.qty, 0) + (+TR.cash[i] || 0);
-function tradePush(side, c, finish = "nonfoil", check = false) {
-  const same = TR.sides[side].find(x => x.c.id === c.id && x.finish === finish);
-  if (same) same.qty++; else TR.sides[side].push({ c, qty: 1, finish, check });
+function tradePush(side, c, finish = "nonfoil", check = false, condition = side === 0 ? ownCond(c, finish) : "Near Mint") {
+  const same = TR.sides[side].find(x => x.c.id === c.id && x.finish === finish && trCond(x) === condition);
+  if (same) same.qty++; else TR.sides[side].push({ c, qty: 1, finish, check, condition });
   tradeSave(); tradeFresh();
 }
 V.trade = () => {
   const a = trSide(0), b = trSide(1), diff = b - a;
   const missing = TR.sides.flat().filter(x => trPrice(x) == null).length;
-  const col = i => `<div class="trcol">${TR.sides[i].map((x, k) => { const p = trPrice(x); return `<div class="trline" onclick="tradePop(${i},${k})"><div class="thumb" style="background-image:url('${esc(x.c.image)}')"></div>
+  const col = i => `<div class="trcol">${TR.sides[i].map((x, k) => { const w = trWorth(x), p = w.p; return `<div class="trline" onclick="tradePop(${i},${k})"><div class="thumb" style="background-image:url('${esc(x.c.image)}')"></div>
       <div class="grow" style="min-width:0"><div class="n">${esc(x.c.name)}${x.finish !== "nonfoil" ? ` <span class="fbadge">F</span>` : ""}</div><div class="s">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)}${x.check ? ` <span class="warn">check</span>` : ""}</div>
-        <div class="p">${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div>${tradeOld(x) && (TF.failed || TF.tried.has(x.c.id)) ? `<div class="s" style="color:var(--gold)">${tradeAge(x)}</div>` : ""}</div></div>`; }).join("")}
+        <div class="p"><button class="chip" style="float:left;padding:1px 9px;min-height:0" onclick="event.stopPropagation();tradeCond(${i},${k})" title="Condition: ${trCond(x)}. Click to change">${COND_SHORT[trCond(x)]}</button>${w.est ? `<span class="muted" title="${esc(condNote(x.c.id, x.finish, trCond(x), x.c.lang))}">est.</span> ` : ""}${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div>${tradeOld(x) && (TF.failed || TF.tried.has(x.c.id)) ? `<div class="s" style="color:var(--gold)">${tradeAge(x)}</div>` : ""}</div></div>`; }).join("")}
       ${+TR.cash[i] ? `<div class="trline cash">${icon("cart", "s")} Cash: <b>${trMoney(+TR.cash[i])}</b></div>` : ""}
       ${!TR.sides[i].length && !+TR.cash[i] ? `<div class="muted" style="text-align:center;padding:30px 8px">No cards yet.<br>Search or scan below.</div>` : ""}</div>`;
   return `<div class="trade">
@@ -236,7 +244,7 @@ V.trade = () => {
     <div class="card-s" style="text-align:center"><div style="font-size:19px;font-weight:600" class="${Math.abs(diff) < 1 ? "good" : "warn"}">${Math.abs(diff) < 0.005 ? "Even trade" : diff > 0 ? `You come out ${trMoney(diff)} ahead` : `You're giving ${trMoney(-diff)} more`}</div>
       ${Math.abs(diff) >= 0.5 ? `<div class="muted" style="margin-top:4px">${diff > 0 ? "They'd need" : "You'd need"} ${trMoney(Math.abs(diff))} more (cards or cash) to make it even.</div>` : ""}
       ${missing ? `<div class="warn small" style="margin-top:6px">${missing} card${missing === 1 ? " has" : "s have"} no ${TR.src === "cm" ? "Cardmarket" : "TCGplayer"} price and count as 0.</div>` : ""}
-      <div id="trage">${tradeAgeNote()}</div>
+      ${tradeCondNote()}<div id="trage">${tradeAgeNote()}</div>
       <div class="row" style="margin-top:14px;gap:10px"><button class="btn outline grow" onclick="tradeClear()">${icon("trash")} Clear</button><button class="btn primary grow" onclick="tradeDone()">${icon("check")} Do the trade</button></div></div>
     <div style="height:20px"></div></div>`;
 };
@@ -287,22 +295,51 @@ function tradeAgeNote() {
 /** While you're typing the cash, only this part changes, so the box keeps what you typed. */
 function tradePaint() { const o = $("#trage"); if (o) o.innerHTML = tradeAgeNote(); }
 V.trade.after = () => { if (!TF.failed) tradeFresh(); };                  // after a failure the timer or the button asks again
+/* Played cards in a trade: priced from what's already known (or a share of the market price) while you build it, then all of
+   them are looked up together, one request for up to 20 cards, when you press the button or do the trade. */
+const TRADE_COND_DAYS = 7;                                               // a price looked up this recently is good enough for a trade
+const TC = { busy: false, failed: false };
+const condDue = x => isPlayed({ condition: trCond(x) }) && (x.c.lang || "en") === "en" && !(Date.now() - Date.parse(Store.meta.condPrices?.[x.c.id]?.at) < TRADE_COND_DAYS * 864e5);
+const tradeCondDue = () => TR.src === "cm" || !Sync.user || Store.meta.condOff ? [] : TR.sides.flat().filter(condDue);
+/** False when some prices by condition should have been looked up but weren't. */
+async function tradeCondLook() {
+  const ids = [...new Set(tradeCondDue().map(x => x.c.id))]; if (!ids.length) return true;
+  if (TC.busy) return false;
+  TC.busy = true; if (route.v === "trade") redrawBehind();
+  const r = await condAsk(ids, { days: TRADE_COND_DAYS, kind: "trade" });
+  TC.busy = false; TC.failed = !r || !!tradeCondDue().length;
+  if (route.v === "trade") redrawBehind();
+  return !TC.failed;
+}
+function tradeCondNote() {
+  const played = TR.sides.flat().filter(x => isPlayed({ condition: trCond(x) })); if (!played.length) return "";
+  const due = new Set(tradeCondDue().map(x => x.c.id)).size, est = played.filter(x => trWorth(x).est).length;
+  if (TC.busy) return `<div class="muted small" style="margin-top:6px">Looking up prices by condition…</div>`;
+  if (due) return `<div class="small" style="margin-top:6px">${TC.failed ? `<span class="warn">Couldn't look up the played cards.</span> ` : ""}<button class="btn tonal small" onclick="tradeCondLook()" title="Looks up every played card in this trade together">${icon("search", "s")} Get prices for ${due} played card${due === 1 ? "" : "s"}</button></div>`;
+  return est ? `<div class="muted small" style="margin-top:6px">${est} played card${est === 1 ? " is" : "s are"} estimated from the market price.</div>` : "";
+}
+async function tradeCond(side, k) {
+  const x = TR.sides[side][k]; if (!x) return;
+  const v = await pick("Condition", CONDITIONS.map(c => [c, c]), trCond(x)); if (!v) return;
+  x.condition = v; tradeSave(); redraw();
+}
 /** Search sheet that stays open so you can add several cards in a row (the shared card picker). */
 function tradeSearch(side) {
   TR.active = side;
   cardFind({ title: `Add to: ${TR.names[side]}`, keepOpen: true, price: c => trMoney(trPrice({ c, finish: "nonfoil" })),
     onPick: c => tradePush(side, c),
-    more: (c, back) => addSheet(c, { back, noDest: true, addLabel: "Add to trade", done: (c2, st) => { for (let k = 0; k < st.qty; k++) tradePush(side, c2, st.finish); redraw(); } }) });
+    more: (c, back) => addSheet(c, { back, noDest: true, condition: side === 0 ? ownCond(c, quickFinish(c)) : "Near Mint", addLabel: "Add to trade", done: (c2, st) => { for (let k = 0; k < st.qty; k++) tradePush(side, c2, st.finish, false, st.condition); redraw(); } }) });
 }
 async function tradeEdit(side, k) {
   const x = TR.sides[side][k]; if (!x) return;
-  const v = await menu(x.c.name, [["plus", "add", `More (now ${x.qty})`], ["minus", "remove", "Fewer"], ["fin", "star", x.finish === "nonfoil" ? "Make it foil" : "Make it non-foil"], ["print", "swap", "Change printing"], ["move", "swap", `Move to "${TR.names[1 - side]}"`], ["view", "info", "View card"], ["rm", "trash", "Remove", "bad"]]);
+  const v = await menu(x.c.name, [["plus", "add", `More (now ${x.qty})`], ["minus", "remove", "Fewer"], ["fin", "star", x.finish === "nonfoil" ? "Make it foil" : "Make it non-foil"], ["cond", "tune", `Condition: ${trCond(x)}`], ["print", "swap", "Change printing"], ["move", "swap", `Move to "${TR.names[1 - side]}"`], ["view", "info", "View card"], ["rm", "trash", "Remove", "bad"]]);
   if (v === "plus") x.qty++; else if (v === "minus") { x.qty--; if (x.qty <= 0) TR.sides[side].splice(k, 1); }
   else if (v === "fin") x.finish = x.finish === "nonfoil" ? "foil" : "nonfoil";
+  else if (v === "cond") return tradeCond(side, k);
   else if (v === "move") { TR.sides[side].splice(k, 1); TR.sides[1 - side].push(x); }
   else if (v === "rm") TR.sides[side].splice(k, 1);
   else if (v === "view") return viewCard(x.c, x.finish);
-  else if (v === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ c: p, finish: x.finish }))); if (id) { x.c = ps.find(p => p.id === id) || x.c; x.check = false; } }
+  else if (v === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ ...x, c: p }))); if (id) { x.c = ps.find(p => p.id === id) || x.c; x.check = false; } }
   tradeSave(); redraw();
 }
 async function tradeNames() {
@@ -315,15 +352,16 @@ async function tradeDone() {
   const v = await pick("Do the trade", [["update", "Update my collection (remove what I give, add what I get)"], ["log", "Save it to the history, don't change my collection"], ["clear", "Just clear the trade"]], "");
   if (!v) return;
   if (v !== "clear") {                                                  // the prices that count are the ones right now
-    const was = [trSide(0), trSide(1)], fresh = await tradeFresh(), is = [trSide(0), trSide(1)];
+    const was = [trSide(0), trSide(1)], fresh = await tradeFresh(), looked = await tradeCondLook(), is = [trSide(0), trSide(1)];
     if (is.some((x, i) => Math.abs(x - was[i]) >= 0.01)) { redraw(); if (!(await confirmBox("The prices just changed", `With today's prices it's ${trMoney(is[0])} for ${trMoney(is[1])}. Before, it was ${trMoney(was[0])} for ${trMoney(was[1])}.`, "Do the trade"))) return; }
     if (!fresh) { const old = TR.sides.flat().filter(tradeOld); if (old.length && !(await confirmBox("Some prices are old", `${old.slice(0, 4).map(x => `${x.c.name}: ${tradeAge(x)}`).join(", ")}${old.length > 4 ? ` and ${old.length - 4} more` : ""}. Today's couldn't be looked up.`, "Trade anyway"))) return; }
+    if (!looked && !(await confirmBox("Some prices are estimates", "The played cards couldn't be looked up, so they count as a share of the market price.", "Trade anyway"))) return;
     if (v === "log") tradeRecord();
   }
   if (v === "update") {
     const log = tradeRecord(TR.sides[0].map(tradeTake));
-    for (const x of TR.sides[1]) { const worth = Cards.price(x.c, x.finish);      // always dollars, whatever prices the trade used
-      addCopies(x.c, { qty: x.qty, finish: x.finish, tags: ["traded"], acquired_at: localDay(), got: { acquired_how: "traded", acquired_ref: log.id, ...(worth != null ? { purchase_price: worth } : {}) } }); }
+    for (const x of TR.sides[1]) { const worth = copyPrice(x.c, x.finish, trCond(x));      // always dollars, whatever prices the trade used
+      addCopies(x.c, { qty: x.qty, finish: x.finish, condition: trCond(x), tags: ["traded"], acquired_at: localDay(), got: { acquired_how: "traded", acquired_ref: log.id, ...(worth != null ? { purchase_price: worth } : {}) } }); }
     snapValue();
     toast("Trade recorded in your collection.");
   }

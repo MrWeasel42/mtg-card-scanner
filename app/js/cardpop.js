@@ -168,7 +168,7 @@ function itemPanel(id) {
     <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit", "", "Language: click to edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond", "", `Condition: ${i.condition || "Near Mint"}. Click to change`)}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move", "", "Where it is: click to move it")}${ownPop(itemAsCard(i), i.finish)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit", "", "Tag: click to edit")).join("")}</div>
     ${gotLine(i)}
     ${when ? `<div class="muted" style="margin-top:6px">Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>` : ""}
-    <div class="pk-s" style="margin-top:6px">${popMoney(i.price, i.price_prev, i.qty)}</div>
+    <div class="pk-s" style="margin-top:6px">${popMoney(i.price, i.price_prev, i.qty)}</div>${isPlayed(i) ? `<div class="muted small">${esc(condNote(i.card_id, i.finish, i.condition, i.lang))}</div>` : ""}
     ${popActs([["edit", "edit", "Edit"], ["move", "folder", "Move to a binder"], ["deck", "decks", "Add to a deck"], ["card", "info", "Card page: every version, rulings and prices"], ["sel", "checkc", "Select it, then pick more to move or delete"], ["del", "trash", "Delete", "danger"]])}`;
 }
 async function itemAct(a, v, id) {
@@ -177,7 +177,7 @@ async function itemAct(a, v, id) {
     if (q <= 0) { if (!await confirmBox(`Delete ${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
     Store.save("items", { ...i, qty: q }); }
   else if (a === "del") { if (!await confirmBox(`Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
-  else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(x => [x, x]), i.condition); if (c) Store.save("items", { ...i, condition: c }); }
+  else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(x => [x, x]), i.condition); if (c && c !== i.condition) { const l = Store.save("items", finishReprice({ ...i, condition: c })); if (l.price == null) await finishFill([l]); } }
   else if (a === "move") { const to = await pickFolder("Move to", i.folder_id); if (to !== null) { Store.save("items", { ...i, folder_id: to || null, prev_folder_id: i.folder_id || null }); toast(`Moved to ${to ? folderName(to) : "no binder"}`); } }
   else if (a === "deck") { const c = await Cards.get(i.card_id); if (c) { cardPopClose(true); addSheet(c, { dest: "deck" }); } return; }
   else if (a === "card") { cardPopClose(true); return go("card", i.card_id); }
@@ -243,7 +243,7 @@ function scanPop(k) {
       return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${x.qty}× ${esc(x.c.name)} ${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}</div>
           <div class="pk-set">${setIcon(x.c.setCode)} ${esc(x.c.setName || x.c.setCode)} <span class="muted">#${esc(x.c.number || "")}</span></div></div>${popQty(x.qty)}</div>
         <div class="pk-chips">${popChip(esc((x.lang || "en").toUpperCase()), "fix", "", "Language: click to edit")}${popChip(esc(COND_SHORT[x.condition] || "NM"), "cond", "", `Condition: ${x.condition || "Near Mint"}. Click to change`)}${popChip(FINISHES.find(f => f[0] === x.finish)?.[1] || "Normal", "fix", "", "Finish: click to edit")}${ownPop(x.c, x.finish)}${popChip(`${icon("edit", "s")} ${x.signed ? esc(signedText(x)) : "Signed?"}`, "signed", "", "Say if this copy is signed, and by who")}${x.sure ? "" : `<span class="tag gold">check printing</span>`}</div>
-        <div class="pk-s" style="margin-top:6px">${popMoney(Cards.price(x.c, x.finish), null)}</div>
+        <div class="pk-s" style="margin-top:6px">${popMoney(copyPrice(x.c, x.finish, x.condition, x.lang), null)}</div>
         ${popActs([["fix", "edit", "Edit / change printing"], ["card", "info", "Card page: every version, rulings and prices"], ["del", "trash", "Remove from the scan list", "danger"]])}`; },
     act: async (a, v, key) => { const j = +key, x = SC.list[j]; if (!x) return;
       if (a === "qty") { x.qty += +v; if (x.qty <= 0) { SC.list.splice(j, 1); cardPopClose(); return; } }
@@ -279,16 +279,17 @@ function tradePop(side, k) {
     panel: key => { const x = get(key); if (!x) return "";
       return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${x.qty}× ${esc(x.c.name)} ${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}</div>
           <div class="pk-set">${setIcon(x.c.setCode)} ${esc(x.c.setName || x.c.setCode)} <span class="muted">#${esc(x.c.number || "")}</span></div></div>${popQty(x.qty)}</div>
-        <div class="pk-chips">${popChip(x.finish === "nonfoil" ? "Normal" : "Foil", "fin", "", "Finish: click to switch between normal and foil")}${popChip(esc(TR.names[side]))}${ownPop(x.c, x.finish)}</div>
-        <div class="pk-s" style="margin-top:6px"><b style="color:var(--blue)">TRADE VALUE</b> ${trMoney(trPrice(x))}${tradeOld(x) ? ` <span class="warn small">${tradeAge(x)}</span>` : ""}</div>
+        <div class="pk-chips">${popChip(x.finish === "nonfoil" ? "Normal" : "Foil", "fin", "", "Finish: click to switch between normal and foil")}${popChip(COND_SHORT[trCond(x)], "cond", "", `Condition: ${trCond(x)}. Click to change`)}${popChip(esc(TR.names[side]))}${ownPop(x.c, x.finish)}</div>
+        <div class="pk-s" style="margin-top:6px"><b style="color:var(--blue)">TRADE VALUE</b> ${trMoney(trPrice(x))}${tradeOld(x) ? ` <span class="warn small">${tradeAge(x)}</span>` : ""}</div>${isPlayed(x) ? `<div class="muted small">${TR.src === "cm" ? "Estimate: a share of the market price" : esc(condNote(x.c.id, x.finish, x.condition, x.c.lang))}</div>` : ""}
         ${popActs([["print", "swap", "Change printing"], ["move", "share", `Move to "${TR.names[1 - side]}"`], ["card", "info", "Card page: every version, rulings and prices"], ["rm", "trash", "Remove", "danger"]])}`; },
     act: async (a, v, key) => { const [s, j] = key.split(":").map(Number), x = TR.sides[s][j]; if (!x) return;
       if (a === "qty") { x.qty += +v; if (x.qty <= 0) { TR.sides[s].splice(j, 1); tradeSave(); return cardPopClose(); } }
       else if (a === "rm") { TR.sides[s].splice(j, 1); tradeSave(); return cardPopClose(); }
       else if (a === "move") { TR.sides[s].splice(j, 1); TR.sides[1 - s].push(x); tradeSave(); toast(`Moved to ${TR.names[1 - s]}`); return cardPopClose(); }
       else if (a === "fin") x.finish = x.finish === "nonfoil" ? "foil" : "nonfoil";
+      else if (a === "cond") { const v2 = await pick("Condition", CONDITIONS.map(y => [y, y]), trCond(x)); if (v2) x.condition = v2; }
       else if (a === "card") { cardPopClose(true); return go("card", x.c.id); }
-      else if (a === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ c: p, finish: x.finish }))); const c2 = id && ps.find(p => p.id === id); if (c2) { x.c = c2; cardPopImg(key, c2.image || cardImg(c2.id), c2.imageBack || null); } }
+      else if (a === "print") { const ps = await Cards.printings(x.c).catch(() => []); const id = await pickPrinting(ps, x.c.id, p => trMoney(trPrice({ ...x, c: p }))); const c2 = id && ps.find(p => p.id === id); if (c2) { x.c = c2; cardPopImg(key, c2.image || cardImg(c2.id), c2.imageBack || null); } }
       tradeSave(); cardPopPanel(); if (a === "print") tradeFresh().then(() => { if (CPOP && get(cardPopKey()) === x) cardPopPanel(); }); },
     onClose: () => { if (route.v === "trade") redraw(); } });
 }

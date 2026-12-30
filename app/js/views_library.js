@@ -79,18 +79,20 @@ function moveSince() {
   if (!prev || Date.parse(today) - Date.parse(prev) <= 864e5) return "today";
   return "since " + new Date(prev + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
+/** Copies that share a price: same printing, finish and condition. */
+const priceKey = i => i.card_id + "|" + (i.finish || "nonfoil") + "|" + (i.condition || "Near Mint");
 /** Today's movers, one entry per printing and finish however many binders it's in, biggest first. Their moves add up to the total. */
 function dayMovers(coll) {
   const m = new Map();
   for (const i of coll) { const mv = dayMove(i); if (!mv) continue;
-    const k = i.card_id + "|" + (i.finish || "nonfoil"), e = m.get(k) || m.set(k, { i, qty: 0, move: 0, lo: i.price_prev, hi: i.price_prev }).get(k);
+    const k = priceKey(i), e = m.get(k) || m.set(k, { i, qty: 0, move: 0, lo: i.price_prev, hi: i.price_prev }).get(k);
     e.qty += i.qty; e.move += mv; e.lo = Math.min(e.lo, i.price_prev); e.hi = Math.max(e.hi, i.price_prev); }
   return [...m.values()].filter(e => Math.abs(e.move) >= 0.005).sort((a, b) => Math.abs(b.move) - Math.abs(a.move));
 }
 const moverWas = e => `${money(e.lo)}${e.hi - e.lo >= 0.005 ? ` to ${money(e.hi)}` : ""} → ${money(e.i.price)}`;
 /** The cards behind the change: what went up, then what went down, each with its total. */
 function moverLists(movers) {
-  const row = e => `<div class="li" data-item="${e.i.id}" onclick="itemTap(this)"><div class="thumb" style="background-image:url('${cardImg(e.i.card_id)}')"></div><div class="grow"><div class="t1">${esc(e.i.name)}</div><div class="t2" style="white-space:normal">${setIcon(e.i.set_code)} ${esc((e.i.set_code || "").toUpperCase())}${e.i.finish && e.i.finish !== "nonfoil" ? ` · ${cap(e.i.finish)}` : ""} · ${moverWas(e)}${e.qty > 1 ? ` · ${e.qty} copies` : ""}</div></div><div class="end ${e.move > 0 ? "good" : "bad"}">${e.move > 0 ? "+" : "−"}${money(Math.abs(e.move))}</div></div>`;
+  const row = e => `<div class="li" data-item="${e.i.id}" onclick="itemTap(this)"><div class="thumb" style="background-image:url('${cardImg(e.i.card_id)}')"></div><div class="grow"><div class="t1">${esc(e.i.name)}</div><div class="t2" style="white-space:normal">${setIcon(e.i.set_code)} ${esc((e.i.set_code || "").toUpperCase())}${e.i.finish && e.i.finish !== "nonfoil" ? ` · ${cap(e.i.finish)}` : ""}${isPlayed(e.i) ? ` · ${COND_SHORT[e.i.condition]}` : ""} · ${moverWas(e)}${e.qty > 1 ? ` · ${e.qty} copies` : ""}</div></div><div class="end ${e.move > 0 ? "good" : "bad"}">${e.move > 0 ? "+" : "−"}${money(Math.abs(e.move))}</div></div>`;
   const part = (key, title, xs) => { if (!xs.length) return ""; const n = CH[key] || 5, sum = xs.reduce((t, e) => t + e.move, 0);
     return `<div class="hd row" data-movers="${key}"><span class="grow">${title} <span class="muted small">${xs.length.toLocaleString()} card${xs.length === 1 ? "" : "s"}</span></span><span class="${sum > 0 ? "good" : "bad"}">${sum > 0 ? "+" : "−"}${money(Math.abs(sum))}</span></div>
       <div class="list">${xs.slice(0, n).map(row).join("")}</div>${xs.length > n ? `<div class="row center" style="justify-content:center;margin:-4px 0 6px"><button class="chip" onclick="CH.${key}=${n + 25};redraw()">Show more</button></div>` : ""}`; };
@@ -151,26 +153,55 @@ function reprice(i, p, was) {
   const now = new Date(), today = i.price_at && Date.parse(i.price_at) >= new Date().setHours(0, 0, 0, 0);
   return { ...i, price_prev: today && i.price_prev != null ? i.price_prev : was ?? i.price ?? p, price: p, price_at: now.toISOString() };
 }
-/** card|finish -> the old price to measure from: the one on the copy whose price was updated last, or today's starting price. */
+/** card|finish|condition -> the old price to measure from: the one on the copy whose price was updated last, or today's starting price. */
 function oldPrices(items) {
   const last = new Map(), day = new Date().setHours(0, 0, 0, 0);
-  for (const i of items) if (i.price_at && i.price != null) { const k = i.card_id + "|" + (i.finish || "nonfoil"), at = Date.parse(i.price_at), e = last.get(k);
+  for (const i of items) if (i.price_at && i.price != null) { const k = priceKey(i), at = Date.parse(i.price_at), e = last.get(k);
     if (!e || at > e.at) last.set(k, { at, p: at >= day && i.price_prev != null ? i.price_prev : i.price }); }
   return last;
+}
+const COND_DAYS = 28;                                                    // every played card is looked up again at least this often
+/** Ask the server for prices by condition. It answers from what it already has, and sends JustTCG only what's older than
+    `days`, 20 cards to a request. Returns false when it couldn't be asked. */
+async function condAsk(ids, { days = COND_DAYS, kind = "monthly" } = {}) {
+  if (!Sync.user || Store.meta.condOff || !ids.length || navigator.onLine === false) return false;
+  try {
+    const { data, error } = await Sync.sb.functions.invoke("condition-prices", { body: { ids, days, kind, fill: condIds() } });
+    if (data?.off) { Store.setMeta("condOff", true); return data; }        // the JustTCG key is for the owner's account only: everyone else gets estimates
+    if (error || !data?.rows) throw new Error(error?.message || data?.error || "no answer");
+    Store.setMeta("condPrices", { ...(Store.meta.condPrices || {}), ...data.rows });
+    if (data.error) console.warn("condition prices", data.error);
+    return data;
+  } catch (e) { console.warn("condition prices", e); return false; }
+}
+/** The printings of every card in the library that isn't Near Mint, the most valuable first. */
+const condIds = () => [...new Set(Store.rows("items").filter(i => isPlayed(i) && i.card_id && (i.lang || "en") === "en").sort((a, b) => (b.price || 0) - (a.price || 0)).map(i => i.card_id))];
+/** Once a day, all the played cards in one go: ones marked since yesterday and ones not checked for COND_DAYS. True when there may be news. */
+async function condRefresh() {
+  const today = localDay(); if (!Sync.user || Sync.partial() || Store.meta.condDay === today) return false;
+  const ids = condIds();
+  if (ids.length && !Store.meta.condOff && !await condAsk(ids)) return false;
+  Store.setMeta("condDay", today); return ids.length > 0;
 }
 /** Once a day: refresh every collection line's price from the card data, keeping the old price for "today's movers". */
 async function refreshPrices(force = false) {
   const today = localDay();                                            // your day, not London's: that one starts at 7 PM Eastern
-  if (!force && (Store.meta.priceDay === today || refreshPrices.busy)) return;
+  if (refreshPrices.busy) return;
+  if (!force && Store.meta.priceDay === today && Store.meta.condDay === today) return;
   if (!Cards.offline() && navigator.onLine === false) return;
   refreshPrices.busy = true;
   try {
-    const items = Store.rows("items"); const ids = [...new Set(items.map(i => i.card_id).filter(Boolean))];
+    const had = Store.meta.condPrices || {}, news = await condRefresh(), done = !force && Store.meta.priceDay === today;
+    if (done && !news) return;
+    const items = Store.rows("items").filter(i => !done || isPlayed(i)); const ids = [...new Set(items.map(i => i.card_id).filter(Boolean))];
     let changed = 0, missed = false; const was = oldPrices(items);
     for (let k = 0; k < ids.length; k += 750) {
       const m = await Cards.getMany(ids.slice(k, k + 750), { today: true }); ibKeep(m); if (m.failed.length) missed = true;
-      for (const i of items) { const c = m.get(i.card_id); if (!c) continue; const p = Cards.price(c, i.finish);
-        if (p != null && i.price !== p) { Store.save("items", reprice(i, p, was.get(i.card_id + "|" + (i.finish || "nonfoil"))?.p)); changed++; } }
+      for (const i of items) { const c = m.get(i.card_id); if (!c) continue; const p = copyPrice(c, i.finish, i.condition, i.lang);
+        if (p == null || i.price === p) continue;
+        // A played copy only "moved" when one JustTCG price replaced another: going from the market price or an estimate to a real one isn't a move
+        const moved = !isPlayed(i) || had[i.card_id]?.p?.[i.finish || "nonfoil"]?.[COND_SHORT[i.condition]]?.[0] === i.price;
+        Store.save("items", moved ? reprice(i, p, was.get(priceKey(i))?.p) : { ...i, price: p, price_prev: null, price_at: null }); changed++; }
     }
     if (!missed) Store.setMeta("priceDay", today);                     // some couldn't be looked up: try again next time
     snapValue(); checkAlerts();
@@ -458,15 +489,15 @@ async function deleteFolder(id) {
 function tcgMassEntry(id) { const rows = ibRows(id).map(i => ({ qty: i.qty, name: i.name, set: i.set_code })); if (!rows.length) return toast("Nothing to buy."); buyCards(rows, `Buy ${rows.reduce((t, r) => t + r.qty, 0)} cards`); }
 function collectionRows(folderId) { return ibRows(folderId === undefined ? "all" : folderId); }
 
-/** The market price of a collection line's card in another finish. undefined = the card isn't looked up yet. */
-const finishPrice = (cardId, finish) => { const c = IBC.get(cardId); return c ? Cards.price(c, finish) ?? null : c; };
+/** The price of a collection line's card in another finish or condition. undefined = the card isn't looked up yet. */
+const finishPrice = (cardId, finish, condition = "Near Mint", lang = "en") => { const c = IBC.get(cardId); return c ? copyPrice(c, finish, condition, lang) ?? null : c; };
 async function finishLoad(cardId) { try { if (!IBC.get(cardId)) ibKeep(await Cards.getMany([cardId])); } catch (e) { console.warn("price", e); } return finishPrice(cardId, "nonfoil") !== undefined; }
-/** A line whose finish changed takes that finish's price. Not a market move, so "today's movers" forgets the old price.
+/** A line whose finish or condition changed takes that one's price. Not a market move, so "today's movers" forgets the old price.
     No price known yet: blank rather than the other finish's, and filled in as soon as the card is looked up. */
-function finishReprice(line) { return { ...line, price: finishPrice(line.card_id, line.finish) ?? null, price_prev: null, price_at: null }; }
+function finishReprice(line) { return { ...line, price: finishPrice(line.card_id, line.finish, line.condition, line.lang) ?? null, price_prev: null, price_at: null }; }
 async function finishFill(lines) {
   if (!await finishLoad(lines[0].card_id)) return Store.setMeta("priceDay", "");      // no signal: the next daily refresh runs again and fills it in
-  for (const { id } of lines) { const i = Store.get("items", id); if (i && i.price == null) { const p = finishPrice(i.card_id, i.finish); if (p != null) Store.save("items", { ...i, price: p }); } }
+  for (const { id } of lines) { const i = Store.get("items", id); if (i && i.price == null) { const p = finishPrice(i.card_id, i.finish, i.condition, i.lang); if (p != null) Store.save("items", { ...i, price: p }); } }
   if (!$("#sheet")) redraw();
 }
 
@@ -474,12 +505,13 @@ async function finishFill(lines) {
 function editItem(id) {
   const i = Store.get("items", id); if (!i) return;
   const st = { ...i, tags: [...(i.tags || [])] };
-  const shown = () => st.finish === i.finish ? i.price : finishPrice(i.card_id, st.finish);
+  const other = () => st.finish !== i.finish || st.condition !== i.condition;                                  // a different copy: a different price
+  const shown = () => other() ? finishPrice(i.card_id, st.finish, st.condition, st.lang) : i.price;
   const paidLabel = () => ({ traded: "Worth when I traded (each)", opened: "Its share of the price (each)" }[st.acquired_how] || "Paid (each)");
   const paidShown = () => st.purchase_price == null ? "" : (+st.purchase_price).toFixed(2);                     // a share of a box can have more decimals: kept unless you type another
   const body = () => `<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" onclick="closeSheet();go('card','${i.card_id}')"><div class="img" style="background-image:url('${cardImg(i.card_id)}')"></div></div>
       <div class="grow"><div style="font-size:20px;font-weight:600">${esc(i.name)}</div><div class="muted" style="margin:4px 0">${setIcon(i.set_code)} ${esc(i.set_name || i.set_code)} #${esc(i.number)}</div>
-        <div id="ei_pr" style="font-size:22px">${money(shown())}</div><button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button></div></div>
+        <div id="ei_pr" style="font-size:22px">${money(shown())}</div>${isPlayed(st) ? `<div class="muted small">${esc(condNote(i.card_id, st.finish, st.condition, st.lang))}</div>` : ""}<button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button></div></div>
     <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>
     <div class="row center wrap" style="gap:10px"><div class="seg">${FINISHES.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
       <div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>
@@ -495,18 +527,17 @@ function editItem(id) {
   const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return;
     if (t.dataset.q) { read(); st.qty = Math.max(0, st.qty + +t.dataset.q); }
-    else if (t.dataset.fin) { read(); st.finish = t.dataset.fin;
+    else if (t.dataset.fin || t.dataset.cond) { read(); if (t.dataset.fin) st.finish = t.dataset.fin; else st.condition = t.dataset.cond;
       if (shown() == null) finishLoad(i.card_id).then(() => { const p = document.body.contains(d) && $("#ei_pr"); if (p) p.textContent = money(shown()); }); }
-    else if (t.dataset.cond) { read(); st.condition = t.dataset.cond; }
     else if (t.dataset.how) { read(); st.acquired_how = st.acquired_how === t.dataset.how ? null : t.dataset.how; }
     else if (t.dataset.mark) { read(); await marksTap(t.dataset.mark, st, i.card_id); if (!document.body.contains(d)) return; read(); }
     else if (t.dataset.a === "x") return closeSheet();
     else if (t.dataset.a === "card") { closeSheet(); return go("card", i.card_id); }
     else if (t.dataset.a === "del") { Store.remove("items", id); closeSheet(); toast("Deleted."); return redraw(); }
     else if (t.dataset.a === "save") { read(); closeSheet();
-      if (st.finish !== i.finish) { Object.assign(st, finishReprice(st)); if (st.acquired_value != null) st.acquired_value = st.price; }
+      if (other()) { Object.assign(st, finishReprice(st)); if (st.finish !== i.finish && st.acquired_value != null) st.acquired_value = st.price; }
       if ((st.acquired_how || null) !== (i.acquired_how || null)) st.acquired_ref = st.acquired_value = null;               // not from that trade or box after all
-      const fill = (...lines) => { if (st.finish !== i.finish && st.price == null) finishFill(lines); };
+      const fill = (...lines) => { if (other() && st.price == null) finishFill(lines); };
       if (st.qty > 1 && !sameMarks(i, st) && isSpecial(st)) {                       // 3 copies, one of them signed: give that one its own line
         const what = MARKS.filter(([k]) => st[k]).map(([, l]) => l.toLowerCase()).join(" and ");
         const v = await pick(`How many of these ${st.qty} are ${what}?`, [["one", "Just 1 (it gets its own line)"], ["all", `All ${st.qty}`]], "");

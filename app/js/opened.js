@@ -41,7 +41,7 @@ function openedSum(l, items = openedItems(l.id)) {
 }
 /** Puts copies of a card in the collection as cards from this pack or box. Call openedSplit when the batch is in. */
 function openedAdd(id, c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, marks = {} } = {}) {
-  return addCopies(c, { qty, finish, condition, folder_id, marks, acquired_at: openedLog(id).day, got: { acquired_how: "opened", acquired_ref: id, acquired_value: Cards.price(c, finish) ?? null } });
+  return addCopies(c, { qty, finish, condition, folder_id, marks, acquired_at: openedLog(id).day, got: { acquired_how: "opened", acquired_ref: id, acquired_value: copyPrice(c, finish, condition) ?? null } });
 }
 const upBy = (d, m = money) => `<span class="${d >= 0 ? "good" : "bad"}">${Math.abs(d) < 0.005 ? "even" : `${d > 0 ? "up" : "down"} ${m(Math.abs(d))}`}</span>`;
 
@@ -146,11 +146,11 @@ async function openedMenu(id) {
 }
 
 // ------------------------------------------------------------------------------------------------ trades: what you gave stays on record
-/** Takes copies of a card out of the collection for a trade: this printing and finish first, plain copies before special
+/** Takes copies of a card out of the collection for a trade: this printing, finish and condition first, plain copies before special
     ones. Returns what left, with what it had cost, so past value and profit still add up after it's gone. */
 function tradeTake(x) {
   const lots = []; let left = x.qty;
-  const off = i => (i.card_id !== x.c.id) * 4 + (i.finish !== x.finish) * 2 + isSpecial(i);
+  const off = i => (i.card_id !== x.c.id) * 8 + (i.finish !== x.finish) * 4 + ((i.condition || "Near Mint") !== trCond(x)) * 2 + isSpecial(i);
   for (const i of Store.byName(x.c.name).filter(i => !isWant(i)).sort((a, b) => off(a) - off(b))) {
     if (!left) break;
     const take = Math.min(left, i.qty), at = i.added_at || i.created_at; left -= take;

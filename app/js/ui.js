@@ -270,6 +270,26 @@ document.addEventListener("keydown", e => {
 const FINISHES = [["nonfoil", "Normal"], ["foil", "Foil"], ["etched", "Etched"]];
 const CONDITIONS = ["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"];
 const COND_SHORT = { "Near Mint": "NM", "Lightly Played": "LP", "Moderately Played": "MP", "Heavily Played": "HP", "Damaged": "DMG" };
+/* What a played copy is worth. Scryfall has one price per printing, so LP, MP, HP and DMG copies use JustTCG's price for that
+   exact printing, finish and condition (looked up 20 cards at a time, see condRefresh), kept in Store.meta.condPrices:
+   {card id: {at, p: {nonfoil: {LP: [price, unix time]}}}}. No price there (or not in English): a share of the market price. */
+const COND_SHARE = { LP: 0.85, MP: 0.7, HP: 0.5, DMG: 0.35 };                 // the same as the sorter's (rules.py, RunOptions.cs)
+const isPlayed = x => !!COND_SHARE[COND_SHORT[x.condition]];
+/** -> { p: price or null, est: true when it's a share of the market price, at: when it was looked up } */
+function condPrice(id, finish, condition, market, lang = "en") {
+  const k = COND_SHORT[condition]; if (!COND_SHARE[k]) return { p: market ?? null, est: false };
+  const row = Store.meta.condPrices?.[id], hit = (lang || "en") === "en" && row?.p?.[finish || "nonfoil"]?.[k];
+  return hit ? { p: hit[0], est: false, at: row.at } : { p: market == null ? null : Math.round(market * COND_SHARE[k] * 100) / 100, est: true, at: row?.at };
+}
+/** The price of one copy of a card in this finish and condition. */
+const copyPrice = (c, finish = "nonfoil", condition = "Near Mint", lang = c?.lang) => condPrice(c?.id, finish, condition, Cards.price(c, finish), lang).p;
+/** Where a played copy's price comes from, in words. */
+function condNote(id, finish, condition, lang) {
+  const k = COND_SHORT[condition]; if (!COND_SHARE[k]) return "";
+  const q = condPrice(id, finish, condition, 1, lang), pct = Math.round(COND_SHARE[k] * 100);
+  if (!q.est) return `${k} price from JustTCG, checked ${new Date(q.at).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  return `Estimate: ${pct}% of the market price${q.at ? `. JustTCG has no ${k} price for it` : ""}`;
+}
 const folders = kind => Store.rows("folders").filter(f => !kind || f.kind === kind).sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name));
 const folderName = id => Store.get("folders", id)?.name || "";
 const KIND_LABEL = { binder: "Binder", list: "List", wishlist: "Wishlist", box: "Box", trade: "Trade binder", deckfolder: "Deck folder", deckbox: "Deck box" };
@@ -278,7 +298,7 @@ const artCrop = url => (url || "").replace("/normal/", "/art_crop/").replace("/l
 function itemFromCard(c, extra = {}) {
   return { card_id: c.id, name: c.name, set_code: c.setCode, set_name: c.setName || "", number: c.number || "", rarity: c.rarity || "",
     type_line: c.typeLine || "", mana_value: c.manaValue ?? null, colors: c.colors || "", lang: c.lang || "en",
-    price: Cards.price(c, extra.finish || "nonfoil") ?? null, ...extra };
+    price: copyPrice(c, extra.finish || "nonfoil", extra.condition, extra.lang || c.lang) ?? null, ...extra };
 }
 // ---- altered / misprint / signed: these make a copy special, so it stays on its own collection line
 const MARKS = [["signed", "Signed"], ["altered", "Altered"], ["misprint", "Misprint"]];
@@ -327,7 +347,7 @@ function wishFolder() { return folders("wishlist")[0]?.id || Store.save("folders
     preset.back: opened from a card search; back returns there, and so does adding. preset.added(item): a line was added. */
 function addSheet(c, preset = {}) {
   const fs = folders().filter(f => f.kind !== "deckfolder"), decks = Store.rows("decks").sort((a, b) => a.name.localeCompare(b.name));
-  const st = { c, qty: 1, finish: preset.finish && (!c.finishes?.length || c.finishes.includes(preset.finish)) ? preset.finish : quickFinish(c), condition: "Near Mint", dest: preset.dest || "collection", folder: preset.folder || "", deck: preset.deck || "", prints: null };
+  const st = { c, qty: 1, finish: preset.finish && (!c.finishes?.length || c.finishes.includes(preset.finish)) ? preset.finish : quickFinish(c), condition: preset.condition || "Near Mint", dest: preset.dest || "collection", folder: preset.folder || "", deck: preset.deck || "", prints: null };
   Cards.printings(c).then(p => { st.prints = p; }).catch(() => {});
   const body = () => { const c = st.c, fins = FINISHES.filter(([k]) => !c.finishes?.length || c.finishes.includes(k));
     return `${preset.back ? `<div class="shead" style="margin:-14px -18px 14px">${backBtn()}${esc(c.name)}</div>` : ""}${preset.noDest ? "" : `<div class="tabbar" style="margin:-6px -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"]].map(([k, l]) => `<button class="${st.dest === k ? "on" : ""}" data-dest="${k}">${l}</button>`).join("")}</div>`}
@@ -339,9 +359,10 @@ function addSheet(c, preset = {}) {
       <div class="row"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:24px;min-width:30px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div></div>
     <div class="vtri" style="background:none;padding:4px 0"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${money(Cards.price(c, st.finish))}</div></div>
       <div><div class="k warn">FOIL</div><div class="v">${money(c.prices?.usd_foil)}</div></div><div><div class="k" style="color:var(--green)">EUR</div><div class="v">${c.prices?.eur != null ? "€" + Number(c.prices.eur).toFixed(2) : "–"}</div></div></div>
+    ${st.dest === "collection" && isPlayed(st) ? `<div class="muted small" style="text-align:center;margin:4px 0">${COND_SHORT[st.condition]}: <b>${money(copyPrice(c, st.finish, st.condition))}</b> · ${esc(condNote(c.id, st.finish, st.condition, c.lang))}</div>` : ""}
     ${preset.noDest ? "" : st.dest === "deck" ? `<label class="f" style="margin-top:12px"><span>Deck</span><select id="as_deck">${decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new">＋ New deck…</option></select></label>`
       : `<label class="f" style="margin-top:12px"><span>${st.dest === "wishlist" ? "Wishlist" : "Binder or box"}</span><select id="as_folder"><option value="">${st.dest === "wishlist" ? "Wishlist" : "None (just the collection)"}</option>${fs.filter(f => st.dest === "wishlist" ? f.kind === "wishlist" : f.kind !== "wishlist").map(f => `<option value="${f.id}" ${st.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}<option value="new">＋ New…</option></select></label>`}
-    ${st.dest === "collection" && !preset.noDest ? `<div class="chips center" style="margin-top:4px">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>${marksHtml(st)}` : ""}
+    ${st.dest === "collection" && (!preset.noDest || preset.condition) ? `<div class="chips center" style="margin-top:4px">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>${preset.noDest ? "" : marksHtml(st)}` : ""}
     <div class="row center" style="margin:18px 0 4px"><button class="btn primary big" data-a="add" style="min-width:170px">${icon("add")} ${preset.addLabel || "Add"}</button></div>`; };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button"); if (!t) return;

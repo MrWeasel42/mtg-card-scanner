@@ -394,7 +394,9 @@ def daily_value(inv: "Inventory", price_of=None) -> dict:
         moved = 0
         if price_of:
             con.execute("DELETE FROM price_moves WHERE day = ?", (day,))
-            for r in con.execute("SELECT id, card_id, name, finish, price, qty FROM items").fetchall():
+            for r in con.execute("SELECT id, card_id, name, finish, price, qty, condition FROM items").fetchall():
+                if r[4] is not None and (r[6] or "Near Mint") != "Near Mint":
+                    continue                                   # a played copy keeps its price by condition (the web app looks it up)
                 new = price_of(r[1], r[3])
                 if new is None or r[4] == new:
                     continue

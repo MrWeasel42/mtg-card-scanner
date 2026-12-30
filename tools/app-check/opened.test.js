@@ -79,7 +79,7 @@ test("the value history starts an opened card at what it was worth, not at its s
 test("scans go into the box, with their finish, condition and binder", async () => {
   const a = app();
   a.run(`var id = box(20); SC.dest = "opened"; SC.box = id; SC.list = [{ c: card("a", 1, 9), qty: 2, finish: "foil", condition: "Lightly Played", lang: "en", sure: true }];`); await a.run("scanCommit()");
-  const [i] = a.items(); assert.equal(i.qty, 2); assert.equal(i.finish, "foil"); assert.equal(i.condition, "Lightly Played"); assert.equal(i.acquired_value, 9); near(i.purchase_price, 10); assert.equal(a.run("SC.list.length"), 0);
+  const [i] = a.items(); assert.equal(i.qty, 2); assert.equal(i.finish, "foil"); assert.equal(i.condition, "Lightly Played"); assert.equal(i.acquired_value, 7.65); near(i.purchase_price, 10); assert.equal(a.run("SC.list.length"), 0);
 });
 test("the pages draw, also for a box with nothing in it yet", () => {
   const { run } = app(); assert.match(run(`V.opened()`), /I opened something/);

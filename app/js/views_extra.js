@@ -304,7 +304,7 @@ function packsCsv() {
 // ------------------------------------------------------------------------------------------------ trade history
 /** lots: what left the collection for each card you gave (tradeTake), kept with the trade. */
 function tradeRecord(lots = []) {
-  const side = s => TR.sides[s].map((x, k) => ({ ...(s === 0 && lots[k]?.length ? { lots: lots[k] } : {}), card_id: x.c.id, name: x.c.name, set: x.c.setCode, number: x.c.number, finish: x.finish, qty: x.qty, price: trPrice(x) }));
+  const side = s => TR.sides[s].map((x, k) => ({ ...(s === 0 && lots[k]?.length ? { lots: lots[k] } : {}), card_id: x.c.id, name: x.c.name, set: x.c.setCode, number: x.c.number, finish: x.finish, condition: trCond(x), qty: x.qty, price: trPrice(x) }));
   return Store.save("logs", { kind: "trade", day: localDay(), data: { at: nowIso(), names: [...TR.names], give: side(0), get: side(1), cash: [+TR.cash[0] || 0, +TR.cash[1] || 0], src: TR.src, give_total: trSide(0), get_total: trSide(1) } });
 }
 V.trades = () => {
@@ -320,7 +320,7 @@ V.trades = () => {
 V.trades.title = () => "Trade history";
 function tradeShow(id) {
   const t = Store.get("logs", id); if (!t) return; const d = t.data, cur = d.src === "cm" ? "€" : "$";
-  const side = (xs, cash) => `<div class="divs">` + xs.map(x => `<div class="row" style="padding:4px 0"><div class="grow">${x.qty}× ${esc(x.name)} <span class="muted small">${esc(x.set || "")}${x.finish !== "nonfoil" ? " · foil" : ""}</span></div><div>${x.price == null ? "–" : cur + (x.price * x.qty).toFixed(2)}</div></div>`).join("") + (cash ? `<div class="row"><div class="grow">Cash</div><div>${cur}${cash.toFixed(2)}</div></div>` : "") + `</div>`;
+  const side = (xs, cash) => `<div class="divs">` + xs.map(x => `<div class="row" style="padding:4px 0"><div class="grow">${x.qty}× ${esc(x.name)} <span class="muted small">${esc(x.set || "")}${x.finish !== "nonfoil" ? " · foil" : ""}${isPlayed(x) ? ` · ${COND_SHORT[x.condition]}` : ""}</span></div><div>${x.price == null ? "–" : cur + (x.price * x.qty).toFixed(2)}</div></div>`).join("") + (cash ? `<div class="row"><div class="grow">Cash</div><div>${cur}${cash.toFixed(2)}</div></div>` : "") + `</div>`;
   sheet(`<div class="shead" style="margin:-14px -18px 10px">${new Date(d.at).toLocaleString()}</div>
     <div class="hd">${d.names?.[0] && d.names[0] !== "You give" ? `${esc(d.names[0])} gave` : "You gave"} · ${cur}${(d.give_total || 0).toFixed(2)}</div>${side(d.give, d.cash?.[0])}
     <div class="hd">${d.names?.[1] && d.names[1] !== "You get" ? `${esc(d.names[1])} gave` : "You got"} · ${cur}${(d.get_total || 0).toFixed(2)}</div>${side(d.get, d.cash?.[1])}

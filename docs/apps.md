@@ -40,6 +40,7 @@ fingers on the 7″ touchscreen.
 | A binder or box per bin | Its cards go to (bin editor) | Start sorting → a bin |
 | Tokens (two passes, front and back paired) | Home → Tokens (`Tokens.cs`) | Tokens mode (`tokens.py`) |
 | Scan for a friend | Start a session, then Session history → Send (`FriendSend.cs`) | Start sorting, then the session (`guest.py`) |
+| Prices by condition for LP / MP / HP / DMG copies (JustTCG, up to 20 cards a request, at least every 28 days; else a share of the market price). Looked up by the web app (`condRefresh` in `app/js/views_library.js`, `supabase/functions/condition-prices`) and synced as the line's price | Library, Trade (web pages) | Arrives with the sync; the daily price refresh leaves played copies alone |
 | Price sources (TCGplayer, Card Kingdom, Cardmarket, Mana Pool, average) | Settings → Prices (`PriceBook.cs`) | Settings → Prices (`pricing.py`) |
 | Selling exports (TCGplayer seller, Card Kingdom, sale list) | ✓ | ✓ |
 | A–Z sort planner | Home, or a session in Session history (`SortPlanner.cs`) | A session (`planner.py`) |
