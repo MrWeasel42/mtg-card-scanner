@@ -326,7 +326,7 @@ async function cardMenu() {
   const c = CP.c; if (!c) return;
   const k = await menu(c.name, [["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["deck", "decks", "Add to a deck"], ["trade", "swap", "Add to trade"], ["view", "flip", "View card"], ["share", "share", "Share"]]);
   if (k === "add") addSheet(c); else if (k === "wish") addSheet(c, { dest: "wishlist" }); else if (k === "deck") addSheet(c, { dest: "deck" });
-  else if (k === "trade") { TR.sides[TR.side].push({ c, qty: 1, finish: "nonfoil" }); toast("Added to the trade"); }
+  else if (k === "trade") { const s = TR.active || 0; tradePush(s, c); toast(`Added to the trade: ${TR.names[s]}`); }
   else if (k === "view") viewCard(c);
   else if (k === "share") { const url = `https://scryfall.com/card/${c.setCode.toLowerCase()}/${c.number}`; if (navigator.share) navigator.share({ title: c.name, url }).catch(() => {}); else { navigator.clipboard?.writeText(url); toast("Link copied"); } }
 }

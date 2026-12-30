@@ -202,14 +202,14 @@ const trSide = i => TR.sides[i].reduce((t, x) => t + (trPrice(x) || 0) * x.qty, 
 function tradePush(side, c, finish = "nonfoil", check = false) {
   const same = TR.sides[side].find(x => x.c.id === c.id && x.finish === finish);
   if (same) same.qty++; else TR.sides[side].push({ c, qty: 1, finish, check });
-  tradeSave(); if (TR.src === "cm") tradeFillEur();
+  tradeSave(); tradeFresh();
 }
 V.trade = () => {
   const a = trSide(0), b = trSide(1), diff = b - a;
   const missing = TR.sides.flat().filter(x => trPrice(x) == null).length;
   const col = i => `<div class="trcol">${TR.sides[i].map((x, k) => { const p = trPrice(x); return `<div class="trline" onclick="tradePop(${i},${k})"><div class="thumb" style="background-image:url('${esc(x.c.image)}')"></div>
       <div class="grow" style="min-width:0"><div class="n">${esc(x.c.name)}${x.finish !== "nonfoil" ? ` <span class="fbadge">F</span>` : ""}</div><div class="s">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)}${x.check ? ` <span class="warn">check</span>` : ""}</div>
-        <div class="p">${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div></div></div>`; }).join("")}
+        <div class="p">${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div>${tradeOld(x) && (TF.failed || TF.tried.has(x.c.id)) ? `<div class="s" style="color:var(--warn, #f0b429)">${tradeAge(x)}</div>` : ""}</div></div>`; }).join("")}
       ${+TR.cash[i] ? `<div class="trline cash">${icon("cart", "s")} Cash: <b>${trMoney(+TR.cash[i])}</b></div>` : ""}
       ${!TR.sides[i].length && !+TR.cash[i] ? `<div class="muted" style="text-align:center;padding:30px 8px">No cards yet.<br>Search or scan below.</div>` : ""}</div>`;
   return `<div class="trade">
@@ -227,6 +227,7 @@ V.trade = () => {
     <div class="card-s" style="text-align:center"><div style="font-size:19px;font-weight:600" class="${Math.abs(diff) < 1 ? "good" : "warn"}">${Math.abs(diff) < 0.005 ? "Even trade" : diff > 0 ? `You come out ${trMoney(diff)} ahead` : `You're giving ${trMoney(-diff)} more`}</div>
       ${Math.abs(diff) >= 0.5 ? `<div class="muted" style="margin-top:4px">${diff > 0 ? "They'd need" : "You'd need"} ${trMoney(Math.abs(diff))} more (cards or cash) to make it even.</div>` : ""}
       ${missing ? `<div class="warn small" style="margin-top:6px">${missing} card${missing === 1 ? " has" : "s have"} no ${TR.src === "cm" ? "Cardmarket" : "TCGplayer"} price and count as 0.</div>` : ""}
+      <div id="trage">${tradeAgeNote()}</div>
       <div class="row" style="margin-top:14px;gap:10px"><button class="btn outline grow" onclick="tradeClear()">${icon("trash")} Clear</button><button class="btn primary grow" onclick="tradeDone()">${icon("check")} Do the trade</button></div></div>
     <div style="height:20px"></div></div>`;
 };
@@ -234,15 +235,49 @@ V.trade.title = () => `Trade<span class="sub">${TR.src === "cm" ? "Cardmarket pr
 V.trade.actions = () => `<button class="ib" onclick="go('trades')" title="Trade history">${icon("history")}</button><button class="ib" onclick="tradeNames()" title="Change the two names">${icon("edit")}</button>`;
 async function tradeSource() {
   const v = await pick("Price source", TR_SRC.map(([k, l]) => [k, l]), TR.src); if (!v) return;
-  TR.src = v; tradeSave(); redraw(); if (v === "cm") tradeFillEur();
+  TR.src = v; tradeSave(); redraw();
 }
-/** Offline catalog cards may lack Cardmarket prices: fill them from Scryfall when there's a connection. */
-async function tradeFillEur() {
-  const need = TR.sides.flat().filter(x => x.c.prices?.eur == null && x.c.prices?.eur_foil == null && !x.c._eurTried);
-  if (!need.length || navigator.onLine === false) return;
-  for (const x of need) { x.c._eurTried = true; const d = await Cards.api(`/cards/${x.c.id}`).catch(() => null); if (d?.prices) { x.c.prices = { ...x.c.prices, eur: d.prices.eur ? +d.prices.eur : null, eur_foil: d.prices.eur_foil ? +d.prices.eur_foil : null }; } }
-  tradeSave(); if (route.v === "trade") redraw();
+/* Trades always use today's prices: whatever a card came from (the card database on the phone or PC, up to a week old, or a
+   search from hours ago), its price is looked up on Scryfall when it goes into the trade, when the page opens, and again
+   before the trade is done. Scryfall gets new prices about once a day. A price that couldn't be refreshed says how old it is. */
+const TF = { run: null, failed: false, t: null, tried: new Map() };
+const TRADE_FRESH = 36e5;                                                // an hour
+const tradeOld = x => !(Date.now() - (x.c.at || 0) < TRADE_FRESH);
+/** "price from Dec 28", "price from 3:10 PM" */
+function tradeAge(x) {
+  if (!x.c.at) return "price of unknown age";
+  const d = new Date(x.c.at), today = d.toDateString() === new Date().toDateString();
+  return "price from " + (today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString([], { month: "short", day: "numeric" }));
 }
+/** Get today's price for every card in the trade that doesn't have it. False when some are still old. */
+async function tradeFresh() {
+  if (TF.run) { await TF.run; }                                          // cards may have been added since it started
+  const need = () => TR.sides.flat().filter(x => tradeOld(x) && !(Date.now() - TF.tried.get(x.c.id) < TRADE_FRESH));
+  if (!need().length) return !TR.sides.flat().some(tradeOld);
+  return TF.run = TF.run || (async () => {
+    clearTimeout(TF.t);
+    try {
+      const ids = need().map(x => x.c.id), got = await Cards.now(ids);
+      for (const id of ids) if (!got.has(id)) TF.tried.set(id, Date.now());      // Scryfall doesn't have it: asking again won't help
+      for (const x of TR.sides.flat()) { const c = got.get(x.c.id); if (c) x.c = { ...x.c, prices: c.prices, at: c.at }; }
+      TF.failed = false; tradeSave();
+    } catch { TF.failed = true; TF.t = setTimeout(() => { if (route.v === "trade") tradeFresh(); else TF.failed = false; }, Math.max(1e4, Cards._blocked - Date.now() + 500)); }
+    TF.run = null;
+    if (route.v === "trade" && !CPOP && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || "")) redrawBehind(); else if (route.v === "trade") tradePaint();
+    return !TR.sides.flat().some(tradeOld);
+  })();
+}
+/** Said under the totals: are these today's prices? */
+function tradeAgeNote() {
+  const all = TR.sides.flat(); if (!all.length) return "";
+  const old = all.filter(tradeOld);
+  if (!old.length) return `<div class="muted small" style="margin-top:6px">Today's prices, checked at ${new Date(Math.min(...all.map(x => x.c.at))).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div>`;
+  if (!TF.failed && old.some(x => !(Date.now() - TF.tried.get(x.c.id) < TRADE_FRESH))) return `<div class="muted small" style="margin-top:6px">Getting today's prices…</div>`;
+  return `<div class="warn small" style="margin-top:6px">${icon("warn", "s")} ${old.length} card${old.length === 1 ? " doesn't" : "s don't"} have today's price. ${TF.failed ? `Couldn't reach Scryfall. <button class="btn tonal small" onclick="tradeFresh()">Try again</button>` : "Scryfall has no newer one."}</div>`;
+}
+/** While you're typing the cash, only this part changes, so the box keeps what you typed. */
+function tradePaint() { const o = $("#trage"); if (o) o.innerHTML = tradeAgeNote(); }
+V.trade.after = () => { if (!TF.failed) tradeFresh(); };                  // after a failure the timer or the button asks again
 /** Search sheet that stays open so you can add several cards in a row (the shared card picker). */
 function tradeSearch(side) {
   TR.active = side;
@@ -270,7 +305,12 @@ async function tradeDone() {
   if (!TR.sides[0].length && !TR.sides[1].length) return toast("Add some cards first.");
   const v = await pick("Do the trade", [["update", "Update my collection (remove what I give, add what I get)"], ["log", "Save it to the history, don't change my collection"], ["clear", "Just clear the trade"]], "");
   if (!v) return;
-  if (v !== "clear") tradeRecord();
+  if (v !== "clear") {                                                  // the prices that count are the ones right now
+    const was = [trSide(0), trSide(1)], fresh = await tradeFresh(), is = [trSide(0), trSide(1)];
+    if (is.some((x, i) => Math.abs(x - was[i]) >= 0.01)) { redraw(); if (!(await confirmBox("The prices just changed", `With today's prices it's ${trMoney(is[0])} for ${trMoney(is[1])}. Before, it was ${trMoney(was[0])} for ${trMoney(was[1])}.`, "Do the trade"))) return; }
+    if (!fresh) { const old = TR.sides.flat().filter(tradeOld); if (old.length && !(await confirmBox("Some prices are old", `${old.slice(0, 4).map(x => `${x.c.name}: ${tradeAge(x)}`).join(", ")}${old.length > 4 ? ` and ${old.length - 4} more` : ""}. Today's couldn't be looked up.`, "Trade anyway"))) return; }
+    tradeRecord();
+  }
   if (v === "update") {
     for (const x of TR.sides[0]) { let left = x.qty; for (const i of Store.rows("items").filter(i => i.card_id === x.c.id && !isWish(i)).concat(Store.rows("items").filter(i => i.card_id !== x.c.id && i.name === x.c.name && !isWish(i))).sort((a, b) => (a.card_id !== x.c.id) - (b.card_id !== x.c.id) || isSpecial(a) - isSpecial(b))) { if (!left) break; const take = Math.min(left, i.qty); left -= take; i.qty - take ? Store.save("items", { ...i, qty: i.qty - take }) : Store.remove("items", i.id); } }
     for (const x of TR.sides[1]) addCopies(x.c, { qty: x.qty, finish: x.finish, tags: ["traded"] });
