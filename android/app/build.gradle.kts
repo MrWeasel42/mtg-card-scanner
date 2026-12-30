@@ -42,7 +42,18 @@ android {
     testOptions { unitTests { isIncludeAndroidResources = true; all { it.testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL } } } }
 }
 
+// The Android that the screen tests run on. Fetched by Gradle, so it's cached and retried like everything else, not by the tests.
+val testAndroid: Configuration by configurations.creating { isTransitive = false }
+val testAndroidDir = layout.buildDirectory.dir("test-android")
+val copyTestAndroid by tasks.registering(Copy::class) { from(testAndroid); into(testAndroidDir) }
+tasks.withType<Test>().configureEach {
+    dependsOn(copyTestAndroid)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", testAndroidDir.get().asFile.path)
+}
+
 dependencies {
+    testAndroid("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
     val camerax = "1.4.1"
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
