@@ -118,6 +118,7 @@ label.f { display: block; margin-bottom: 12px; } label.f > span { display: block
 .tabbar button { flex: 1; background: none; border: 0; height: 60px; display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--text); font-size: 18px; font-weight: 600; position: relative; cursor: pointer; }
 .tabbar button svg { width: 28px; height: 28px; }
 .tabbar button.on { color: var(--teal); } .tabbar button.on::after { content: ""; position: absolute; left: 8%; right: 8%; bottom: -1.5px; height: 4px; border-radius: 4px 4px 0 0; background: var(--teal); }
+.tabbar.tight button { font-size: 15px; gap: 4px; }
 .tabbar.icons button.on::after { left: 44%; right: 44%; }
 .count { color: var(--muted); font-size: 16px; margin: 8px 2px; }
 

@@ -90,7 +90,7 @@ const NAV = () => PHONE
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export" };
-const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", label: "collection", trades: "home", games: "home" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
 function drawShell(body, v) {
@@ -117,7 +117,7 @@ if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(Native
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
   const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? syncBad() : "";
-  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
+  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "opened"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
 });
 window.addEventListener("hashchange", () => {
   const [v, a] = location.hash.slice(1).split("/"); const arg = a ? decodeURIComponent(a) : null;
@@ -304,11 +304,15 @@ async function artistOf(cardId) {
   if (ARTISTS.has(cardId)) return ARTISTS.get(cardId);
   try { const r = await fetch(`${SCRY}/cards/${encodeURIComponent(cardId)}`); if (!r.ok) return ""; const a = (await r.json()).artist || ""; ARTISTS.set(cardId, a); return a; } catch { return ""; }
 }
-function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null } = {}) {
-  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && sameMarks(i, marks));   // copies you got on another day keep their own line
+function addCopies(c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {} } = {}) {
+  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && (i.acquired_how || null) === (got.acquired_how || null) && (i.acquired_ref || null) === (got.acquired_ref || null) && sameMarks(i, marks));   // copies you got on another day or another way keep their own line
   if (same) return Store.save("items", { ...same, qty: same.qty + qty });
-  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...marksOf(marks) }));
+  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...marksOf(marks) }));
 }
+/** How you got a card (acquired_how). A trade or an opened pack or box also has its row in the logs (acquired_ref). */
+const HOWS = [["bought", "Bought"], ["traded", "Traded"], ["opened", "Opened"], ["gift", "Gift"]];
+/** What a copy was worth the day you got it. Bought and traded: the price then. Opened: its market price that day, not its share of the box. */
+const gotWorth = i => ["opened", "gift"].includes(i.acquired_how) ? i.acquired_value ?? i.price ?? 0 : i.purchase_price ?? i.price ?? 0;
 /** The day you got a card, kept as YYYY-MM-DD with no time zone. Reads 2025-12-22, 12/22/2025 and 12/22/25; null if it's not a date. */
 function dayRead(v) {
   const s = String(v ?? "").trim(); let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T ].*)?$/), y, mo, d;

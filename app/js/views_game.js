@@ -4,7 +4,7 @@
 // ------------------------------------------------------------------------------------------------ scanner
 // The camera screen is native (fast OCR on the phone, works offline). It hands back the cards it read; here you check
 // them and send them to the collection, a binder, the wishlist or a deck.
-let SC = { list: [], dest: "collection", folder: "", deck: "", finish: "nonfoil", condition: "Near Mint" };
+let SC = { list: [], dest: "collection", folder: "", box: "", deck: "", finish: "nonfoil", condition: "Near Mint" };
 window.onNative = (ev, data) => {
   try { data = typeof data === "string" ? JSON.parse(data) : data; } catch { /* plain */ }
   if (ev === "scan") { scanResults(data); }
@@ -46,12 +46,13 @@ async function scanResults(cards) {
 const scanTotal = () => SC.list.reduce((t, x) => { const p = Cards.price(x.c, x.finish) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
 V.scan = arg => {
   if (arg && arg.startsWith("deck:") && !SC.deck) { SC.dest = "deck"; SC.deck = arg.slice(5); }
-  const n = SC.list.reduce((t, x) => t + x.qty, 0);
+  const n = SC.list.reduce((t, x) => t + x.qty, 0), box = SC.dest === "opened" && scanBox();
   return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
       <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()" title="Scan settings: finish, condition, language…">${icon("settings")}</button></div>
       ${PHONE ? `<button class="go" onclick="startScan()">${icon("camera")}Scan</button>` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
 </div>
     <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()" title="Add a card by name">${icon("add")}</button></div>
+      ${box ? `<div class="row" style="margin:12px 2px 4px;gap:10px"><button class="btn text grow" style="justify-content:flex-start;text-align:left;padding:0" onclick="go('opened','${box.id}')" title="Open its page">${icon("box", "s")} Scanning into: ${esc(box.data.name)}</button><button class="ib" onclick="SC.box='';SC.dest='collection';redraw()" title="Stop scanning into it">${icon("close")}</button></div>` : ""}
       ${!n ? `<div class="bigc"><img src="img/logo-card.png" alt="" style="height:96px;width:auto;opacity:.9;margin-bottom:8px"><b>0 cards scanned</b></div>`
         : `<div class="row" style="margin:8px 2px"><div class="grow muted">${n} card${n === 1 ? "" : "s"} scanned</div><button class="btn text danger" onclick="scanClear()">Clear</button><button class="btn tonal small" onclick="scanCommitSheet()">${icon("check", "s")} Add all</button></div>
           ${SC.list.map((x, i) => { const p = Cards.price(x.c, x.finish); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="scanPop(${i})">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
@@ -86,26 +87,34 @@ async function scanFix(i) {
   const x = SC.list[i];
   addSheet(x.c, { noDest: true, addLabel: "Save", done: (c2, st) => { Object.assign(x, { c: c2, qty: st.qty, finish: st.finish, sure: true }); redraw(); } });
 }
+/** The pack or box scans go into, while it's still being filled. */
+const scanBox = () => { const l = openedLog(SC.box); return l && !l.data.done ? l : null; };
 function scanCommitSheet() {
   if (!SC.list.length) return toast("Nothing scanned yet.");
   const n = SC.list.reduce((t, x) => t + x.qty, 0);
   const body = () => `<div class="shead" style="margin:-14px -18px 10px">Add ${n} card${n === 1 ? "" : "s"} to</div>
-    <div class="tabbar" style="margin:0 -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"], ["trade", "Trade"]].map(([k, l]) => `<button class="${SC.dest === k ? "on" : ""}" data-d="${k}">${l}</button>`).join("")}</div>
+    <div class="tabbar tight" style="margin:0 -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"], ["trade", "Trade"], ["opened", "Opened"]].map(([k, l]) => `<button class="${SC.dest === k ? "on" : ""}" data-d="${k}">${l}</button>`).join("")}</div>
     ${SC.dest === "deck" ? `<label class="f"><span>Deck</span><select id="scd">${Store.rows("decks").map(d => `<option value="${d.id}" ${SC.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}</select></label>`
-      : SC.dest === "collection" ? `<label class="f"><span>Binder or box</span><select id="scf"><option value="">None (just the collection)</option>${folders().filter(f => !["wishlist", "deckfolder", "list"].includes(f.kind)).map(f => `<option value="${f.id}" ${SC.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>`
+      : ["collection", "opened"].includes(SC.dest) ? `${SC.dest === "opened" ? `<label class="f"><span>Came out of</span><select id="scb">${openedGoing().map(l => `<option value="${l.id}" ${SC.box === l.id ? "selected" : ""}>${esc(l.data.name)} · ${money(l.data.price)}</option>`).join("")}<option value="new" ${SC.box === "new" ? "selected" : ""}>＋ A pack or box I just opened…</option></select></label>` : ""}<label class="f"><span>Binder or box${SC.dest === "opened" ? " to keep them in" : ""}</span><select id="scf"><option value="">None (just the collection)</option>${folders().filter(f => !["wishlist", "deckfolder", "list"].includes(f.kind)).map(f => `<option value="${f.id}" ${SC.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>`
       : SC.dest === "trade" ? `<div class="seg">${TR.names.map((nm, k) => `<button class="${TR.active === k ? "on" : ""}" data-side="${k}">${esc(nm)}</button>`).join("")}</div>` : `<p class="muted">They go on your wishlist.</p>`}
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1">${icon("check")} Add</button></div>`;
   const d = sheet(body(), e => {
     const t = e.target.closest("[data-d],[data-side],[data-x],[data-go]"); if (!t) return;
-    SC.deck = $("#scd")?.value ?? SC.deck; SC.folder = $("#scf")?.value ?? SC.folder;
+    SC.deck = $("#scd")?.value ?? SC.deck; SC.folder = $("#scf")?.value ?? SC.folder; SC.box = $("#scb")?.value ?? SC.box;
     if (t.dataset.x) return closeSheet();
     if (t.dataset.d) SC.dest = t.dataset.d; else if (t.dataset.side) TR.active = +t.dataset.side;
     else if (t.dataset.go) { closeSheet(); return scanCommit(); }
     d.querySelector(".box").innerHTML = body();
   });
 }
-function scanCommit() {
+async function scanCommit() {
   const n = SC.list.reduce((t, x) => t + x.qty, 0);
+  if (SC.dest === "opened") {
+    if (!scanBox()) { const id = await openedForm(); if (!id) { SC.box = ""; return; } SC.box = id; }
+    const id = SC.box;
+    for (const x of SC.list) { const it = openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
+    SC.list = []; openedSplit(id); snapValue(); redraw(); return openedResult(id, n);
+  }
   if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish); SC.list = []; return go("trade"); }
   if (SC.dest === "deck") { const id = SC.deck || Store.rows("decks")[0]?.id; if (!id) return toast("Make a deck first."); for (const x of SC.list) deckAdd(id, x.c, x.qty, "main", x.finish); toast(`Added ${n} cards to ${Store.get("decks", id).name}`); }
   else { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
@@ -309,11 +318,13 @@ async function tradeDone() {
     const was = [trSide(0), trSide(1)], fresh = await tradeFresh(), is = [trSide(0), trSide(1)];
     if (is.some((x, i) => Math.abs(x - was[i]) >= 0.01)) { redraw(); if (!(await confirmBox("The prices just changed", `With today's prices it's ${trMoney(is[0])} for ${trMoney(is[1])}. Before, it was ${trMoney(was[0])} for ${trMoney(was[1])}.`, "Do the trade"))) return; }
     if (!fresh) { const old = TR.sides.flat().filter(tradeOld); if (old.length && !(await confirmBox("Some prices are old", `${old.slice(0, 4).map(x => `${x.c.name}: ${tradeAge(x)}`).join(", ")}${old.length > 4 ? ` and ${old.length - 4} more` : ""}. Today's couldn't be looked up.`, "Trade anyway"))) return; }
-    tradeRecord();
+    if (v === "log") tradeRecord();
   }
   if (v === "update") {
-    for (const x of TR.sides[0]) { let left = x.qty; for (const i of Store.rows("items").filter(i => i.card_id === x.c.id && !isWish(i)).concat(Store.rows("items").filter(i => i.card_id !== x.c.id && i.name === x.c.name && !isWish(i))).sort((a, b) => (a.card_id !== x.c.id) - (b.card_id !== x.c.id) || isSpecial(a) - isSpecial(b))) { if (!left) break; const take = Math.min(left, i.qty); left -= take; i.qty - take ? Store.save("items", { ...i, qty: i.qty - take }) : Store.remove("items", i.id); } }
-    for (const x of TR.sides[1]) addCopies(x.c, { qty: x.qty, finish: x.finish, tags: ["traded"] });
+    const log = tradeRecord(TR.sides[0].map(tradeTake));
+    for (const x of TR.sides[1]) { const worth = Cards.price(x.c, x.finish);      // always dollars, whatever prices the trade used
+      addCopies(x.c, { qty: x.qty, finish: x.finish, tags: ["traded"], acquired_at: localDay(), got: { acquired_how: "traded", acquired_ref: log.id, ...(worth != null ? { purchase_price: worth } : {}) } }); }
+    snapValue();
     toast("Trade recorded in your collection.");
   }
   TR.sides = [[], []]; TR.cash = [0, 0]; tradeSave(); redraw();
