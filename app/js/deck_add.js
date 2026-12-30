@@ -100,7 +100,7 @@ function deckAddDone(id, n, folder_id, k, undo) {
     <div class="row" style="justify-content:flex-end"><button class="btn text" data-a="undo">Undo</button>${k ? `<button class="btn text" data-a="ok">Not now</button><button class="btn primary" data-a="build">Finish the deck box</button>` : `<button class="btn primary" data-a="ok">Done</button>`}</div>`, e => {
     const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return; closeSheet();
     if (a === "undo") { deckAddUndo(undo); snapValue(); toast("Undone: those cards are out of your collection again."); redraw(); }
-    else if (a === "build") deckBuild(id);
+    else if (a === "build") deckBuild(id, "mine");
   });
 }
 /** Collection ⋮ → Add a deck: pick which one. */

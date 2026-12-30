@@ -148,7 +148,7 @@ function importDeck() {
     <label class="f"><span>Folder</span><select id="im_fo"><option value="">None</option>${folders("deckfolder").map(f => `<option value="${f.id}" ${route.v === "deckfolder" && route.arg === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>
     <label class="f"><span>Notes (optional)</span><textarea id="im_d" rows="2" placeholder="Strategy, win conditions, combos to remember…"></textarea></label>
     <div class="t" style="margin:14px 0 0">Bring over</div>
-    ${opt("side", "Sideboard / companion")}${opt("maybe", "Maybeboard", "Kept in the deck's Maybe board, not counted")}${opt("tags", "Tags and categories", "#Ramp, #Removal… from the list")}${opt("prints", "The list's printings", "Off: use your usual printing of each card")}${opt("built", "Mark as built", "Sets cards aside in a deck box")}${opt("coll", "Add the cards to my collection", "For a deck you already have: pick what to add next")}
+    ${opt("side", "Sideboard / companion")}${opt("maybe", "Maybeboard", "Kept in the deck's Maybe board, not counted")}${opt("tags", "Tags and categories", "#Ramp, #Removal… from the list")}${opt("prints", "The list's printings", "Off: use your usual printing of each card")}${opt("built", "Mark as built", "Pick which cards are new and which you already had")}${opt("coll", "Add the cards to my collection", "For a deck you already have: pick what to add next")}
     <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="ok" id="im_go">${icon("upload")} Import</button></div>`, async e => {
     const b = e.target.closest("[data-a]"); if (!b || st.busy) return;
     if (b.dataset.a === "x") return closeSheet();
@@ -323,9 +323,10 @@ function deckText(d, arena) {
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
-  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ["coll", "libadd", "Add to my collection"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
+  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ...(d.built ? [["update", "box", "Update the deck box"]] : []), ["coll", "libadd", "Add to my collection"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
   const cs = deckCards(id);
   if (k === "built") return deckBuiltToggle(id);
+  if (k === "update") return deckBuild(id);
   if (k === "coll") return deckToCollection(id);
   if (k === "label") return go("label", "deck:" + id);
   if (k === "edit") { const r = await deckForm("Edit deck", d, false); if (r) { Store.save("decks", { ...d, name: r.name, format: r.format, folder_id: r.folder_id }); redraw(); } }
@@ -430,7 +431,7 @@ function deckInfoTab(d, cs) {
   const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
   return `<div style="margin-top:12px">
     ${legalityCard(d)}
-    <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div></div>
+    <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div>${d.built && inBox < need ? `<button class="btn tonal" style="margin-top:12px" onclick="deckBuild('${d.id}')" title="Say where the deck's other cards come from: your collection, or new">${icon("box")} Update the deck box (${need - inBox} to go)</button>` : ""}</div>
     ${(r => r ? `<div class="card-s" onclick="go('games')" style="cursor:pointer"><div class="row"><div class="grow"><div class="t" style="margin:0">Record</div><div class="muted small">from the life counter</div></div><b style="font-size:22px">${r.w}–${r.g - r.w}</b><span class="muted" style="margin-left:10px">${pct(r)}</span></div></div>` : "")(deckRecord(d.id))}
     ${isCmd ? bracketCard(d, cs) + powerCard(d, cs) : ""}
     ${tokensCard(cs)}
@@ -594,42 +595,6 @@ function moveQty(item, qty, to) {
   if (qty >= item.qty) { Store.save("items", { ...item, folder_id: to || null, prev_folder_id: item.folder_id || null }); return; }
   Store.save("items", { ...item, qty: item.qty - qty });
   const { id, ...rest } = item; Store.save("items", { ...rest, qty, folder_id: to || null, prev_folder_id: item.folder_id || null });
-}
-/** Tag copies of a deck line's card into a folder: its own printing and finish first, then the cheapest. */
-function takeCopies(row, qty, to, fromFilter) {
-  let left = qty; const name = row.name, fin = rowFin(row, DV.cards?.get(row.card_id)), off = i => i.card_id !== row.card_id ? 2 : i.finish !== fin ? 1 : 0;
-  const its = Store.byName(name).filter(i => !isWish(i) && fromFilter(i)).sort((a, b) => off(a) - off(b) || isSpecial(a) - isSpecial(b) || (a.price || 0) - (b.price || 0));
-  for (const i of its) { if (left <= 0) break; const n = Math.min(left, i.qty); moveQty(i, n, to); left -= n; }
-  return qty - left;
-}
-/** Build: pull the deck's cards out of your binders into its deck box. Shows the plan first. */
-async function deckBuild(id) {
-  const d = Store.get("decks", id); if (!d) return;
-  const cs = deckCards(id).filter(c => c.board !== "maybe" && c.board !== "side" && !isBasic(c));
-  const plan = cs.map(c => { const s = cardStatus(d, c), short = Math.max(0, c.qty - s.mine); const fromFree = Math.min(short, s.freeN); return { c, s, fromFree, short: short - fromFree }; });
-  const take = new Set();
-  const body = () => { const fromB = plan.filter(p => p.fromFree), inOther = plan.filter(p => p.short && p.s.otherN), miss = plan.filter(p => p.short && !p.s.otherN);
-    return `<div class="shead" style="margin:-14px -18px 10px">Build ${esc(d.name)}</div>
-    <p class="muted" style="margin-top:0">These cards get tagged as being in the <b>${esc(d.name)}</b> deck box. Basic lands aren't tracked.</p>
-    ${fromB.length ? `<div class="hd">From your binders (${fromB.reduce((t, p) => t + p.fromFree, 0)})</div><div class="divs">${fromB.map(p => `<div class="row small" style="padding:4px 0"><div class="grow">${p.fromFree}× ${esc(p.c.name)}</div><span class="muted">${p.s.free.map(x => esc(x.label)).join(", ")}</span></div>`).join("")}</div>` : ""}
-    ${inOther.length ? `<div class="hd warn">Already in another deck</div><p class="muted small" style="margin:0 0 6px">Tick the ones you're taking out of that deck for this one.</p><div class="divs">${inOther.map((p, k) => `<label class="row" style="padding:6px 0"><button class="cb ${take.has(k) ? "on" : ""}" data-t="${k}" title="Take it out of that deck for this one"></button><div class="grow">${p.short}× ${esc(p.c.name)}</div><span class="muted small">in ${p.s.other.map(x => esc(x.deck.name)).join(", ")}</span></label>`).join("")}</div>` : ""}
-    ${miss.length ? `<div class="hd bad">Missing (${miss.reduce((t, p) => t + p.short, 0)})</div><div class="divs">${miss.map(p => `<div class="small" style="padding:3px 0">${p.short}× ${esc(p.c.name)}</div>`).join("")}</div><button class="btn text small" data-w="1">${icon("wish", "s")} Add the missing ones to my wishlist</button>` : ""}
-    ${!plan.length ? `<p class="muted">No cards to tag yet.</p>` : ""}
-    <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1">${icon("check")} Mark as built</button></div>`; };
-  const inOther = () => plan.filter(p => p.short && p.s.otherN);
-  const sh = sheet(body(), async e => {
-    const t = e.target.closest("[data-t],[data-x],[data-go],[data-w]"); if (!t) return;
-    if (t.dataset.x) return closeSheet();
-    if (t.dataset.t) { const k = +t.dataset.t; take.has(k) ? take.delete(k) : take.add(k); }
-    else if (t.dataset.w) { await wishAllMissing(id); }
-    else if (t.dataset.go) {
-      closeSheet(); const box = deckBox(Store.get("decks", id)); let n = 0;
-      for (const p of plan) if (p.fromFree) n += takeCopies(p.c, p.fromFree, box.id, i => !boxDeck(i.folder_id));
-      inOther().forEach((p, k) => { if (take.has(k)) n += takeCopies(p.c, p.short, box.id, i => { const bd = boxDeck(i.folder_id); return bd && bd.id !== id; }); });
-      Store.save("decks", { ...Store.get("decks", id), built: true }); toast(`Built: ${n} cards tagged in the ${box.name} deck box.`); return redraw();
-    }
-    sh.querySelector(".box").innerHTML = body();
-  });
 }
 /** Take apart: optionally re-tag where the cards go: first into other decks being built, then binders. */
 async function deckUnbuild(id) {
