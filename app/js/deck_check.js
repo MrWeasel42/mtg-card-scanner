@@ -1,4 +1,4 @@
-/* Deck problems (copies, legality, commander colors) shown on each card, and the ManaBox-style big card popup. */
+/* Deck problems (deck size, copies, legality, commander colors) shown on each card, and the ManaBox-style big card popup. */
 "use strict";
 
 IC.warn = "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
@@ -42,7 +42,7 @@ const pairs = (a, b) => { const oa = a.oracleText || "", ob = b.oracleText || ""
   if (/Choose a Background/.test(ob) && /Background/.test(frontType(a))) return true;
   return /Time Lord Doctor/.test(frontType(a) + frontType(b)) && /Doctor's companion/.test(oa + ob); };
 
-/** Problems for a deck: { cards: Map(deck_card id -> [reason]), general: [reason], count } */
+/** Problems for a deck: { cards: Map(deck_card id -> [reason]), general: [reason], size: wrong number of cards or "", any } */
 function deckProblems(d, cs) {
   const cards = new Map(), general = [], add = (c, r) => { const l = cards.get(c.id) || cards.set(c.id, []).get(c.id); if (!l.includes(r)) l.push(r); };
   const get = c => DV.cards?.get(c.card_id), fmt = d.format, isCmd = CMD_FMTS.includes(fmt), checkLegal = !["casual", "cube"].includes(fmt);
@@ -70,8 +70,9 @@ function deckProblems(d, cs) {
     }
   }
   const count = play.reduce((t, c) => t + c.qty, 0), target = deckTarget(d);
-  if (isCmd && count > target) general.push(`${count} cards: a ${fmtLabel(fmt)} deck is exactly ${target}`);
-  return { cards, general, any: cards.size > 0 || general.length > 0 };
+  let size = ""; if (checkLegal && count && (count < target || isCmd && count > target))      // an empty deck isn't wrong yet
+    size = `${count} card${count === 1 ? "" : "s"}: ${/^[aeiou]/.test(fmt) ? "an" : "a"} ${fmtLabel(fmt)} deck needs ${isCmd ? "exactly" : "at least"} ${target} (${count < target ? `add ${target - count} more` : `take out ${count - target}`})`;
+  return { cards, general, size, any: cards.size > 0 || general.length > 0 || !!size };
 }
 function probBadge(dcId) {
   const p = DV.probs?.cards.get(dcId); if (!p) return "";
@@ -82,6 +83,7 @@ const probLine = dcId => { const p = DV.probs?.cards.get(dcId); return p ? `<div
 function legalityLines(d) {
   const p = DV.probs, seen = new Set(), out = (p?.general || []).map(g => ["", g]);
   for (const c of deckCards(d.id)) { const r = p?.cards.get(c.id); if (!r) continue; const k = c.name + r.join(); if (!seen.has(k)) { seen.add(k); out.push([c.name, r.join(" · ")]); } }
+  if (p?.size) out.push(["", p.size]);      // last: an unfinished deck is always short, and the one-line bar should show a banned card first
   return out;
 }
 /** Top of the Info tab: the problems when there are any, otherwise one small line. */
@@ -90,8 +92,7 @@ function legalityCard(d) {
   const lines = legalityLines(d), main = deckCards(d.id).filter(c => c.board === "main" || c.board === "commander");
   if (lines.length) return `<div class="card-s legbad"><div class="t bad">${icon("warn")} Legality</div><div class="divs">${lines.map(([n, r]) => `<div class="bad" style="padding:6px 0">✗ ${n ? `<b>${esc(n)}</b>: ` : ""}${esc(r)}</div>`).join("")}</div></div>`;
   if (!main.length || ["casual", "cube"].includes(d.format) || main.some(c => !DV.cards?.get(c.card_id))) return "";
-  const n = main.reduce((t, c) => t + c.qty, 0), of = deckTarget(d);
-  return `<div class="legok">${n < of ? `✓ No legality problems so far (${n} of ${of} cards)` : `✓ Legal in ${fmtLabel(d.format)}`}</div>`;
+  return `<div class="legok">✓ Legal in ${fmtLabel(d.format)}</div>`;
 }
 /** The other tabs: one warning line at the very top that opens the full list. */
 function legalityBar(d) {
