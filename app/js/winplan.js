@@ -60,7 +60,9 @@ function cardWork(cd, t = cardT(cd)) {
   if (/gets? \+\d\/\+\d for each other (attacking )?creature/.test(t)) put("finish", 1.2);                     // Coat of Arms, Shared Animosity
   if (/additional combat phase/.test(t)) put("combat", 1);
   // ---- gets through
-  if (RE_EVADE_TEAM.test(t)) put("evade", !/creatures you control|chosen type|creatures|can't block/.test((t.match(RE_EVADE_TEAM) || [""])[0]) ? 0.6 : /can't be blocked|flying/.test(t) ? 1.3 : 0.8);   // "Goblins you control have menace" helps part of the team else if (RE_EVADE_ONE.test(t)) put("evade", /whenever|equipped|at the beginning|:/.test(t) ? 0.5 : 0.35);
+  // "Goblins you control have menace" only helps part of the team
+  if (RE_EVADE_TEAM.test(t)) put("evade", !/creatures you control|chosen type|creatures|can't block/.test((t.match(RE_EVADE_TEAM) || [""])[0]) ? 0.6 : /can't be blocked|flying/.test(t) ? 1.3 : 0.8);
+  else if (RE_EVADE_ONE.test(t)) put("evade", /whenever|equipped|at the beginning|:/.test(t) ? 0.5 : 0.35);
   // ---- faster
   if (/(creatures|[a-zà-ÿ'-]+s) you control (have|gain) [^.]*haste/.test(t)) put("speed", 1.2);
   if (/put (a|an|any number of|up to \w+|all) [^.]*(creature|permanent) cards? [^.]*onto the battlefield/.test(t) || (DO.rean(t) && !/mana value [0-3] or less/.test(t))) put("speed", 1);
