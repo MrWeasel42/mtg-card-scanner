@@ -400,8 +400,8 @@ function cardForm(st, o) {
         ${o.page ? `<button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button>` : ""}</div></div>
     ${o.acts?.length ? `<div class="cfacts">${o.acts.map(([k, ic, l, tip]) => `<button class="chip" data-a="${k}" ${tip ? `title="${esc(tip)}"` : ""}>${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}
     <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>
-    <div class="row center wrap" style="gap:10px"><div class="seg">${fins.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
     ${o.copies > 1 ? `<div class="seg copies"><button class="${o.all ? "" : "on"}" data-copies="1">Change just 1 copy</button><button class="${o.all ? "on" : ""}" data-copies="all">Change all ${o.copies}</button></div>` : ""}${o.say ? `<div class="muted small" style="text-align:center;margin-top:12px">${o.say}</div>` : ""}
+    <div class="row center wrap" style="gap:10px;margin-top:14px"><div class="seg">${fins.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
       ${o.cond ? `<div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}</div>
     ${mine ? marksHtml(st) : ""}
     ${o.dest === "line" ? `<div class="f" style="margin:16px 0 14px"><span>Part of the deck</span><div class="chips" style="margin-top:6px">${o.boards.map(([k, l]) => `<button class="chip ${st.board === k ? "on" : ""}" data-board="${k}">${l}</button>`).join("")}</div></div>
