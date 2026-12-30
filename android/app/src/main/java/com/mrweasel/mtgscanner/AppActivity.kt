@@ -33,6 +33,7 @@ class AppActivity : AppCompatActivity() {
 
     val scanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val json = r.data?.getStringExtra(ScanActivity.RESULT) ?: return@registerForActivityResult
+        r.data?.getStringExtra(ScanActivity.OPTIONS)?.let { send("scanSettings", it) }
         send("scan", json)
     }
 

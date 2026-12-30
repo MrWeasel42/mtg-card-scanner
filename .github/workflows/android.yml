@@ -11,6 +11,11 @@ on:
     paths:
       - "android/**"
       - ".github/workflows/android.yml"
+  # A pull request builds a test APK (under the run's Artifacts) without publishing it.
+  pull_request:
+    paths:
+      - "android/**"
+      - ".github/workflows/android.yml"
   workflow_dispatch:
 
 permissions:
@@ -38,7 +43,23 @@ jobs:
 
       - name: Build APK
         working-directory: android
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: gradle testReleaseUnitTest assembleRelease --no-daemon --stacktrace
+
+      - name: Keep the scan screen's test pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-screen
+          path: |
+            android/app/build/scan-screen/*.png
+            android/app/build/reports/tests/
+          if-no-files-found: ignore
+
+      - name: Print the test pictures (temporary)
+        if: always()
+        run: |
+          cd android/app/build/scan-screen || exit 0
+          for f in *.png; do convert "$f" -resize 540x -quality 70 "$f.jpg"; echo "PIC $f $(base64 -w0 "$f.jpg")"; done
 
       - name: Collect APK
         run: |
@@ -53,6 +74,7 @@ jobs:
           path: dist/SchmidtTCG.apk
 
       - name: Publish to the phone-app prerelease
+        if: github.ref == 'refs/heads/main'
         run: |
           if ! gh release view phone-app >/dev/null 2>&1; then
             gh release create phone-app --prerelease --latest=false --title "Schmidt TCG phone app (Android)" --notes "Phone app"
