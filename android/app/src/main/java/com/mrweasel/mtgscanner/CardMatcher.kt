@@ -11,7 +11,10 @@ import java.text.Normalizer
  * without it, it asks Scryfall (needs signal).
  */
 class CardMatcher private constructor(private val ctx: Context) {
-    data class Match(val id: String, val name: String, val set: String, val number: String, val price: Double?, val sure: Boolean)
+    data class Match(val id: String, val name: String, val set: String, val number: String, val prices: Map<String, Double>, val finishes: List<String>, val sure: Boolean) {
+        /** The price in that finish, or in whichever finish has one. */
+        fun price(finish: String): Double? = prices[finish] ?: prices["nonfoil"] ?: prices.values.firstOrNull()
+    }
 
     private val catalog = Catalog.get(ctx)
     private val names = HashMap<String, String>()            // normalized name or face -> the card's full name
@@ -60,7 +63,7 @@ class CardMatcher private constructor(private val ctx: Context) {
 
     private fun matchOffline(lines: List<String>, co: CollectorLine.Read): Match? {
         val name = findName(lines) ?: return null
-        val rows = catalog.query("SELECT id, name, set_code, collector_number, COALESCE(price_usd, price_usd_foil, price_usd_etched) AS price, finishes, promo_types FROM cards WHERE (name = ? OR name LIKE ?) AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('art_series','token_back')) ORDER BY released_at DESC",
+        val rows = catalog.query("SELECT id, name, set_code, collector_number, price_usd, price_usd_foil, price_usd_etched, finishes, promo_types FROM cards WHERE (name = ? OR name LIKE ?) AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('art_series','token_back')) ORDER BY released_at DESC",
             arrayOf(name, "$name // %"))
         if (rows.length() == 0) return null
         val all = (0 until rows.length()).map { rows.getJSONObject(it) }
@@ -69,7 +72,8 @@ class CardMatcher private constructor(private val ctx: Context) {
         }, co)
         val o = all[pick.first]
         return Match(o.getString("id"), o.getString("name"), o.getString("set_code").uppercase(), o.getString("collector_number"),
-            if (o.isNull("price")) null else o.getDouble("price"), pick.second)
+            listOf("nonfoil" to "price_usd", "foil" to "price_usd_foil", "etched" to "price_usd_etched").filter { !o.isNull(it.second) }.associate { it.first to o.getDouble(it.second) },
+            o.optString("finishes").split(",").map { it.trim() }.filter { it.isNotEmpty() }, pick.second)
     }
 
     private val online = HashMap<String, Match?>()
@@ -83,7 +87,8 @@ class CardMatcher private constructor(private val ctx: Context) {
             var card = j
             if (set != null && num != null) try { card = JSONObject(String(NativeBridge.fetch("https://api.scryfall.com/cards/$set/$num"))).takeIf { it.optString("name") == j.optString("name") } ?: j } catch (_: Exception) {}
             Match(card.getString("id"), card.getString("name"), card.getString("set").uppercase(), card.getString("collector_number"),
-                card.optJSONObject("prices")?.optString("usd")?.toDoubleOrNull(), card !== j)
+                listOf("nonfoil" to "usd", "foil" to "usd_foil", "etched" to "usd_etched").mapNotNull { (f, k) -> card.optJSONObject("prices")?.optString(k)?.toDoubleOrNull()?.let { f to it } }.toMap(),
+                card.optJSONArray("finishes")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(), card !== j)
         } catch (_: Exception) { null }
         online[key] = m
         return m

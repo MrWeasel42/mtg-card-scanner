@@ -45,6 +45,16 @@ jobs:
         working-directory: android
         run: gradle testReleaseUnitTest assembleRelease --no-daemon --stacktrace
 
+      - name: Keep the scan screen's test pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-screen
+          path: |
+            android/app/build/scan-screen/*.png
+            android/app/build/reports/tests/
+          if-no-files-found: ignore
+
       - name: Collect APK
         run: |
           mkdir -p dist

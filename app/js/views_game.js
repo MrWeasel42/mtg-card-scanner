@@ -8,6 +8,7 @@ let SC = { list: [], dest: "collection", folder: "", box: "", deck: "", finish: 
 window.onNative = (ev, data) => {
   try { data = typeof data === "string" ? JSON.parse(data) : data; } catch { /* plain */ }
   if (ev === "scan") { scanResults(data); }
+  else if (ev === "scanSettings") scanSettingsBack(data);
   else if (ev === "insets") setInsets(data);
   else if (ev === "catalog" || ev === "rules") { if (route.v === "settings" || route.v === "home") redraw(); if (data?.message) toast(data.message, 4000); }
   else if (ev === "update") onUpdateEvent(data);
@@ -33,14 +34,14 @@ async function scanResults(cards) {
   const t = SC.target; SC.target = null;
   if (t && t.startsWith("trade:")) {
     const side = +t.slice(6);
-    for (const s of cards || []) { const c = m.get(s.id); if (c) tradePush(side, c, s.foil ? "foil" : "nonfoil", s.sure === false); }
+    for (const s of cards || []) { const c = m.get(s.id); if (c) tradePush(side, c, s.finish || (s.foil ? "foil" : "nonfoil"), s.sure === false, s.condition && s.condition !== "Near Mint" ? s.condition : undefined); }
     if (route.v !== "trade") go("trade"); else redraw();
     if (cards?.length) toast(`Added ${cards.length} to ${TR.names[side]}`);
     return;
   }
   for (const s of cards || []) { const c = m.get(s.id); if (!c) continue;
-    const finish = s.foil ? "foil" : SC.opt.preferFoil && c.finishes?.includes("foil") ? "foil" : SC.finish;
-    SC.list.unshift({ c, qty: 1, finish, condition: SC.condition, lang: SC.lang, sure: s.sure !== false, finSure: !!s.foil }); }
+    const finish = s.finish || (s.foil ? "foil" : SC.opt.preferFoil && c.finishes?.includes("foil") ? "foil" : SC.finish);
+    SC.list.unshift({ c, qty: 1, finish, condition: s.condition || SC.condition, lang: s.lang || SC.lang, sure: s.sure !== false, finSure: s.finSure ?? !!s.foil }); }
   if (route.v !== "scan") go("scan"); else redraw();
 }
 const scanTotal = () => SC.list.reduce((t, x) => { const p = copyPrice(x.c, x.finish, x.condition, x.lang) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
@@ -82,7 +83,16 @@ async function scanAddName(name, picked) {
   const c0 = picked || await Cards.named(name); if (!c0) return toast("Card not found."); const c = await pickPrint(c0, name);
   addSheet(c, { noDest: true, addLabel: "Add to scans", done: (c2, st) => { SC.list.unshift({ c: c2, qty: st.qty, finish: st.finish, condition: SC.condition, lang: SC.lang, sure: true, finSure: true }); redraw(); } });
 }
-function startScan(target = null) { SC.target = target; NativeBridge.scanStart(Cards.offline() ? "offline" : "online"); }
+function startScan(target = null) { SC.target = target; NativeBridge.scanStart(scanSettingsOut()); }
+/** The settings go along to the camera screen, where they can be changed while scanning, and come back with the cards. */
+const scanSettingsOut = () => JSON.stringify({ finish: SC.finish, condition: SC.condition, lang: SC.lang, preferFoil: SC.opt.preferFoil, showValue: SC.opt.showValue, ignoreLow: SC.opt.ignoreLow,
+  finishes: FINISHES, conditions: CONDITIONS.map(c => [c, COND_SHORT[c]]), langs: LANGS.filter(l => l[0] !== "any") });
+function scanSettingsBack(o) {
+  if (!o || typeof o !== "object") return;
+  for (const k of ["finish", "condition", "lang"]) if (o[k]) SC[k] = o[k];
+  for (const k of ["preferFoil", "showValue", "ignoreLow"]) if (typeof o[k] === "boolean") SC.opt[k] = o[k];
+  scanSaveDefs(); scanSaveOpt();
+}
 async function scanFix(i, back = null) {
   const x = SC.list[i];
   addSheet(x.c, { noDest: true, addLabel: "Save", back, finish: x.finish, qty: x.qty, done: (c2, st) => { Object.assign(x, { c: c2, qty: st.qty, finish: st.finish, sure: true, finSure: true }); redraw(); } });

@@ -166,8 +166,9 @@ class NativeBridge(private val app: AppActivity) {
     }
 
     // ---------------------------------------------------------------------------------------------- scanner, files, PC link
-    @JavascriptInterface fun scanStart(mode: String) {
-        app.runOnUiThread { app.scanLauncher.launch(Intent(app, ScanActivity::class.java)) }
+    /** options: the scan page's settings as JSON (ScanOptions). Changes come back as onNative("scanSettings", {...}), then the cards as "scan". */
+    @JavascriptInterface fun scanStart(options: String) {
+        app.runOnUiThread { app.scanLauncher.launch(Intent(app, ScanActivity::class.java).putExtra(ScanActivity.OPTIONS, options)) }
     }
     @JavascriptInterface fun saveFile(name: String, text: String) {
         if (!app.trusted) return
