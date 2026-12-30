@@ -408,7 +408,7 @@ async function cardFormFolder(st, wish) {
     wishlist, or a deck. preset.done(c, st) replaces the default add. preset.back: opened from a card search; back returns
     there, and so does adding. preset.added(item): a line was added. */
 function addSheet(c, preset = {}) {
-  const st = { c, qty: 1, finish: preset.finish && (!c.finishes?.length || c.finishes.includes(preset.finish)) ? preset.finish : quickFinish(c), condition: preset.condition || "Near Mint", dest: preset.dest || "collection", folder_id: preset.folder || null, deck: preset.deck || "",
+  const st = { c, qty: preset.qty || 1, finish: preset.finish && (!c.finishes?.length || c.finishes.includes(preset.finish)) ? preset.finish : quickFinish(c), condition: preset.condition || "Near Mint", dest: preset.dest || "collection", folder_id: preset.folder || null, deck: preset.deck || "",
     tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null, prints: null };
   Cards.printings(c).then(p => { st.prints = p; }).catch(() => {});
   const body = () => { const c = st.c, wish = st.dest === "wishlist", cond = preset.noDest ? !!preset.condition : st.dest !== "deck";

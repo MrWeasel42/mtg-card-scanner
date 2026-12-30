@@ -1,0 +1,109 @@
+/* Scanning cards into a deck and the collection in one step: open spots, printings, copies you own, the deck box, undo.  node --test tools/app-check/scan_deck.test.js */
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+const JS = path.join(__dirname, "../../app/js");
+/** deck: [name, "SET-1", qty, board, finish]; items: [name, print, qty, folder, finish] ("box" = this deck's box); scans: [name, print, qty, finish, more]. */
+function app(deck, items, scans) {
+  const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : k === "querySelectorAll" ? () => [] : el, apply: () => el, set: () => true });
+  const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
+    localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
+  ctx.window = ctx;
+  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "views_decks", "deck_add", "deck_build", "cardpop", "views_game", "scan_deck"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  const run = code => vm.runInContext(code, ctx); Object.assign(ctx, { DECK: deck, ITEMS: items, SCANS: scans });
+  run(`Sync.soon = () => {}; Store._put = () => {};
+    for (const [id, name, kind] of [["box", "Sauron", "deckbox"], ["obox", "Other", "deckbox"], ["land", "Land box", "box"], ["wish", "Wishlist", "wishlist"]]) Store.save("folders", { id, name, kind });
+    Store.save("decks", { id: "D", name: "Sauron", format: "commander", box_id: "box", built: true }); Store.save("decks", { id: "O", name: "Other", format: "commander", box_id: "obox", built: true });
+    var CARDS = new Map(), card = (name, pr) => ({ id: pr, name, setCode: pr.split("-")[0], number: pr.split("-")[1], finishes: ["nonfoil", "foil"], prices: {}, lang: "en" });
+    DECK.forEach(([name, pr, qty, board, finish], i) => { Store.save("deck_cards", { id: "r" + i, deck_id: "D", card_id: pr, name, qty, board: board || "main", finish: finish || null, type_line: "Land" }); CARDS.set(pr, card(name, pr)); });
+    ITEMS.forEach(([name, pr, qty, folder_id, finish], i) => Store.save("items", { id: "i" + i, card_id: pr, name, set_code: pr.split("-")[0], number: pr.split("-")[1], qty, finish: finish || "nonfoil", condition: "Near Mint", lang: "en", folder_id: folder_id || null }));
+    SC.list = SCANS.map(([name, pr, qty, finish, more]) => ({ c: card(name, pr), qty: qty || 1, finish: finish || "nonfoil", condition: "Near Mint", lang: "en", sure: true, ...more }));
+    var R, go_ = o => { R = scanRun("D", scanPlan("D", SC.list, CARDS, o)); return [R.added, R.pulled, R.dup]; };
+    var state = () => Store.rows("items").map(i => [i.name, i.card_id, i.finish, i.qty, i.folder_id ? folderName(i.folder_id) : ""].join("|")).sort(), list = () => deckCards("D").map(c => [c.name, c.card_id, c.finish || "", c.qty, c.board].join("|")).sort();`);
+  return { run, j: code => JSON.parse(JSON.stringify(run(code))) };
+}
+test("A card on the list fills its spot; a card that isn't goes on the list; both land in the deck box", () => {
+  const { j } = app([["Badlands", "3ED-282", 1]], [], [["Badlands", "3ED-282"], ["Opt", "X-1"]]);
+  assert.deepEqual(j("go_()"), [2, 0, 0]);
+  assert.deepEqual(j("list()"), ["Badlands|3ED-282||1|main", "Opt|X-1|nonfoil|1|main"]);
+  assert.deepEqual(j("state()"), ["Badlands|3ED-282|nonfoil|1|Sauron", "Opt|X-1|nonfoil|1|Sauron"]);
+});
+test("Scanning a deck that's already in its box changes nothing, unless they're extra copies", () => {
+  const args = [[["Badlands", "3ED-282", 1], ["Island", "A-1", 8]], [["Badlands", "3ED-282", 1, "box"], ["Island", "A-1", 3, "box"]], [["Badlands", "3ED-282"], ["Island", "A-1", 8]]];
+  const a = app(...args); assert.deepEqual(a.j("go_()"), [5, 0, 4]); assert.deepEqual(a.j("list()"), ["Badlands|3ED-282||1|main", "Island|A-1||8|main"]);
+  assert.deepEqual(a.j("state()"), ["Badlands|3ED-282|nonfoil|1|Sauron", "Island|A-1|nonfoil|8|Sauron"]); assert.deepEqual(a.j("go_()"), [0, 0, 9]);
+  const b = app(...args); assert.deepEqual(b.j("go_({ again: true })"), [9, 0, 0]); assert.ok(b.j("state()").includes("Island|A-1|nonfoil|11|Sauron"));
+});
+test("A loose copy of the same printing moves in, unless you say it's new; other decks and the wishlist are left alone", () => {
+  const args = [[["Sol Ring", "C-1", 1]], [["Sol Ring", "C-1", 2, "land"], ["Sol Ring", "C-1", 1, "obox"], ["Sol Ring", "C-1", 1, "wish"]], [["Sol Ring", "C-1"]]];
+  const a = app(...args); assert.deepEqual(a.j("go_()"), [0, 1, 0]); assert.deepEqual(a.j("state()"), ["Sol Ring|C-1|nonfoil|1|Land box", "Sol Ring|C-1|nonfoil|1|Other", "Sol Ring|C-1|nonfoil|1|Sauron", "Sol Ring|C-1|nonfoil|1|Wishlist"]);
+  const b = app(...args); assert.deepEqual(b.j("go_({ fresh: new Set(SC.list) })"), [1, 0, 0]); assert.ok(b.j("state()").includes("Sol Ring|C-1|nonfoil|2|Land box"));
+  const c = app([["Sol Ring", "C-1", 1]], [["Sol Ring", "C-1", 1, "obox"], ["Sol Ring", "C-1", 1, "wish"], ["Sol Ring", "Z-9", 1]], [["Sol Ring", "C-1"]]); assert.deepEqual(c.j("go_()"), [1, 0, 0]);
+});
+test("Two scans of one card never use the same loose copy", () => {
+  const { j } = app([["Island", "A-1", 3]], [["Island", "A-1", 1]], [["Island", "A-1"], ["Island", "A-1", 2]]);
+  assert.deepEqual(j("go_()"), [2, 1, 0]); assert.deepEqual(j("state()"), ["Island|A-1|nonfoil|3|Sauron"]); assert.deepEqual(j("list()"), ["Island|A-1||3|main"]);
+});
+test("Another printing takes the open spot and the list follows; the exact printing gets its own line first", () => {
+  const a = app([["Bojuka Bog", "EOC-149", 1]], [], [["Bojuka Bog", "LTC-360"]]); a.j("go_()"); assert.deepEqual(a.j("list()"), ["Bojuka Bog|LTC-360|nonfoil|1|main"]);
+  const b = app([["Nazgul", "L-1", 1], ["Nazgul", "L-2", 1]], [], [["Nazgul", "L-3"], ["Nazgul", "L-1"]]); b.j("go_()"); assert.deepEqual(b.j("list()"), ["Nazgul|L-1||1|main", "Nazgul|L-3|nonfoil|1|main"]);
+  const c = app([["Island", "A-1", 5]], [], [["Island", "B-1", 2], ["Island", "A-1", 3]]); c.j("go_()"); assert.deepEqual(c.j("list()"), ["Island|A-1||3|main", "Island|B-1|nonfoil|2|main"]);
+});
+test("The commander's spot is filled too, and stays the commander", () => {
+  const { j } = app([["Sauron", "L-9", 1, "commander"]], [], [["Sauron", "L-9"]]); j("go_()"); assert.deepEqual(j("list()"), ["Sauron|L-9||1|commander"]);
+});
+test("A foil on the list stays foil when the camera didn't say; a finish you set yourself wins", () => {
+  const deck = [["Cyclonic Rift", "2X2-47", 1, "main", "foil"]], a = app(deck, [], [["Cyclonic Rift", "2X2-47"]]); a.j("go_()");
+  assert.deepEqual([a.j("list()"), a.j("state()")], [["Cyclonic Rift|2X2-47|foil|1|main"], ["Cyclonic Rift|2X2-47|foil|1|Sauron"]]);
+  const b = app(deck, [], [["Cyclonic Rift", "2X2-47", 1, "nonfoil", { finSure: true }]]); b.j("go_()"); assert.deepEqual(b.j("list()"), ["Cyclonic Rift|2X2-47|nonfoil|1|main"]);
+});
+test("In the box but taken off the list: back on the list, not into the collection again", () => {
+  const { j } = app([], [["Opt", "X-1", 1, "box"]], [["Opt", "X-1"]]); assert.deepEqual(j("go_()"), [0, 0, 0]); assert.deepEqual([j("list()"), j("state()")], [["Opt|X-1|nonfoil|1|main"], ["Opt|X-1|nonfoil|1|Sauron"]]);
+});
+test("A Japanese or signed scan is its own card, not your plain English copy", () => {
+  for (const more of [{ lang: "ja" }, { signed: true, signed_by: "Artist" }]) { const { j } = app([["Opt", "X-1", 1]], [["Opt", "X-1", 1]], [["Opt", "X-1", 1, "nonfoil", more]]); assert.deepEqual(j("go_()"), [1, 0, 0]);
+    assert.equal(j(`Store.rows("items").filter(i => i.folder_id === "box" && (i.lang === "ja" || i.signed)).length`), 1); }
+});
+test("Undo puts back the list, the collection and the box, also for a deck that had no box", () => {
+  const args = [[["Bojuka Bog", "EOC-149", 1], ["Island", "A-1", 5]], [["Island", "A-1", 2, "land"], ["Island", "A-1", 1, "box"]], [["Bojuka Bog", "LTC-360"], ["Island", "A-1", 4], ["Opt", "X-1"]]];
+  const { j, run } = app(...args), was = [j("state()"), j("list()")]; run("go_()"); assert.notDeepEqual(j("state()"), was[0]); run("buildUndo(R.undo)"); assert.deepEqual([j("state()"), j("list()")], was);
+  const b = app([["Opt", "X-1", 1]], [], [["Opt", "X-1"]]); b.run(`Store.save("decks", { ...Store.get("decks", "D"), box_id: null, built: false }); Store.remove("folders", "box"); go_()`);
+  assert.equal(b.run(`Store.get("decks", "D").built`), false); assert.equal(b.run(`folderName(Store.get("decks", "D").box_id)`), "Sauron");
+  b.run("buildUndo(R.undo)"); assert.deepEqual(b.j(`[Store.rows("items").length, Store.get("decks", "D").box_id, folders("deckbox").length]`), [0, null, 1]);
+});
+test("The switch starts on for a built deck, off for an idea, and a tap is remembered per deck", () => {
+  const { run } = app([], [], []); run(`Store.save("decks", { id: "I", name: "Idea", format: "commander" }); SC.deck = "D"`); assert.equal(run("scanOwn()"), true);
+  run(`SC.deck = "I"`); assert.equal(run("scanOwn()"), false); run(`SC.own = { I: true }`); assert.equal(run("scanOwn()"), true); run(`SC.deck = "D"`); assert.equal(run("scanOwn()"), true);
+});
+const CARDS_ = { Sauron: ["Legendary Creature — Avatar", "UBR"], Gandalf: ["Legendary Creature — Wizard", "W"], Badlands: ["Land", "BR"], Island: ["Basic Land — Island", "U"] };
+const deal = (n, { copies = 1 } = {}) => Array.from({ length: Math.ceil(n / copies) }, (_, i) => ["Card " + i, "S-" + i, copies]);
+const dress = a => { a.run(`for (const f of ["bracket", "deck_check"]) {}`); for (const f of ["bracket", "deck_check"]) a.run(fs.readFileSync(path.join(JS, f + ".js"), "utf8"));
+  a.run(`for (const x of SC.list) { const t = (${JSON.stringify(CARDS_)})[x.c.name]; x.c.typeLine = t ? t[0] : "Instant"; x.c.colorIdentity = t ? t[1] : ""; } SC.deck = "new"; SC.dest = "deck"; var ST = { fresh: new Set(), again: false, cards: new Map() }; snapValue = redraw = closeSheet = toast = () => {}; var tap; sheet = (h, on) => { HTML = h; tap = a => on({ target: { closest: () => ({ dataset: { a } }) } }); return document.body; }; var HTML = "";`); return a; };
+test("The format is guessed: 100 is Commander, 60 is Standard, in between it depends on the copies", () => {
+  const g = (...s) => dress(app([], [], s)).run("scanFormat(ST)");
+  assert.equal(g(...deal(100)), "commander"); assert.equal(g(...deal(60, { copies: 4 })), "standard"); assert.equal(g(...deal(60)), "standard"); assert.equal(g(...deal(97)), "commander");
+  assert.equal(g(...deal(56, { copies: 4 })), "standard"); assert.equal(g(...deal(40), ["Island", "A-1", 12]), "commander");
+  const a = dress(app([["Opt", "X-1", 4]], [], deal(100))); assert.equal(a.run(`Store.save("decks", { ...Store.get("decks", "D"), format: "modern" }); SC.deck = "D"; scanFormat(ST)`), "modern");       // a deck with cards keeps its format
+  assert.equal(a.run(`ST.fmt = "legacy"; scanFormat(ST)`), "legacy");
+});
+test("A new deck from scans: commander suggested, everything in the collection and the box, and undo takes it all back", () => {
+  const a = dress(app([], [], [["Gandalf", "L-1"], ["Sauron", "L-9"], ["Badlands", "3ED-282"], ["Island", "A-1", 97]])), before = a.j("[Store.rows('decks').length, state(), folders('deckbox').length]");
+  assert.deepEqual(a.j("scanCmd(new Map(), ST)"), []);                                                // Gandalf's white is in there too: nobody has all the colors
+  a.run(`SC.list.find(x => x.c.name === "Gandalf").c.colorIdentity = ""`); assert.deepEqual(a.j("scanCmd(new Map(), ST)"), ["Sauron"]); assert.equal(a.run("scanName(new Map(), ST)"), "Sauron");
+  a.run("scanDeckGo(undefined, ST)"); const d = a.j(`Store.get("decks", SC.deck)`); assert.deepEqual([d.name, d.format, d.built], ["Sauron", "commander", true]);
+  assert.deepEqual(a.j(`deckCards(SC.deck).map(c => [c.name, c.board, c.qty].join("|")).sort()`), ["Badlands|main|1", "Gandalf|main|1", "Island|main|97", "Sauron|commander|1"]);
+  assert.equal(a.run(`Store.rows("items").filter(i => i.folder_id === Store.get("decks", SC.deck).box_id).reduce((t, i) => t + i.qty, 0)`), 100); assert.equal(a.run("SC.list.length"), 0);
+  a.run(`tap("undo")`); assert.deepEqual(a.j("[Store.rows('decks').length, state(), folders('deckbox').length]"), before); assert.deepEqual(a.j("[SC.list.length, SC.deck]"), [4, "new"]);
+});
+test("Picking another commander, or none; a Standard deck has none", () => {
+  const s = [["Gandalf", "L-1"], ["Sauron", "L-9"], ["Island", "A-1", 98]], go = (set) => { const a = dress(app([], [], s)); a.run(set + "; scanDeckGo(undefined, ST)"); return a.j(`deckCards(SC.deck).filter(c => c.board === "commander").map(c => c.name)`); };
+  assert.deepEqual(go(`ST.cmd = "Gandalf"`), ["Gandalf"]); assert.deepEqual(go(`ST.cmd = ""`), []); assert.deepEqual(go(`ST.cmd = "Sauron"; ST.fmt = "standard"`), []);
+});
+test("List only: nothing goes in the collection, the deck gets no box, and it can be undone", () => {
+  const a = dress(app([["Opt", "X-1", 1]], [], [["Opt", "X-1"]])); a.run(`SC.deck = "D"; SC.own = { D: false }; scanDeckGo(CARDS, ST)`);
+  assert.deepEqual([a.j("list()"), a.j("state()")], [["Opt|X-1||2|main"], []]); a.run(`tap("undo")`); assert.deepEqual(a.j("list()"), ["Opt|X-1||1|main"]);
+  a.run(`ST.fmt = "modern"; scanDeckGo(CARDS, ST)`); assert.equal(a.run(`Store.get("decks", "D").format`), "modern"); a.run(`tap("undo")`); assert.equal(a.run(`Store.get("decks", "D").format`), "commander");
+});
+test("Nothing can be added until a deck is chosen and every flagged card is fixed or OK'd", () => {
+  const a = dress(app([], [], [["Opt", "X-1", 1, "nonfoil", { sure: false }]])); a.run(`SC.deck = ""`); assert.equal(a.run("scanDeckWait()"), "Choose a deck");
+  a.run(`SC.deck = "new"`); assert.equal(a.run("scanDeckWait()"), "Check the cards above"); assert.match(a.run("scanDeckHtml(undefined, ST)"), /Looks right/); a.run("SC.list[0].sure = true"); assert.equal(a.run("scanDeckWait()"), "");
+});
