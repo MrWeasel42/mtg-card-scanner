@@ -691,3 +691,20 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 @media (hover: hover) { .finb:not(:disabled):not(.on):hover { border-color: var(--teal); } }
 .fbadge { flex: none; } .pk-panel > .row > .grow { max-width: 100%; }
 @media (max-width: 640px) { .dline .rpr { flex-wrap: wrap; row-gap: 0; } }
+
+/* ---- value history chart: dollars on the left, dates along the bottom, a readout for the day you point at */
+.vhhead { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; } .vhhead .t { font-size: 20px; font-weight: 600; }
+.vhnow { font-size: 26px; font-weight: 700; line-height: 1.25; }
+.vh { padding: 14px 24px 26px 54px; }
+.vhplot { position: relative; height: 200px; cursor: crosshair; touch-action: pan-y; user-select: none; -webkit-user-select: none; outline-offset: 6px; }
+.vhplot:focus:not(:focus-visible) { outline: none; }
+.vhplot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.vhy, .vhx { position: absolute; font-style: normal; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
+.vhy { left: 0; right: 0; border-top: 1px solid var(--line); } .vhy span { position: absolute; right: calc(100% + 8px); top: 0; transform: translateY(-50%); }
+.vhx { top: 100%; height: 5px; border-left: 1px solid var(--line2); } .vhx span { position: absolute; top: 7px; left: 0; transform: translateX(-50%); white-space: nowrap; }
+.vhline { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--soft); opacity: .6; pointer-events: none; }
+.vhdot { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--teal); box-shadow: 0 0 0 2px var(--s2), 0 0 0 3.5px var(--text); pointer-events: none; }
+.vhtip { position: absolute; z-index: 2; width: max-content; max-width: 230px; background: var(--s3); border: 1px solid var(--line2); border-radius: 12px; padding: 8px 12px; font-size: 13.5px; line-height: 1.45; box-shadow: 0 6px 18px #0008; pointer-events: none; }
+.vhtip b { font-size: 18px; } .vhest { color: var(--gold); }
+.vhfoot { display: flex; flex-wrap: wrap; gap: 2px 18px; } .vhfoot b { color: var(--soft); font-weight: 600; }
+@media (max-width: 640px) { .vhx.odd { display: none; } .vhhead > .grow { flex-basis: 100%; } }

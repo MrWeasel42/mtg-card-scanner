@@ -41,26 +41,83 @@ function valueBackfill(s) {
   const before = [...days].sort().map(day => { const p = plus(day, true); return { day, v: p.v, n: p.c, est: true }; });
   return [...before, ...s.map(x => { const p = plus(x.day, false); return p.c ? { day: x.day, v: x.v + p.v, n: x.n + p.c, est: true } : x; })];
 }
-let VH = { range: lsGet("vhRange", "3m") };
+let VH = { range: lsGet("vhRange", "3m"), pts: [] };
 function vhRange(r) { VH.range = r; lsSet("vhRange", r); redraw(); }
+const vhDate = (d, o) => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric", ...o });
+const vhSign = (v, f) => (v >= 0 ? "+" : "−") + f(Math.abs(v)), vhMoney = v => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Round dollar lines for the left axis. Starts at $0 when the value moved a lot, and zooms in when it barely moved. */
+function vhYTicks(lo, hi) {
+  if (lo < hi * 0.6) lo = 0; else if (hi - lo < hi * 0.002) { const m = Math.max(hi * 0.001, 0.05); lo = Math.max(0, lo - m); hi += m; }
+  const raw = (hi - lo) / 4 || 1, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].find(k => k * p >= raw * 0.999) * p;
+  const a = Math.floor(lo / step + 1e-9), b = Math.max(a + 1, Math.ceil(hi / step - 1e-9));
+  const label = v => step >= 100 && v >= 1000 ? "$" + +(v / 1000).toFixed(2) + "K" : "$" + v.toLocaleString("en-US", step % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : {});
+  return Array.from({ length: b - a + 1 }, (_, i) => ({ v: (a + i) * step, label: label((a + i) * step) }));
+}
+/** Dates for the bottom axis: days or weeks counted back from the newest point, or the first of the month on a long range. */
+function vhXTicks(t0, t1) {
+  const span = t1 - t0, out = [];
+  if (span <= 98) { const step = span <= 7 ? 1 : span <= 14 ? 2 : span <= 49 ? 7 : 14; for (let n = t1; n >= t0; n -= step) out.unshift({ n, label: vhDate(dayOf(n)) }); return out; }
+  const mo = span / 30.4, step = mo <= 7 ? 1 : mo <= 14 ? 2 : mo <= 21 ? 3 : mo <= 42 ? 6 : 12 * Math.ceil(mo / 84), [y, m] = dayOf(t0).split("-").map(Number);
+  let last = 0;
+  for (let k = Math.ceil((y * 12 + m - 1) / step) * step; ; k += step) {
+    const yy = Math.floor(k / 12), day = `${yy}-${String(k % 12 + 1).padStart(2, "0")}-01`, n = dayNum(day); if (n > t1) break; if (n < t0) continue;
+    out.push({ n, label: vhDate(day, { day: undefined, ...(yy !== last ? { year: "numeric" } : {}) }) }); last = yy;
+  }
+  return out;
+}
 function valueChart() {
-  let s = valueSeries();
-  const days = { "1m": 30, "3m": 91, "1y": 365 }[VH.range];
-  if (days) { const cut = localDay(new Date(Date.now() - days * 864e5)); s = s.filter(p => p.day >= cut); }
-  const chips = `<div class="chips" style="margin:0">${[["1m", "1M"], ["3m", "3M"], ["1y", "1Y"], ["all", "All"]].map(([k, l]) => `<button class="chip ${VH.range === k ? "on" : ""}" onclick="vhRange('${k}')">${l}</button>`).join("")}</div>`;
-  if (s.length < 2) return `<div class="card-s"><div class="row"><div class="t grow" style="margin:0">Value history</div></div><div class="muted" style="margin-top:6px">The chart starts today: there's a point every day the app updates prices, so check back tomorrow.</div></div>`;
-  const W = 320, H = 110, P = 4, vs = s.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), span = hi - lo || 1;
-  const t0 = dayNum(s[0].day), t1 = dayNum(s.at(-1).day), x = i => P + (W - 2 * P) * (dayNum(s[i].day) - t0) / (t1 - t0), y = v => H - P - (H - 2 * P) * (v - lo) / span;
-  const path = (a, b) => s.slice(a, b + 1).map((p, i) => `${i ? "L" : "M"}${x(a + i).toFixed(1)},${y(p.v).toFixed(1)}`).join(""), line = path(0, s.length - 1), est = s.findLastIndex(p => p.est);
-  const ch = s.at(-1).v - s[0].v, pc = s[0].v ? ch / s[0].v * 100 : 0, yr = s[0].day.slice(0, 4) !== s.at(-1).day.slice(0, 4), md = d => new Date(d + "T12:00").toLocaleDateString([], { month: "short", day: "numeric", ...(yr ? { year: "numeric" } : {}) });
-  return `<div class="card-s"><div class="row" style="align-items:flex-start"><div class="grow"><div class="t" style="margin:0">Value history</div>
-      <div class="${ch >= 0 ? "good" : "bad"}" style="font-weight:600">${ch >= 0 ? "+" : "−"}$${Math.abs(ch).toFixed(2)} (${ch >= 0 ? "+" : "−"}${Math.abs(pc).toFixed(1)}%)</div></div>${chips}</div>
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="width:100%;height:120px;margin-top:8px;display:block">
-      <path d="${line}L${x(s.length - 1).toFixed(1)},${H}L${x(0).toFixed(1)},${H}Z" fill="var(--teal)" opacity=".14"/>
-      ${est >= 0 ? `<path d="${path(0, est)}" fill="none" stroke="var(--teal)" stroke-width="2" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>` : ""}
-      ${est < s.length - 1 ? `<path d="${path(Math.max(0, est), s.length - 1)}" fill="none" stroke="var(--teal)" stroke-width="2" vector-effect="non-scaling-stroke"/>` : ""}</svg>
-    <div class="row muted small" style="margin-top:4px"><span class="grow">${md(s[0].day)} · ${moneyK(s[0].v)}</span><span>high ${moneyK(hi)} · low ${moneyK(lo)}</span><span class="grow" style="text-align:right">${md(s.at(-1).day)} · ${moneyK(s.at(-1).v)}</span></div>
+  const all = valueSeries(), days = { "1m": 30, "3m": 91, "1y": 365 }[VH.range], cut = days ? localDay(new Date(Date.now() - days * 864e5)) : "", s = all.filter(p => p.day >= cut);
+  VH.pts = [];
+  const chips = all.length < 2 ? "" : `<div class="chips" style="margin:0">${[["1m", "1M"], ["3m", "3M"], ["1y", "1Y"], ["all", "All"]].map(([k, l]) => `<button class="chip ${VH.range === k ? "on" : ""}" onclick="vhRange('${k}')">${l}</button>`).join("")}</div>`;
+  if (s.length < 2) return `<div class="card-s"><div class="vhhead"><div class="t grow" style="margin:0">Value history</div>${chips}</div><div class="muted" style="margin-top:6px">${chips ? "Not enough saved days in this range yet. Pick a longer one." : "The chart starts today: there's a point every day the app updates prices, so check back tomorrow."}</div></div>`;
+  const vs = s.map(p => p.v), lo = Math.min(...vs), hi = Math.max(...vs), first = s[0], end = s.at(-1), t0 = dayNum(first.day), t1 = dayNum(end.day);
+  const yt = vhYTicks(lo, hi), y0 = yt[0].v, y1 = yt.at(-1).v, xt = vhXTicks(t0, t1);
+  const px = n => (n - t0) / (t1 - t0) * 100, py = v => (y1 - v) / (y1 - y0) * 100;                      // percent of the plot, so it fits any width
+  VH.pts = s.map((p, i) => ({ ...p, x: px(dayNum(p.day)), y: py(p.v), prev: s[i - 1] }));
+  const at = p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`, path = (a, b) => "M" + VH.pts.slice(a, b + 1).map(at).join("L"), est = s.findLastIndex(p => p.est), saved = VH.pts.filter(p => !p.est);
+  const yr = first.day.slice(0, 4) !== end.day.slice(0, 4), md = d => vhDate(d, yr ? { year: "numeric" } : {});
+  const ch = end.v - first.v, dn = end.n - first.n, line = `fill="none" stroke="var(--teal)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"`;
+  const when = v => md(s.find(p => p.v === v).day);
+  return `<div class="card-s"><div class="vhhead"><div class="grow"><div class="t" style="margin:0">Value history</div>
+      <div class="vhnow">${vhMoney(end.v)}</div>
+      <div class="small"><b class="${ch >= 0 ? "good" : "bad"}">${vhSign(ch, vhMoney)}${first.v ? ` (${vhSign(ch / first.v * 100, v => v.toFixed(1))}%)` : ""}</b> <span class="muted">since ${md(first.day)}${dn ? `, with ${Math.abs(dn).toLocaleString()} ${dn > 0 ? "more" : "fewer"} card${Math.abs(dn) === 1 ? "" : "s"}` : ""}</span></div></div>${chips}</div>
+    <div class="vh"><div class="vhplot" id="vhplot" data-noswipe tabindex="0" role="group" aria-label="Value history chart, ${md(first.day)} to ${md(end.day)}. Use the left and right arrow keys to read each day."
+        onpointermove="vhAim(event)" onpointerdown="vhAim(event)" onpointerleave="if(event.pointerType==='mouse')vhShow(-1)" onblur="vhShow(-1)" onfocus="if(this.matches(':focus-visible'))vhShow(VH.pts.length-1)" onkeydown="vhKey(event)">
+      ${yt.map(t => `<i class="vhy" style="top:${py(t.v).toFixed(2)}%"><span>${t.label}</span></i>`).join("")}
+      ${xt.map((t, i) => `<i class="vhx${xt.length > 4 && (xt.length - 1 - i) % 2 ? " odd" : ""}" style="left:${px(t.n).toFixed(2)}%"><span>${t.label}</span></i>`).join("")}
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        ${y0 === 0 ? `<path d="${path(0, s.length - 1)}L100,100L0,100Z" fill="var(--teal)" opacity=".12"/>` : ""}
+        ${est > 0 ? `<path d="${path(0, est)}" ${line} stroke-dasharray="5 4"/>` : ""}
+        ${est < s.length - 1 ? `<path d="${path(Math.max(0, est), s.length - 1)}" ${line}/>` : ""}
+        ${saved.length <= 45 ? `<path d="${saved.map(p => `M${at(p)}h0`).join("")}" ${line} style="stroke-width:7;stroke-linecap:round"/>` : ""}</svg>
+      <div class="vhline" hidden></div><div class="vhdot" hidden></div><div class="vhtip" role="status" hidden></div></div></div>
+    <div class="vhfoot muted small"><span>High <b>${vhMoney(hi)}</b> on ${when(hi)}</span><span>Low <b>${vhMoney(lo)}</b> on ${when(lo)}</span></div>
     ${est >= 0 ? `<div class="muted small" style="margin-top:4px">Dashed: estimated for cards you had before adding them here, from what you paid to today's price.</div>` : ""}</div>`;
+}
+/** Point at the chart (or drag a finger along it): the nearest day's date, value and card count. */
+function vhAim(e) {
+  const r = $("#vhplot").getBoundingClientRect(), x = (e.clientX - r.left) / r.width * 100; let k = 0;
+  VH.pts.forEach((p, i) => { if (Math.abs(p.x - x) < Math.abs(VH.pts[k].x - x)) k = i; });
+  vhShow(k);
+}
+function vhKey(e) {
+  const n = VH.pts.length - 1, at = VH.at >= 0 ? VH.at : n, k = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: n, Escape: -1 }[e.key]; if (k === undefined) return;
+  e.preventDefault(); vhShow(e.key === "Escape" ? -1 : Math.max(0, Math.min(n, k)));
+}
+function vhTip(p) {
+  const q = p.prev, dn = q ? p.n - q.n : 0, dv = q ? p.v - q.v : 0;
+  return `<b>${p.est ? "About " : ""}${vhMoney(p.v)}</b><div>${vhDate(p.day, { weekday: "short", year: "numeric" })}</div><div class="muted">${p.n.toLocaleString()} card${p.n === 1 ? "" : "s"}</div>
+    ${q ? `<div class="muted"><span class="${dv >= 0 ? "good" : "bad"}">${vhSign(dv, vhMoney)}</span>${dn ? ` and ${vhSign(dn, v => v.toLocaleString())} card${Math.abs(dn) === 1 ? "" : "s"}` : ""} since ${vhDate(q.day)}</div>` : ""}${p.est ? `<div class="vhest">Estimate</div>` : ""}`;
+}
+function vhShow(k) {
+  const box = $("#vhplot"); if (!box) return;
+  const p = VH.pts[k], [line, dot, tip] = [".vhline", ".vhdot", ".vhtip"].map(c => box.querySelector(c));
+  VH.at = p ? k : -1; line.hidden = dot.hidden = tip.hidden = !p; if (!p) return;
+  line.style.left = dot.style.left = p.x + "%"; dot.style.top = p.y + "%"; tip.innerHTML = vhTip(p);
+  const w = box.clientWidth, x = p.x / 100 * w, y = p.y / 100 * box.clientHeight, tw = tip.offsetWidth, th = tip.offsetHeight;
+  const side = x + 14 + tw <= w + 14 ? x + 14 : x - 14 - tw >= -44 ? x - 14 - tw : null;                  // beside the line, or above/below the point when neither side has room
+  tip.style.left = (side ?? Math.max(-44, Math.min(w + 14 - tw, x - tw / 2))) + "px";
+  tip.style.top = (side != null ? Math.max(0, Math.min(box.clientHeight - th, y - th / 2)) : y - 14 - th >= -60 ? y - 14 - th : y + 14) + "px";
 }
 
 // ------------------------------------------------------------------------------------------------ price alerts

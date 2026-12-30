@@ -35,3 +35,20 @@ test("the chart draws the estimate dashed and never makes a broken line", () => 
   const { run } = app([DUAL], POINTS); run(`VH.range = "all"`);
   const h = run("valueChart()"); assert.match(h, /stroke-dasharray/); assert.match(h, /Dec 22, 2025/); assert.doesNotMatch(h, /NaN|Infinity/);
 });
+test("the axes use round dollars and real dates, for any amount or length of time", () => {
+  const { run } = app([], POINTS), y = (a, b) => run(`vhYTicks(${a}, ${b}).map(t => t.label).join(" ")`), x = (a, b) => run(`vhXTicks(dayNum("${a}"), dayNum("${b}")).map(t => t.label).join(", ")`);
+  assert.equal(y(2500, 12353), "$0 $5K $10K $15K"); assert.equal(y(4703.43, 4709.79), "$4,695 $4,700 $4,705 $4,710 $4,715");
+  assert.equal(x("2026-12-24", "2026-12-30"), "Dec 24, Dec 25, Dec 26, Dec 27, Dec 28, Dec 29, Dec 30");
+  assert.equal(x("2025-12-22", "2026-12-29"), "Jan 2026, Mar, May, Jul, Sep, Nov");
+  for (const [a, b] of [[0, 0], [0, 0.03], [5, 5], [999, 1001], [100, 250000], [4703.4, 4703.5]]) run(`(() => { const t = vhYTicks(${a}, ${b}); if (!(t[0].v <= ${a} && t.at(-1).v >= ${b} && t.length > 1 && t.length < 8 && new Set(t.map(k => k.label)).size === t.length)) throw new Error("${a} to ${b}: " + t.map(k => k.label)); })()`);
+  for (const d of [1, 8, 30, 91, 99, 200, 365, 700, 1500, 4000]) { const n = run(`vhXTicks(20000, ${20000 + d}).length`); assert.ok(n >= 2 && n <= 9, `${d} days: ${n}`); }
+});
+test("the readout gives the day, value and cards, and says when it's an estimate", () => {
+  const { run } = app([DUAL], POINTS); run(`VH.range = "all"; valueChart()`);
+  const last = run(`vhTip(VH.pts.at(-1))`), old = run(`vhTip(VH.pts[0])`);
+  assert.match(last, /<b>\$1,700\.00<.*Wed, Dec 30, 2026.*11 cards/s); assert.doesNotMatch(last, /Estimate/); assert.match(old, /About \$300\.00.*Mon, Dec 22, 2025.*1 card<.*Estimate/s);
+});
+test("a range with too few days still lets you pick another one", () => {
+  const { run } = app([], [["2020-01-01", 5, 1], ["2020-01-05", 6, 1]]); run(`VH.range = "1m"`);
+  const h = run("valueChart()"); assert.match(h, /Pick a longer one/); assert.match(h, /vhRange\('all'\)/);
+});
