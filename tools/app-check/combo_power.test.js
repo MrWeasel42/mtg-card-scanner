@@ -24,7 +24,7 @@ const bear = k => card(`Bear ${k}`, "Creature — Bear", 3, "");
 
 function look(commander, extra, combos = []) {
   const ctx = vm.createContext({ console, setTimeout, localStorage: { getItem: () => null, setItem() {} } });
-  vm.runInContext(read("tools/finetune-check/pre.js") + ["bracket", "power", "synergy", "deckgoals", "finetune", "swaps", "comboplan"].map(f => read(`app/js/${f}.js`)).join("\n"), ctx);
+  vm.runInContext(read("tools/finetune-check/pre.js") + ["bracket", "power", "synergy", "deckgoals", "finetune", "winplan", "swaps", "comboplan"].map(f => read(`app/js/${f}.js`)).join("\n"), ctx);
   const main = [...extra]; while (main.length < 63) main.push(bear(main.length));
   ctx.CARDS = [[commander, 1, "commander"], ...main.map(c => [c, 1, "main"]), [card("Forest", "Basic Land — Forest", 0, "({T}: Add {G}.)"), 36, "main"]];
   ctx.COMBOS = combos;

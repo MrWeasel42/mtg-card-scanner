@@ -99,7 +99,7 @@ const WANTS = [
     feed: t => DO.tok(t),
     q: () => `o:create o:token (o:whenever or o:"at the beginning")` },
   { id: "p1", th: ["p1"], label: "+1/+1 counters",
-    pay: t => /whenever (one or more )?\+1\/\+1 counters? (are|is) put|with (a|one or more) \+1\/\+1 counters? on (it|them)|for each \+1\/\+1 counter|if [^.]*\+1\/\+1 counters? would be put/.test(t),
+    pay: t => /whenever (one or more )?\+1\/\+1 counters? (are|is) put|whenever you put (a|one or more) (\+1\/\+1 )?counters? on|with (a|one or more) \+1\/\+1 counters? on (it|them)|for each \+1\/\+1 counter|if [^.]*\+1\/\+1 counters? would be put/.test(t),
     feed: t => DO.p1(t) || /proliferate/.test(t),
     q: () => `(o:"+1/+1 counter" (o:whenever or o:"at the beginning") or o:proliferate)` },
   { id: "m1", th: ["m1"], label: "-1/-1 counters",
@@ -148,7 +148,7 @@ const WANTS = [
     q: () => `t:legendary -t:land (o:draw or o:create) mv<=3` },
   { id: "typal", th: ["typal"], label: ty => /^(Eldrazi|Nazgûl|Sliver|Phyrexian)$/.test(ty) ? ty : ty.endsWith("f") ? ty.slice(0, -1) + "ves" : `${ty}s`,
     pay: (t, cd, types) => {
-      const re = /(?:other|another|each|all) ([a-zà-ÿ'-]+?)s? you control|all ([a-zà-ÿ'-]+?)s? (?:have|get|gain)|number of ([a-zà-ÿ'-]+?)s? you control|sacrifice (?:a|an|another) ([a-zà-ÿ'-]+?)\b|that's (?:a token or )?an? ([a-zà-ÿ'-]+?)\b|([a-zà-ÿ'-]+?)s? you control (?:get|have|gain)|whenever (?:a|an|another|one or more)(?: other)? ([a-zà-ÿ'-]+?)s? (?:you control )?(?:attacks?|dies|die|enters?|deals)|([a-zà-ÿ'-]+?) spells? you cast|for each ([a-zà-ÿ'-]+?) you control|([a-zà-ÿ'-]+?) creatures? you control|untapped ([a-zà-ÿ'-]+?)s? you control|([a-zà-ÿ'-]+?)s you control/g;
+      const re = /(?:other|another|each|all) ([a-zà-ÿ'-]+?)s? you control|all ([a-zà-ÿ'-]+?)s? (?:have|get|gain)|number of ([a-zà-ÿ'-]+?)s? you control|sacrifice (?:a|an|another) ([a-zà-ÿ'-]+?)\b|that's (?:a token or )?an? ([a-zà-ÿ'-]+?)\b|([a-zà-ÿ'-]+?)s? you control (?:get|have|gain)|whenever (?:a|an|another|one or more)(?: other)? ([a-zà-ÿ'-]+?)s? (?:you control )?(?:attacks?|dies|die|enters?|deals)|([a-zà-ÿ'-]+?) spells? you cast|for each ([a-zà-ÿ'-]+?) you control|([a-zà-ÿ'-]+?) creatures? you control|untapped ([a-zà-ÿ'-]+?)s? you control|([a-zà-ÿ'-]+?)s you control|other ([a-zà-ÿ'-]+?)s? (?:creatures )?(?:get|have|gain)/g;
       for (const m of t.matchAll(re)) for (const w of m.slice(1).filter(Boolean)) { const k = types.get(w) || types.get(PLURAL(w)) || types.get(PLURAL(w + "s")); if (k) return k; }
       return null; },
     feed: (t, cd, ty) => new RegExp(`\\b${ty}\\b`, "i").test((cd.typeLine || "").split(" // ")[0]) || /\bchangeling\b|chooses? a creature type/.test(t) || new RegExp(`create[^.]*\\b${ty.toLowerCase()}\\b[^.]*tokens?`).test(t),
@@ -241,7 +241,7 @@ function ftRead(R) {
   const fedBy = new Map(); for (const I of active) for (const r of I.feeds) fedBy.set(r, (fedBy.get(r) || []).concat(I));
   const isPay = new Set(active.flatMap(I => I.payoffs));
   const STAPLE = /(target|each) (player|opponent) (reveals|discards)|you control enchanted (creature|permanent|artifact)|exchange control|gains? control of|put (two|three|\w+) of them into your hand|into your hand and the rest|(destroy|exile) target (non\w+ )?(creature|artifact|enchantment|permanent|planeswalker|nonland)|gets? -\d+\/-\d+|-x\/-x|deals? (\d+|x) damage to (any target|target|each)|counter target|(target|each) (player|opponent) sacrifices|draw (a|two|three|x) cards?|add \{|search your library/;
-  const FINISH = /creatures you control get \+\d+\/\+\d+|(white|blue|black|red|green|other|all|attacking|[a-z]+s you control) creatures? (you control )?get \+\d+\/\+\d+|[a-z]+s you control get \+\d+\/\+\d+|creatures you control (gain|have) (trample|double strike|indestructible)|additional combat phase|each opponent loses \d+|double the power|you win the game|\bannihilator\b/;
+  const FINISH = /deals? (double|triple|twice|three times) (that|the) (damage|much)|creatures you control get \+\d+\/\+\d+|(white|blue|black|red|green|other|all|attacking|[a-z]+s you control) creatures? (you control )?get \+\d+\/\+\d+|[a-z]+s you control get \+\d+\/\+\d+|creatures you control (gain|have) (trample|double strike|indestructible)|additional combat phase|each opponent loses \d+|double the power|you win the game|\bannihilator\b/;
   const copies = R.main.some(r => (r.c.qty || 1) >= 5), COPY = /\bripple\b|same name|cards? named/;
   const CHEAT = /put (a|an|any number of) [^.]*(creature|permanent) cards? [^.]*from your hand onto the battlefield|(exile|destroy) all (attacking )?creatures|each creature/;
   const keep = r => FINISH.test(r.t) || CHEAT.test(r.t) || (copies && COPY.test(r.t)) || /\b(hexproof|shroud|indestructible|protection from|phase out)\b/.test(r.t) || (r.cd.edhrecRank ?? 99999) < 400;
@@ -265,21 +265,24 @@ function ftGoal(d, cs) {
 
 /* Deck balance by bracket: medians (and the middle half of decks) from ScrollVault's count of 6,532 Archidekt decks
    labeled Bracket 1–5 (scrollvault.net/guides/commander-deck-ratios.html, collected before the Dec 14 2026 bracket
-   update, so their "5" is cEDH). Spot removal there is single-target only; counterspells count as interaction too. */
+   update, so their "5" is cEDH). Spot removal there is single-target only; counterspells count as interaction too.
+   Lifegain isn't in that count: Eric wants a small handful in every deck, so 3 is the low end by his rule, not a median.
+   cEDH decks are shown the number but never pushed to add any. */
 const FT_BAL = {
-  1: { lands: [37, 35, 38], ramp: [10, 6, 15], draw: [8, 5, 12], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [0, 0, 2], tutor: [3, 1, 5] },
-  2: { lands: [36, 35, 37], ramp: [13, 9, 17], draw: [10, 7, 13], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [0, 0, 2], tutor: [3, 2, 6] },
-  3: { lands: [36, 34, 37], ramp: [13, 10, 18], draw: [10, 7, 13], removal: [5, 3, 7], wipe: [2, 1, 4], counter: [1, 0, 3], tutor: [4, 2, 7] },
-  4: { lands: [35, 33, 37], ramp: [14, 10, 19], draw: [9, 7, 12], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [2, 0, 5], tutor: [5, 3, 8] },
-  5: { lands: [28, 26, 30], ramp: [21, 17, 25], draw: [9, 6, 11], removal: [4, 2, 6], wipe: [1, 0, 2], counter: [8, 2, 11], tutor: [9, 6, 12] },
+  1: { lands: [37, 35, 38], ramp: [10, 6, 15], draw: [8, 5, 12], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [0, 0, 2], tutor: [3, 1, 5], life: [4, 3, 7] },
+  2: { lands: [36, 35, 37], ramp: [13, 9, 17], draw: [10, 7, 13], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [0, 0, 2], tutor: [3, 2, 6], life: [4, 3, 7] },
+  3: { lands: [36, 34, 37], ramp: [13, 10, 18], draw: [10, 7, 13], removal: [5, 3, 7], wipe: [2, 1, 4], counter: [1, 0, 3], tutor: [4, 2, 7], life: [4, 3, 7] },
+  4: { lands: [35, 33, 37], ramp: [14, 10, 19], draw: [9, 7, 12], removal: [5, 3, 7], wipe: [2, 1, 3], counter: [2, 0, 5], tutor: [5, 3, 8], life: [4, 3, 7] },
+  5: { lands: [28, 26, 30], ramp: [21, 17, 25], draw: [9, 6, 11], removal: [4, 2, 6], wipe: [1, 0, 2], counter: [8, 2, 11], tutor: [9, 6, 12], life: [1, 0, 3] },
 };
-const BAL_LABEL = { lands: "Lands", ramp: "Ramp", draw: "Card draw", removal: "Spot removal", wipe: "Board wipes", counter: "Counterspells", tutor: "Tutors" };
+const BAL_LABEL = { lands: "Lands", ramp: "Ramp", draw: "Card draw", removal: "Spot removal", wipe: "Board wipes", counter: "Counterspells", tutor: "Tutors", life: "Lifegain" };
 const BAL_Q = {
   ramp: `((t:artifact o:"{T}: Add" mv<=3 -t:land) or (o:"search your library for a basic land" (t:sorcery or t:instant)) or (t:creature o:"{T}: Add" mv<=2))`,
   draw: `(o:"draw two cards" or o:"draw three cards" or (o:"draw a card" (o:whenever or o:"at the beginning"))) -t:land`,
   removal: `((o:"destroy target" or o:"exile target") (o:creature or o:"nonland permanent" or o:permanent) (t:instant or t:sorcery) mv<=3)`,
   wipe: `(o:"destroy all creatures" or o:"destroy all nonland" or o:"exile all creatures" or o:"return all nonland permanents" or o:"each creature gets -")`,
   counter: `o:"counter target spell" t:instant mv<=3`,
+  life: `(keyword:lifelink or o:"have lifelink" or o:"you gain that much life" or (o:"you gain" o:life (o:whenever or o:"at the beginning" or o:"each opponent loses"))) -t:land mv<=5`,
 };
 /** Which bracket's numbers to hold the deck to: the cEDH column for competitive decks, else the bracket floor (1–2 → 2). */
 function ftBracket(d, cs, G) {
@@ -298,20 +301,24 @@ function balJobs(cd) {
   if (/spells you cast cost \{[12]\} less/.test(t)) r.ramp = true;                                                  // Medallions, Baral
   if (/return all (attacking|tapped|nontoken) creatures/.test(t) || (r.removal && /\boverload\b/.test(t))) r.wipe = true;     // Aetherize, Cyclonic Rift
   r.draw = /draws? (two|three|four|five|six|seven|x|that many|\d+) cards|draw cards equal|draws? a card for each|(whenever|at the beginning of)[^.]*draws? a card|\{t\}[^.]*: draw a card|exile the top [^.]*you may (play|cast)/.test(t);
-  return ["ramp", "draw", "removal", "wipe", "counter", "tutor"].filter(k => r[k] || (k === "ramp" && r.fast));
+  r.life = lifeOf(t) >= 0.5;
+  if (/owner of target [^.]*(shuffles|puts) it/.test(t)) r.removal = true;                                                    // Chaos Warp
+  if (isType(cd, /Aura/) && /enchanted (creature|permanent) (can't attack or block|loses all|doesn't untap|is a[^.]*land)/.test(t)) r.removal = true;      // Darksteel Mutation, Song of the Dryads: that creature is dealt with
+  return ["ramp", "draw", "removal", "wipe", "counter", "tutor", "life"].filter(k => r[k] || (k === "ramp" && r.fast));
 }
 function ftBalance(d, cs, G, B = ftBracket(d, cs, G)) {
-  const T = FT_BAL[B], n = { lands: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, tutor: 0 }, who = {};
+  const T = FT_BAL[B], n = { lands: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, tutor: 0, life: 0 }, who = {};
   for (const c of cs) { if (c.board !== "main" && c.board !== "commander") continue; const cd = DV.cards?.get(c.card_id); if (!cd) continue; const q = c.qty || 1;
     if (/Land/.test((cd.typeLine || "").split(" // ")[0])) { n.lands += q; continue; }
     for (const k of balJobs(cd)) { n[k] += q; (who[k] = who[k] || []).push(c.name); } }
   const blue = /U/.test(deckIdent(d.id) || "");
   const size = cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0), part = size < 95;
   const rows = Object.keys(T).filter(k => !(part && k === "lands")).map(k => { const [med, lo, hi] = T[k]; const v = n[k], sv = part ? Math.round(v * 100 / Math.max(size, 30)) : v;  // unfinished deck: judge it as if it were 100 cards
-    let st = sv < lo - (k === "lands" || k === "ramp" || k === "draw" ? 1 : 0) ? "low" : k !== "tutor" && sv > hi + 1 && k !== "removal" && k !== "counter" && k !== "wipe" ? "high" : "ok";   // a card past the usual range is fine
+    let st = sv < lo - (k === "lands" || k === "ramp" || k === "draw" ? 1 : 0) ? "low" : k !== "tutor" && k !== "life" && sv > hi + 1 && k !== "removal" && k !== "counter" && k !== "wipe" ? "high" : "ok";   // a card past the usual range is fine
     if (k === "tutor" && B <= 3 && st === "low") st = "ok";                                                              // casual decks don't need tutors
     if (k === "removal" && st === "low" && n.removal + n.counter >= lo + 2) st = "ok";            // counterspells cover for removal
     if (k === "counter" && !blue) st = "ok";
+    if (k === "life" && G.cedh) st = "ok";                                                      // it wins before life totals matter
     return { k, label: BAL_LABEL[k], v, sv, med, lo, hi, st }; });
   return { B, rows, n, who, size, part };
 }

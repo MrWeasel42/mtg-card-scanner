@@ -62,13 +62,14 @@ function deckPower(d, cs) {
   const missing = play.filter(c => !get(c)).length; if (missing) return { loading: missing };
   const sb = BK.cache[d.id]?.sig === deckSig(cs) ? BK.cache[d.id] : null;
   const combos = sb && !sb.error ? sb.combos || [] : [];
-  const n = { fast: 0, tutor: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, stax: 0, free: 0, gc: 0, cheapInt: 0, lands: 0 };
+  const n = { fast: 0, tutor: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, life: 0, stax: 0, free: 0, gc: 0, cheapInt: 0, lands: 0 };
   let mvTotal = 0, nonland = 0;
   const lists = { fast: [], tutor: [], stax: [], free: [] };
   for (const c of play) { const cd = get(c), q = c.qty || 1, land = /Land/.test((cd.typeLine || "").split(" // ")[0]);
     if (land) n.lands += q; else { nonland += q; mvTotal += (cd.manaValue || 0) * q; }
     const r = cardRoles(cd);
     for (const k of ["fast", "tutor", "ramp", "draw", "removal", "wipe", "counter", "stax", "free"]) if (r[k]) { n[k] += q; if (lists[k] && !lists[k].includes(c.name)) lists[k].push(c.name); }
+    if (!land && lifeOf((cd.oracleText || "").toLowerCase()) >= 0.5) n.life += q;
     if (gcCategory(c.name)) n.gc += q;
     if ((r.counter || r.removal) && (cd.manaValue || 0) <= 2) n.cheapInt += q; }
   const two = combos.filter(c => c.twoCard), maybe2 = combos.filter(c => !c.twoCard && c.arguablyTwoCard), more = combos.filter(c => !c.twoCard && !c.arguablyTwoCard && c.cards.length >= 3);
@@ -111,7 +112,7 @@ function powerCard(d, cs) {
       <div class="pbig"><div class="v" style="color:var(--gold)">${p.saltReady ? p.salt.toFixed(1) : "–"}</div><div class="muted">${p.saltReady ? saltBand + " salt" : "salt loading…"}</div></div></div>
     <div class="bsec teal">How it's scored</div><div class="parts">${p.parts.map(([l, v, why]) => `<div class="part"><div class="row"><span class="grow">${l} <small class="muted">${why}</small></span><b>${v.toFixed(1)}</b></div>${bar(v)}</div>`).join("")}</div>
     ${p.lift >= 0.05 ? `<div class="small" style="margin-top:10px"><b>Raised from ${p.base.toFixed(1)} to ${p.power.toFixed(1)} by its combos.</b> ${p.odds.wins} combination${p.odds.wins > 1 ? "s" : ""} of cards win${p.odds.wins > 1 ? "" : "s"} or loop${p.odds.wins > 1 ? "" : "s"}, which the bracket rules don't fully count.</div>` : ""}
-    <div class="bsec teal">What's in the deck</div><div class="pstats">${stat("ramp", p.n.ramp)}${stat("draw", p.n.draw)}${stat("tutors", p.n.tutor)}${stat("fast mana", p.n.fast)}${stat("removal", p.n.removal)}${stat("wipes", p.n.wipe)}${stat("counters", p.n.counter)}${stat("stax", p.n.stax)}${stat("free spells", p.n.free)}${stat("avg MV", p.avgMv.toFixed(2))}${stat("lands", p.n.lands)}${stat("combo pieces", p.combosChecked ? p.pieces : "…")}</div>
+    <div class="bsec teal">What's in the deck</div><div class="pstats">${stat("ramp", p.n.ramp)}${stat("draw", p.n.draw)}${stat("tutors", p.n.tutor)}${stat("fast mana", p.n.fast)}${stat("removal", p.n.removal)}${stat("wipes", p.n.wipe)}${stat("counters", p.n.counter)}${stat("lifegain", p.n.life)}${stat("stax", p.n.stax)}${stat("free spells", p.n.free)}${stat("avg MV", p.avgMv.toFixed(2))}${stat("lands", p.n.lands)}${stat("combo pieces", p.combosChecked ? p.pieces : "…")}</div>
     ${p.comboSalt >= 0.5 && p.saltReady ? `<div class="bsec gold">Where the salt comes from</div><div class="small divs"><div class="row"><span class="grow">Cards</span><span class="warn">${p.cardSalt.toFixed(1)}</span></div><div class="row"><span class="grow">Winning with combos</span><span class="warn">${p.comboSalt.toFixed(1)}</span></div></div>` : ""}
     ${p.salty.length ? `<div class="bsec gold">Saltiest cards</div><div class="small divs">${p.salty.slice(0, 6).map(x => `<div class="row"><span class="grow">${esc(x.name)}</span><span class="warn">${x.s.toFixed(2)}</span></div>`).join("")}</div>` : ""}
     ${p.saltyCombos.length ? `<div class="bsec gold">Saltiest combos</div><div class="small divs">${p.saltyCombos.map(c => `<div class="row"><span class="grow">${c.cards.map(esc).join(" + ")}</span><span class="warn">${Number(c.salt).toFixed(2)}</span></div>`).join("")}</div>` : ""}
