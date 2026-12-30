@@ -38,6 +38,15 @@ test("a new price by condition next month is a real move", async () => {
   const a = app([{ ...DMG, price: 40 }]); a.run(`Store.meta.condPrices = { c0: { at: "2026-11-01T00:00:00Z", p: { nonfoil: { DMG: [40, 1] } } } }`); a.net.rows = { c0: { nonfoil: { DMG: [44, 1] } } };
   await a.run("refreshPrices()"); assert.equal(a.run(`dayMove(Store.get("items", "i0"))`), 4);
 });
+test("a played card's price shows right away, not after the whole collection has been gone through", async () => {
+  const a = app([{}, {}, DMG]); a.net.rows = { c2: { nonfoil: { DMG: [41.5, 1] } } };
+  a.run(`var seen = [], slow = Cards.getMany, asked; Cards.getMany = async (ids, o) => { asked = asked || ids; seen.push(Store.get("items", "i2").price); return slow(ids, o); }`);
+  await a.run("refreshPrices()"); assert.equal(a.run("seen[0]"), 41.5); assert.equal(a.run("asked[0]"), "c2"); assert.equal(a.item(2).price, 41.5); assert.equal(a.run(`dayMove(Store.get("items", "i2"))`), 0);
+});
+test("a card marked played while the prices load keeps its new condition", async () => {
+  const a = app([{ price: 90 }]); a.run(`var slow = Cards.getMany; Cards.getMany = async (ids, o) => { Store.save("items", { ...Store.get("items", "i0"), condition: "Damaged" }); return slow(ids, o); }`);
+  await a.run("refreshPrices()"); assert.equal(a.item(0).condition, "Damaged"); assert.equal(a.item(0).price, 35);
+});
 test("server down: nothing breaks, estimates are used, and it's tried again", async () => {
   const a = app([DMG]); a.net.down = true; await a.run("refreshPrices()"); assert.equal(a.item(0).price, 35); assert.equal(a.run("Store.meta.condDay"), undefined);
 });

@@ -193,19 +193,24 @@ async function refreshPrices(force = false) {
   try {
     const had = Store.meta.condPrices || {}, news = await condRefresh(), done = !force && Store.meta.priceDay === today;
     if (done && !news) return;
-    const items = Store.rows("items").filter(i => !done || isPlayed(i)); const ids = [...new Set(items.map(i => i.card_id).filter(Boolean))];
+    // Played cards first: a big collection takes minutes to go through, and the ones JustTCG priced don't need to wait for it
+    const items = Store.rows("items").filter(i => !done || isPlayed(i)).sort((a, b) => isPlayed(b) - isPlayed(a)); const ids = [...new Set(items.map(i => i.card_id).filter(Boolean))];
     let changed = 0, missed = false; const was = oldPrices(items);
+    const put = (i, p) => {
+      if (p == null || i.price === p) return;
+      // A played copy only "moved" when one JustTCG price replaced another: going from the market price or an estimate to a real one isn't a move
+      const moved = !isPlayed(i) || had[i.card_id]?.p?.[i.finish || "nonfoil"]?.[COND_SHORT[i.condition]]?.[0] === i.price;
+      Store.save("items", moved ? reprice(i, p, was.get(priceKey(i))?.p) : { ...i, price: p, price_prev: null, price_at: null }); changed++; };
+    const show = () => { if (changed && ["collection", "folder", "home"].includes(route.v) && !$("#sheet")) redraw(); };
+    for (const i of items) { if (!isPlayed(i)) break; const q = condPrice(i.card_id, i.finish, i.condition, null, i.lang); if (!q.est) put(i, q.p); }
+    show();
     for (let k = 0; k < ids.length; k += 750) {
       const m = await Cards.getMany(ids.slice(k, k + 750), { today: true }); ibKeep(m); if (m.failed.length) missed = true;
-      for (const i of items) { const c = m.get(i.card_id); if (!c) continue; const p = copyPrice(c, i.finish, i.condition, i.lang);
-        if (p == null || i.price === p) continue;
-        // A played copy only "moved" when one JustTCG price replaced another: going from the market price or an estimate to a real one isn't a move
-        const moved = !isPlayed(i) || had[i.card_id]?.p?.[i.finish || "nonfoil"]?.[COND_SHORT[i.condition]]?.[0] === i.price;
-        Store.save("items", moved ? reprice(i, p, was.get(priceKey(i))?.p) : { ...i, price: p, price_prev: null, price_at: null }); changed++; }
+      for (const row of items) { const c = m.get(row.card_id), i = c && Store.get("items", row.id); if (i) put(i, copyPrice(c, i.finish, i.condition, i.lang)); }   // the line as it is now: it may have changed while the prices loaded
     }
     if (!missed) Store.setMeta("priceDay", today);                     // some couldn't be looked up: try again next time
     snapValue(); checkAlerts();
-    if (changed && ["collection", "folder", "home"].includes(route.v) && !$("#sheet")) redraw();
+    show();
   } catch (e) { console.warn("prices", e); } finally { refreshPrices.busy = false; }
 }
 V.collection.title = () => "Collection";
