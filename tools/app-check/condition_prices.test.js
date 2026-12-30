@@ -77,8 +77,9 @@ test("Cardmarket prices, and accounts the key isn't for, use the share and ask n
 });
 test("changing a card's condition changes its price at once, with no lookup", async () => {
   const a = app([{}]); a.run(`IBC.set("c0", card("c0")); Store.meta.condPrices = { c0: { at: new Date().toISOString(), p: { nonfoil: { LP: [88, 1] } } } }`);
-  a.run(`pick = async () => "Lightly Played"; cardPopPanel = () => {}`); await a.run(`itemAct("cond", "", "i0")`); assert.equal(a.item(0).price, 88);
-  a.run(`pick = async () => "Near Mint"`); await a.run(`itemAct("cond", "", "i0")`); assert.equal(a.item(0).price, 100); assert.equal(a.calls.length, 0);
+  a.run(`var tap; sheet = (html, on) => { tap = d => on({ target: { closest: () => ({ dataset: d }) } }); return { querySelector: () => ({}) }; }; document.body = { contains: () => true };`);
+  const to = async cond => { a.run(`editItem("i0")`); await a.run(`tap({ cond: "${cond}" })`); await a.run(`tap({ a: "save" })`); return a.item(0).price; };
+  assert.equal(await to("Lightly Played"), 88); assert.equal(await to("Near Mint"), 100); assert.equal(a.calls.length, 0);
 });
 test("the server's plan: only what's due, 20 to a request, topped up so none goes out for one card", async () => {
   const { plan, parseCards } = await import("../../supabase/functions/condition-prices/parse.js");

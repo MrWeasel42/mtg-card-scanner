@@ -506,25 +506,35 @@ async function finishFill(lines) {
   if (!$("#sheet")) redraw();
 }
 
-/** Edit one collection line, on the same form as adding a card (cardForm in ui.js). */
-function editItem(id) {
+/** Edit one collection line, on the same form as adding a card (cardForm in ui.js). This is what a tap on any card you have
+    opens. order: the cards on screen, to go through them one by one. */
+function editItem(id, order = null) {
   const i = Store.get("items", id); if (!i) return;
+  const ids = (order || []).filter(x => Store.get("items", x));
   const st = { ...i, tags: [...(i.tags || [])] };
   const other = () => st.card_id !== i.card_id || st.finish !== i.finish || st.condition !== i.condition;      // a different copy: a different price
   const shown = () => other() ? finishPrice(st.card_id, st.finish, st.condition, st.lang) : i.price;
+  const when = i.created_at || i.added_at;
   const body = () => { const wish = isWish(st);
-    return cardForm(st, { edit: true, id: st.card_id, name: st.name, set: st.set_code, setName: st.set_name, number: st.number, img: cardImg(st.card_id), c: IBC.get(st.card_id), price: shown(), cond: true, page: true,
+    return cardForm(st, { edit: true, id: st.card_id, name: st.name, set: st.set_code, setName: st.set_name, number: st.number, img: cardImg(st.card_id), c: IBC.get(st.card_id), price: shown(), cond: true, page: true, top: cardFormNav(ids, id),
+      info: (other() ? "" : dayChange(i)) + (i.acquired_ref && st.acquired_how === i.acquired_how ? `<div class="small">${gotLine(i)}</div>` : ""), own: ownPop(itemAsCard(st), st.finish, id), foot: when ? `Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}` : "",
+      acts: [["deck", "decks", "Add to a deck"], ...(route.v === "folder" ? [["sel", "checkc", "Select", "Select it, then pick more to move or delete"]] : [])],
       dest: wish ? "wishlist" : "collection", folderLabel: "Binder / list", noFolder: "None", folders: folders().filter(f => f.kind !== "deckfolder"),
       buttons: `<button class="btn text danger" data-a="del">${icon("trash")} Delete</button><span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button>` }); };
   const d = sheet(body(), async e => {
     const t = e.target.closest("button,[data-a]"); if (!t) return;
-    const a = t.dataset.a, draw = () => { d.querySelector(".box").innerHTML = body(); }, again = () => { sheetAgain(d); draw(); };
+    const a = t.dataset.a, leave = then => cardFormLeave(changed(), save, again, then);
     if (await cardFormTap(t, st, st.card_id, 0)) { if (!document.body.contains(d)) return;
       if ((t.dataset.fin || t.dataset.cond) && shown() == null) lookUp();
       return draw(); }
     if (a === "x") return closeSheet();
-    if (a === "card") { closeSheet(); return go("card", st.card_id); }
-    if (a === "del") { Store.remove("items", id); closeSheet(); toast("Deleted."); return redraw(); }
+    if (t.dataset.step) return leave(() => editItem(t.dataset.step, ids));
+    if (a === "card") return leave(() => { if (route.v !== "card" || route.arg !== st.card_id) go("card", st.card_id); else window.scrollTo(0, 0); });
+    if (a === "from") return leave(() => gotFrom(i));
+    if (a === "sel") return leave(() => { IB.sel = new Set([id]); redraw(); });
+    if (a === "deck") return leave(async () => { const c = await Cards.get(st.card_id).catch(() => null); c ? addSheet(c, { dest: "deck", finish: st.finish }) : toast("Couldn't look it up. Try again in a moment."); });
+    if (a === "del") { cardFormRead(st); if (!await confirmBox(`Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, isWish(i) ? "Removes it from your wishlist." : "Removes it from your collection.", "Delete")) return again();
+      Store.remove("items", id); toast("Deleted."); return redraw(); }
     if (a === "print") {
       cardFormRead(st); const c = await Cards.get(st.card_id).catch(() => null), ps = c ? await Cards.printings(c).catch(() => []) : []; if (!document.body.contains(d)) return;
       if (!ps.length) return toast("Couldn't look up its printings. Try again in a moment.");
@@ -533,8 +543,12 @@ function editItem(id) {
         Object.assign(st, card); if ((st.lang || "en") === (c.lang || "en")) st.lang = lang; if (n.finishes?.length && !n.finishes.includes(st.finish)) st.finish = n.finishes[0]; }
       return again();
     }
-    if (a !== "save") return;
-    cardFormRead(st); if (!await cardFormFolder(st, false)) return again();
+    if (a === "save") return save();
+  });
+  const draw = () => { d.querySelector(".box").innerHTML = body(); }, again = () => { sheetAgain(d); draw(); };
+  const now = () => { cardFormRead(st); return JSON.stringify(st); }, first = now(), changed = () => now() !== first;
+  const save = async () => {
+    cardFormRead(st); if (!await cardFormFolder(st, false)) { again(); return false; }
     closeSheet();
     if (st.acquired_how === "gift") st.purchase_price = null;
     if (other()) { Object.assign(st, finishReprice(st)); if ((st.finish !== i.finish || st.card_id !== i.card_id) && st.acquired_value != null) st.acquired_value = st.price; }
@@ -547,7 +561,7 @@ function editItem(id) {
       if (v === "one") { const { id: _id, ...rest } = st; fill(Store.save("items", { ...st, ...marksOf(i), qty: st.qty - 1 }), Store.save("items", { ...rest, ...marksOf(st), qty: 1 })); return redraw(); }
     }
     if (st.qty <= 0) Store.remove("items", id); else fill(Store.save("items", { ...st, ...marksOf(st) })); return redraw();
-  });
+  };
   /** The card's prices and finishes, when they aren't here yet. While you're typing only the prices are filled in, so nothing is lost. */
   const lookUp = () => finishLoad(st.card_id).then(() => { if (!document.body.contains(d)) return;
     if (!document.activeElement?.matches?.("#sheet input, #sheet select")) { cardFormRead(st); d.querySelector(".box").innerHTML = body(); return; }

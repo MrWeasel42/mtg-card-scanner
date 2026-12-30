@@ -8,7 +8,7 @@ function app() {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
     crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "cardpop", "views_library"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "cardpop", "views_library", "views_search", "own_mark", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   run(`redraw = draw = () => {}; Sync.soon = Sync.run = () => {}; Store._put = () => {}; closeSheet = () => {}; marksRead = () => {}; snapValue = () => {}; importReport = () => {};
     var TAIGA = { id: "taiga", name: "Taiga", set: "3ed", setCode: "3ed", number: "287", finishes: ["nonfoil"], prices: { usd: 456.6 } };

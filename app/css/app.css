@@ -179,11 +179,11 @@ label.f { display: block; margin-bottom: 12px; } label.f > span { display: block
 .icard { background: var(--s1); border-radius: 16px; padding: 8px 8px 12px; }
 
 /* ---- card page */
-.hero { position: relative; margin: 0 -12px; height: 300px; background: #000 center 25%/cover no-repeat; margin-top: calc(-1 * var(--sat)); padding-top: var(--sat); }
+.hero { position: relative; margin: 0 -12px; min-height: 300px; background: #000 center 25%/cover no-repeat; margin-top: calc(-1 * var(--sat)); padding-top: var(--sat); }
 .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, #0008 0%, #0000 35%, #0000 55%, var(--bg) 100%); }
 .hero .bar { position: absolute; top: calc(var(--sat) + 8px); left: 8px; right: 8px; z-index: 2; display: flex; justify-content: space-between; }
 .hero .bar .ib { background: #0006; color: #fff; }
-.hero .zoom { position: absolute; right: 14px; bottom: 18px; z-index: 2; width: 78px; aspect-ratio: 488/680; border-radius: 6px; background: var(--s2) center/cover no-repeat; box-shadow: 0 6px 16px #000a; border: 2px solid #fff3; }
+.hero .zoom { position: relative; margin: 0 auto; top: 56px; margin-bottom: 72px; z-index: 2; cursor: pointer; width: min(72vw, 300px); aspect-ratio: 488/680; border-radius: 4.5%; background: var(--s2) center/cover no-repeat; box-shadow: 0 10px 40px #000c; }
 .cname { display: flex; align-items: flex-start; gap: 10px; margin-top: 6px; } .cname h1 { margin: 0; flex: 1; font-size: 27px; line-height: 1.2; }
 .ctype { display: flex; color: var(--muted); font-size: 16px; margin: 4px 0 12px; } .ctype .pt { margin-left: auto; color: var(--text); font-size: 24px; font-weight: 500; }
 .otext { background: var(--s2); border-radius: 14px; padding: 14px 16px; font-size: 16px; line-height: 1.5; white-space: pre-wrap; }
@@ -633,7 +633,7 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
   .vers .li .t1 { font-size: 18px; } .vers .li .t2, .vers .li .price { font-size: 16px; }
   .dline .art { width: 150px; height: 110px; } .dline .art.cmd { width: 176px; height: 129px; } .dline .art.full { width: 136px; height: auto; }
   .rimg { width: 150px; } .tok .thumb { width: 124px; } .trline .thumb { width: 72px; } .hscroll .gc { width: 150px; }
-  .hero .zoom { width: 124px; }
+  .hero .zoom { width: 360px; }
 }
 
 /* ---- card pickers: pictures big enough to read, and a wider popup on a big screen */
@@ -744,3 +744,6 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .goalsay { display: flex; gap: 10px; align-items: flex-end; margin-top: 16px; } .goalsay textarea { flex: 1; font-size: 15.5px; padding: 12px 14px; resize: vertical; }
 .goalgot { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--s3); }
 @media (max-width: 640px) { .goalrow { flex-direction: column; gap: 4px; } .goalrow .gl { flex: none; padding: 0; } .goalsay { flex-direction: column; align-items: stretch; } .goalsay textarea { flex: none; height: 118px; } }
+/* what else you can do with the card, and the arrows to the next one */
+.cfacts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; } .cfacts .chip { height: 34px; font-size: 14px; padding: 0 12px; }
+.cfnav { margin: -6px 0 8px; gap: 14px; } .cfnav .prev .i { transform: scaleX(-1); } .cfnav .ib:disabled { opacity: .3; }

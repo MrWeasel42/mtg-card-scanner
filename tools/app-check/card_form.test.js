@@ -8,7 +8,7 @@ function app() {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
     crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "views_decks", "cardpop", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   // F = what's typed in the boxes. Only boxes the form is showing can be read, like on the page.
   run(`redraw = draw = redrawBehind = () => {}; Sync.soon = Sync.run = () => {}; Store._put = () => {}; Store.cacheSetMany = () => {}; closeSheet = () => {}; toast = () => {}; sheetAgain = () => {};
@@ -65,4 +65,26 @@ test("a new binder made while adding; cancelling its name keeps the form open", 
   const { run, rows } = app();
   run(`F = { ei_f: "new" }; ask = async () => null; addSheet(A)`); await run(`tap({ a: "add" })`); assert.equal(rows().length, 0);
   run(`ask = async () => "Blue"`); await run(`tap({ a: "add" })`); assert.equal(run("folderName(Store.rows('items')[0].folder_id)"), "Blue");
+});
+test("tapping a card you have opens its edit screen, with the cards on screen before and after it", () => {
+  const { run, html } = app();
+  run(`var a = addCopies(A), b = addCopies(B); document.querySelectorAll = () => [a, b].map(i => ({ dataset: { item: i.id } })); route = { v: "folder", arg: "all" }; IB.sel = null; itemTap({ dataset: { item: a.id } })`);
+  assert.match(html(), /1 of 2/); for (const l of ["Save", "Delete", "Add to a deck", "Select", "Binder / list", 'data-a="card"']) assert.ok(html().includes(l), l);
+});
+test("next with changes not saved asks first; saving keeps them and moves on", async () => {
+  const { run, html, rows } = app();
+  run(`var a = addCopies(A), b = addCopies(B), asked = 0; pick = async () => { asked++; return "save"; }; editItem(a.id, [a.id, b.id]); F = { ei_n: "hi" }`);
+  await run(`tap({ step: b.id })`); assert.equal(run("asked"), 1); assert.deepEqual(rows().map(i => i.note || ""), ["hi", ""]); assert.match(html(), /2 of 2/);
+  run("F = {}; editItem(b.id, [a.id, b.id])"); await run(`tap({ step: a.id })`); assert.equal(run("asked"), 1);
+});
+test("the picture goes to the card page", async () => {
+  const { run } = app(); run(`var went; go = (v, a) => { went = v + a; }; editItem(addCopies(A).id)`); await run(`tap({ a: "card" })`); assert.equal(run("went"), "carda");
+});
+test("a card in a deck: same form, with commander, sideboard and considering, and nothing about price paid", async () => {
+  const { run, html } = app();
+  run(`var d = Store.save("decks", { name: "D", format: "commander" }); DV.id = d.id; DV.cards = new Map([["a", A], ["b", B]]); route = { v: "home" }; deckAdd(d.id, A); addCopies(A); deckEdit(deckCards(d.id)[0].id)`);
+  for (const l of ["Commander", "Mainboard", "Sideboard", "Considering", "Edit my copy", "Add to collection", "Add to wishlist", "Use as deck image", "Remove", 'data-a="card"']) assert.ok(html().includes(l), l);
+  assert.ok(!html().includes("How I got it"));
+  await run(`tap({ board: "side" })`); await run(`tap({ fin: "foil" })`); run(`F = { ei_t: "ramp" }`); await run(`tap({ a: "save" })`);
+  assert.equal(run(`deckCards(d.id).map(c => [c.board, c.finish, c.category, c.qty].join()).join("|")`), "side,foil,ramp,1");
 });

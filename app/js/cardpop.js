@@ -1,7 +1,8 @@
-/* The one card popup used everywhere: one card at a time, turned like the pages of a book (the buttons on each side, the
+/* The card popup for looking at cards: one card at a time, turned like the pages of a book (the buttons on each side, the
    left / right arrow keys, or a swipe on the phone) through the list it came from, and a panel underneath, together
    in the middle of the screen. Every screen uses it; only what's in the panel and the buttons change.
-   Decks: deckPeek · collection/binders/wishlists: itemPop · scan list: scanPop · any other card: viewCard. */
+   Scan list: scanPop · trade lines: tradePop · any other card: viewCard. A card you have, or one in a deck list, opens its edit
+   screen instead (editItem, deckEdit); its picture there leads to the card page. */
 "use strict";
 
 let CPOP = null;
@@ -156,43 +157,6 @@ async function quickMenu(c) {
 const quickBar = () => `<div class="qadd"><span class="muted small">Add to</span>${QUICK.map(([k, ic, l]) => `<button class="chip" onclick="quickAdd(CP.c,'${k}')" title="${k === "coll" ? "Add this printing to your collection: what you paid, how you got it, condition…" : `Add this printing to a ${l.toLowerCase()}`}">${icon(ic, "s")} ${l}</button>`).join("")}</div>`;
 
 // ------------------------------------------------------------------------------------------------ collection lines
-let IB_ORDER = [];
-/** A collection line (any binder, box, wishlist): same popup, swipe through the lines on screen. */
-function itemPop(id, order = null) {
-  const ids = (order || (IB_ORDER.includes(id) ? IB_ORDER : [id])).filter(x => Store.get("items", x));
-  cardPop({ list: ids.map(x => ({ key: x, img: cardImg(Store.get("items", x).card_id) })), index: Math.max(0, ids.indexOf(id)),
-    panel: itemPanel, act: itemAct, onClose: () => { if (["folder", "collection", "home", "card", "opened"].includes(route.v)) redraw(); } });
-}
-function itemPanel(id) {
-  const i = Store.get("items", id); if (!i) return "";
-  const f = Store.get("folders", i.folder_id), when = i.created_at || i.added_at;
-  const fin = i.finish && i.finish !== "nonfoil" ? `<span class="fbadge">${i.finish === "etched" ? "E" : "F"}</span>` : "";
-  return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0">
-      <div class="pk-n">${i.qty}× ${esc(i.name)} ${fin}</div>
-      <div class="pk-set">${setIcon(i.set_code)} ${esc(i.set_name || (i.set_code || "").toUpperCase())} <span class="muted">#${esc(i.number || "")}</span></div></div>${popQty(i.qty)}</div>
-    <div class="pk-chips">${popChip(esc((i.lang || "en").toUpperCase()), "edit", "", "Language: click to edit")}${popChip(esc(COND_SHORT[i.condition] || "NM"), "cond", "", `Condition: ${i.condition || "Near Mint"}. Click to change`)}${popChip(`${icon(KIND_ICON[f?.kind] || "inbox", "s")} ${esc(f ? f.name : "No binder")}`, "move", "", "Where it is: click to move it")}${ownPop(itemAsCard(i), i.finish, i.id)}${MARKS.filter(([k]) => i[k]).map(([k, l]) => popChip(k === "signed" ? `${icon("edit", "s")} ${esc(signedText(i))}` : l, "edit")).join("")}${(i.tags || []).map(t => popChip("#" + esc(t), "edit", "", "Tag: click to edit")).join("")}</div>
-    ${gotLine(i)}
-    ${when ? `<div class="muted" style="margin-top:6px">Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</div>` : ""}
-    <div class="pk-s" style="margin-top:6px">${popMoney(i.price, i.price_prev, i.qty)}</div>${isPlayed(i) ? `<div class="muted small">${esc(condNote(i.card_id, i.finish, i.condition, i.lang))}</div>` : ""}
-    ${popActs([["edit", "edit", "Edit"], ["move", "folder", "Move to a binder"], ["deck", "decks", "Add to a deck"], ["card", "info", "Card page: every version, rulings and prices"], ["sel", "checkc", "Select it, then pick more to move or delete"], ["del", "trash", "Delete", "danger"]])}`;
-}
-async function itemAct(a, v, id) {
-  const i = Store.get("items", id); if (!i) return;
-  if (a === "qty") { const q = i.qty + +v;
-    if (q <= 0) { if (!await confirmBox(`Delete ${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
-    Store.save("items", { ...i, qty: q }); }
-  else if (a === "del") { if (!await confirmBox(`Delete ${i.qty > 1 ? i.qty + "× " : ""}${i.name}?`, "Removes it from your collection.", "Delete")) return; Store.remove("items", id); toast("Deleted."); itemBehind(); return cardPopDrop(id); }
-  else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(x => [x, x]), i.condition); if (c && c !== i.condition) { const l = Store.save("items", finishReprice({ ...i, condition: c })); if (l.price == null) await finishFill([l]); } }
-  else if (a === "move") { const to = await pickFolder("Move to", i.folder_id); if (to !== null) { Store.save("items", { ...i, folder_id: to || null, prev_folder_id: i.folder_id || null }); toast(`Moved to ${to ? folderName(to) : "no binder"}`); } }
-  else if (a === "deck") { const c = await Cards.get(i.card_id); if (c) { cardPopClose(true); addSheet(c, { dest: "deck" }); } return; }
-  else if (a === "card") { cardPopClose(true); return go("card", i.card_id); }
-  else if (a === "edit") { cardPopClose(true); return editItem(id); }
-  else if (a === "from") return gotFrom(i);
-  else if (a === "sel") { cardPopClose(true); if (route.v !== "folder") return; IB.sel = new Set([id]); return redraw(); }
-  itemBehind(); cardPopPanel();
-}
-/** The list behind the popup follows what you change in it, so the two always show the same cards. */
-function itemBehind() { if (["folder", "collection", "home", "card", "opened"].includes(route.v)) redrawBehind(); }
 /** Pick a binder/box/list ("" = no binder). Resolves null when cancelled. */
 async function pickFolder(title, current) {
   const fs = folders().filter(f => f.kind !== "deckfolder");
@@ -260,13 +224,15 @@ function scanPop(k) {
       cardPopPanel(); },
     onClose: () => { if (route.v === "scan") redraw(); } });
 }
-/** Tap a collection card anywhere: the popup, swiping through the cards on screen in order (select mode: toggles). */
+/** What a card you have moved since the last price check, for all its copies. */
+function dayChange(i) { const d = i.price != null && i.price_prev != null ? i.price - i.price_prev : 0; return Math.abs(d) < 0.01 ? "" : `<div class="small ${d > 0 ? "good" : "bad"}">${d > 0 ? "+" : "−"}${money(Math.abs(d * i.qty))} (${d > 0 ? "+" : "−"}${Math.round(Math.abs(d / i.price_prev) * 100)}%) since the last price check</div>`; }
+/** Tap a card you have, anywhere: its edit screen, with the cards on screen before and after it (select mode: toggles). */
 function itemTap(el) {
   if (Date.now() - DSEL.endedAt < 500) return;                   // the tap that ends a drag-select
   const id = el.dataset.item;
   if (route.v === "folder" && IB.sel) return ibSelToggle(id);
   const order = [...new Set([...document.querySelectorAll("main [data-item]")].map(e => e.dataset.item))];
-  itemPop(id, order);
+  editItem(id, order);
 }
 /** Long-press a card in a binder: start selecting. */
 function itemHold(el, e) {

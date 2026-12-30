@@ -111,49 +111,58 @@ function legalityBarRefresh() {
 }
 const LEGAL_ASKED = new Set();
 
-// ------------------------------------------------------------------------------------------------ deck card popup (shared cardPop)
-function deckPeek(dcId) {
-  const order = (DV.order || []).filter(id => Store.get("deck_cards", id)); if (!order.length) return;
-  cardPop({ list: order.map(id => { const c = Store.get("deck_cards", id), cd = DV.cards?.get(c.card_id); return { key: id, img: cardImg(c.card_id, "normal"), back: cd?.imageBack || null }; }),
-    index: Math.max(0, order.indexOf(dcId)), panel: peekPanel, act: peekAct });
-}
-const peekClose = () => cardPopClose();
-function peekPanel(id) {
-  const c = Store.get("deck_cards", id); if (!c) return "";
-  const cd = DV.cards?.get(c.card_id), probs = DV.probs?.cards.get(id) || [];
-  const boards = [["commander", `<i class="ms ms-commander"></i>`], ["main", "Mainboard"], ["side", "SB"], ["maybe", "Considering"]];
-  return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${c.qty}× ${esc(c.name)}${gcCategory(c.name) ? ` <span class="tag gold" style="margin:0">GC</span>` : ""}</div>
-      <div class="pk-print">${cd ? `<button class="rprint" data-a="print" title="Choose a printing">${printLabel(cd)}</button>${finChip(cd, rowFin(c, cd), `data-a="fin"`)}` : ""}</div></div>
-      ${DV.locked ? "" : popQty(c.qty)}</div>
-    <div class="pk-chips">${ownPop(cd || { id: c.card_id, name: c.name }, rowFin(c, cd))}${!isBasic(c) && peekWhere(c) ? popChip(esc(peekWhere(c))) : ""}${copyText(c.name, cd) ? popChip(copyText(c.name, cd)) : ""}</div>
-    <div class="pk-s" style="margin-top:6px">${popMoney(rowPrice(c), null)}</div>
-    ${probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join("")}
-    <div class="pk-boards">${boards.map(([k, l]) => `<button class="chip ${c.board === k ? "on" : ""}" data-a="board" data-v="${k}" title="Move to ${BOARDS.find(b => b[0] === k)?.[1] || k}">${l}</button>`).join("")}</div>
-    ${popActs([["print", "swap", "Change printing"], ["own", "libadd", "Add to collection"], ["card", "info", "Card page: every version, rulings and prices"], ["more", "more", "More: tags, move, wishlist…"], ["rm", "trash", "Remove from deck", "danger"]])}`;
+// ------------------------------------------------------------------------------------------------ editing a card in a deck
+/** Tap a card in a deck list: the same form as the rest of the app (cardForm in ui.js), for this deck line. */
+async function deckEdit(dcId) {
+  const c = Store.get("deck_cards", dcId); if (!c) return;
+  const d0 = Store.get("decks", c.deck_id), ids = (DV.order || []).filter(id => Store.get("deck_cards", id)), cd0 = DV.cards?.get(c.card_id), fin0 = rowFin(c, cd0);
+  const st = { card_id: c.card_id, qty: c.qty, finish: fin0, board: c.board, tags: (c.category || "").split(",").map(x => x.trim()).filter(Boolean) };
+  const card = () => DV.cards?.get(st.card_id) || { id: st.card_id, name: c.name, setCode: "", number: "", prices: {} };
+  const copies = () => Store.byName(c.name).filter(i => i.card_id === st.card_id && !isWant(i)).sort((a, b) => (b.folder_id === d0?.box_id) - (a.folder_id === d0?.box_id) || (b.finish === st.finish) - (a.finish === st.finish));
+  const body = () => { const x = card(), probs = DV.probs?.cards.get(dcId) || [], where = isBasic(c) ? "" : peekWhere(c), limit = copyText(c.name, x);
+    return cardForm(st, { edit: true, id: x.id, name: c.name, set: x.setCode, setName: x.setName, number: x.number, img: cardImg(st.card_id), c: DV.cards?.get(st.card_id), price: Cards.price(x, st.finish), page: true, dest: "line", boards: BOARDS, top: cardFormNav(ids, dcId),
+      own: ownPop(x, st.finish) + [where && popChip(esc(where)), limit && popChip(limit)].filter(Boolean).join("") + (gcCategory(c.name) ? ` <span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">Game Changer</span>` : ""),
+      info: probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join(""),
+      acts: [...(copies().length ? [["mine", "edit", "Edit my copy", "Condition, what you paid, which binder…"]] : []), ["own", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["cover", "star", "Use as deck image"]],
+      buttons: `<button class="btn text danger" data-a="del" title="Take it out of the deck">${icon("trash")} Remove</button><span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button>` }); };
+  const d = sheet(body(), async e => {
+    const t = e.target.closest("button,[data-a]"); if (!t) return;
+    const a = t.dataset.a, leave = then => cardFormLeave(changed(), save, again, then);
+    if (await cardFormTap(t, st, st.card_id, 0)) return draw();
+    if (t.dataset.step) return leave(() => deckEdit(t.dataset.step));
+    if (a === "x") return closeSheet();
+    if (a === "card") return leave(() => go("card", st.card_id));
+    if (a === "cover") { Store.save("decks", { ...Store.get("decks", c.deck_id), cover_card_id: st.card_id }); return toast("That's the deck's picture now."); }
+    if (a === "own" || a === "wish") return leave(async () => { const x = await Cards.get(st.card_id).catch(() => null); x ? addSheet(x, { dest: a === "wish" ? "wishlist" : "collection", finish: st.finish }) : toast("Couldn't look it up. Try again in a moment."); });
+    if (a === "mine") return leave(async () => { const mine = copies(); if (!mine.length) return;
+      const v = mine.length < 2 ? mine[0].id : await pick("Which copy?", mine.map(i => [i.id, `${i.qty}× ${esc(folderName(i.folder_id) || "No binder")} <small class="muted">· ${FINISHES.find(f => f[0] === i.finish)?.[1] || i.finish} · ${COND_SHORT[i.condition] || "NM"}</small>`]), ""); if (v) editItem(v); });
+    if (a === "del") { closeSheet(); Store.remove("deck_cards", dcId); toast(`Removed ${c.name}`); return afterDeckChange(); }
+    if (a === "print") {
+      cardFormRead(st); const ps = await Cards.printings(DV.cards?.get(st.card_id) || c.name).catch(() => []); if (!document.body.contains(d)) return;
+      if (!ps.length) return toast("Couldn't look up its printings. Try again in a moment.");
+      const v = await pickPrinting(ps, st.card_id, p => money(Cards.price(p, rowFin({ finish: st.finish }, p))), { mine: true }), p = v && ps.find(x => x.id === v);
+      if (p) { DV.cards.set(p.id, p); st.card_id = p.id; st.finish = rowFin({ finish: st.finish }, p); }
+      return again();
+    }
+    if (a === "save") return save();
+  });
+  const draw = () => { d.querySelector(".box").innerHTML = body(); }, again = () => { sheetAgain(d); draw(); };
+  const now = () => { cardFormRead(st); return JSON.stringify(st); }, first = now(), changed = () => now() !== first;
+  const save = async () => {
+    cardFormRead(st);
+    if (st.qty <= 0) { closeSheet(); Store.remove("deck_cards", dcId); toast(`Removed ${c.name}`); return afterDeckChange(); }
+    const to = {}, tags = st.tags.join(",");
+    if (st.card_id !== c.card_id) to.card_id = st.card_id; if (st.finish !== fin0 || to.card_id) to.finish = st.finish;
+    if (st.board !== c.board) to.board = st.board; if (tags !== (c.category || "").split(",").map(x => x.trim()).filter(Boolean).join(",")) to.category = tags;
+    const n = Object.keys(to).length ? await howMany({ ...c, qty: st.qty }, "How many of them?") : 0; if (n == null) { again(); return false; }
+    closeSheet(); const row = st.qty !== c.qty ? Store.save("deck_cards", { ...c, qty: st.qty }) : c;
+    if (n) deckSet(row, to, n);
+    afterDeckChange();
+  };
 }
 function peekWhere(c) { const d = Store.get("decks", DV.id); if (!d) return ""; const s = cardStatus(d, c); if (whereSaid(d, c, s)) return "";
   return s.mine >= c.qty ? "in deck box" : s.mine + s.freeN >= c.qty ? (s.free[0]?.label || "") : s.otherN ? `in ${s.other[0].deck.name}` : ""; }
-async function peekAct(a, v, id) {
-  const c = Store.get("deck_cards", id); if (!c) return;
-  if (a === "qty" || a === "rm") { const q = a === "rm" ? 0 : c.qty + +v;
-    if (q <= 0) { Store.remove("deck_cards", id); afterDeckChange(); toast(`Removed ${c.name}`); return cardPopDrop(id); }
-    Store.save("deck_cards", { ...c, qty: q }); afterDeckChange(); }
-  else if (a === "board") { if (v !== c.board) return peekMoved(c, deckSet(c, { board: v })); }
-  else if (a === "card") { cardPopClose(true); return go("card", c.card_id); }
-  else if (a === "own") { const cd = await Cards.get(c.card_id); if (cd) { cardPopClose(true); addSheet(cd, { dest: "collection", finish: rowFin(c, cd) }); } return; }
-  else if (a === "more") { cardPopClose(true); return deckLineMenu(id); }
-  else if (a === "fin") { const cd = DV.cards?.get(c.card_id), fin = nextFin(cd, rowFin(c, cd)), n = await howMany(c, `Make it ${fin === "nonfoil" ? "normal" : fin}`); if (n) return peekMoved(c, deckSet(c, { finish: fin }, n)); }
-  else if (a === "print") { const ps = await Cards.printings(DV.cards?.get(c.card_id) || c.name); const nv = await pickPrinting(ps, c.card_id, p => money(Cards.price(p, rowFin(c, p))), { mine: true });
-    if (nv && nv !== c.card_id) { const p = ps.find(x => x.id === nv), n = await howMany(c, `${p.setCode} #${p.number}`); if (n) { DV.cards.set(nv, p); return peekMoved(c, deckSet(c, { card_id: nv }, n)); } } }
-  cardPopPanel();
-}
-/** Some copies changed: stay on this card, or go to the line the changed copies are on now. */
-function peekMoved(was, row) {
-  afterDeckChange(); if (!CPOP) return;
-  if (row.id !== was.id) { cardPopClose(true); return deckPeek(row.id); }
-  cardPopImg(row.id, cardImg(row.card_id, "normal"), DV.cards?.get(row.card_id)?.imageBack || null); cardPopPanel();
-}
-/** Re-check problems and refresh the list behind the popup. */
+/** Re-check problems and refresh the list. */
 function afterDeckChange() { const d = Store.get("decks", DV.id); if (d) DV.probs = deckProblems(d, deckCards(d.id)); if (route.v === "deck") deckRefresh(); }
 
 // ------------------------------------------------------------------------------------------------ deck search with filters

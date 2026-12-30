@@ -359,19 +359,23 @@ const paidShown = st => st.purchase_price == null ? "" : (+st.purchase_price).to
 const formFinishes = (c, now) => FINISHES.filter(([k]) => !c?.finishes?.length || c.finishes.includes(k) || k === now);
 const marketLine = c => c ? `Market ${money(c.prices?.usd)} · <span class="warn">Foil ${money(c.prices?.usd_foil)}</span>${c.prices?.usd_etched != null ? ` · Etched ${money(c.prices.usd_etched)}` : ""} · €${c.prices?.eur != null ? Number(c.prices.eur).toFixed(2) : "–"}` : "";
 /** o: id, name, set, setName, number, img = the card; c = its looked-up data, if there; price; top (tabs), own, page (link to the
-    card page); dest "collection" | "wishlist" | "deck" | "" (only which copy, for scans, trades and boxes); cond; folders; buttons. */
+    card page); dest "collection" | "wishlist" | "deck" | "line" (a card in a deck) | "" (only which copy, for scans, trades and
+    boxes); cond; folders; info: more about this copy; acts [[key, icon, label]]: what else you can do with it; buttons. */
 function cardForm(st, o) {
   const mine = o.dest === "collection", wish = o.dest === "wishlist", fins = formFinishes(o.c, st.finish);
-  return `${o.top || ""}<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" ${o.page ? `data-a="card"` : ""}><div class="img" style="background-image:url('${esc(o.img)}')"></div></div>
+  return `${o.top || ""}<div class="row" style="gap:16px;align-items:flex-start"><div class="gc" style="width:120px;flex:none" ${o.page ? `data-a="card" title="See the card big, with every version, rulings and prices"` : ""}><div class="img" style="background-image:url('${esc(o.img)}')"></div></div>
       <div class="grow" style="min-width:0"><div style="font-size:20px;font-weight:600">${esc(o.name)}</div>
         <button class="drop-btn" style="max-width:100%;height:42px;font-size:15px;padding:0 12px;margin:6px 0 8px" data-a="print" title="Choose a different printing">${setIcon(o.set)}<span style="overflow:hidden;text-overflow:ellipsis">${esc(o.setName || o.set)}</span><span class="ps" style="flex:none">#${esc(o.number)}</span><span class="caret"></span></button>
         <div id="ei_pr" style="font-size:22px">${money(o.price)}</div>${o.cond && isPlayed(st) ? `<div class="muted small">${esc(condNote(o.id, st.finish, st.condition, st.lang))}</div>` : ""}
-        <div class="muted small" id="ei_mk" style="margin-top:2px">${marketLine(o.c)}</div>${o.own ? `<div style="margin-top:6px">${o.own}</div>` : ""}
+        <div class="muted small" id="ei_mk" style="margin-top:2px">${marketLine(o.c)}</div>${o.own ? `<div style="margin-top:6px">${o.own}</div>` : ""}${o.info || ""}
         ${o.page ? `<button class="btn text" style="padding:0;margin-top:4px" data-a="card">Card page ›</button>` : ""}</div></div>
+    ${o.acts?.length ? `<div class="cfacts">${o.acts.map(([k, ic, l, tip]) => `<button class="chip" data-a="${k}" ${tip ? `title="${esc(tip)}"` : ""}>${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}
     <div class="row center" style="margin:14px 0"><button class="ib" data-q="-1" title="One less">${icon("remove")}</button><span style="font-size:26px;min-width:44px;text-align:center">${st.qty}</span><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>
     <div class="row center wrap" style="gap:10px"><div class="seg">${fins.map(([k, l]) => `<button class="${st.finish === k ? "on" : ""}" data-fin="${k}">${l}</button>`).join("")}</div>
       ${o.cond ? `<div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div>` : ""}</div>
     ${mine ? marksHtml(st) : ""}
+    ${o.dest === "line" ? `<div class="f" style="margin:16px 0 14px"><span>Part of the deck</span><div class="chips" style="margin-top:6px">${o.boards.map(([k, l]) => `<button class="chip ${st.board === k ? "on" : ""}" data-board="${k}">${l}</button>`).join("")}</div></div>
+      <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc((st.tags || []).join(", "))}"></label>` : ""}
     ${o.dest === "deck" ? `<label class="f" style="margin-top:14px"><span>Deck</span><select id="ei_d">${o.decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new" ${st.deck === "new" ? "selected" : ""}>＋ New deck…</option></select></label>` : ""}
     ${mine || wish ? `<label class="f" style="margin-top:14px"><span>${o.folderLabel}</span><select id="ei_f"><option value="">${o.noFolder}</option>${o.folders.map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)}${wish && !o.edit ? "" : ` · ${KIND_LABEL[f.kind]}`}</option>`).join("")}<option value="new" ${st.folder_id === "new" ? "selected" : ""}>＋ New…</option></select></label>` : ""}
     ${mine ? `<div class="f" style="margin:4px 0 14px"><span>How I got it</span><div class="chips" style="margin-top:6px">${HOWS.map(([k, l]) => `<button class="chip ${st.acquired_how === k ? "on" : ""}" data-how="${k}">${l}</button>`).join("")}</div></div>
@@ -379,6 +383,7 @@ function cardForm(st, o) {
     ${wish ? `<label class="f"><span>🔔 Alert me when it drops to (each)</span><input id="ei_al" inputmode="decimal" placeholder="e.g. ${o.price ? (Math.floor(o.price * 0.8 * 100) / 100).toFixed(2) : "5.00"}" value="${st.alert_price ?? ""}"></label>` : ""}
     ${mine || wish ? `<div class="row" style="gap:10px"><label class="f" style="flex:2;min-width:0"><span>Tags (comma separated)</span><input id="ei_t" value="${esc((st.tags || []).join(", "))}"></label><label class="f" style="flex:1;min-width:0"><span>Language</span><input id="ei_l" value="${esc(st.lang || "en")}"></label></div>
       <label class="f"><span>Note</span><input id="ei_n" value="${esc(st.note || "")}"></label>` : ""}
+    ${o.foot ? `<div class="muted small">${o.foot}</div>` : ""}
     <div class="row cfbtns">${o.buttons}</div>`;
 }
 /** Reads the boxes back into st, before the form is redrawn or saved. A box that isn't on screen leaves its value alone. */
@@ -390,14 +395,32 @@ function cardFormRead(st) {
 }
 /** The taps both screens share: quantity, finish, condition, marks, how you got it. True when it was one of them. */
 async function cardFormTap(t, st, cardId, least) {
-  const { q, fin, cond, how, mark } = t.dataset; if (!q && !fin && !cond && !how && !mark) return false;
+  const { q, fin, cond, how, mark, board } = t.dataset; if (!q && !fin && !cond && !how && !mark && !board) return false;
   cardFormRead(st);
-  if (q) st.qty = Math.max(least, st.qty + +q); else if (fin) st.finish = fin; else if (cond) st.condition = cond; else if (how) st.acquired_how = st.acquired_how === how ? null : how;
+  if (q) st.qty = Math.max(least, st.qty + +q); else if (fin) st.finish = fin; else if (cond) st.condition = cond; else if (board) st.board = board; else if (how) st.acquired_how = st.acquired_how === how ? null : how;
   else { await marksTap(mark, st, cardId); if ($("#mk_by")) cardFormRead(st); }
   return true;
 }
 /** Another sheet (printings, a new binder's name) took this one's place: put it back as it was. */
 function sheetAgain(d) { closeSheet(); document.body.appendChild(d); }
+/** Editing one card of a list: which one it is, and the arrows to the one before and after (also the arrow keys). */
+function cardFormNav(ids, id) {
+  const k = ids.indexOf(id); if (ids.length < 2 || k < 0) return "";
+  const b = (d, tip) => `<button class="ib ${d < 0 ? "prev" : ""}" data-step="${ids[k + d] || ""}" title="${tip}" ${ids[k + d] ? "" : "disabled"}>${icon("chev")}</button>`;
+  return `<div class="row center cfnav">${b(-1, "Previous card (←)")}<span class="muted">${k + 1} of ${ids.length}</span>${b(1, "Next card (→)")}</div>`;
+}
+document.addEventListener("keydown", e => {
+  if (!["ArrowLeft", "ArrowRight"].includes(e.key) || e.target.closest?.("input,textarea,select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const b = $(e.key === "ArrowLeft" ? "#sheet .cfnav .prev" : "#sheet .cfnav .ib:not(.prev)"); if (b && !b.disabled) { e.preventDefault(); b.click(); }
+});
+/** Going somewhere else from the edit screen: asks about changes that aren't saved. save() is false when it was cancelled. */
+async function cardFormLeave(changed, save, again, then) {
+  if (changed) {
+    const v = await pick("Save your changes?", [["save", "Save them", icon("check")], ["no", "Don't save", icon("close")]], "", { back: true });
+    if (!v) return again(); if (v === "save" && await save() === false) return;
+  }
+  closeSheet(); then();
+}
 /** "＋ New…" in the binder list: asks its name and makes it. False when cancelled. */
 async function cardFormFolder(st, wish) {
   if (st.folder_id !== "new") return true;

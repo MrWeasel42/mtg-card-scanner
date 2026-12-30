@@ -305,7 +305,7 @@ V.card = id => {
     : CP.tab === "rulings" ? (CP.rulings ? (CP.rulings.length ? `<div class="list divs" style="padding:4px 14px">${CP.rulings.map(r => `<p><span class="muted small">${esc(r.date)}</span><br>${mana(r.text)}</p>`).join("")}</div>` : `<div class="empty">No rulings.</div>`) : `<div class="empty"><span class="spinner"></span></div>`)
     : `<div class="card-s legal">${fm.filter(f => !c.legalPart || CATALOG_FMTS.includes(f)).map(f => { const s = c.legal.includes(f) ? ["Legal", "good"] : c.banned.includes(f) ? ["Banned", "bad"] : ["Not legal", "muted"]; return `<div><span>${f[0].toUpperCase() + f.slice(1)}</span><span class="${s[1]}">${s[0]}</span></div>`; }).join("")}</div>`;
   return `<div class="hero" style="background-image:url('${esc(artCrop(c.image))}')"><div class="bar"><button class="ib" onclick="back()" title="Back">${icon("back")}</button><button class="ib" onclick="cardMenu()" title="Add to…, trade, share">${icon("more")}</button></div>
-      <div class="zoom" style="background-image:url('${esc(c.image)}')" onclick="viewCard(CP.c)"></div></div>
+      <div class="zoom" style="background-image:url('${esc((c.image || "").replace("/normal/", "/large/"))}')" onclick="viewCard(CP.c)" title="Bigger, and its other side"></div></div>
     <div class="cname"><h1>${esc(c.name)}</h1><div style="margin-top:6px">${mana(c.manaCost)}</div></div>
     <div class="ctype"><span>${esc(c.typeLine)}</span>${c.power != null ? `<span class="pt">${esc(c.power)}/${esc(c.toughness)}</span>` : c.loyalty ? `<span class="pt">◆${esc(c.loyalty)}</span>` : ""}</div>
     ${c.oracleText ? `<div class="otext">${mana(c.oracleText)}</div>` : ""}
