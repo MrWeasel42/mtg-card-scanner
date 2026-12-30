@@ -406,16 +406,18 @@ function deckInfoTab(d, cs) {
   const market = counted.reduce((t, c) => t + (rowPrice(c) || 0) * c.qty, 0), foil = sum(cd => cd?.prices?.usd_foil ?? Cards.price(cd)), eur = sum(cd => cd?.prices?.eur);
   const rows = counted.map(c => ({ c, own: lineOwn(d, c) })), miss = rows.filter(r => r.own < r.c.qty), missCost = miss.reduce((t, r) => t + (rowPrice(r.c) || 0) * (r.c.qty - r.own), 0);
   const isCmd = ["commander", "brawl", "oathbreaker"].includes(d.format);
-  const tracked = counted.filter(c => !isBasic(c)), inBox = tracked.reduce((t, c) => t + Math.min(c.qty, cardStatus(d, c).mine), 0), need = tracked.reduce((t, c) => t + c.qty, 0);
+  // cards, not lines, and basics too: a finished 100 card deck says 100 of 100
+  const short = c => c.qty - Math.min(c.qty, cardStatus(d, c).mine), need = counted.reduce((t, c) => t + c.qty, 0), inBox = need - counted.reduce((t, c) => t + short(c), 0);
+  const onlyBasics = d.built && inBox < need && counted.every(c => isBasic(c) || !short(c)), owned = rows.reduce((t, r) => t + r.own, 0);
   return `<div style="margin-top:12px">
     ${legalityCard(d)}
-    <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div>${d.built && inBox < need ? `<button class="btn tonal" style="margin-top:12px" onclick="deckBuild('${d.id}')" title="Say where the deck's other cards come from: your collection, or new">${icon("box")} Update the deck box (${need - inBox} to go)</button>` : ""}</div>
+    <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box${onlyBasics ? ". Only basic lands are left to tag." : ""}` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div>${d.built && inBox < need ? `<button class="btn tonal" style="margin-top:12px" onclick="deckBuild('${d.id}')" title="Say where the deck's other cards come from: your collection, or new">${icon("box")} Update the deck box (${need - inBox} to go)</button>` : ""}</div>
     ${(r => r ? `<div class="card-s" onclick="go('games')" style="cursor:pointer"><div class="row"><div class="grow"><div class="t" style="margin:0">Record</div><div class="muted small">from the life counter</div></div><b style="font-size:22px">${r.w}–${r.g - r.w}</b><span class="muted" style="margin-left:10px">${pct(r)}</span></div></div>` : "")(deckRecord(d.id))}
     ${isCmd ? bracketCard(d, cs) + powerCard(d, cs) + cpCard(d, cs) : ""}
     ${tokensCard(cs)}
-    <div class="card-s"><div class="t">Total value <small>(${counted.reduce((t, c) => t + c.qty, 0)} cards)</small></div>
+    <div class="card-s"><div class="t">Total value <small>(${need} cards)</small></div>
       <div class="vtri"><div><div class="k" style="color:var(--blue)">MARKET</div><div class="v">${moneyK(market)}</div></div><div><div class="k warn">ALL FOIL</div><div class="v">${moneyK(foil)}</div></div><div><div class="k" style="color:var(--green)">CARDMARKET</div><div class="v">${eur ? "€" + Math.round(eur).toLocaleString() : "–"}</div></div></div>
-      <div class="row center" style="margin-top:16px;gap:10px"><div style="text-align:center"><div class="muted small">You own</div><b style="font-size:20px">${rows.length - miss.length} / ${rows.length}</b></div><div style="text-align:center;margin-left:20px"><div class="muted small">To finish it</div><b style="font-size:20px">${moneyK(missCost)}</b></div></div>
+      <div class="row center" style="margin-top:16px;gap:10px"><div style="text-align:center"><div class="muted small">You own</div><b style="font-size:20px">${owned} / ${need}</b></div><div style="text-align:center;margin-left:20px"><div class="muted small">To finish it</div><b style="font-size:20px">${moneyK(missCost)}</b></div></div>
       ${miss.length ? `<div class="row center" style="margin-top:14px;gap:10px"><button class="btn tonal" onclick="buyMissing('${d.id}')">${icon("cart")} Buy missing</button><button class="btn outline" onclick="wishAllMissing('${d.id}')">${icon("wish")} Wishlist missing</button></div>
       <div class="row center" style="margin-top:10px"><button class="btn outline" onclick="deckToCollection('${d.id}')">${icon("libadd")} I have these: add to my collection</button></div>` : ""}</div>
     <div class="card-s"><div class="t" style="position:relative">Notes <button class="ib" style="position:absolute;right:-6px;top:-8px" onclick="deckNotes('${d.id}')" title="Edit the notes">${icon("edit")}</button></div><div style="white-space:pre-wrap;font-size:16px">${d.description ? esc(d.description) : `<span class="muted">Strategy, win conditions, combos to remember…</span>`}</div></div>
@@ -521,8 +523,8 @@ function askLong(title, value = "") {
 async function wishMissing(dcId, n) { const dc = Store.get("deck_cards", dcId); const c = await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: n, finish: rowFin(dc, c), folder_id: wishFolder() }); toast(`Wishlisted ${c.name}`); } }
 async function wishAllMissing(deckId) {
   const f = wishFolder(); let n = 0;
-  for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = dc.qty - lineOwn(Store.get("decks", deckId), dc); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, finish: rowFin(dc, c), folder_id: f }); n++; } } }
-  toast(`Added ${n} cards to your wishlist.`);
+  for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = dc.qty - lineOwn(Store.get("decks", deckId), dc); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, finish: rowFin(dc, c), folder_id: f }); n += miss; } } }
+  toast(`Added ${n} card${n === 1 ? "" : "s"} to your wishlist.`);
 }
 
 // ------------------------------------------------------------------------------------------------ built decks, deck boxes, where each card is
