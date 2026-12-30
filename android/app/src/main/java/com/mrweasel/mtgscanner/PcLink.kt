@@ -1,11 +1,14 @@
 package com.mrweasel.mtgscanner
 
 import android.content.Context
-import android.net.wifi.WifiManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
+import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.URL
 
@@ -33,45 +36,90 @@ class PcLink(private val context: Context) {
     data class Status(val active: Boolean, val paused: Boolean, val stop: Boolean, val count: Int,
                       val session: String = "", val mode: String = "", val binsInUse: Int = 0)
 
-    fun discover(timeoutMs: Int = 1500): Pc? {
+    private val cm get() = context.getSystemService(ConnectivityManager::class.java)
+    /** The way to the PC that worked: null = however Android sends it, else straight over this Wi-Fi. */
+    @Volatile private var via: Network? = null
+
+    /** A VPN is on. Many send everything through their own tunnel, where the PC at home can't be seen. */
+    fun vpn(): Boolean = try { cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true } catch (_: Exception) { false }
+
+    /** The Wi-Fi (or cable) itself, when Android would send things another way: a VPN, or mobile data because the Wi-Fi has no internet. */
+    @Suppress("DEPRECATION")
+    private fun aroundVpn(): Network? = try {
+        fun home(n: Network?) = cm.getNetworkCapabilities(n)?.let {
+            !it.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && (it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        } == true
+        if (home(cm.activeNetwork)) null else cm.allNetworks.firstOrNull { home(it) }
+    } catch (_: Exception) { null }
+
+    /** The PC's address when it was typed in ("host" or "host:port"); "" = look for it. The scan page and the camera screen share it. */
+    var typed: String
+        get() = prefs.getString("host", "") ?: ""
+        set(v) { prefs.edit().putString("host", v.trim()).apply() }
+    /** Where the Windows app says it is, from the account both are signed in to (comma separated, newest first). */
+    var known: String
+        get() = prefs.getString("known", "") ?: ""
+        set(v) { prefs.edit().putString("known", v.trim()).apply() }
+    private val prefs get() = context.getSharedPreferences("scanner", Context.MODE_PRIVATE)
+
+    /** Finds the PC: at the typed address, where the account says it is, else by looking around. The router can give the PC a new address, so one that
+     *  no longer answers is dropped once the PC turns up somewhere else. */
+    fun find(): Pc? {
+        val at = typed
+        val ways = listOfNotNull(aroundVpn()) + null            // a strict VPN refuses the first way
+        for (a in (listOf(at) + known.split(',')).map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
+            val there = Pc(a.substringBefore(':'), a.substringAfter(':', "").toIntOrNull() ?: 8770, "")
+            for (way in ways) { via = way; hello(there)?.let { if (a != at && typed == at) typed = ""; return there.copy(name = it) } }
+        }
+        for (way in ways) {
+            via = way
+            val pc = discover(way) ?: continue
+            val name = hello(pc) ?: continue
+            if (at.isNotEmpty() && typed == at) typed = ""
+            return pc.copy(name = name)
+        }
+        return null
+    }
+
+    private fun discover(way: Network?, timeoutMs: Int = 1500): Pc? = try {
         DatagramSocket().use { sock ->
+            way?.bindSocket(sock)
             sock.broadcast = true
             sock.soTimeout = timeoutMs
             val msg = "MTGSCAN?".toByteArray()
-            for (addr in broadcastAddresses()) {
+            for (addr in broadcastAddresses(way)) {
                 try { sock.send(DatagramPacket(msg, msg.size, addr, 8771)) } catch (_: Exception) {}
             }
             val buf = ByteArray(256)
             val pkt = DatagramPacket(buf, buf.size)
-            return try {
-                sock.receive(pkt)
-                val parts = String(pkt.data, 0, pkt.length).trim().split(" ", limit = 3)
-                if (parts.size >= 2 && parts[0] == "MTGSCAN")
-                    Pc(pkt.address.hostAddress ?: return null, parts[1].toIntOrNull() ?: 8770, parts.getOrElse(2) { "PC" })
-                else null
-            } catch (_: Exception) { null }
+            sock.receive(pkt)
+            val parts = String(pkt.data, 0, pkt.length).trim().split(" ", limit = 3)
+            val from = pkt.address.hostAddress
+            if (from != null && parts.size >= 2 && parts[0] == "MTGSCAN") Pc(from, parts[1].toIntOrNull() ?: 8770, parts.getOrElse(2) { "PC" }) else null
         }
-    }
+    } catch (_: Exception) { null }
 
-    private fun broadcastAddresses(): List<InetAddress> {
+    /** Everyone on this network: 255.255.255.255, and the network's own address for it (some routers only pass that one on). */
+    private fun broadcastAddresses(way: Network?): List<InetAddress> {
         val list = mutableListOf(InetAddress.getByName("255.255.255.255"))
+        testAddress?.let { list += it }
         try {
-            @Suppress("DEPRECATION")
-            val dhcp = (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).dhcpInfo
-            if (dhcp != null && dhcp.ipAddress != 0) {
-                val bc = (dhcp.ipAddress and dhcp.netmask) or dhcp.netmask.inv()
-                val b = ByteArray(4) { k -> (bc shr (k * 8) and 0xFF).toByte() }
-                list.add(InetAddress.getByAddress(b))
+            for (a in cm.getLinkProperties(way ?: cm.activeNetwork)?.linkAddresses.orEmpty()) {
+                val ip = (a.address as? Inet4Address)?.address ?: continue
+                if (a.prefixLength !in 8..30) continue
+                val host = -1 ushr a.prefixLength
+                list += InetAddress.getByAddress(ByteArray(4) { k -> (ip[k].toInt() or (host shr (24 - 8 * k))).toByte() })
             }
         } catch (_: Exception) {}
         return list
     }
 
     private fun call(pc: Pc, method: String, path: String, body: ByteArray? = null, type: String = "text/plain",
-                     readTimeout: Int = 8000): JSONObject {
-        val c = (URL("http://${pc.host}:${pc.port}$path").openConnection() as HttpURLConnection).apply {
+                     readTimeout: Int = 8000, connectTimeout: Int = 3000): JSONObject {
+        val url = URL("http://${pc.host}:${pc.port}$path")
+        val c = ((via?.openConnection(url) ?: url.openConnection()) as HttpURLConnection).apply {
             requestMethod = method
-            connectTimeout = 3000
+            this.connectTimeout = connectTimeout
             this.readTimeout = readTimeout
             if (body != null) {
                 doOutput = true
@@ -85,9 +133,9 @@ class PcLink(private val context: Context) {
     }
 
     /** Returns the PC name if it answers. */
-    fun hello(host: String, port: Int): String? = try {
-        call(Pc(host, port, ""), "GET", "/api/hello").optString("pc", "PC")
-    } catch (_: Exception) { null }
+    private fun hello(pc: Pc): String? = try {
+        call(pc, "GET", "/api/hello", readTimeout = 3000, connectTimeout = 1500).optString("pc", "PC")
+    } catch (_: Exception) { null } catch (_: LinkageError) { null }
 
     private fun status(j: JSONObject) = Status(j.optBoolean("active"), j.optBoolean("paused"), j.optBoolean("stop"), j.optInt("count"),
         j.optString("session", ""), j.optString("mode", ""), j.optInt("binsInUse"))
@@ -117,5 +165,10 @@ class PcLink(private val context: Context) {
             flagged = j.optBoolean("flagged"), session = s("session"), rarity = s("rarity"),
             held = j.optBoolean("held"),
         )
+    }
+
+    companion object {
+        /** Tests: a stand-in PC on the same machine, which a broadcast doesn't reach. */
+        internal var testAddress: InetAddress? = null
     }
 }

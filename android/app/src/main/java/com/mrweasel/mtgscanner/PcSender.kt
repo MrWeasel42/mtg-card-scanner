@@ -27,13 +27,13 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
     private class Picture(val jpeg: Deferred<ByteArray>, val options: String, val hold: Boolean)
 
     private val link = PcLink(ctx)
-    private val prefs = ctx.getSharedPreferences("scanner", Context.MODE_PRIVATE)
     private val queue = ArrayDeque<Picture>()       // the first one is being sent
     private val jobs = mutableListOf<Job>()
     private var pc: PcLink.Pc? = null
     private var status: PcLink.Status? = null       // null: no session yet
     private var ours = false                        // this phone started the session, so Done ends it
     private var misses = 0
+    private var vpn = false                         // not found, and a VPN is on
     private var last: Picture? = null
     private var heldBack: Picture? = null           // the repeat the PC just asked about
     private val scans = ArrayDeque<String>()        // what the PC calls the cards it listed, for undo
@@ -45,8 +45,8 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
     val ready get() = pc != null && status?.let { it.active && !it.paused && !it.stop } == true && queue.size < MAX_WAITING
 
     var host: String
-        get() = prefs.getString("host", "")!!
-        set(v) { prefs.edit().putString("host", v.trim()).apply(); lose() }
+        get() = link.typed
+        set(v) { link.typed = v; lose() }
 
     fun start() {
         if (jobs.isNotEmpty()) return
@@ -110,13 +110,9 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
             return
         }
         val typed = host
-        val found = io {
-            if (typed.isNotEmpty()) {
-                val h = typed.substringBefore(':'); val port = typed.substringAfter(':', "").toIntOrNull() ?: 8770
-                link.hello(h, port)?.let { PcLink.Pc(h, port, it) }
-            } else link.discover()?.let { d -> link.hello(d.host, d.port)?.let { d.copy(name = it) } }
-        }.getOrNull()
-        if (typed != host) return
+        val found = io { link.find() }.getOrNull()
+        vpn = found == null && link.vpn()
+        if (host != typed && host.isNotEmpty()) return          // another address was typed meanwhile
         if (found == null) { misses++; return tell() }
         misses = 0; pc = found
         open(); tell()
@@ -165,6 +161,7 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
         val p = pc; val st = status
         val text = when {
             p == null && misses < 2 -> "Looking for your PC…"
+            p == null && vpn -> "Can't reach the PC. Your VPN may be blocking it: turn it off. Tap to type the PC's address."
             p == null && host.isNotEmpty() -> "Can't reach the PC at $host. Tap to change it."
             p == null -> "PC not found. In the PC app, turn on Phone link in Settings. Same Wi-Fi? Tap to type its address."
             st == null -> "Connecting to ${p.name}…"

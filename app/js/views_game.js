@@ -9,6 +9,7 @@ window.onNative = (ev, data) => {
   try { data = typeof data === "string" ? JSON.parse(data) : data; } catch { /* plain */ }
   if (ev === "scan") { scanResults(data); }
   else if (ev === "scanSettings") scanSettingsBack(data);
+  else if (ev === "pc") pcAnswer(data);
   else if (ev === "insets") setInsets(data);
   else if (ev === "catalog" || ev === "rules") { if (route.v === "settings" || route.v === "home") redraw(); if (data?.message) toast(data.message, 4000); }
   else if (ev === "update") onUpdateEvent(data);
@@ -50,7 +51,7 @@ V.scan = arg => {
   const n = SC.list.reduce((t, x) => t + x.qty, 0), box = SC.dest === "opened" && scanBox();
   return `<div class="camzone">${SC.opt.showValue ? `<div class="val">${money(scanTotal())}</div>` : ""}
       <div class="tools"><button class="ib" onclick="scanCommitSheet()" title="Add them to…">${icon("download")}</button><button class="ib" onclick="scanSettings()" title="Scan settings: finish, condition, language…">${icon("settings")}</button></div>
-      ${PHONE ? `<button class="go" onclick="${scanTo() === "pc" ? "startPcScan()" : "startScan()"}">${icon("camera")}Scan</button>${scanPcCan() ? `<div class="seg scanto">${[["phone", "On this phone"], ["pc", "On my PC"]].map(([k, l]) => `<button class="${scanTo() === k ? "on" : ""}" onclick="scanToSet('${k}')">${l}</button>`).join("")}</div>` : ""}${scanTo() === "pc" ? `<div class="muted small scantip">The Windows app reads each picture and you review there. In the PC app, turn on Settings → Phone link. Same Wi-Fi.</div>` : ""}` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
+      ${PHONE ? `<button class="go" onclick="${scanTo() === "pc" ? "startPcScan()" : "startScan()"}">${icon("camera")}Scan</button>${scanPcCan() ? `<div class="seg scanto">${[["phone", "On this phone"], ["pc", "On my PC"]].map(([k, l]) => `<button class="${scanTo() === k ? "on" : ""}" onclick="scanToSet('${k}')">${l}</button>`).join("")}</div>` : ""}${scanTo() === "pc" ? `<div class="muted small scantip" id="scpc">${scanPcTip()}</div>` : ""}` : `<div class="muted" style="text-align:center;padding:0 30px">Scanning uses the phone's camera: open this in the Schmidt TCG phone app.</div>`}
 </div>
     <div class="scansheet"><div class="sbar"><div class="grow">${sugBox("scadd", "Search cards", "scanAddName")}</div><button class="ib" onclick="$('#scadd').focus()" title="Add a card by name">${icon("add")}</button></div>
       ${box ? `<div class="row" style="margin:12px 2px 4px;gap:10px"><button class="btn text grow" style="justify-content:flex-start;text-align:left;padding:0" onclick="go('opened','${box.id}')" title="Open its page">${icon("box", "s")} Scanning into: ${esc(box.data.name)}</button><button class="ib" onclick="SC.box='';SC.dest='collection';redraw()" title="Stop scanning into it">${icon("close")}</button></div>` : ""}
@@ -62,7 +63,7 @@ V.scan = arg => {
             <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)" title="One less">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)" title="One more">${icon("add")}</button></div></div></div>`; }).join("")}`}
       <div style="height:30px"></div></div>`;
 };
-V.scan.after = () => {};
+V.scan.after = () => pcWatch();
 function scanQty(i, d) { const x = SC.list[i]; x.qty += d; if (x.qty <= 0) SC.list.splice(i, 1); redraw(); }
 async function scanClear() { if (await confirmBox("Clear the scanned cards?", "They haven't been added anywhere yet.", "Clear")) { SC.list = []; redraw(); } }
 async function scanDef(k) {
@@ -98,6 +99,35 @@ function scanSettingsBack(o) {
 /* Scan with the phone's camera, review on the PC: the native screen sends each picture to the Windows app over the home network. */
 const scanPcCan = () => PHONE && !!NativeBridge.openPcLink;
 const scanTo = () => { try { return scanPcCan() && localStorage.getItem("scanTo") === "pc" ? "pc" : "phone"; } catch { return "phone"; } };
+/** Is the PC there? Newer phone apps look for it while this page is open; older ones only on the camera screen. */
+let PCL = null, pcTimer = 0, pcAsked = 0;
+function scanPcTip() {
+  if (!NativeBridge.pcCheck) return "Tap Scan to connect. In the PC app, turn on Settings → Phone link. Same Wi-Fi, and any VPN on the phone off.";
+  const typed = NativeBridge.pcAddress(), change = `<br><button class="btn text small" onclick="pcType()" title="Only needed when the phone can't find the PC by itself">${typed ? "Change its address" : "Type its address"}</button>`;
+  if (!PCL) return "Looking for your PC…";
+  if (PCL.found) return `<b style="color:var(--teal3)">✓ Connected to ${esc(PCL.name)}</b><br>Tap Scan. You review the cards there.`;
+  return `<b style="color:var(--gold,#fbbf24)">${typed ? `Can't reach the PC at ${esc(typed)}` : "PC not found"}</b><br>${PCL.vpn ? "Your phone's VPN may be blocking it: turn it off." : "In the PC app, turn on Settings → Phone link and sign in to the same account. Same Wi-Fi."}${change}`;
+}
+/** The Windows app saves its address to the account it's signed in to (table devices): the phone never needs it typed. */
+async function pcLookUp() {
+  if (!Sync.sb || !Sync.user || !NativeBridge.setPcKnown) return;
+  try {
+    const ask = Sync.sb.from("devices").select("address").eq("kind", "pc").eq("deleted", false).neq("address", "").order("updated_at", { ascending: false }).limit(3);
+    const r = await Promise.race([ask, new Promise(ok => setTimeout(ok, 4000))]);
+    if (r?.data) NativeBridge.setPcKnown(r.data.map(d => d.address).join(","));
+  } catch { /* no signal: the last known address stays */ }
+}
+const pcOnPage = () => route.v === "scan" && scanTo() === "pc" && !!NativeBridge.pcCheck;
+function pcWatch() {
+  if (!pcOnPage() || pcTimer) return;
+  if (!document.hidden && Date.now() - pcAsked > 20000) { pcAsked = Date.now(); pcLookUp().finally(() => NativeBridge.pcCheck()); }     // one question at a time
+  pcTimer = setTimeout(() => { pcTimer = 0; pcWatch(); }, 4000);
+}
+function pcAnswer(d) { PCL = d; pcAsked = Date.now() - 17000; const el = $("#scpc"); if (el && pcOnPage()) el.innerHTML = scanPcTip(); }
+async function pcType() {
+  const v = await ask("PC address (blank: find it by itself)", NativeBridge.pcAddress(), "The PC app shows it in Settings → Phone link"); if (v == null) return;
+  NativeBridge.setPcAddress(v); PCL = null; pcAsked = 0; clearTimeout(pcTimer); pcTimer = 0; redraw();
+}
 function scanToSet(k) { try { localStorage.setItem("scanTo", k); } catch { /* full */ } redraw(); }
 function startPcScan() { if (NativeBridge.scanToPc) { SC.target = null; NativeBridge.scanStart(scanSettingsOut("pc")); } else NativeBridge.openPcLink(); }
 async function scanFix(i, back = null) {

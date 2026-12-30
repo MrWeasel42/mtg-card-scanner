@@ -70,9 +70,9 @@ class PcScanTest {
     private val frame = CameraFrame(ByteArray(w * h) { 76 }, w, 1, ByteArray(w * h / 4) { 85 }, ByteArray(w * h / 4) { 255.toByte() }, w / 2, 1, 0, 0, w, h, 0)
     private val card = Quad(floatArrayOf(60f, 340f, 340f, 60f), floatArrayOf(100f, 100f, 491f, 491f))
 
-    private fun open(options: String = """{"to":"pc"}"""): ScanActivity {
+    private fun open(options: String = """{"to":"pc"}""", at: String = pc.host): ScanActivity {
         val app = RuntimeEnvironment.getApplication()
-        app.getSharedPreferences("scanner", Context.MODE_PRIVATE).edit().putString("host", pc.host).commit()
+        app.getSharedPreferences("scanner", Context.MODE_PRIVATE).edit().putString("host", at).commit()
         return Robolectric.buildActivity(ScanActivity::class.java, Intent(app, ScanActivity::class.java).putExtra(ScanActivity.OPTIONS, options)).setup().get()
     }
     private fun until(what: String, ok: () -> Boolean) {
@@ -134,6 +134,27 @@ class PcScanTest {
         val back = shadowOf(a).resultIntent
         assertEquals(1, org.json.JSONArray(back.getStringExtra(ScanActivity.RESULT)).length())
         assertEquals("phone", org.json.JSONObject(back.getStringExtra(ScanActivity.OPTIONS)!!).getString("to"))
+    }
+
+    @Test fun findsThePcAgainWhenItsAddressChanged() {
+        val answering = java.net.DatagramSocket(8771)
+        thread(isDaemon = true) { try { while (true) {
+            val p = java.net.DatagramPacket(ByteArray(64), 64); answering.receive(p)
+            val b = "MTGSCAN ${pc.host.substringAfter(':')} ERIC-PC".toByteArray(); answering.send(java.net.DatagramPacket(b, b.size, p.socketAddress))
+        } } catch (_: Exception) { } }
+        PcLink.testAddress = java.net.InetAddress.getByName("127.0.0.1")
+        try {
+            val gone = ServerSocket(0).use { it.localPort }                  // nobody answers there any more
+            val a = open(at = "127.0.0.1:$gone"); until("found again") { a.says("ERIC-PC") }
+            assertEquals("", PcLink(a).typed)
+        } finally { PcLink.testAddress = null; answering.close() }
+    }
+
+    @Test fun theAccountKnowsWhereThePcIs() {
+        val gone = ServerSocket(0).use { it.localPort }
+        PcLink(RuntimeEnvironment.getApplication()).known = "127.0.0.1:$gone,${pc.host}"
+        val a = open(at = "127.0.0.1:$gone"); until("found through the account") { a.says("ERIC-PC") }
+        assertEquals("", PcLink(a).typed)                                   // the old typed address is dropped
     }
 
     @Test fun nothingIsTakenWhileThePcIsMissing() {

@@ -86,7 +86,7 @@ in the session's folder; sessions from before that can't be added to the collect
 
 **History.** Filter sessions by name, mode, state and date; "Run again with these settings"; "Mark pinned correct" with an optional price ceiling.
 
-**Phone camera for the PC.** The phone's scan screen has a Phone / PC switch. On PC (`PcSender.kt`), each card's picture goes to the Windows app's phone link (`PhoneLink.cs`, `AddPhoneScanAsync`), which reads it and lists it for review on the Identify page. A repeat of the last card is held (`same=hold`) until "another copy" is asked for.
+**Phone camera for the PC.** The phone's scan screen has a Phone / PC switch. On PC (`PcSender.kt`), each card's picture goes to the Windows app's phone link (`PhoneLink.cs`, `AddPhoneScanAsync`), which reads it and lists it for review on the Identify page. A repeat of the last card is held (`same=hold`) until "another copy" is asked for. The phone finds the PC by itself: the Windows app saves its address to the account (`DeviceShare.cs`, table `devices`), else the phone looks around the Wi-Fi (`PcLink.find`), also past a VPN where that VPN allows it.
 
 **Systems check.** One screen testing software, storage, Pi temperature, card reader, PC link, motor board, servo and beam boards, level sensors, camera and lights (hardware is skipped while sorting).
 
