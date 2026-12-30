@@ -7,7 +7,11 @@
    • Card quality (EDHPowerLevel style): points for high-impact cards: Game Changers, fast mana, tutors, free and cheap
                  interaction, combos.
    • Speed & interaction (Commander Salt style): curve, fast mana, tutors, interaction density and combo speed.
-   Salt: EDHREC's community salt scores (saved weekly to /data/salt.json), added up over the deck, plus the saltiest combos
+   Combos: a fifth score that can only raise the number. The brackets don't count combos of three or more cards, so a deck
+   full of them can be Bracket 3 and still win on the spot most games. comboOdds (comboplan.js) deals the deck 1,500 times
+   and counts how often a combo is ready by turn 6; when that says more than the four methods, power moves most of the way
+   up to it. One stray combo in a casual deck almost never shows up, so it changes nothing.
+   Salt: EDHREC's community salt scores (saved weekly to /data/salt.json), added up over the deck, plus up to 25 for how often it combos off; also shows the saltiest combos
    from Commander Spellbook's combo salt votes. */
 "use strict";
 
@@ -49,7 +53,8 @@ function cardRoles(cd) {
 const clamp01 = x => Math.max(0, Math.min(1, x));
 /** Score inside CardsRealm's recommended range: under the low end ramps up to 0.5, inside the range 0.5–1. */
 const inRange = (v, lo, hi) => lo <= 0 ? clamp01(v / hi) : v <= 0 ? 0 : v < lo ? 0.5 * v / lo : clamp01(0.5 + 0.5 * (v - lo) / (hi - lo));
-const POWER_BANDS = [[9, "cEDH"], [7, "Optimized"], [5, "Upgraded"], [3, "Precon"], [0, "Casual pile"]];
+const COMBO_PULL = 0.85;      // how far a combo score above the average pulls the power up to it
+const POWER_BANDS = [[8.5, "cEDH"], [7, "Optimized"], [5, "Upgraded"], [3, "Precon"], [0, "Casual pile"]];
 
 function deckPower(d, cs) {
   const play = cs.filter(c => c.board === "main" || c.board === "commander"), get = c => DV.cards?.get(c.card_id);
@@ -84,12 +89,14 @@ function deckPower(d, cs) {
   // 4. Speed & interaction (Commander Salt): curve, fast mana, tutors, interaction, combo speed
   const speed = 1 + 9 * (0.25 * clamp01((4.3 - avgMv) / 2.3) + 0.2 * clamp01(n.fast / 6) + 0.2 * clamp01(n.tutor / 8) + 0.15 * clamp01((n.removal + n.counter + n.wipe) / 22) + 0.2 * clamp01(fastest / 5));
   const parts = [["Bracket", bracket, "official bracket floor"], ["Deck stats", stats, "ramp, draw, tutors, removal… vs. recommended counts"], ["Card quality", quality, "Game Changers, fast mana, tutors, free spells, combos"], ["Speed & interaction", speed, "curve, fast mana, tutors, interaction, combo speed"]];
-  const power = Math.round(parts.reduce((t, [, v]) => t + v, 0) / parts.length * 10) / 10;
+  const base = parts.reduce((t, [, v]) => t + v, 0) / parts.length, O = comboOdds(d, cs), lift = Math.max(0, O.score - base) * COMBO_PULL;
+  const power = Math.round((base + lift) * 10) / 10;
+  if (O.wins) parts.push(["Combos", O.score, `a combo is ready by turn 6 in about ${pctOdds(O.any)} of games`]);
   // salt
   const salty = play.filter(c => !isBasic(c)).map(c => ({ name: c.name, s: saltOf(c.name) * (c.qty || 1) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s);
-  const salt = Math.round(salty.reduce((t, x) => t + x.s, 0) * 10) / 10;
+  const cardSalt = salty.reduce((t, x) => t + x.s, 0), salt = Math.round((cardSalt + O.salt) * 10) / 10;
   const saltyCombos = combos.filter(c => c.salt != null && c.salt > 0).sort((a, b) => b.salt - a.salt).slice(0, 3);
-  return { power, band: POWER_BANDS.find(([min]) => power >= min)[1], parts, n, scaled: k > 1 ? size : 0, avgMv, mvTotal, pieces, combosChecked: !!sb, lists, salt, salty, saltyCombos, saltReady: !!SALT.map };
+  return { power, band: POWER_BANDS.find(([min]) => power >= min)[1], parts, n, scaled: k > 1 ? size : 0, avgMv, mvTotal, pieces, combosChecked: !!sb, lists, base, lift, odds: O, cardSalt, comboSalt: O.salt, salt, salty, saltyCombos, saltReady: !!SALT.map };
 }
 const SALT_BANDS = [[45, "Salt mine"], [30, "Very salty"], [15, "Salty"], [0, "Mild"]];
 function powerCard(d, cs) {
@@ -103,9 +110,11 @@ function powerCard(d, cs) {
     <div class="prow"><div class="pbig"><div class="v">${p.power.toFixed(1)}<small>/10</small></div><div class="muted">${p.band}</div></div>
       <div class="pbig"><div class="v" style="color:var(--gold)">${p.saltReady ? p.salt.toFixed(1) : "–"}</div><div class="muted">${p.saltReady ? saltBand + " salt" : "salt loading…"}</div></div></div>
     <div class="bsec teal">How it's scored</div><div class="parts">${p.parts.map(([l, v, why]) => `<div class="part"><div class="row"><span class="grow">${l} <small class="muted">${why}</small></span><b>${v.toFixed(1)}</b></div>${bar(v)}</div>`).join("")}</div>
+    ${p.lift >= 0.05 ? `<div class="small" style="margin-top:10px"><b>Raised from ${p.base.toFixed(1)} to ${p.power.toFixed(1)} by its combos.</b> ${p.odds.wins} combination${p.odds.wins > 1 ? "s" : ""} of cards win${p.odds.wins > 1 ? "" : "s"} or loop${p.odds.wins > 1 ? "" : "s"}, which the bracket rules don't fully count.</div>` : ""}
     <div class="bsec teal">What's in the deck</div><div class="pstats">${stat("ramp", p.n.ramp)}${stat("draw", p.n.draw)}${stat("tutors", p.n.tutor)}${stat("fast mana", p.n.fast)}${stat("removal", p.n.removal)}${stat("wipes", p.n.wipe)}${stat("counters", p.n.counter)}${stat("stax", p.n.stax)}${stat("free spells", p.n.free)}${stat("avg MV", p.avgMv.toFixed(2))}${stat("lands", p.n.lands)}${stat("combo pieces", p.combosChecked ? p.pieces : "…")}</div>
+    ${p.comboSalt >= 0.5 && p.saltReady ? `<div class="bsec gold">Where the salt comes from</div><div class="small divs"><div class="row"><span class="grow">Cards</span><span class="warn">${p.cardSalt.toFixed(1)}</span></div><div class="row"><span class="grow">Winning with combos</span><span class="warn">${p.comboSalt.toFixed(1)}</span></div></div>` : ""}
     ${p.salty.length ? `<div class="bsec gold">Saltiest cards</div><div class="small divs">${p.salty.slice(0, 6).map(x => `<div class="row"><span class="grow">${esc(x.name)}</span><span class="warn">${x.s.toFixed(2)}</span></div>`).join("")}</div>` : ""}
     ${p.saltyCombos.length ? `<div class="bsec gold">Saltiest combos</div><div class="small divs">${p.saltyCombos.map(c => `<div class="row"><span class="grow">${c.cards.map(esc).join(" + ")}</span><span class="warn">${Number(c.salt).toFixed(2)}</span></div>`).join("")}</div>` : ""}
     ${p.scaled ? `<div class="muted small" style="margin-top:8px">The deck has ${p.scaled} cards so far: deck stats are scaled up to 100.</div>` : ""}
-    <div class="muted small bfoot">Power averages four methods modeled on Draftsim/Playgroup (bracket), CardsRealm (deck stats), EDHPowerLevel (card quality) and Commander Salt (speed & interaction). Card roles are read from rules text, so a few may be miscounted. Salt: EDHREC's community salt votes${p.saltyCombos.length ? " and Commander Spellbook's combo salt" : ""}. For rule 0 talks, not a verdict.</div></div>`;
+    <div class="muted small bfoot">Power averages four methods modeled on Draftsim/Playgroup (bracket), CardsRealm (deck stats), EDHPowerLevel (card quality) and Commander Salt (speed & interaction), then goes up if combos come together often. The combo odds are a count of cards seen, with tutors, not a full game: they don't check mana or what opponents do. Card roles are read from rules text, so a few may be miscounted. Salt: EDHREC's community salt votes${p.saltyCombos.length ? " and Commander Spellbook's combo salt" : ""}. For rule 0 talks, not a verdict.</div></div>`;
 }

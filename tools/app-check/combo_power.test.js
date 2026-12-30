@@ -1,0 +1,68 @@
+/* Power, salt and combos: a deck full of interchangeable combo pieces scores high even at Bracket 3, one stray combo in a
+   casual deck changes nothing, and Lumra's land loops are read from the cards.
+   Made-up lists around real card text, no network:  node --test tools/app-check/*.test.js */
+"use strict";
+const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
+const read = f => fs.readFileSync(path.join(__dirname, "../..", f), "utf8").replace(/^"use strict";/m, "");
+let n = 0;
+const card = (name, typeLine, manaValue, oracleText) => ({ id: "c" + n++, name, typeLine, manaValue, oracleText });
+const LUMRA = () => card("Lumra, Bellow of the Woods", "Legendary Creature — Elemental Bear", 6, "Reach, vigilance\nLumra's power and toughness are each equal to the number of lands you control.\nWhen Lumra enters, mill four cards. Then return all land cards from your graveyard to the battlefield tapped.");
+const SANCTUM = () => card("Sanctum of Eternity", "Land", 0, "{T}: Add {C}.\n{2}, {T}: Return target commander you own from the battlefield to your hand. Activate only during your turn.");
+const BEACON = () => card("Command Beacon", "Land", 0, "{T}: Add {C}.\n{T}, Sacrifice this land: Put your commander into your hand from the command zone.");
+const ORB = () => card("Zuran Orb", "Artifact", 0, "Sacrifice a land: You gain 2 life.");
+const KEEPER = () => card("Sylvan Safekeeper", "Creature — Human Wizard", 1, "Sacrifice a land: Target creature you control gains shroud until end of turn. (It can't be the target of spells or abilities.)");
+const AMULET = () => card("Amulet of Vigor", "Artifact", 1, "Whenever a permanent you control enters tapped, untap it.");
+const TILLER = () => card("Tiller Engine", "Artifact Creature — Construct", 2, "Whenever a land you control enters tapped, choose one —\n• Untap that land.\n• Tap target nonland permanent an opponent controls.");
+const COBRA = () => card("Lotus Cobra", "Creature — Snake", 2, "Landfall — Whenever a land you control enters, add one mana of any color.");
+const NANTUKO = () => card("Springheart Nantuko", "Enchantment Creature — Insect Monk", 2, "Bestow {1}{G}\nEnchanted creature gets +1/+1.\nLandfall — Whenever a land you control enters, you may pay {1}{G} if this permanent is attached to a creature you control. If you do, create a token that's a copy of that creature. If you didn't create a token this way, create a 1/1 green Insect creature token.");
+const DESERT = () => card("Sunscorched Desert", "Land — Desert", 0, "When this land enters, it deals 1 damage to target player or planeswalker.\n{T}: Add {C}.");
+const MARKET = () => card("High Market", "Land", 0, "{T}: Add {C}.\n{T}, Sacrifice a creature: You gain 1 life.");
+const CROP = () => card("Crop Rotation", "Instant", 1, "As an additional cost to cast this spell, sacrifice a land.\nSearch your library for a land card, put that card onto the battlefield, then shuffle.");
+const SPIDER = () => card("Spitting Spider", "Creature — Spider", 5, "Reach (This creature can block creatures with flying.)\nSacrifice a land: This creature deals 1 damage to each creature with flying.");
+const SPELUNK = k => card(`Spelunking ${k}`, "Enchantment", 3, "Lands you control enter untapped.");
+const bear = k => card(`Bear ${k}`, "Creature — Bear", 3, "");
+
+function look(commander, extra, combos = []) {
+  const ctx = vm.createContext({ console, setTimeout, localStorage: { getItem: () => null, setItem() {} } });
+  vm.runInContext(read("tools/finetune-check/pre.js") + ["bracket", "power", "synergy", "deckgoals", "finetune", "swaps", "comboplan"].map(f => read(`app/js/${f}.js`)).join("\n"), ctx);
+  const main = [...extra]; while (main.length < 63) main.push(bear(main.length));
+  ctx.CARDS = [[commander, 1, "commander"], ...main.map(c => [c, 1, "main"]), [card("Forest", "Basic Land — Forest", 0, "({T}: Add {G}.)"), 36, "main"]];
+  ctx.COMBOS = combos;
+  return JSON.parse(vm.runInContext(`SALT.map = {}; var d = { id: "D" }, cs = CARDS.map(([c, q, b]) => { DV.cards.set(c.id, c); return { name: c.name, card_id: c.id, qty: q, board: b }; });
+    BK.cache.D = { sig: deckSig(cs), cards: [], combos: COMBOS };
+    var P = deckPower(d, cs); JSON.stringify({ P, own: P.odds.own, plan: comboPlan(d, cs), html: powerCard(d, cs) + cpCard(d, cs) })`, ctx));
+}
+const combo = (cards, results) => ({ id: "x", cards, needs: [], results, twoCard: false, arguablyTwoCard: false, speed: null, salt: null });
+
+test("Lumra, Sanctum, Zuran Orb, Amulet: an infinite loop, and Sunscorched Desert makes it a kill", () => {
+  const a = look(LUMRA(), [SANCTUM(), ORB(), AMULET()]);
+  assert.equal(a.own.length, 1); assert.equal(a.own[0].hard, false); assert.match(a.own[0].results.join(), /Infinite mana/);
+  const b = look(LUMRA(), [SANCTUM(), ORB(), AMULET(), DESERT()]);
+  assert.equal(b.own[0].hard, true); assert.match(b.own[0].results[0], /Infinite damage with Sunscorched Desert/);
+  assert.match(b.html, /Lumra \+ Sanctum of Eternity \+ Zuran Orb \+ Amulet of Vigor/);
+});
+test("A loop with a piece missing isn't a loop", () => {
+  for (const x of [[SANCTUM(), ORB()], [SANCTUM(), AMULET()], [ORB(), AMULET(), DESERT()], [BEACON(), ORB(), AMULET()], [SANCTUM(), ORB(), COBRA()]]) assert.equal(look(LUMRA(), x).own.length, 0);
+  assert.equal(look(bear("boss"), [LUMRA(), SANCTUM(), ORB(), AMULET()]).own.length, 0, "Sanctum only picks up a commander");
+});
+test("Safekeeper's shroud stops Sanctum, but works with Command Beacon and Springheart Nantuko", () => {
+  assert.equal(look(LUMRA(), [SANCTUM(), KEEPER(), AMULET()]).own.length, 0);
+  assert.equal(look(LUMRA(), [BEACON(), MARKET(), KEEPER(), AMULET()]).own.length, 1);
+  assert.equal(look(LUMRA(), [NANTUKO(), KEEPER(), COBRA()]).own.length, 1);
+});
+test("Many interchangeable pieces raise power and salt a lot, and the page says so; the bracket stays put", () => {
+  const few = look(LUMRA(), [SANCTUM(), ORB(), AMULET(), DESERT()]), many = look(LUMRA(), [SANCTUM(), BEACON(), NANTUKO(), MARKET(), ORB(), KEEPER(), AMULET(), TILLER(), COBRA(), SPIDER(), SPELUNK(1), SPELUNK(2), DESERT(), ...Array.from({ length: 6 }, (_, k) => ({ ...CROP(), name: `Crop ${k}` }))]);
+  assert.ok(few.P.power - few.P.base < 1, `few: ${few.P.base} -> ${few.P.power}`);
+  assert.ok(many.P.power - many.P.base >= 1.5, `many: ${many.P.base} -> ${many.P.power}`);
+  assert.ok(many.P.salt > few.P.salt + 3); assert.match(many.html, /Raised from/);
+  assert.equal(many.P.parts[0][1], few.P.parts[0][1]);
+});
+test("One stray three-card combo in a casual deck changes nothing", () => {
+  const xs = [bear("a"), bear("b"), bear("c")], r = look(bear("boss"), xs, [combo(xs.map(x => x.name), ["Infinite damage"])]);
+  assert.ok(r.P.odds.any < 0.02); assert.equal(r.P.lift, 0); assert.ok(r.P.comboSalt < 0.5); assert.notEqual(r.plan.verdict, "cedh"); assert.doesNotMatch(r.html, /Raised from/);
+});
+test("A weak loop like self-mill counts far less than a win", () => {
+  const boss = bear("boss"), x = bear("x"), weak = look(boss, [x], [combo([boss.name, x.name], ["Infinite self-mill"])]), win = look(boss, [x], [combo([boss.name, x.name], ["Infinite damage"])]);
+  assert.ok(Math.abs(weak.P.odds.odds * 5 - win.P.odds.odds) < 0.001); assert.equal(weak.P.odds.any, win.P.odds.any);
+});
+test("The same list always gets the same score", () => assert.equal(look(LUMRA(), [SANCTUM(), ORB(), AMULET()]).P.power, look(LUMRA(), [SANCTUM(), ORB(), AMULET()]).P.power));

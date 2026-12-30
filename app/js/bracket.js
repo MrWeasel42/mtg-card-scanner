@@ -20,7 +20,7 @@ const gcCategory = name => GC_OF.get((name || "").toLowerCase()) || GC_OF.get((n
 
 /** Spellbook results per deck, kept until the deck's card list changes. */
 const BK = { cache: (() => { try { return JSON.parse(localStorage.getItem("bracketCache") || "{}"); } catch { return {}; } })(), busy: new Set() };
-const deckSig = cs => "v4|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v3: combos of every size + combo salt
+const deckSig = cs => "v5|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v5: the full list of what each combo does
 async function bracketCheck(d, cs, force = false) {
   const sig = deckSig(cs), hit = BK.cache[d.id];
   if (!force && hit && hit.sig === sig) return hit;
@@ -62,7 +62,7 @@ function bracketCard(d, cs) {
   if (!sb && navigator.onLine !== false) bracketCheck(d, cs);
   const e = bracketEstimate(d, cs, sb), list = xs => xs.map(esc).join(", ");
   const comboLine = c => `<div class="li" style="padding:8px 0;align-items:flex-start"><div class="grow"><div class="t1" style="white-space:normal">${c.cards.map(esc).join(" + ")}${c.needs?.length ? ` <span class="muted">+ ${c.needs.map(esc).join(", ")}</span>` : ""}</div>
-      <div class="t2" style="white-space:normal">${c.results.map(esc).join(" · ")}${c.speed != null ? ` · speed ${c.speed}` : ""}</div></div>${c.id ? `<a class="ib" href="https://commanderspellbook.com/combo/${encodeURIComponent(c.id)}/" target="_blank" rel="noopener">${icon("info")}</a>` : ""}</div>`;
+      <div class="t2" style="white-space:normal">${c.results.slice(0, 5).map(esc).join(" · ")}${c.speed != null ? ` · speed ${c.speed}` : ""}</div></div>${c.id ? `<a class="ib" href="https://commanderspellbook.com/combo/${encodeURIComponent(c.id)}/" target="_blank" rel="noopener">${icon("info")}</a>` : ""}</div>`;
   const status = !sb ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span> checking combos and land denial…`
     : sb.error ? `<span class="warn">Couldn't check combos and land denial (${esc(sb.error)}). Showing Game Changers only.</span>`
     : `Combos (all sizes) and land denial checked ${new Date(sb.checkedAt || sb.at).toLocaleDateString()}`;
@@ -72,8 +72,8 @@ function bracketCard(d, cs) {
     ${e.gcs.length ? `<div class="bsec gold">Game Changers <span class="bn">${e.gcs.length}</span></div><div class="small">${Object.keys(GC_CATEGORIES).map(cat => { const xs = e.gcs.filter(x => x.cat === cat); return xs.length ? `<div><span class="muted">${cat}:</span> <span class="warn">${list(xs.map(x => x.name))}</span></div>` : ""; }).join("")}</div>` : ""}
     ${e.two.length ? `<div class="bsec red">Two-card combos <span class="bn">${e.two.length}</span></div>${e.two.map(comboLine).join("")}` : ""}
     ${e.maybeTwo.length ? `<div class="bsec gold">Arguably two-card <span class="bn">${e.maybeTwo.length}</span><div class="bsub">need something common, e.g. a sac outlet</div></div>${e.maybeTwo.map(comboLine).join("")}` : ""}
-    ${e.three.length ? `<div class="bsec teal">3-card combos <span class="bn">${e.three.length}</span><div class="bsub">don't change the bracket, but worth mentioning in rule 0</div></div>${e.three.map(comboLine).join("")}` : ""}
-    ${e.four.length ? `<div class="bsec blue">4+ card combos <span class="bn">${e.four.length}</span><div class="bsub">don't change the bracket, but worth mentioning in rule 0</div></div>${e.four.map(comboLine).join("")}` : ""}
+    ${e.three.length ? `<div class="bsec teal">3-card combos <span class="bn">${e.three.length}</span><div class="bsub">don't change the bracket, but they count in the power level below</div></div>${e.three.map(comboLine).join("")}` : ""}
+    ${e.four.length ? `<div class="bsec blue">4+ card combos <span class="bn">${e.four.length}</span><div class="bsub">don't change the bracket, but they count in the power level below</div></div>${e.four.map(comboLine).join("")}` : ""}
     ${e.otherTwo.length ? `<div class="bsec gray">Other 2-card combos <span class="bn">${e.otherTwo.length}</span><div class="bsub">Commander Spellbook doesn't count these toward brackets</div></div>${e.otherTwo.map(comboLine).join("")}` : ""}
     ${sb && !sb.error && sb.comboSearch === "failed" ? `<div class="small warn" style="margin-top:8px">Couldn't search for 3+ card combos this time. Tap ⟳ to try again.</div>` : ""}
     ${e.mldCards.length || e.mldCombos.length ? `<div class="bsec red">Mass land denial</div><div class="small warn">${list([...e.mldCards, ...e.mldCombos.map(c => c.cards.join(" + "))])}</div>` : ""}
