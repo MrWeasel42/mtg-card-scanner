@@ -23,7 +23,7 @@ const ASK_THEMES = [
   { id: "m1", label: "-1/-1 counters", gv: "puts -1/-1 counters out", uv: "gets paid for them", gl: "-1/-1 counter makers", ul: "-1/-1 counter payoffs", ...lateWant("m1"),
     gq: [["more", "More -1/-1 counters", "shrinks their board", `(o:"-1/-1 counter" or keyword:wither)`]],
     uq: [["pay", "-1/-1 counter payoffs", "rewards each counter", `o:"-1/-1 counter" (o:whenever or o:"for each" or o:proliferate)`]] },
-  { id: "combat", label: "Attacking", gv: "attacks often", uv: "gets paid for attacking", gl: "attack helpers", ul: "attack payoffs", give: t => WANT.attack.feed(t), use: t => WANT.attack.pay(t),
+  { id: "combat", label: "Attacking & extra combats", gv: "attacks often", uv: "gets paid for attacking", gl: "attack helpers", ul: "attack payoffs", give: t => WANT.attack.feed(t), use: t => WANT.attack.pay(t),
     gq: [["extra", "Extra combats and haste", "more attacks, more triggers", `(o:"additional combat phase" or o:"creatures you control have haste" or o:"creatures you control gain haste")`]],
     uq: [["pay", "Attack payoffs", "triggers when you attack", `(o:"whenever a creature you control attacks" or o:"whenever you attack" or o:"whenever one or more creatures you control attack" or o:"whenever one or more creatures you control deal combat damage")`]] },
   { id: "mill", label: "Mill", gv: "mills opponents", uv: "gets paid for full graveyards", gl: "mill cards", ul: "mill payoffs",
@@ -40,7 +40,7 @@ const ASK_THEMES = [
     give: (t, cd) => ftCreature(cd) && ((cd.manaValue || 0) >= 6 || ftNum(cd.power) >= 6), use: t => /with power (4|5) or greater|cast a creature spell with mana value|creature spells you cast cost|creature cards? from your hand onto the battlefield|equal to (its|the greatest) power/.test(t),
     gq: [["more", "More big creatures", "big threats worth the mana", `t:creature mv>=6`]],
     uq: [["pay", "Cheat or pay them off", "gets big creatures out early, or rewards having them", `(o:"creature card from your hand onto the battlefield" or o:"creature spells you cast cost" or o:"power 4 or greater" or o:"greatest power among")`]] },
-].map(t => ({ spec: 1, ask: true, ...t, gq: t.gq.map(p => PAIR(...p)), uq: t.uq.map(p => PAIR(...p)) }));
+].concat(PLAYSTYLES.map(p => ({ ...p, style: true }))).map(t => ({ spec: 1, ask: true, ...t, gq: t.gq.map(p => PAIR(...p)), uq: t.uq.map(p => PAIR(...p)) }));
 
 /** Things a deck can be told to get better at, whatever its themes. */
 const FIXES = {
@@ -124,18 +124,21 @@ function goalPicks(R) {
 }
 /** How well a card fits the picked themes. Something plenty of the deck already does counts for less. */
 function goalFit(P, t, cd) {
-  let s = 0; const hits = [];
+  let s = 0, seed = 0; const hits = [];
   for (const [list, w] of [[P.main, 1], [P.sub, 0.5]]) for (const e of list) {
     const u = e.th.use(t, cd), g = !u && e.th.give(t, cd); if (!u && !g) continue;
-    s += w * (u ? 1.2 : Math.min(1, 15 / Math.max(1, e.gn))); hits.push(e.th.label);
+    // a playstyle the deck hardly has yet starts with the cards that ARE the plan (stax pieces, Vehicles); payoffs count once there's something to pay off
+    const few = e.th.style && e.gn < 12, full = e.th.style ? Math.min(1, (e.gn + 4) / 12) : 1;
+    s += w * Math.max(u ? 1.2 * full : 0, g || (few && e.th.give(t, cd)) ? (few ? 1.4 : Math.min(1, 15 / Math.max(1, e.gn))) : 0); hits.push(e.th.label);
+    if (!P.auto && e.gn < 12 && e.th.give(t, cd)) seed += w * (1 - e.gn / 12);       // a theme the user picked that the deck doesn't really have yet: the cards that would start it
   }
-  return { s, hits };
+  return { s, hits, seed };
 }
 /** Does this want (Fine tune) belong to that theme? */
 function wantIn(I, id) {
   if (id.startsWith("type:")) return I.w.id === "typal" && I.p === id.slice(5);
   if (id.startsWith("card:")) return I.payoffs.some(r => r.c.name === id.slice(5));
-  return I.w.th.includes(id);
+  return I.w.th.includes(id) || !!ASK_THEMES.find(t => t.id === id)?.wants?.includes(I.w.id);
 }
 function wantPri(I, P) {
   if (!P.steer) return 1;
@@ -194,29 +197,44 @@ async function goalTypes() {
   else { const r = await Cards.api("/catalog/creature-types").catch(() => null); if (r?.data?.length) { CTYPES = r.data; Store.cacheSet("creature-types", CTYPES); } }
   return CTYPES || [];
 }
-/** "+ Add": themes found in the deck, the deck's own cards, every other theme, and creature types once you type. */
+/** "+ Add": themes found in the deck, typal, every playstyle by group, the deck's own cards; typing searches all of it by any name. */
 function goalAdd(slot) {
-  const R = goalRead(), P = goalPicks(R), taken = new Set([...P.main, ...P.sub].map(e => e.th.id)), pop = r => r.cd.edhrecRank ?? 99999;
-  const found = R.themes.map(t => [t.th.id, t.th.label, `${t.n} cards`]);
-  const cards = gUniq(R.rows.filter(r => !isType(r.cd, /Land/))).sort((a, b) => (R.copies.get(b.c.name) >= 3) - (R.copies.get(a.c.name) >= 3) || b.cmd - a.cmd || pop(a) - pop(b)).map(r => ["card:" + r.c.name, gName(r), R.copies.get(r.c.name) > 1 ? `${R.copies.get(r.c.name)} copies` : r.cmd ? "commander" : ""]);
-  const other = [...THEMES, ...ASK_THEMES].filter(t => !found.some(f => f[0] === t.id)).map(t => [t.id, t.label, ""]);
-  const typesIn = () => { const inDeck = [...R.types ||= ftTypes(R.rows)].map(x => x[1]); return [...new Set([...inDeck, ...(CTYPES || [])])].map(ty => ["type:" + ty, typePl(ty), "creature type"]).filter(x => !found.some(f => f[0] === x[0])); };
-  const list = q => { const f = foldText(q.trim()), hit = xs => xs.filter(x => !taken.has(x[0]) && (!f || foldText(x[1]).includes(f)));
-    const secs = f ? [["Themes", hit([...found, ...other])], ["Creature types", hit(typesIn()).slice(0, 12)], ["Build around a card", hit(cards).slice(0, 20)]] : [["Found in this deck", hit(found)], ["Build around a card (type to find any)", hit(cards).slice(0, 6)], ["Other themes", hit(other)]];
-    return secs.filter(s => s[1].length).map(([t, xs]) => `<div class="hd" style="margin:14px 0 2px">${esc(t)}</div>${xs.map(([id, l, n]) => `<div class="mi" data-id="${esc(id)}"><span class="grow">${esc(l)}</span><span class="muted small">${esc(n)}</span></div>`).join("")}`).join("") || `<div class="empty small">Nothing called that. Try a theme, a creature type, or a card in this deck.</div>`; };
+  const R = goalRead(), P = goalPicks(R), taken = new Set([...P.main, ...P.sub].map(e => e.th.id)), pop = r => r.cd.edhrecRank ?? 99999, cardsN = n => n ? `${n} card${n === 1 ? "" : "s"}` : "";
+  const nick = t => t.label + (THEME_NICK[t.id] ? ` (${THEME_NICK[t.id]})` : "");
+  let typal = false;
+  const all = new Map([...THEMES, ...ASK_THEMES].map(t => [t.id, { id: t.id, l: nick(t), n: goalTheme(R, t.id).n, aka: [THEME_AKA[t.id], t.aka].filter(Boolean).join(", ") }]));
+  const found = R.themes.map(t => ({ id: t.th.id, l: nick(t.th), n: t.n })), isFound = new Set(found.map(x => x.id));
+  const cards = gUniq(R.rows.filter(r => !isType(r.cd, /Land/))).sort((a, b) => (R.copies.get(b.c.name) >= 3) - (R.copies.get(a.c.name) >= 3) || b.cmd - a.cmd || pop(a) - pop(b)).map(r => ({ id: "card:" + r.c.name, l: gName(r), note: R.copies.get(r.c.name) > 1 ? `${R.copies.get(r.c.name)} copies` : r.cmd ? "commander" : "" }));
+  // creature types: the ones in the deck first (with how many), then every other one
+  const count = new Map(); for (const r of R.rows) if (/Creature|Kindred|Tribal/.test(r.cd.typeLine || "")) for (const ty of ((r.cd.typeLine || "").split(" // ")[0].split(" — ")[1] || "").split(" ").filter(Boolean)) count.set(ty, (count.get(ty) || 0) + (r.c.qty || 1));
+  const types = () => [...[...count].sort((a, b) => b[1] - a[1]).map(x => x[0]), ...[...(R.types ||= ftTypes(R.rows))].map(x => x[1]).concat(CTYPES || []).sort()].filter((ty, k, xs) => xs.indexOf(ty) === k).map(ty => ({ id: "type:" + ty, l: typePl(ty), n: count.get(ty) || 0, aka: ty }));
+  const chip = x => `<button class="chip" data-id="${esc(x.id)}"${x.aka ? ` title="${esc(x.aka)}"` : ""}>${esc(x.l)}${x.n ? ` <small>${x.n}</small>` : ""}</button>`;
+  const line = x => `<div class="mi" data-id="${esc(x.id)}"><span class="grow">${esc(x.l)}${x.aka && !x.id.startsWith("type:") ? `<br><span class="muted small">${esc(x.aka)}</span>` : ""}</span><span class="muted small" style="white-space:nowrap">${esc(x.note ?? (x.id.startsWith("type:") ? cardsN(x.n) || "creature type" : cardsN(x.n)))}</span></div>`;
+  const sec = (t, xs, as) => xs.length ? `<div class="hd" style="margin:16px 0 6px">${esc(t)}</div>${as === chip ? `<div class="chips">${xs.map(chip).join("")}</div>` : xs.map(line).join("")}` : "";
+  const typalChip = `<button class="chip" data-typal="1" title="tribal: a deck about one creature type">Typal / tribal: pick a creature type…</button>`;
+  const list = q => {
+    const f = foldText(q.trim()), free = xs => xs.filter(x => !taken.has(x.id)), hit = xs => free(xs).filter(x => foldText(x.l + " " + (x.aka || "")).includes(f)).sort((a, b) => foldText(b.l).includes(f) - foldText(a.l).includes(f));
+    if (typal) return `<button class="btn text small" data-typal="0" style="padding:4px 0">← All playstyles</button>` + (sec("In this deck", hit(types().filter(x => x.n)), chip) + sec("Every creature type", hit(types().filter(x => !x.n)), chip) || `<div class="empty small">No creature type called that.</div>`);
+    if (!f) return sec("Found in this deck", free(found), chip) + `<div class="hd" style="margin:16px 0 6px">One creature type</div><div class="chips">${typalChip}</div>` + THEME_GROUPS.map(([t, ids]) => sec(t, free(ids.map(id => all.get(id)).filter(x => !isFound.has(x.id))), chip)).join("") + sec("Build around a card (type to find any)", free(cards).slice(0, 6), chip);
+    const tw = f.length > 1 && ["typal", "tribal", "creature type"].some(w => w.startsWith(f));
+    return (tw ? `<div class="chips" style="margin-top:14px">${typalChip}</div>` : "") + sec("Themes", hit([...found.filter(x => !all.has(x.id)), ...all.values()]).filter(x => !x.id.startsWith("type:")), line) + sec("Creature types", hit(types()).slice(0, 12), line) + sec("Build around a card", free(cards).filter(x => foldText(x.l).includes(f)).slice(0, 20), line)
+      || `<div class="empty small">Nothing called that. Try a theme, a creature type, or a card in this deck.</div>`; };
   const d = sheet(`<div class="shead" style="margin:-14px -18px 12px">${slot === "main" ? "Add a main theme" : "Add a sub theme"}</div><input id="goalq" placeholder="Theme, creature type, or a card in the deck" autocomplete="off"><div class="menu" id="goall">${list("")}</div>`,
-    e => { const m = e.target.closest("[data-id]"); if (m) { closeSheet(); goalSet(m.dataset.id, slot); } });
-  const q = d.querySelector("#goalq"), show = () => { const l = d.querySelector("#goall"); if (l) l.innerHTML = list(q.value); };
-  q?.addEventListener("input", show); if (!PHONE) q?.focus(); goalTypes().then(show);
+    e => { const t = e.target.closest("[data-typal]"), m = e.target.closest("[data-id]");
+      if (t) { typal = t.dataset.typal === "1"; const i = d.querySelector("#goalq"); i.value = ""; i.placeholder = typal ? "Which creature type?" : "Theme, creature type, or a card in the deck"; show(); if (!PHONE) i.focus(); d.querySelector(".box")?.scrollTo?.(0, 0); }
+      else if (m) { closeSheet(); goalSet(m.dataset.id, slot); } });
+  const show = () => { const l = d.querySelector("#goall"), i = d.querySelector("#goalq"); if (l) l.innerHTML = list(i.value); };
+  d.querySelector("#goalq")?.addEventListener("input", show); if (!PHONE) d.querySelector("#goalq")?.focus(); goalTypes().then(show);
 }
 
 /* ---------- plain words ---------- */
 const SAY_THEMES = [
+  ...PLAYSTYLES.map(t => [t.id, t.say]),                       // the more exact names first: "treasure" before artifacts, "storm" before spells
   ["ring", /\b(the )?ring(-| )?(tempt\w*|bearer)?\b(?! of)|tempt\w*/], ["m1", /[-−]1\/[-−]1( counters?)?|minus one counters?/], ["p1", /\+1\/\+1( counters?)?|plus one counters?|(?<!-1 )\bcounters\b/],
   ["counter", /counter ?spells?|countering|\bcounter magic\b/], ["steal", /steal\w*|theft|(taking|take) (their|opponents'?) \w+|borrow\w*/], ["crown", /monarch|\bcrown\b/], ["etb", /blink\w*|flicker\w*|\betbs?\b|enter(s|ing)? (the battlefield|abilit\w+|triggers?)/],
   ["rean", /reanimat\w*|graveyards?|recursion/], ["tok", /\btokens?\b|go(ing)?[- ]wide/], ["sac", /sacrific\w*|\bsac\b|aristocrats?|death triggers?/], ["spell", /spell ?slinger|instants?( (and|&|or) sorcer(y|ies))?|sorcer(y|ies)|\bstorm\b|\bspells\b/],
   ["draw", /card[- ]draw( engine)?|drawing( cards)?|\bwheels?\b/], ["altwin", /empty(ing)? (my )?library|lab(oratory)? man\w*|self[- ]mill win|thassa'?s? oracle/], ["dt", /death ?touch\w*/], ["poison", /infect|poison|toxic/], ["life", /life ?gain\w*|gain(ing)? life/],
-  ["art", /artifacts?|treasures?/], ["ench", /enchantments?|enchantress/], ["land", /land ?fall|lands matter|extra lands/], ["eq", /equipment|\bauras?\b|voltron|suit(ing)? up/], ["discard", /discard\w*/], ["combat", /attack(ing|s)?\b|combat|extra combats?|aggro/],
+  ["art", /artifacts?|treasures?/], ["ench", /enchantments?|enchantress/], ["land", /land ?fall|lands matter|extra lands/], ["eq", /equipment|\bauras?\b/], ["discard", /discard\w*/], ["combat", /attack(ing|s)?\b|combat|extra combats?|aggro/],
   ["mill", /\bmill\w*/], ["legends", /\blegends?\b|legendary|legendaries/], ["walkers", /planeswalkers?|walkers\b|super ?friends/], ["big", /big (creatures?|guys|stuff|things)|fatties|stompy/],
 ];
 const SAY_FIX = [

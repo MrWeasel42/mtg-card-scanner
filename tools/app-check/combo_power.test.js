@@ -24,7 +24,7 @@ const bear = k => card(`Bear ${k}`, "Creature — Bear", 3, "");
 
 function look(commander, extra, combos = []) {
   const ctx = vm.createContext({ console, setTimeout, localStorage: { getItem: () => null, setItem() {} } });
-  vm.runInContext(read("tools/finetune-check/pre.js") + ["bracket", "power", "synergy", "deckgoals", "finetune", "winplan", "swaps", "comboplan"].map(f => read(`app/js/${f}.js`)).join("\n"), ctx);
+  vm.runInContext(read("tools/finetune-check/pre.js") + ["bracket", "power", "synergy", "playstyles", "deckgoals", "finetune", "winplan", "swaps", "comboplan"].map(f => read(`app/js/${f}.js`)).join("\n"), ctx);
   const main = [...extra]; while (main.length < 63) main.push(bear(main.length));
   ctx.CARDS = [[commander, 1, "commander"], ...main.map(c => [c, 1, "main"]), [card("Forest", "Basic Land — Forest", 0, "({T}: Add {G}.)"), 36, "main"]];
   ctx.COMBOS = combos;
@@ -68,7 +68,7 @@ test("A weak loop like self-mill counts far less than a win", () => {
 test("The same list always gets the same score", () => assert.equal(look(LUMRA(), [SANCTUM(), ORB(), AMULET()]).P.power, look(LUMRA(), [SANCTUM(), ORB(), AMULET()]).P.power));
 test("No complete combo: the page says so and names the card that would finish one, owned cards first", () => {
   const ctx = vm.createContext({ console, setTimeout, localStorage: { getItem: () => null, setItem() {} } });
-  vm.runInContext(read("tools/finetune-check/pre.js") + ["bracket", "power", "synergy", "deckgoals", "finetune", "winplan", "swaps", "comboplan"].map(f => read(`app/js/${f}.js`)).join("\n"), ctx);
+  vm.runInContext(read("tools/finetune-check/pre.js") + ["bracket", "power", "synergy", "playstyles", "deckgoals", "finetune", "winplan", "swaps", "comboplan"].map(f => read(`app/js/${f}.js`)).join("\n"), ctx);
   const near = (id, cards, missing, results, popularity) => ({ id, cards, missing: [missing], results, popularity, needs: [] });
   ctx.ALMOST = [near("1", ["Basalt", "Monument"], "Monument", ["Infinite colorless mana"], 9000), near("2", ["Reservoir", "Conqueror"], "Conqueror", ["Infinite damage"], 10), near("3", ["Orb", "Basalt"], "Orb", ["Infinite self-mill"], 99999)];
   const run = (combos, extra = "") => vm.runInContext(`ownedCount = n => n === "Conqueror" ? 2 : 0; var d = { id: "D" }, cs = []; BK.cache.D = { sig: deckSig(cs), cards: [], almost: ALMOST, combos: ${JSON.stringify(combos)} ${extra} }; bracketCard(d, cs)`, ctx);

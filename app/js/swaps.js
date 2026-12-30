@@ -113,14 +113,15 @@ function swPlan({ R, F, G, BAL, pool, target, combo, kept, basic = null }) {
   const rows = Object.fromEntries(BAL.rows.map(r => [r.k, r])), strong = (G.p ?? 0) >= 6.5, commander = target === 100;
   const W = winPlan(R, G), T = workWorth(BAL, W, fix, G), S = workSum(R.main.concat(R.cmdRows)), inWorld = c => !!W.world?.sets.has(c.setCode);
   let size = BAL.size; const list = [], usedIn = new Set(), usedOut = new Map(), act = F.active, fedN = new Map(act.map(I => [I, I.n]));
-  const landDeck = R.themes.slice(0, 2).some(T => T.th.id === "land") || P.main.some(e => e.th.id === "land");       // a lands deck runs extra lands on purpose
+  const landDeck = R.themes.slice(0, 2).some(T => T.th.id === "land") || P.main.some(e => e.th.id === "land" || e.th.id === "landgy");       // a lands deck runs extra lands on purpose
   const over = k => rows[k] && !(k === "lands" && landDeck) && rows[k].st === "high" && n[k] > rows[k].hi, short = k => rows[k]?.st === "low" && n[k] < rows[k].lo;
   /** The payoff wants miss quieter fits (a creature with a good enter ability in a reanimator deck), so the deck's
       strongest themes (three at most) count a little too. */
   const again = t => { if (!R.focus || !DO.rean(t) || !ftCreature(R.focus.row.cd)) return 0; const m = t.match(/mana value (\d+) or less/); return !m || +m[1] >= (R.focus.row.cd.manaValue || 0) ? 3 : 0; };    // Unearth brings back a Nazgûl for one mana
   const themeFit = (t, cd) => again(t) + (P.steer ? goalFit(P, t, cd).s * 1.5 : R.themes.slice(0, 3).reduce((s, T, k) => { const g = T.th.give(t, cd), u = T.th.use(t, cd); return s + (u ? 1.5 : g ? 1.5 * Math.min(1, SW_PLENTY / Math.max(1, T.g.length)) : 0) * [1, 0.7, 0.5][k]; }, 0));
+  const seedOf = (t, cd) => P.steer ? goalFit(P, t, cd).seed : 0;
   /** What a card is worth beyond its jobs: how it works with the deck, how good people find it, what it costs to cast. */
-  const own = x => Math.min(9, swFeed(x.fed, I => fedN.get(I) - (x.r ? 1 : 0)) + x.pay + x.fit) * (1.1 - 0.35 * W.fight) + swRank(x.c) * 2 + (inWorld(x.c) ? 1.5 : 0)
+  const own = x => Math.min(9, swFeed(x.fed, I => fedN.get(I) - (x.r ? 1 : 0)) + x.pay + x.fit) * (1.1 - 0.35 * W.fight) + x.seed * 5 + swRank(x.c) * 2 + (inWorld(x.c) ? 1.5 : 0)
     - Math.max(0, realCost(x.c, x.t) - 2) * 0.35 - (fix.includes("curve") ? Math.max(0, x.mv - 4) * 1.2 : 0);
   // ---- the cards in the deck
   const feedsOf = r => (F.fedBy.get(r) || []), paysOf = r => act.filter(I => I.payoffs.includes(r));
@@ -129,7 +130,7 @@ function swPlan({ R, F, G, BAL, pool, target, combo, kept, basic = null }) {
     // ending games, getting the team through blockers and clearing the way are what a fighting deck is for
     const plan = w.finish >= 1 || (W.fight >= 0.5 && (w.combat >= 1 || w.evade >= 1 || w.clear >= 1 || w.speed >= 1.2));
     const safe = plan || F.keepHard(r) || combo.has(r.c.name) || kept.has(r.c.name) || built.has(r.c.name) || R.focus?.name === r.c.name || SW_STAY.has(r.c.name) || gcCategory(r.c.name) || cardRoles(r.cd).fast || (strong && (r.cd.edhrecRank ?? 99999) <= 1500);
-    return { r, c: r.cd, t: r.t, w, jobs: balJobs(r.cd), fed: feedsOf(r), pays, pay: pays.reduce((s, I) => s + Math.min(5, 1 + I.n / 3), 0), fit: themeFit(r.t, r.cd), safe: !!safe, starve: paysOf(r).filter(I => I.n < 3 && !I.w.noWeak), mv: r.cd.manaValue || 0 };
+    return { r, c: r.cd, t: r.t, w, jobs: balJobs(r.cd), fed: feedsOf(r), pays, pay: pays.reduce((s, I) => s + Math.min(5, 1 + I.n / 3), 0), fit: themeFit(r.t, r.cd), seed: seedOf(r.t, r.cd), safe: !!safe, starve: paysOf(r).filter(I => I.n < 3 && !I.w.noWeak), mv: r.cd.manaValue || 0 };
   });
   const left = x => (x.r.c.qty || 1) - (usedOut.get(x.r) || 0);
   /** What the deck loses without this card (the bigger, the more it's missed). */
@@ -149,9 +150,9 @@ function swPlan({ R, F, G, BAL, pool, target, combo, kept, basic = null }) {
   const minRank = (G.p ?? 0) >= 8.5 ? 2500 : strong ? 6000 : 20000, played = c => (c.edhrecRank ?? 12000) <= minRank;
   const cands = pool.filter(c => !wrongColor(cardT(c))).map(c => { const t = cardT(c), fed = wantFed(act, t, c), f = P.steer ? goalFit(P, t, c) : null;
     const pays = act.filter(I => { if (I.n < 6) return false; const v = I.w.pay(t, c, F.types); return I.p == null ? !!v : v === I.p; });
-    return { c, t, w: cardWork(c, t), fed, pays, pay: pays.reduce((s, I) => s + Math.min(3, I.n / 4) * Math.min(1, I.weight * I.pri / 5), 0), fit: themeFit(t, c), hits: f ? f.hits : [], jobs: balJobs(c), own: !!c.own, maybe: !!c.maybe, mv: c.manaValue || 0 }; })
+    return { c, t, w: cardWork(c, t), fed, pays, pay: pays.reduce((s, I) => s + Math.min(3, I.n / 4) * Math.min(1, I.weight * I.pri / 5), 0), fit: themeFit(t, c), seed: f?.seed || 0, hits: f ? f.hits : [], jobs: balJobs(c), own: !!c.own, maybe: !!c.maybe, mv: c.manaValue || 0 }; })
     // it has to bring something real: a job done properly, a payoff, or something the deck doesn't have plenty of yet
-    .filter(y => Object.values(y.w).some(v => v >= 0.5) || y.pays.length || y.fed.some(I => I.n < SW_PLENTY && I.weight >= 3 && !(I.w.gen < 0.6)) || y.maybe);
+    .filter(y => Object.values(y.w).some(v => v >= 0.5) || y.pays.length || y.seed >= 0.4 || y.fed.some(I => I.n < SW_PLENTY && I.weight >= 3 && !(I.w.gen < 0.6)) || y.maybe);
   const gain = (y, x = null) => own(y) + (swBomb({ cd: y.c, t: y.t }) ? 1.5 : 0) + workDelta(T, S, x?.w, y.w) - (x ? workDelta(T, S, x.w) : 0);
   /** The deck after the swap minus the deck before it. */
   const net = (x, y) => gain(y, x) - loss(x);

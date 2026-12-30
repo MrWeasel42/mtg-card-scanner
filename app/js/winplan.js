@@ -107,7 +107,9 @@ function winPlan(R, G = {}) {
   let fight = Math.max(0, Math.min(1, (share - 0.2) / 0.25));
   if (R.cmdRows.some(r => /combat damage|whenever [^.]*attacks?\b|attacking creatures?|additional combat/.test(r.t))) fight += 0.2;
   if (ids.some(id => id === "combat" || id === "eq" || id === "p1" || id === "tok" || id.startsWith("type:"))) fight += 0.15;
-  if (ids.some(id => ["spell", "counter", "altwin", "mill"].includes(id))) fight *= 0.5;
+  const style = P.main.filter(e => e.th.fight != null).map(e => e.th.fight);                               // a picked playstyle says so itself
+  if (style.includes(1)) fight = Math.max(fight + 0.15, 0.7);
+  if (ids.some(id => ["spell", "counter", "altwin", "mill"].includes(id)) || (style.includes(0) && !style.includes(1))) fight *= 0.5;
   if (G.combo) fight *= 0.5; if (G.cedh) fight = 0;
   if (goal.main?.includes("combat") || (goal.fix || []).includes("evade")) fight = 1;
   fight = Math.min(1, fight);
