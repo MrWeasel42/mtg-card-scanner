@@ -73,6 +73,29 @@ function cpOwnLoops(rows) {
   return out;
 }
 
+/* Two creatures that each bring back "another" artifact when they die (Junk Diver, Myr Retriever, Workshop Assistant) keep
+   returning each other: Krark-Clan Ironworks sacrifices one, the other comes back to hand, cast it, sacrifice it, and so on.
+   One of them alone never loops, because it can't return itself. A lap costs both casts and Ironworks pays {C}{C} for each,
+   so it needs a discount (Foundry Inspector) or a token per artifact cast to feed Ironworks (Ravenous Robots, Sai). Commander
+   Spellbook lists it with some helpers and not others. With a card that drains on every death it's a kill. */
+const CP_ART_BACK = [["Myr Retriever", 2], ["Workshop Assistant", 3], ["Junk Diver", 3]].map(([name, manaValue]) => ({ name, manaValue, typeLine: "Artifact Creature", oracleText: "When this creature dies, return another target artifact card from your graveyard to your hand." }));
+function cpArtifactLoops(cards) {
+  const X = cards.map(cd => ({ n: cd.name, cd, t: cpText(cd), mv: cd.manaValue || 0 })), pick = re => X.filter(x => re.test(x.t)), out = [];
+  const iron = pick(/sacrifice an artifact: add \{c\}\{c\}/), back = pick(/when [^.|]* dies, return another target artifact card from your graveyard to your hand/);
+  if (!iron.length || back.length < 2) return out;
+  const cheap = pick(/(^|\| )artifact spells you cast cost \{1\} less/).map(x => ({ ...x, gain: 2 })), maker = pick(/whenever you cast an artifact spell, create a \d+\/\d+ [^.|]*artifact creature token/).map(x => ({ ...x, gain: 4 }));
+  const drain = pick(/whenever [^.|]*(artifact|creature)[^.|]* (dies|(is|are) put into a graveyard)[^.|]*, [^.|]*(opponent|player)s? loses? \d+ life/), storm = X.filter(x => /whenever you cast a spell, you gain 1 life for each spell/.test(x.t) && /pay 50 life/.test(x.t));
+  const add = (fam, xs, results) => { const cs = xs.map(x => x.n); if (new Set(cs).size === cs.length) out.push({ id: null, own: true, fam, slots: cs, cards: cs, needs: [], lands: 0, results, twoCard: false, arguablyTwoCard: false, speed: null, salt: null }); };
+  for (const k of iron) back.forEach((a, i) => { for (const b of back.slice(i + 1)) { const net = 4 - a.mv - b.mv;
+    for (const h of net >= 0 ? [null] : [...cheap, ...maker].filter(h => net + h.gain >= 0)) {
+      const xs = [a, b, k, ...(h ? [h] : [])], res = [net + (h?.gain || 0) > 0 ? "Infinite colorless mana" : null, "Infinite death triggers", "Infinite storm count"].filter(Boolean), fam = `iron~${xs.length}`;
+      add(fam, xs, res);
+      for (const w of drain) add(`${fam}~drain`, [...xs, w], ["Infinite life loss", ...res]);
+      for (const w of storm) add(`${fam}~storm`, [...xs, w], ["Infinite damage", "Infinite lifegain", ...res]);
+    } } });
+  return out;
+}
+
 /** The deck's cards with their data, and every combo that wins or loops: Spellbook's plus the ones read from the cards. */
 function cpWins(d, cs) {
   const sb = BK.cache[d.id], ok = sb && sb.sig === deckSig(cs) && !sb.error;
@@ -90,7 +113,7 @@ function cpWins(d, cs) {
     if (!hard && !results.some(r => CP_WIN.test(r) || CP_SOFT.test(r))) continue;
     seen.add(key(x.cards)); wins.push({ ...x, results, hard });
   }
-  for (const x of cpOwnLoops(rows)) if (!seen.has(key(x.cards))) { seen.add(key(x.cards)); wins.push({ ...x, hard: x.results.some(r => CP_HARD_WIN.test(r)) }); }
+  for (const x of [...cpOwnLoops(rows), ...cpArtifactLoops(rows.map(r => r.cd))]) if (!seen.has(key(x.cards))) { seen.add(key(x.cards)); wins.push({ ...x, hard: x.results.some(r => CP_HARD_WIN.test(r)) }); }
   return { ok, rows, wins, deckNames };
 }
 

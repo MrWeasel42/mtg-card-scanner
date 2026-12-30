@@ -57,6 +57,26 @@ function bracketEstimate(d, cs, sb) {
   const label = b === 1 ? "1–2" : String(b), name = b === 1 ? `${BRACKETS[1]} / ${BRACKETS[2]}` : BRACKETS[b];
   return { b, label, name, why, gcs, fast, two, maybeTwo, otherTwo, three, four, mldCards, mldCombos, extra };
 }
+/** No complete combo in the deck: say so (an empty page looks like the check broke) and list the cards that would finish
+    one, the ones you own first, then real wins and loops, then how many people play it. One line per missing card. */
+function comboNear(sb, cds = []) {
+  const by = new Map(), worth = x => typeof cpWorth === "function" ? cpWorth({ ...x, hard: x.results.some(r => CP_HARD_WIN.test(r)) }) : 1;
+  for (const x of sb?.almost || []) { const n = x.missing?.[0]; if (!n || !x.results?.length) continue;
+    const row = { name: n, own: ownedCount(n) || ownedCount(n.split(" // ")[0]), with: x.cards.filter(c => c !== n), results: x.results, id: x.id, worth: worth(x), pop: x.popularity || 0, more: 0 }, had = by.get(n);
+    if (!had) by.set(n, row); else if (row.worth > had.worth) by.set(n, { ...row, more: had.more + 1 }); else had.more++; }
+  // the loops Spellbook doesn't list: would a second "return another artifact" creature finish one?
+  const have = new Set(cds.map(c => c.name));
+  if (typeof cpArtifactLoops === "function") for (const c of CP_ART_BACK) { if (have.has(c.name)) continue;
+    const l = cpArtifactLoops([...cds, c]).filter(x => x.cards.includes(c.name)).sort((a, b) => CP_HARD_WIN.test(b.results[0]) - CP_HARD_WIN.test(a.results[0]) || a.cards.length - b.cards.length)[0];
+    if (l) by.set(c.name, { name: c.name, own: ownedCount(c.name), with: l.cards.filter(n => n !== c.name), results: l.results, id: null, worth: CP_HARD_WIN.test(l.results[0]) ? 1 : 0.6, pop: 1e6, more: 0 }); }
+  return [...by.values()].filter(x => x.worth >= 0.6).sort((a, b) => (b.own > 0) - (a.own > 0) || b.worth - a.worth || b.pop - a.pop);
+}
+function comboNoneCard(d, cs, sb) {
+  if (!sb || sb.error || sb.comboSearch === "failed" || sb.combos?.length || (typeof cpWins === "function" && cpWins(d, cs).wins.length)) return "";
+  const near = comboNear(sb, cs.map(c => DV.cards.get(c.card_id)).filter(Boolean)).slice(0, 5);
+  return `<div class="bsec gray">Combos <span class="bn">0</span><div class="bsub">No complete infinite combo in this list.${near.length ? " One card would finish these:" : ""}</div></div>${near.map(x => `<div class="li" style="padding:8px 0;align-items:flex-start"><div class="grow"><div class="t1" style="white-space:normal">Add ${esc(x.name)}${x.own ? ` <span class="tag" style="margin:0">you own ${x.own}</span>` : ""}</div>
+      <div class="t2" style="white-space:normal">with ${x.with.map(esc).join(" + ")}: ${x.results.slice(0, 2).map(esc).join(" · ")}</div></div>${x.id ? `<a class="ib" href="https://commanderspellbook.com/combo/${encodeURIComponent(x.id)}/" target="_blank" rel="noopener" title="How this combo works">${icon("info")}</a>` : ""}</div>`).join("")}`;
+}
 function bracketCard(d, cs) {
   const sb = BK.cache[d.id]?.sig === deckSig(cs) ? BK.cache[d.id] : null;
   if (!sb && navigator.onLine !== false) bracketCheck(d, cs);
@@ -75,6 +95,7 @@ function bracketCard(d, cs) {
     ${e.three.length ? `<div class="bsec teal">3-card combos <span class="bn">${e.three.length}</span><div class="bsub">don't change the bracket, but they count in the power level below</div></div>${e.three.map(comboLine).join("")}` : ""}
     ${e.four.length ? `<div class="bsec blue">4+ card combos <span class="bn">${e.four.length}</span><div class="bsub">don't change the bracket, but they count in the power level below</div></div>${e.four.map(comboLine).join("")}` : ""}
     ${e.otherTwo.length ? `<div class="bsec gray">Other 2-card combos <span class="bn">${e.otherTwo.length}</span><div class="bsub">Commander Spellbook doesn't count these toward brackets</div></div>${e.otherTwo.map(comboLine).join("")}` : ""}
+    ${comboNoneCard(d, cs, sb)}
     ${sb && !sb.error && sb.comboSearch === "failed" ? `<div class="small warn" style="margin-top:8px">Couldn't search for 3+ card combos this time. Tap ⟳ to try again.</div>` : ""}
     ${e.mldCards.length || e.mldCombos.length ? `<div class="bsec red">Mass land denial</div><div class="small warn">${list([...e.mldCards, ...e.mldCombos.map(c => c.cards.join(" + "))])}</div>` : ""}
     ${e.extra.length ? `<div class="bsec gold">Extra-turn cards <span class="bn">${e.extra.length}</span></div><div class="small">${list(e.extra)}${e.extra.length === 1 ? ` <span class="muted">(one is fine in every bracket)</span>` : ""}</div>` : ""}

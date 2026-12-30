@@ -66,3 +66,28 @@ test("A weak loop like self-mill counts far less than a win", () => {
   assert.ok(Math.abs(weak.P.odds.odds * 5 - win.P.odds.odds) < 0.001); assert.equal(weak.P.odds.any, win.P.odds.any);
 });
 test("The same list always gets the same score", () => assert.equal(look(LUMRA(), [SANCTUM(), ORB(), AMULET()]).P.power, look(LUMRA(), [SANCTUM(), ORB(), AMULET()]).P.power));
+test("No complete combo: the page says so and names the card that would finish one, owned cards first", () => {
+  const ctx = vm.createContext({ console, setTimeout, localStorage: { getItem: () => null, setItem() {} } });
+  vm.runInContext(read("tools/finetune-check/pre.js") + ["bracket", "power", "synergy", "deckgoals", "finetune", "winplan", "swaps", "comboplan"].map(f => read(`app/js/${f}.js`)).join("\n"), ctx);
+  const near = (id, cards, missing, results, popularity) => ({ id, cards, missing: [missing], results, popularity, needs: [] });
+  ctx.ALMOST = [near("1", ["Basalt", "Monument"], "Monument", ["Infinite colorless mana"], 9000), near("2", ["Reservoir", "Conqueror"], "Conqueror", ["Infinite damage"], 10), near("3", ["Orb", "Basalt"], "Orb", ["Infinite self-mill"], 99999)];
+  const run = (combos, extra = "") => vm.runInContext(`ownedCount = n => n === "Conqueror" ? 2 : 0; var d = { id: "D" }, cs = []; BK.cache.D = { sig: deckSig(cs), cards: [], almost: ALMOST, combos: ${JSON.stringify(combos)} ${extra} }; bracketCard(d, cs)`, ctx);
+  const html = run([]);
+  assert.match(html, /No complete infinite combo/); assert.match(html, /Conqueror[^]*you own 2[^]*Monument/); assert.doesNotMatch(html, /Add Orb/);
+  assert.doesNotMatch(run([combo(["A", "B", "C"], ["Infinite damage"])]), /No complete/);
+  assert.doesNotMatch(run([], `, comboSearch: "failed"`), /No complete/, "a failed search is not a zero");
+});
+
+const DIES = "When this creature dies, return another target artifact card from your graveyard to your hand.";
+const DIVER = () => card("Junk Diver", "Artifact Creature — Bird", 3, "Flying\n" + DIES), ASSIST = () => card("Workshop Assistant", "Artifact Creature — Construct", 3, DIES);
+const IRON = () => card("Krark-Clan Ironworks", "Artifact", 4, "Sacrifice an artifact: Add {C}{C}."), INSPECT = () => card("Foundry Inspector", "Artifact Creature — Construct", 3, "Artifact spells you cast cost {1} less to cast.");
+const ROBOTS = () => card("Ravenous Robots", "Artifact Creature — Robot", 2, "Whenever you cast an artifact spell, create a 1/1 colorless Robot artifact creature token.\n{R}, {T}: Creature tokens you control gain haste until end of turn.");
+const MARIO = () => card("Marionette Apprentice", "Creature — Human Artificer", 2, "Whenever another creature or artifact you control is put into a graveyard from the battlefield, each opponent loses 1 life."), MEMNITE = () => card("Memnite", "Artifact Creature — Construct", 0, "");
+test("Junk Diver can't return itself: with Marionette Apprentice, Ironworks and a 0-drop it isn't infinite, a second one makes it a kill", () => {
+  const boss = bear("boss");
+  assert.equal(look(boss, [MARIO(), DIVER(), MEMNITE(), IRON(), INSPECT(), ROBOTS()]).own.length, 0);
+  assert.equal(look(boss, [MARIO(), DIVER(), ASSIST(), IRON()]).own.length, 0, "6 mana of casts, 4 from Ironworks");
+  const a = look(boss, [MARIO(), DIVER(), ASSIST(), IRON(), INSPECT()]).own;
+  assert.ok(a.some(x => x.hard && /Infinite life loss/.test(x.results[0]))); assert.ok(!a.some(x => x.results.includes("Infinite colorless mana")), "breaks even with the discount");
+  assert.ok(look(boss, [DIVER(), ASSIST(), IRON(), ROBOTS()]).own.some(x => x.results.includes("Infinite colorless mana")));
+});
