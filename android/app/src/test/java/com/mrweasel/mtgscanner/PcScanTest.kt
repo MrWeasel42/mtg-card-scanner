@@ -28,7 +28,7 @@ import kotlin.concurrent.thread
 
 /** "On my PC": the scan screen against a stand-in for the Windows app (same requests and answers, over a real connection). */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w411dp-h914dp-420dpi")
+@Config(sdk = [35], qualifiers = "w411dp-h914dp-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PcScanTest {
     /** The Windows app's phone link. old: from before it knew "same=hold". */
