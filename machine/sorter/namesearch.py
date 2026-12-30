@@ -70,6 +70,21 @@ def name_rank(name: str, q: str) -> int:
                else 5 if any(x.startswith(run) for x in starts) else NOT_IN_NAME)
 
 
+ALT_NAMES: dict[str, str] = {}
+"""Alternate names printed on special versions, by printing: "ltc|358" -> Barrow-Downs (really Bojuka Bog). Filled in when
+the card catalog loads; empty with catalogs from before Dec 2026."""
+
+
+def alt_of(set_code, number) -> str:
+    return ALT_NAMES.get(f"{set_code or ''}|{number or ''}".lower(), "")
+
+
+def card_rank(name: str, set_code: str, number: str, q: str) -> int:
+    """name_rank by the card's real name or the alternate one printed on it, whichever fits better."""
+    r, alt = name_rank(name, q), alt_of(set_code, number)
+    return min(r, name_rank(alt, q)) if alt else r
+
+
 def find(q: str, names, limit: int = 30) -> list[str]:
     """The names that have the typed text in them, best match first (then shortest)."""
     hits = [(r, len(n), n) for n in names if (r := name_rank(n, q)) < NOT_IN_NAME]

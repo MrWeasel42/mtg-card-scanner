@@ -87,7 +87,9 @@ public sealed partial class Inventory : IDisposable
     {
         _con = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
         _con.Open();
-        _con.CreateFunction("name_rank", (string? name, string? q) => NameSearch.Rank(name ?? "", q ?? ""), isDeterministic: true);
+        // not deterministic: a new catalog can bring new alternate names
+        _con.CreateFunction("card_rank", (string? name, string? set, string? number, string? q) => NameSearch.CardRank(name ?? "", set, number, q ?? ""));
+        _con.CreateFunction("alt_name", (string? set, string? number) => NameSearch.AltOf(set, number));
         Run("""
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
@@ -197,9 +199,10 @@ public sealed partial class Inventory : IDisposable
         if (f.Text.Trim() is { Length: > 0 } q)
         {
             var p = P($"%{q}%");
-            var typed = $"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p} OR name_rank(name, {P(q)}) < {NameSearch.NotInName})";
+            var typed = $"(name LIKE {p} OR set_code LIKE {p} OR set_name LIKE {p} OR tags LIKE {p} OR note LIKE {p} OR signed_by LIKE {p} OR card_rank(name, set_code, number, {P(q)}) < {NameSearch.NotInName})";
             if (!Any(typed, args, tx)) close = NameSearch.Close(q, Names(tx));     // nothing as typed: a slip of the keys?
-            sql.Add(close.Count == 0 ? typed : $"name IN ({string.Join(",", close.Select(n => P(n)))})");
+            var names = string.Join(",", close.Select(n => P(n)));
+            sql.Add(close.Count == 0 ? typed : $"(name IN ({names}) OR alt_name(set_code, number) IN ({names}))");
         }
         foreach (var (v, col) in new[] { (f.Set, "set_code"), (f.Rarity, "rarity"), (f.Finish, "finish"), (f.Condition, "condition"),
                                          (f.Store, "store"), (f.Location, "location"), (f.Lang, "lang") })
@@ -226,10 +229,10 @@ public sealed partial class Inventory : IDisposable
         return Convert.ToInt64(c.ExecuteScalar()) != 0;
     }
 
-    /// <summary>Every card name in the collection once.</summary>
+    /// <summary>Every card name in the collection once, and the alternate names printed on its cards.</summary>
     private List<string> Names(SqliteTransaction? tx)
     {
-        using var c = Command("SELECT DISTINCT name FROM items WHERE name IS NOT NULL", [], tx);
+        using var c = Command("SELECT name FROM items WHERE name IS NOT NULL UNION SELECT alt_name(set_code, number) FROM items WHERE alt_name(set_code, number) <> ''", [], tx);
         using var r = c.ExecuteReader();
         var list = new List<string>();
         while (r.Read()) list.Add(r.GetString(0));
@@ -250,11 +253,11 @@ public sealed partial class Inventory : IDisposable
         var order = Sorts.GetValueOrDefault(sort, Sorts["name"]) + (descending ? " DESC" : " ASC");
         if (f.Text.Trim() is { Length: > 0 } q)                      // the closest name first; the chosen sort within that
         {
-            if (close.Count > 0) order = "CASE name " + string.Concat(close.Select((n, i) => { args.Add(n); return $"WHEN ${args.Count} THEN {i} "; })) + $"END, {order}";
+            if (close.Count > 0) order = "CASE " + string.Concat(close.Select((n, i) => { args.Add(n); return $"WHEN ${args.Count} IN (name, alt_name(set_code, number)) THEN {i} "; })) + $"END, {order}";
             else
             {
                 args.Add(q);
-                order = $"name_rank(name, ${args.Count}), {order}";
+                order = $"card_rank(name, set_code, number, ${args.Count}), {order}";
             }
         }
         var items = new List<InventoryItem>();

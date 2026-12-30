@@ -202,6 +202,17 @@ def booster_max_numbers(bulk_path) -> dict[str, int]:
     return best
 
 
+def alt_name(card: dict) -> str:
+    """The name printed on this printing when it isn't the card's own ("Barrow-Downs" on the LTC Bojuka Bog), else "".
+    Same as alt_name in tools/fetch_altnames.py."""
+    if card.get("flavor_name"):
+        return card["flavor_name"]
+    faces = card.get("card_faces") or []
+    if not any(f.get("flavor_name") for f in faces):
+        return ""
+    return " // ".join(dict.fromkeys(f.get("flavor_name") or f.get("name", "") for f in faces))
+
+
 def to_record(card: dict, languages: set[str] = LANGUAGES, english_sets: set[str] | None = None) -> dict | None:
     """Convert a raw Scryfall card into the record we store. Returns None to skip it.
     Other-language printings are kept when they belong to a set with English printings: default_cards only
@@ -282,6 +293,7 @@ def to_record(card: dict, languages: set[str] = LANGUAGES, english_sets: set[str
         "tokens": json.dumps(toks) if (toks := [{"id": p.get("id"), "name": p.get("name")} for p in card.get("all_parts") or []
                                                 if p.get("component") == "token"]) else None,
         "edhrec_rank": card.get("edhrec_rank"),
+        "flavor_name": alt_name(card) or None,
     }
 
 

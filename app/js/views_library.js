@@ -219,9 +219,9 @@ function ibRows(key) {
     if (key === "all") { if (!inColl(i)) return false; } else if (key === "tokens") { if (isWish(i) || !isToken(i)) return false; } else if (key === "none") { if (i.folder_id && Store.get("folders", i.folder_id)) return false; } else if (i.folder_id !== key) return false;
     return true;
   };
-  const typed = i => !q || i.name.toLowerCase().includes(q) || nameHas(i.name, q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q));
+  const typed = i => !q || i.name.toLowerCase().includes(q) || nameHas(i.name, q) || nameHas(altOf(i), q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q));
   const mine = Store.rows("items").filter(here); let rows = mine.filter(typed), close = null;
-  if (q && !rows.length) { const at = closeNames(IB.q, [...new Set(mine.map(i => i.name))]); if (at.length) { close = at; rows = mine.filter(i => at.includes(i.name)); } }      // nothing as typed: a slip of the keys?
+  if (q && !rows.length) { const at = closeNames(IB.q, [...new Set(mine.flatMap(i => [i.name, altOf(i)]).filter(Boolean))]); if (at.length) { close = at; rows = mine.filter(i => at.includes(i.name) || at.includes(altOf(i))); } }      // nothing as typed: a slip of the keys?
   rows = rows.filter(i => {
     if (f.cond.length && !f.cond.includes(i.condition)) return false;
     if (f.finish.length && !f.finish.includes(i.finish)) return false;
@@ -253,7 +253,7 @@ function ibRows(key) {
     value: i => (i.price || 0) * i.qty, qty: i => i.qty, mv: i => i.mana_value ?? 99, set: i => (i.set_code || "") + String(parseInt(i.number) || 0).padStart(5, "0"), rarity: i => RANKR[i.rarity] ?? 9 }[IB.sort] || (i => i.name);
   rows.sort((a, b) => { const x = by(a), y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * d || a.name.localeCompare(b.name); });
   IB.close = !!close && rows.length > 0;
-  if (close) return rows.sort((a, b) => close.indexOf(a.name) - close.indexOf(b.name));
+  if (close) return rows.sort((a, b) => closeAt(close, a) - closeAt(close, b));
   return rankByName(IB.q, rows);      // while searching, the best match comes first and the sort orders equal matches
 }
 function itemTile(i, showBinder) {

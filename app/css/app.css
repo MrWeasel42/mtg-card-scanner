@@ -687,6 +687,7 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 @media (max-width: 640px) { .dline .rprint .sn { display: none; } .dline .rprint .sc { display: inline; } }
 .finb { margin-top: 8px; padding: 5px 11px; background: none; border: 1px solid var(--line2); border-radius: 9px; color: var(--soft); font: inherit; font-size: 14px; cursor: pointer; flex: none; }
 .finb.on { background: #c47d11; border-color: #c47d11; color: #fff; font-weight: 600; } .finb:disabled { cursor: default; }
+.altn { color: var(--soft); font-size: 14px; margin-top: 2px; } .altn b { color: var(--text); font-weight: 600; } .pk-n + .altn, .gc .altn { text-align: center; }
 .rpr { display: flex; gap: 8px; align-items: center; min-width: 0; } .pk-print { gap: 8px; } .pk-print .finb { margin-top: 6px; font-size: 16px; }
 @media (hover: hover) { .finb:not(:disabled):not(.on):hover { border-color: var(--teal); } }
 .fbadge { flex: none; } .pk-panel > .row > .grow { max-width: 100%; }

@@ -8,7 +8,7 @@ function app() {
   const net = { status: 200, asked: 0 }, timers = [];
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout: (f, ms) => ms >= 3000 ? timers.push([f, ms]) : setTimeout(f, 0), clearTimeout() {}, setInterval() {}, addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0,
-    fetch: async () => { net.asked++; if (!net.status) throw new TypeError("Failed to fetch"); return { ok: net.status === 200, status: net.status, json: async () => ({ data: [BAD] }) }; } });
+    fetch: async u => { if (!u.includes("api.scryfall.com")) return { ok: false, status: 404 }; net.asked++; if (!net.status) throw new TypeError("Failed to fetch"); return { ok: net.status === 200, status: net.status, json: async () => ({ data: [BAD] }) }; } });
   ctx.window = ctx;
   for (const f of ["core", "cards", "ui", "views_library", "views_search", "views_decks", "bracket", "deck_check", "cardpop", "deck_print"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);

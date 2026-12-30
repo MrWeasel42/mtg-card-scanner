@@ -76,7 +76,7 @@ function resultRow(c, q) {
   return `<div class="dline res" onclick="go('card','${c.id}')">
       <div class="rimg"><div class="gc"><div class="img" style="background-image:url('${esc(c.image)}')">${q ? `<span class="badge q" style="height:24px;font-size:14px">${q}</span>` : ""}${pr != null ? `<span class="badge p" style="height:26px;font-size:15px">${moneyK(pr)}</span>` : ""}</div></div><div style="margin-top:4px">${setIcon(c.setCode)}</div></div>
       <div class="grow"><div class="row"><div class="grow" style="font-size:18px">${esc(c.name)}</div><div style="flex:none">${mana(c.manaCost)}</div></div>
-        <div class="muted">${esc(c.typeLine)}</div>${c.oracleText ? `<div class="otext" style="margin-top:8px;font-size:15px">${mana(c.oracleText)}</div>` : ""}</div></div>`;
+        ${altTag(c)}<div class="muted">${esc(c.typeLine)}</div>${c.oracleText ? `<div class="otext" style="margin-top:8px;font-size:15px">${mana(c.oracleText)}</div>` : ""}</div></div>`;
 }
 function ownedMap() {
   const m = new Map();
@@ -274,7 +274,7 @@ V.set = code => {
   const short = n => n.split(/\s+/).filter(w => !pw.has(w.toLowerCase().replace(/\W/g, ""))).join(" ") || n;
   const owned = ownedPrints(), mine = c => owned.get(printKey(c.setCode, c.number)) || 0, gray = lsGet("setGray", "") === "1", part = Sync.partial();
   let list = SV.res || [], close = null;
-  if (SV.q) { const q = SV.q.toLowerCase(), full = list; list = full.filter(c => c.name.toLowerCase().includes(q) || nameHas(c.name, q) || (c.typeLine || "").toLowerCase().includes(q));
+  if (SV.q) { const q = SV.q.toLowerCase(), full = list; list = full.filter(c => c.name.toLowerCase().includes(q) || nameHas(c.name, q) || nameHas(altOf(c), q) || (c.typeLine || "").toLowerCase().includes(q));
     if (!list.length) { const at = closeNames(SV.q, [...new Set(full.map(c => c.name))]); if (at.length) { close = at; list = full.filter(c => at.includes(c.name)); } } }
   if (SV.owned) list = list.filter(mine);
   if (SV.sort === "usd") list = [...list].sort((a, b) => (Cards.price(b) || 0) - (Cards.price(a) || 0));
