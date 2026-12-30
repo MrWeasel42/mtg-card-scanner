@@ -117,7 +117,7 @@ function deckForm(title, d, list = true) {
     setTimeout(() => $("#nd_n")?.focus(), 50);
   });
 }
-async function newDeck() { const r = await deckForm("New deck", null); if (!r) return; const deck = Store.save("decks", { name: r.name, format: r.format, folder_id: r.folder_id }); if (r.list.trim()) { const { text } = await listFromBox(r.list); if (text.trim()) { toast("Reading the list…"); await importDeckList(deck.id, text); } } go("deck", deck.id); }
+async function newDeck() { const r = await deckForm("New deck", null); if (!r) return; if (shareId(r.list)) return go("shared", shareId(r.list)); const deck = Store.save("decks", { name: r.name, format: r.format, folder_id: r.folder_id }); if (r.list.trim()) { const { text } = await listFromBox(r.list); if (text.trim()) { toast("Reading the list…"); await importDeckList(deck.id, text); } } go("deck", deck.id); }
 /** Deck links: the app's /api/deck-link reads the deck from the site (the sites block browsers) and hands back a list. */
 const DECK_LINK_RE = /^\s*(https?:\/\/)?([\w-]+\.)*(moxfield\.com|archidekt\.com|manabox\.app|tappedout\.net|mtggoldfish\.com|deckstats\.net|scryfall\.com|edhrec\.com|aetherhub\.com)\/\S*\s*$/i;
 const isDeckLink = s => DECK_LINK_RE.test(s || "") || /^\s*https?:\/\/\S+\s*$/i.test(s || "");
@@ -136,7 +136,7 @@ function importDeck() {
   const st = { link: null, linkUrl: "", busy: false, touched: {} };
   const opt = (k, l, sub) => `<div class="togrow" style="font-weight:500;margin:10px 0"><span>${l}${sub ? `<br><small>${sub}</small>` : ""}</span>${cb(IMP[k], `IMP.${k}=!IMP.${k};this.classList.toggle('on')`)}</div>`;
   const s = sheet(`<div class="shead" style="margin:-14px -18px 14px">Import deck</div>
-    <label class="f"><span>Deck link: Moxfield, Archidekt, ManaBox, TappedOut, MTGGoldfish, Deckstats, Scryfall, EDHREC, AetherHub</span><input id="im_u" inputmode="url" autocomplete="off" placeholder="https://moxfield.com/decks/…"></label>
+    <label class="f"><span>Deck link: a friend's Schmidt TCG link, Moxfield, Archidekt, ManaBox, TappedOut, MTGGoldfish, Deckstats, Scryfall, EDHREC, AetherHub</span><input id="im_u" inputmode="url" autocomplete="off" placeholder="https://moxfield.com/decks/…"></label>
     <div id="im_s" class="muted small" style="margin:-6px 0 10px;min-height:1em"></div>
     <label class="f"><span>…or paste a list (Moxfield, ManaBox, Arena, MTGO, "4 Card Name") <a href="#" id="im_p" style="float:right">Paste</a></span><textarea id="im_l" rows="5" placeholder="1 Eluge, the Shoreless Sea *CMDR*&#10;1 Sol Ring (CMM) 400&#10;30 Island"></textarea></label>
     <label class="f"><span>Name</span><input id="im_n" placeholder="Blank = the deck's name, or its commander"></label>
@@ -149,6 +149,7 @@ function importDeck() {
     const b = e.target.closest("[data-a]"); if (!b || st.busy) return;
     if (b.dataset.a === "x") return closeSheet();
     const url = $("#im_u").value.trim(), pasted = $("#im_l").value;
+    if (shareId(url) || (!url && shareId(pasted))) return readLink((url || pasted).trim());
     if (url && st.linkUrl !== url) { await readLink(url); if (!st.link) return; }
     const text = url ? st.link.text : isDeckLink(pasted) ? (await readLink(pasted.trim()), st.link?.text) : pasted;
     if (!text || !text.trim()) { $("#im_s").textContent = "Add a deck link or paste a list first."; return; }
@@ -162,6 +163,7 @@ function importDeck() {
     else if (IMP.built && !Store.get("decks", deck.id)?.built) await deckBuild(deck.id);
   });
   async function readLink(url) {
+    if (shareId(url)) { closeSheet(); return go("shared", shareId(url)); }       // a link from this app: see the deck, then save it
     st.busy = true; st.link = null; st.linkUrl = url; const say = $("#im_s"), go_ = $("#im_go");
     say.textContent = "Reading the deck…"; go_.disabled = true;
     try {
@@ -301,20 +303,22 @@ function deckText(d, arena) {
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
-  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ...(d.built ? [["update", "box", "Update the deck box"]] : []), ["coll", "libadd", "Add to my collection"], ["edit", "edit", "Edit"], ["share", "share", "Share"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
+  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ...(d.built ? [["update", "box", "Update the deck box"]] : []), ["coll", "libadd", "Add to my collection"], ["edit", "edit", "Edit"], ["share", "share", "Share a link"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
   const cs = deckCards(id);
   if (k === "built") return deckBuiltToggle(id);
   if (k === "update") return deckBuild(id);
   if (k === "coll") return deckToCollection(id);
   if (k === "label") return go("label", "deck:" + id);
   if (k === "edit") { const r = await deckForm("Edit deck", d, false); if (r) { Store.save("decks", { ...d, name: r.name, format: r.format, folder_id: r.folder_id }); redraw(); } }
-  else if (k === "share") { const t = deckText(d, false); if (navigator.share) navigator.share({ title: d.name, text: t }).catch(() => {}); else { navigator.clipboard?.writeText(t); toast("Deck list copied."); } }
+  else if (k === "share") return deckShare(id);
   else if (k === "export") { const v = await pick("Export", [["mox", "Copy list (Moxfield / ManaBox)"], ["arena", "Copy list (Arena)"], ["file", "Download .txt"]], ""); if (v === "file") download(`${d.name}.txt`, deckText(d, false), "text/plain"); else if (v) { navigator.clipboard?.writeText(deckText(d, v === "arena")); toast("Copied."); } }
-  else if (k === "import") { const l = await askLong("Paste a list or a deck link (Moxfield, Archidekt, ManaBox…)"); if (l) { const { text } = await listFromBox(l); if (text.trim()) { await importDeckList(id, text); redraw(); } } }
+  else if (k === "import") { const l = await askLong("Paste a list or a deck link (Moxfield, Archidekt, ManaBox…)"); if (l && shareId(l)) { try { const s = await shareRead(shareId(l)); if (!s) return toast("That deck isn't shared anymore."); shareInto(id, s); redraw(); toast("Cards added."); } catch (e) { toast(e.message, 7000); } }
+    else if (l) { const { text } = await listFromBox(l); if (text.trim()) { await importDeckList(id, text); redraw(); } } }
   else if (k === "dup") { const n = Store.save("decks", { ...d, id: undefined, name: d.name + " (copy)" }); for (const c of cs) Store.save("deck_cards", { ...c, id: undefined, deck_id: n.id }); go("deck", n.id); }
   else if (k === "buy") buyMissing(id);
   else if (k === "del") { if (await confirmBox(`Delete ${d.name}?`, d.box_id ? "The deck list is deleted. Cards tagged in its deck box go back where they came from." : "The deck list is deleted. Your collection isn't touched.", "Delete")) {
     for (const i of Store.rows("items").filter(i => d.box_id && i.folder_id === d.box_id)) moveQty(i, i.qty, i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? i.prev_folder_id : null);
+    Sync.sb?.from("deck_shares").delete().eq("deck_id", id).then(() => {}, () => {});      // its link goes too
     if (d.box_id) Store.remove("folders", d.box_id); cs.forEach(c => Store.remove("deck_cards", c.id)); Store.remove("decks", id); back(); } }
 }
 function buyMissing(id) {

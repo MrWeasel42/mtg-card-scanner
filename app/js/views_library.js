@@ -15,7 +15,7 @@ async function doLogin(create) {
   $("#lg_msg").textContent = "…";
   const err = create ? await Sync.signUp(e, p) : await Sync.signIn(e, p);
   $("#lg_msg").textContent = err || "";
-  if (!err) go("home", null, false);
+  if (!err) { const w = shareWaiting(); SH.id = null; w ? go("shared", w, false) : go("home", null, false); }      // a deck link was open: back to it
 }
 
 // ------------------------------------------------------------------------------------------------ home
@@ -595,7 +595,7 @@ V.import = () => `<div class="panel"><h2 style="margin-top:0">Import</h2><p clas
     <label class="f"><span>Put cards with no binder name into</span><select id="im_f"><option value="">The collection (no binder)</option>${folders().filter(f => f.kind !== "deckfolder").map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select></label>
     <input type="file" id="im_file" accept=".csv,text/csv" style="padding:10px"><div id="im_msg" class="small" style="margin-top:8px"></div></div>
   <div class="panel"><h2 style="margin-top:0">Export</h2><p class="muted small">ManaBox-format CSV (also imports into Moxfield and most other sites).</p>
-    <div class="row wrap"><button class="btn" onclick="exportRows(collectionRows(),'Collection')">⇩ Whole collection</button>${folders().filter(f => f.kind !== "deckfolder").map(f => `<button class="btn small" onclick="exportRows(collectionRows('${f.id}'),'${esc(f.name)}')">⇩ ${esc(f.name)}</button>`).join("")}</div></div>
+    <div class="row wrap"><button class="btn" onclick="exportRows(collectionRows(),'Collection')">⇩ Whole collection</button>${folders().filter(f => f.kind !== "deckfolder").map(f => `<button class="btn small" onclick="exportRows(collectionRows('${f.id}'),folderName('${f.id}'))">⇩ ${esc(f.name)}</button>`).join("")}</div></div>
   <div class="panel"><h2 style="margin-top:0">Decks</h2><p class="muted small">Paste a deck list on the Decks page (＋ New deck → Paste a list): Moxfield, ManaBox, Arena and plain "4 Card Name" lists all work.</p></div>`;
 V.import.after = () => { $("#im_file").onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => importCsv(t, $("#im_f").value || null)); }; };
 async function importCsv(text, defaultFolder) {

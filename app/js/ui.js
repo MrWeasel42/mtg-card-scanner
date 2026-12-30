@@ -71,7 +71,7 @@ function go(v, arg = null, push = true) {
 }
 function back() { const r = history_.pop(); if (r) { route = r; location.hash = r.arg ? `${r.v}/${encodeURIComponent(r.arg)}` : r.v; draw(); } else go("home", null, false); }
 function draw() {
-  if (!Sync.user && route.v !== "login") return drawShell(V.login(), "login");
+  if (!Sync.user && !["login", "shared"].includes(route.v)) return drawShell(V.login(), "login");
   let html;
   try { html = V[route.v] ? V[route.v](route.arg) : V.home(); }
   catch (e) { console.error(e); drawShell(brokenHtml(), route.v); if (e instanceof ReferenceError) mendApp(); return; }
@@ -104,7 +104,7 @@ const NAV = () => PHONE
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export" };
-const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
 function drawShell(body, v) {
@@ -131,7 +131,7 @@ if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(Native
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
   const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? syncBad() : "";
-  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "opened"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
+  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "shared", "opened"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
 });
 window.addEventListener("hashchange", () => {
   const [v, a] = location.hash.slice(1).split("/"); const arg = a ? decodeURIComponent(a) : null;
