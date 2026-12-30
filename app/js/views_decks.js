@@ -167,9 +167,15 @@ async function listFromBox(text) {
 let DV = { id: null, tab: "list", board: "main", cards: null, q: "", res: null, fromColl: false, locked: false, group: "type", sort: "name", subT: "Creature", subMore: false, generic: false, mvBy: "color" };
 V.deck = id => {
   const d = Store.get("decks", id); if (!d) return `<div class="empty">Deck deleted.</div>`;
-  if (DV.id !== id) DV = { ...DV, id, tab: "list", board: "main", cards: null, q: "", res: null };
+  if (DV.id !== id) DV = { ...DV, id, tab: "list", board: "main", cards: null, asked: null, q: "", res: null };
   const cs = deckCards(id), ids = cs.map(c => c.card_id);
-  if (!DV.cards || ids.some(x => !DV.cards.has(x))) { DV.cards = DV.cards || new Map(); Cards.getMany(ids).then(m => { for (const [k, v] of m) DV.cards.set(k, v); if (route.v === "deck") redrawBehind(); }); }
+  // ask for each missing card once every 30 s: a card Scryfall doesn't have (or no connection) used to redraw this page nonstop
+  DV.cards = DV.cards || new Map(); DV.asked = DV.asked || new Map();
+  if (ids.some(x => !DV.cards.has(x) && !(Date.now() - DV.asked.get(x) < 30000))) {
+    for (const x of ids) if (!DV.cards.has(x)) DV.asked.set(x, Date.now());
+    Cards.getMany(ids).then(m => { for (const [k, v] of m) DV.cards.set(k, v); if (route.v === "deck") redrawBehind();
+      if (m.failed?.length) setTimeout(() => { if (route.v === "deck") redrawBehind(); }, 30500); });
+  }
   const tabs = [["list", "decks"], ["stats", "chart"], ["suggest", "bulb"], ["info", "info"]];
   DV.probs = deckProblems(d, cs);
   return `<div class="sticky" style="padding-top:0"><div class="tabbar icons" style="margin-top:0">${tabs.map(([k, i]) => `<button class="${DV.tab === k ? "on" : ""}" onclick="DV.tab='${k}';redraw()" title="${{ list: "Cards", stats: "Stats: mana curve, colors, types", suggest: "Suggestions and swaps", info: "Info: price, bracket, tokens, notes" }[k]}" style="position:relative">${icon(i)}${k === "info" && DV.probs.any ? `<span class="tdot">${icon("warn", "s")}</span>` : ""}</button>`).join("")}</div></div>
@@ -227,8 +233,8 @@ function deckListTab(d, cs) {
   if (DV.q.trim()) {
     const r = DV.res;
     return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Only show cards I own">Collection</button><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
-      ${r?.close ? closeNote(DV.q) : ""}${r ? r.map(c => `<div class="dline"><div class="art full" style="background-image:url('${esc(c.image || cardImg(c.id))}')" onclick="resView('${c.id}')">${Cards.price(c) != null ? `<span class="badge p">${moneyK(Cards.price(c))}</span>` : ""}${c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format) ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>
-        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div></div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
+      ${r?.close ? closeNote(DV.q) : ""}${r ? r.map(c => `<div class="dline">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
+        <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${resPrint(c)}</div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);
   const isCmdFmt = ["commander", "brawl", "oathbreaker"].includes(d.format), groups = deckGroups(main), extra = [["side", "Sideboard"], ["maybe", "Considering"]].map(([k, l]) => [l, cs.filter(c => c.board === k).sort(srt)]);

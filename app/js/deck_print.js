@@ -1,0 +1,86 @@
+/* Which printing goes into the deck. Every card you can add to a deck (the deck's search, its filter search, the
+   suggestions, and the card popup opened from them) shows the exact printing + will add, and tapping that printing
+   changes it first. Once the card is in the deck, the same button changes the printing that's in the deck. */
+"use strict";
+
+/** Printings picked by hand, by deck + search result, so they stay picked while you keep searching. */
+const PRINT_PICK = new Map();
+const resDeck = () => route.v === "dsearch" ? route.arg : DV.id;
+const resList = () => (route.v === "dsearch" ? SR.res : DV.res) || [];
+/** Is this result already the printing you mean (the search named a set or number, or it's the copy you own)? */
+const resExact = c => ASKED.has(c) || (route.v === "dsearch" ? wantsPrint(searchQuery()) : !!DV.q.trim() && (DV.fromColl || wantsPrint(DV.q)));
+const resRows = (c, did) => deckCards(did).filter(x => x.name === c.name && x.board === DV.board);
+/** The printing a result stands for: the one in the deck, else the one you picked, else the one + adds. */
+function resCard(c, did = resDeck()) {
+  const row = ASKED.has(c) ? null : resRows(c, did)[0];
+  return (row && DV.cards?.get(row.card_id)) || PRINT_PICK.get(did + "|" + c.id) || (!resExact(c) && Cards.stdKnown(c)) || c;
+}
+const resArt = (c, illegal = false) => { const p = resCard(c), pr = Cards.price(p); resWant(c);
+  return `<div class="art full" data-ra="${c.id}" data-bad="${illegal ? 1 : ""}" style="background-image:url('${esc(p.image || cardImg(p.id))}')" onclick="event.stopPropagation();resView('${c.id}')">${pr != null ? `<span class="badge p">${moneyK(pr)}</span>` : ""}${illegal ? `<span class="badge tl" style="font-size:13px">Not legal</span>` : ""}</div>`; };
+/** The printing button: "Commander Masters #400 ▾". */
+const printLabel = p => `${setIcon(p.setCode)}<span class="sn">${esc(p.setName || p.setCode)}</span><span class="sc">${esc((p.setCode || "").toUpperCase())}</span><span class="no">#${esc(p.number || "")}</span>${icon("caret", "s")}`;
+const resPrint = c => `<div><button class="rprint" data-rp="${c.id}" title="Choose a printing" onclick="event.stopPropagation();resPick('${c.id}')">${printLabel(resCard(c))}</button></div>`;
+/** Redraw one result where it stands, so the list and the keyboard stay put. */
+function resPaint(id) {
+  const c = resList().find(x => x.id === id); if (!c) return;
+  const swap = (sel, html) => $$(`main [${sel}="${id}"]`).forEach(o => { const t = document.createElement("div"); t.innerHTML = html(o); const n = t.firstElementChild; o.replaceWith(n.matches(`[${sel}]`) ? n : n.firstElementChild); });
+  swap("data-ra", o => resArt(c, !!o.dataset.bad)); swap("data-rp", () => resPrint(c)); swap("data-rq", () => resCtl(c, resDeck()));
+}
+
+// The search hands back one printing per card, not always the one + adds. Look those up together, once per card.
+const RES_WANT = { cards: new Map(), seen: new Set(), t: null };
+function resWant(c) {
+  if (RES_WANT.seen.has(c.id) || resExact(c) || Cards.stdKnown(c) !== undefined) return;
+  RES_WANT.seen.add(c.id); RES_WANT.cards.set(c.id, c); clearTimeout(RES_WANT.t);
+  RES_WANT.t = setTimeout(async () => {
+    const cards = [...RES_WANT.cards.values()]; RES_WANT.cards = new Map();
+    await Cards.standards(cards, cs => { cs.forEach(x => resPaint(x.id)); if (CPOP?.res) cardPopPanelRes(); });
+  }, 150);
+}
+
+/** Choose a printing for a result. Not in the deck yet: + adds that one. Already in it: the deck switches to it. */
+async function resPick(id) {
+  const did = resDeck(), c = resList().find(x => x.id === id); if (!c) return null;
+  if (resPick.busy) return null; resPick.busy = true;
+  try {
+    const now = resCard(c, did), ps = await Cards.printings(now).catch(() => []);
+    if (resDeck() !== did) return null;
+    if (!ps.length) { toast("Couldn't load the printings. Try again in a moment."); return null; }
+    const v = await pickPrinting(ps, now.id), p = v && ps.find(x => x.id === v); if (!p) return null;
+    PRINT_PICK.set(did + "|" + c.id, p); (DV.cards = DV.cards || new Map()).set(p.id, p);
+    const row = resRows(c, did)[0];
+    if (row && row.card_id !== p.id) { Store.save("deck_cards", { ...row, card_id: p.id }); toast(`${Store.get("decks", did)?.name || "The deck"} now uses ${p.setCode} #${p.number}`); }
+    resPaint(id); return p;
+  } finally { resPick.busy = false; }
+}
+/** The printing + adds for a result. */
+const resToAdd = async (c, q) => { const p = PRINT_PICK.get(resDeck() + "|" + c.id) || (resExact(c) ? c : await pickPrint(c, q)); (DV.cards = DV.cards || new Map()).set(p.id, p); return p; };
+
+// ------------------------------------------------------------------------------------------------ the popup on a result
+/** Tap a result's picture while adding to a deck: the card popup, turning through the results, with the printing button
+    and + / − for this deck. */
+function resView(id) {
+  const list = resList(), did = resDeck(), byId = new Map(list.map(x => [x.id, x])); if (!byId.has(id)) return;
+  const all = [...byId.values()];
+  cardPop({ list: all.map(x => { const p = resCard(x, did); return { key: x.id, img: p.image || cardImg(p.id), back: p.imageBack || null }; }), index: all.findIndex(x => x.id === id), res: byId,
+    panel: k => { const x = byId.get(k), p = resCard(x, did), n = resRows(x, did).reduce((t, r) => t + r.qty, 0), d = Store.get("decks", did); resWant(x);
+      const to = DV.board === "main" ? d?.name || "deck" : BOARDS.find(b => b[0] === DV.board)[1];
+      return `<div class="pk-n">${esc(p.name)}</div>
+        <div class="pk-print"><button class="rprint" data-a="print" title="Choose a printing">${printLabel(p)}</button></div>
+        <div class="pk-chips">${popChip(`${icon("inbox", "s")} ${ownedCount(p.name)}`, "", "", OWN_TIP(ownedCount(p.name)))}</div>
+        <div class="pk-s">${popMoney(Cards.price(p), null)}${p.prices?.usd_foil && p.finishes?.includes("nonfoil") ? ` <span class="warn" style="margin-left:10px">foil ${money(p.prices.usd_foil)}</span>` : ""}</div>
+        <div class="pk-add">${n ? `<span class="muted">In ${esc(to)}</span>${popQty(n)}` : `<button class="btn primary" data-a="qty" data-v="1">${icon("add")} Add to ${esc(to)}</button>`}</div>
+        ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to another deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["card", "info", "Card page: every version, rulings and prices"]])}`; },
+    act: async (a, v, k) => { const x = byId.get(k), p = resCard(x, did);
+      if (a === "qty") { const was = DV.board; await resQty(k, +v); if (was !== DV.board) return cardPopClose(); cardPopPanelRes(); }      // commander picked: back to the deck
+      else if (a === "print") { await resPick(k); cardPopPanelRes(); }
+      else cardAct(a, p); },
+    onClose: () => { if (["deck", "dsearch"].includes(route.v)) redrawBehind(); } });
+}
+/** Refresh the popup's panel and picture after the printing changed. */
+function cardPopPanelRes() {
+  const x = CPOP?.res?.get(cardPopKey()); if (!x) return;
+  const p = resCard(x), img = p.image || cardImg(p.id), at = CPOP.list[CPOP.i];
+  if (at.img !== img) cardPopImg(x.id, img, p.imageBack || null);
+  cardPopPanel();
+}

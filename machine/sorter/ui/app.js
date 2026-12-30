@@ -50,9 +50,9 @@ function chrome() {
   const s = S;
   const hwc = s.hw.motors === "ready" ? "ok" : "warn";
   $("#chips").innerHTML = [
-    `<span class="chip ${s.pc.online ? "ok" : "warn"}">${s.pc.online ? "● PC: " + esc(s.pc.name) : "○ No PC"}</span>`,
-    `<span class="chip ${hwc}">Motors: ${esc(s.hw.motors)}</span>`,
-    `<span class="chip">Identify: ${esc(s.identifier)}</span>`,
+    `<span class="chip ${s.pc.online ? "ok" : "warn"}" title="${s.pc.online ? "The Windows app is connected" : "The Windows app isn't connected."}">${s.pc.online ? "● PC: " + esc(s.pc.name) : "○ No PC"}</span>`,
+    `<span class="chip ${hwc}" title="The motor board: ready means the belts can move">Motors: ${esc(s.hw.motors)}</span>`,
+    `<span class="chip" title="Which computer names the cards (change it in Settings)">Identify: ${esc(s.identifier)}</span>`,
     ({ raw: `<span class="chip">Tower: raw</span>`, single: `<span class="chip">Tower: 1 sleeve</span>`, double: `<span class="chip">Tower: 2 sleeves</span>` })[s.hw.tower]
       || (s.hw.tower === null ? `<span class="chip warn">No tower</span>` : ""),
     s.sim ? `<span class="chip warn">SIMULATION</span>` : "",
@@ -500,7 +500,7 @@ function reviewView() {
       <div class="photo" style="background-image:url('/api/sessions/${RV.sid}/photo/${c.n}');cursor:zoom-in" data-act="rv-compare" title="Compare side by side"></div>
       <div class="row">${status}<span class="muted small">scan ${c.n} · ${RV.i + 1} of ${list.length}</span></div>
       <div class="row" style="flex-wrap:wrap"><button class="btn small" data-act="rv-prev" ${RV.i ? "" : "disabled"}>◀ Last card</button><button class="btn small" data-act="rv-skip">Skip card ⏭</button>${RV.undo ? `<button class="btn small" data-act="rv-undo">↶ Undo (${esc(RV.undo.name)})</button>` : ""}<button class="btn small" data-act="rv-help" title="Keyboard shortcuts">?</button>
-        <button class="btn small" data-act="rv-reid">↻ Identify again</button><button class="btn small" data-act="rv-turn">⟲ Turned around</button><button class="btn small" data-act="rv-wear">🔍 Condition hint</button></div>
+        <button class="btn small" data-act="rv-reid" title="Try to name this photo again">↻ Identify again</button><button class="btn small" data-act="rv-turn">⟲ Turned around</button><button class="btn small" data-act="rv-wear" title="Looks for worn edges. A hint, not a grade">🔍 Condition hint</button></div>
     </div>
     <div style="display:flex;flex-direction:column;gap:12px;min-height:0">
       <h1 style="margin:0">Which printing is it?</h1>
