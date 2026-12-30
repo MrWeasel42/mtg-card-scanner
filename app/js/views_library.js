@@ -524,7 +524,7 @@ function editItem(id, order = null) {
   const shown = () => gradeWorth(st.grade) ?? (!other() ? i.price : finishPrice(st.card_id, st.finish, st.grade ? "Near Mint" : st.condition, st.lang));
   const when = i.created_at || i.added_at;
   const body = () => { const wish = isWish(st); st.grade = gradeNow(st, i);
-    return cardForm(st, { raw: gradeRaw(st), edit: true, copies: many ? st.qty : 1, all, id: st.card_id, name: st.name, set: st.set_code, setName: st.set_name, number: st.number, img: cardImg(st.card_id), c: IBC.get(st.card_id), price: shown(), cond: true, page: true, top: cardFormNav(ids, id),
+    return cardForm(st, { raw: gradeRaw(st), edit: true, copies: many && !cfAdding(st, i) ? st.qty : 1, all, say: cfAddSay(st, i), id: st.card_id, name: st.name, set: st.set_code, setName: st.set_name, number: st.number, img: cardImg(st.card_id), c: IBC.get(st.card_id), price: shown(), cond: true, page: true, top: cardFormNav(ids, id),
       info: (other() ? "" : dayChange(i) + gradeSales(st)) + (i.acquired_ref && st.acquired_how === i.acquired_how ? `<div class="small">${gotLine(i)}</div>` : ""), own: ownPop(itemAsCard(st), st.finish, id), foot: when ? `Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}` : "",
       acts: [["deck", "decks", "Add to a deck"], ...(pkOf(i) == null ? [] : [["pocket", "book", "Its pocket", "Add a card to this pocket, or move this one to another"]]), ...(route.v === "folder" ? [["sel", "checkc", "Select", "Select it, then pick more to move or delete"]] : [])],
       dest: wish ? "wishlist" : "collection", folderLabel: "Binder / list", noFolder: "None", folders: folders().filter(f => f.kind !== "deckfolder"),
@@ -533,7 +533,8 @@ function editItem(id, order = null) {
     const t = e.target.closest("button,[data-a]"); if (!t) return;
     const a = t.dataset.a, leave = then => cardFormLeave(changed(), save, again, then);
     if (t.dataset.copies) { cardFormRead(st); all = t.dataset.copies === "all"; return draw(); }
-    if (await cardFormTap(t, st, st.card_id, 0)) { if (!document.body.contains(d)) return;
+    const more = cfAdding(st, i);
+    if (await cardFormTap(t, st, st.card_id, 0)) { if (!document.body.contains(d)) return; cfCount(st, i, more);
       if ((t.dataset.fin || t.dataset.cond || t.dataset.grade || t.dataset.gco) && shown() == null) lookUp();
       return draw(); }
     if (a === "x") return closeSheet();
@@ -560,6 +561,8 @@ function editItem(id, order = null) {
   const save = async () => {
     cardFormRead(st); if (!await cardFormFolder(st, false)) { again(); return false; }
     closeSheet();
+    const n = st.qty - i.qty;
+    if (n > 0 && OWN_COPY.every(k => st[k] == null) && itemTwin(i, { ...st, ...marksOf(st), ...Object.fromEntries(OWN_COPY.map(k => [k, i[k]])) })) for (const k of OWN_COPY) st[k] = i[k];      // nothing but the count: more of the same
     if (st.acquired_how === "gift") st.purchase_price = null;
     st.grade = gradeNow(st, i);
     if (other()) { Object.assign(st, finishReprice(st)); if ((st.finish !== i.finish || st.card_id !== i.card_id) && st.acquired_value != null) st.acquired_value = st.price; }
@@ -567,15 +570,11 @@ function editItem(id, order = null) {
     if ((st.acquired_how || null) !== (i.acquired_how || null)) st.acquired_ref = st.acquired_value = null;               // not from that trade or box after all
     if (pkSlot(st) !== pkSlot(i) || st.folder_id !== i.folder_id) { st.pocket = pkPut(st); st.pocket_pos = null; }
     const fill = (...lines) => { if (other() && st.price == null) finishFill(lines); };
+    if (n > 0) {                                  // more copies: only the new ones get the changes
+      const have = Store.get("items", id); if (have) { const { qty: _q, ...to } = { ...st, ...marksOf(st) }, line = itemSet(Store.save("items", { ...have, qty: have.qty + n }), to, st.grade && gradeKey(st.grade) !== gradeKey(i.grade) ? 1 : n); fill(line); look(line); } return redraw(); }
     if ((!all || st.grade) && st.qty > 1) {        // the count is for the whole line, everything else for one copy
       let now = Store.get("items", id); if (now && now.qty !== st.qty) now = Store.save("items", { ...now, qty: st.qty });
       if (now) { const { qty: _q, ...to } = { ...st, ...marksOf(st) }, line = itemSet(now, to, 1); fill(line); look(line); } return redraw(); }
-    if (!many && st.qty > 1 && !sameMarks(i, st) && isSpecial(st)) {                       // 3 copies, one of them signed: give that one its own line
-      const what = MARKS.filter(([k]) => st[k]).map(([, l]) => l.toLowerCase()).join(" and ");
-      const v = await pick(`How many of these ${st.qty} are ${what}?`, [["one", "Just 1 (it gets its own line)"], ["all", `All ${st.qty}`]], "");
-      if (!v) return redraw();
-      if (v === "one") { const { id: _id, ...rest } = st; fill(Store.save("items", { ...st, ...marksOf(i), qty: st.qty - 1 }), Store.save("items", { ...rest, ...marksOf(st), qty: 1 })); return redraw(); }
-    }
     if (st.qty <= 0) Store.remove("items", id); else { const line = itemSet({ ...Store.get("items", id), qty: st.qty }, { ...st, ...marksOf(st) }); fill(line); look(line); } return redraw();
   };
   /** The card's prices and finishes, when they aren't here yet. While you're typing only the prices are filled in, so nothing is lost. */

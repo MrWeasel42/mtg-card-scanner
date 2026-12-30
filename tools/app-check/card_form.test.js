@@ -104,3 +104,50 @@ test("several copies in a deck: one moves to the sideboard, or all of them", asy
   await run(`tap({ board: "side" })`); await run(`tap({ a: "save" })`); assert.equal(see(), "1side,3main");
   run("deckEdit(id)"); await run(`tap({ copies: "all" })`); await run(`tap({ board: "side" })`); await run(`tap({ a: "save" })`); assert.equal(see(), "4side");
 });
+// ---- adding a copy never changes the ones already there (Eric, Dec 30)
+const see = rows => rows().map(i => `${i.qty} ${i.card_id} ${i.finish} ${i.condition === "Near Mint" ? "NM" : i.condition}${i.purchase_price != null ? " $" + i.purchase_price : ""}${i.acquired_at ? " " + i.acquired_at : ""}${i.signed ? " signed" : ""}`).sort();
+for (const [place, kind] of [["a binder", "binder"], ["a trade binder", "trade"], ["a box", "box"], ["a list", "list"], ["a wishlist", "wishlist"], ["the library, in no binder", null]])
+  test(`plus, then foil, in ${place}: the card that was there stays normal`, async () => {
+    const { run, rows, html } = app();
+    run(`IBC.set("a", A); var f = ${kind ? `Store.save("folders", { name: "X", kind: "${kind}", pockets: ${kind === "binder" ? 9 : null} }).id` : "null"}; F = { ei_f: f || "" }; editItem(addCopies(A, { folder_id: f }).id)`);
+    await run(`tap({ q: "1" })`); assert.match(html(), /Adding 1 more/); await run(`tap({ fin: "foil" })`); await run(`tap({ a: "save" })`);
+    assert.deepEqual(see(rows), ["1 a foil NM", "1 a nonfoil NM"]); assert.equal(new Set(rows().map(i => i.folder_id)).size, 1);
+  });
+test("foil first, then plus: the same; and with several there already, only the new one changes", async () => {
+  const { run, rows } = app();
+  run(`IBC.set("a", A); editItem(addCopies(A, { qty: 2 }).id)`); await run(`tap({ fin: "foil" })`); await run(`tap({ q: "1" })`); await run(`tap({ a: "save" })`); assert.deepEqual(see(rows), ["1 a foil NM", "2 a nonfoil NM"]);
+  run(`editItem(Store.rows("items").find(i => i.qty === 2).id)`); await run(`tap({ copies: "all" })`); await run(`tap({ q: "1" })`); await run(`tap({ q: "1" })`); await run(`tap({ cond: "Lightly Played" })`); await run(`tap({ a: "save" })`);
+  assert.deepEqual(see(rows), ["1 a foil NM", "2 a nonfoil Lightly Played", "2 a nonfoil NM"]);
+});
+test("an added copy has its own printing, price, date and marks; the old one keeps its own", async () => {
+  const { run, rows, html } = app(), start = `IBC.set("a", A); pickPrinting = async () => "b"; var o = addCopies(A, { acquired_at: "2026-01-02", got: { acquired_how: "bought", purchase_price: 5 } })`;
+  run(`${start}; editItem(o.id)`); await run(`tap({ q: "1" })`); assert.doesNotMatch(html(), /value="5.00"/);
+  await run(`tap({ a: "print" })`); await run(`tap({ mark: "signed" })`); run(`F = { ei_pp: "9", ei_got: "2026-12-30" }`); await run(`tap({ a: "save" })`);
+  assert.deepEqual(see(rows), ["1 a nonfoil NM $5 2026-01-02", "1 b nonfoil NM $9 2026-12-30 signed"]);
+  run(`F = {}; editItem(o.id)`); await run(`tap({ q: "1" })`); await run(`tap({ a: "save" })`); assert.deepEqual(see(rows)[1], "2 a nonfoil NM $5 2026-01-02");      // only the count: more of the same
+  run(`editItem(o.id)`); await run(`tap({ q: "1" })`); await run(`tap({ q: "-1" })`); assert.match(html(), /value="5.00"/); await run(`tap({ a: "save" })`); assert.deepEqual(see(rows)[1], "2 a nonfoil NM $5 2026-01-02");
+});
+test("adding from any add screen never changes what's there", async () => {
+  const { run, rows } = app();
+  run(`addCopies(A); addSheet(A)`); await run(`tap({ fin: "foil" })`); await run(`tap({ a: "add" })`); assert.deepEqual(see(rows), ["1 a foil NM", "1 a nonfoil NM"]);
+  run(`addSheet(A)`); await run(`tap({ cond: "Damaged" })`); await run(`tap({ a: "add" })`); assert.deepEqual(see(rows), ["1 a foil NM", "1 a nonfoil Damaged", "1 a nonfoil NM"]);
+});
+test("in a deck: plus, then foil adds one foil copy; quick add never joins a foil line", async () => {
+  const { run } = app(), deck = () => run(`deckCards(d.id).map(c => c.qty + " " + c.card_id + " " + rowFin(c, A)).sort().join()`);
+  run(`var d = Store.save("decks", { name: "D", format: "modern" }); DV.id = d.id; DV.cards = new Map([["a", A], ["b", B]]); route = { v: "home" }; deckAdd(d.id, A); deckEdit(deckCards(d.id)[0].id)`);
+  await run(`tap({ q: "1" })`); await run(`tap({ fin: "foil" })`); await run(`tap({ a: "save" })`); assert.equal(deck(), "1 a foil,1 a nonfoil");
+  run(`for (const c of deckCards(d.id)) if (c.finish !== "foil") Store.remove("deck_cards", c.id)`); await run("quickDeck(A, d.id)"); assert.equal(deck(), "1 a foil,1 a nonfoil");
+});
+test("on the scan list: plus, then foil; condition and signed change one copy", async () => {
+  const { run } = app(), list = () => run(`SC.list.map(x => x.qty + " " + x.finish + " " + x.condition).sort().join()`);
+  run(`SC.list = [{ c: A, qty: 1, finish: "nonfoil", condition: "Near Mint" }]; scanFix(0)`); await run(`tap({ q: "1" })`); await run(`tap({ fin: "foil" })`); await run(`tap({ a: "add" })`); assert.equal(list(), "1 foil Near Mint,1 nonfoil Near Mint");
+  run(`cardPopClose = cardPopPanel = scanPop = () => {}; SC.list = [{ c: A, qty: 3, finish: "nonfoil", condition: "Near Mint" }]; scanOne(0, { condition: "Damaged" })`); assert.equal(list(), "1 nonfoil Damaged,2 nonfoil Near Mint");
+});
+test("in a trade: the condition button changes one copy", async () => {
+  const { run } = app(); run(`TR.sides = [[{ c: A, qty: 2, finish: "nonfoil", condition: "Near Mint" }], []]; pick = async () => "Damaged"`); await run("tradeCond(0, 0)");
+  assert.equal(run(`TR.sides[0].map(x => x.qty + x.condition).join()`), "1Near Mint,1Damaged");
+});
+test("moving or deleting a picked stack can take just one copy", async () => {
+  const { run, rows } = app(); run(`var b = Store.save("folders", { name: "B", kind: "binder" }).id, a = addCopies(A, { qty: 3 }); pickFolder = async () => b; pick = async () => "one"; confirmBox = async () => true; IB.sel = new Set([a.id])`);
+  await run("ibSelMove()"); assert.deepEqual(rows().map(i => i.qty).sort(), [1, 2]); run(`IB.sel = new Set([a.id])`); await run("ibSelDelete()"); assert.deepEqual(rows().map(i => i.qty), [1, 1]);
+});

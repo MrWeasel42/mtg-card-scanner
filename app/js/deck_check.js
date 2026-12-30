@@ -122,7 +122,7 @@ async function deckEdit(dcId) {
   const card = () => DV.cards?.get(st.card_id) || { id: st.card_id, name: c.name, setCode: "", number: "", prices: {} };
   const copies = () => Store.byName(c.name).filter(i => i.card_id === st.card_id && !isWant(i)).sort((a, b) => (b.folder_id === d0?.box_id) - (a.folder_id === d0?.box_id) || (b.finish === st.finish) - (a.finish === st.finish));
   const body = () => { const x = card(), probs = DV.probs?.cards.get(dcId) || [], where = isBasic(c) ? "" : peekWhere(c), limit = copyText(c.name, x);
-    return cardForm(st, { edit: true, copies: many ? st.qty : 1, all, id: x.id, name: c.name, set: x.setCode, setName: x.setName, number: x.number, img: cardImg(st.card_id), c: DV.cards?.get(st.card_id), price: Cards.price(x, st.finish), page: true, dest: "line", boards: BOARDS, top: cardFormNav(ids, dcId),
+    return cardForm(st, { edit: true, copies: many && !cfAdding(st, c) ? st.qty : 1, all, say: cfAddSay(st, c), id: x.id, name: c.name, set: x.setCode, setName: x.setName, number: x.number, img: cardImg(st.card_id), c: DV.cards?.get(st.card_id), price: Cards.price(x, st.finish), page: true, dest: "line", boards: BOARDS, top: cardFormNav(ids, dcId),
       own: ownPop(x, st.finish) + [where && popChip(esc(where)), limit && popChip(limit)].filter(Boolean).join("") + (gcCategory(c.name) ? ` <span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">Game Changer</span>` : ""),
       info: probs.map(r => `<div class="probl" style="margin-top:6px">${icon("warn", "s")} ${esc(r)}</div>`).join(""),
       acts: [...(copies().length ? [["mine", "edit", "Edit my copy", "Condition, what you paid, which binder…"]] : []), ["own", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["cover", "star", "Use as deck image"]],
@@ -158,6 +158,8 @@ async function deckEdit(dcId) {
     closeSheet();
     const was = Store.get("deck_cards", dcId), tags = st.tags.join(","), tagged = tags !== tagsOf(c).join(","), to = {}; if (!was) return;
     if (st.card_id !== c.card_id) to.card_id = st.card_id; if (st.finish !== fin0 || to.card_id) to.finish = st.finish; if (st.board !== c.board) to.board = st.board;
+    const n = st.qty - c.qty;
+    if (n > 0 && Object.keys(to).length) { deckSet(Store.save("deck_cards", { ...was, qty: was.qty + n }), { ...to, ...(tagged ? { category: tags } : {}) }, n); return afterDeckChange(); }      // more copies: only the new ones are different
     const row = st.qty !== was.qty || tagged ? Store.save("deck_cards", { ...was, qty: st.qty, ...(tagged ? { category: tags } : {}) }) : was;      // the count and the tags are the whole line's
     if (Object.keys(to).length) deckSet(row, to, all ? row.qty : 1);
     afterDeckChange();
