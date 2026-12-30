@@ -2,12 +2,13 @@
 // company and grade. Both come from CardSight (free plan: 750 requests a month). One price answer has every grade of a printing
 // and is kept in graded_prices, so a card is only asked about again when its answer is older than `days`.
 //   { cards: [{id, finish, name, set, number}], days: 7 } -> { rows: { "id|finish": { at, s: {"TAG|10|": {v, n, from, to, last}, asks: {...}} } }, error }
+//     only: false = the printing comes in other finishes too; alone: true = the only printing of that card in its set
 //   { image: base64 } -> { slab: {co, g, tier, cert, sure, lines, card} or null }
 //   { key: "..." }    -> { saved: true }     (Settings; the owner's account only)
 //   {}                -> { ready: true }     is there a key?
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { asksByGrade, pickCard, readSlab, salesByGrade } from "./parse.js";
+import { asksByGrade, pickCard, readSlab, salesByGrade, titleQuery, withTitles } from "./parse.js";
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -72,7 +73,12 @@ Deno.serve(async (req: Request) => {
           const q = new URLSearchParams({ name: String(c.name).split(" // ")[0].slice(0, 200), number: String(c.number ?? "").slice(0, 20), take: "100" });
           src = pickCard((await ask("price", `/v1/catalog/cards?${q}`))?.cards, { name: c.name, number: c.number, set: String(c.set || "") })?.id || null;
         }
-        const all = src ? await ask("price", `/v1/pricing/${encodeURIComponent(src)}?period=1y&limit=500`) : null, sales = all ? { ...salesByGrade(all, c.finish), asks: asksByGrade(all, c.finish) } : {}, at = new Date().toISOString();
+        const card = { name: c.name, number: c.number, set: String(c.set || ""), alone: c.alone === true }, only = c.only !== false;
+        const own = src ? await ask("price", `/v1/pricing/${encodeURIComponent(src)}?period=1y&limit=500`) : null;
+        // some sales are never tied to the card (a PSA 10 Lumra for $1,175 wasn't): find those by their title
+        const q = new URLSearchParams({ q: titleQuery(card), period: "1y", limit: "500" });
+        const all = withTitles(own, (await ask("price", `/v1/pricing/search?${q}`))?.results, card, src);
+        const sales = { ...salesByGrade(all, c.finish, Date.now(), only), asks: asksByGrade(all, c.finish, Date.now(), only) }, at = new Date().toISOString();
         const { error: e2 } = await db.from("graded_prices").upsert({ card_id: c.id, finish: c.finish, source_id: src, sales, checked_at: at }); if (e2) throw new Error(e2.message);
         const row = { card_id: c.id, finish: c.finish, source_id: src, sales, checked_at: at };
         had.set(k(c), row); rows[k(c)] = { at, s: sales, found: !!src };
