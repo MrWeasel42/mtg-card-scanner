@@ -145,7 +145,7 @@ async function deckSwap(dcId) {
       const i = e.items[0], said = `${c.name} is now ${(i.set_code || "").toUpperCase()} #${i.number}${e.finish === "nonfoil" ? "" : `, ${finName(e.finish).toLowerCase()}`}`, to = { card_id: e.card_id, finish: e.finish };
       const was = deckCards(now.deck_id).filter(x => x.name === now.name);
       deckOne(now, to, said, afterDeckChange);
-      if (now.qty === 1) toastAct(said, "Undo", () => { was.forEach(x => Store.save("deck_cards", { finish: null, proxies: 0, ...x })); afterDeckChange(); });
+      if (now.qty === 1) toastAct(said, "Undo", () => { was.forEach(x => Store.save("deck_cards", { finish: null, proxies: 0, deleted: false, ...x })); afterDeckChange(); });
       afterDeckChange();
     });
     d.querySelector(".box").classList.add("list0");
