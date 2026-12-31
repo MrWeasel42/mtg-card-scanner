@@ -6,7 +6,7 @@ from test_features import _session_with_cards
 
 class FakeServer:
     def __init__(self):
-        self.wishes, self.down = [], False
+        self.wishes, self.down, self.old, self.asked = [], False, False, 0
         self.t = 0; self.tables = {"items": {}, "folders": {}, "decks": {}, "deck_cards": {}, "logs": {}}
     def stamp(self):
         self.t += 1; return f"2026-12-15T00:00:{self.t:02d}+00:00"
@@ -14,6 +14,11 @@ class FakeServer:
         if path.startswith("/auth/"):
             return {"access_token": "a", "refresh_token": "r", "expires_in": 3600, "user": {"id": "user-1"}}
         table = path.split("/rest/v1/")[1].split("?")[0]
+        self.asked += 1
+        if table == "rpc/sync_marks":
+            if self.old:
+                raise RuntimeError("404: no such function")
+            return {t: max((r["updated_at"] for r in rows.values()), default=None) for t, rows in self.tables.items()}
         if table == "rpc/wish_added":
             if self.down:
                 raise RuntimeError("500: down")
@@ -256,3 +261,20 @@ def test_a_scanned_copy_never_joins_a_line_that_is_up_for_trade():
             r.update(for_trade=False, updated_at=srv.stamp())
         c.push(inv); inv.commit_session(_session_with_cards(d), "", "", []); c.push(inv)
         assert bolts() == [(1, False), (1, False), (1, False), (3, False)]       # off the list again: scans join it like before
+
+
+def test_nothing_new_is_one_question():
+    srv = FakeServer(); cloud._call = srv
+    line = lambda i: srv.tables["items"].update({i: {"id": i, "card_id": i, "name": i, "set_code": "CMM", "qty": 1, "finish": "nonfoil",
+                                                     "condition": "Near Mint", "deleted": False, "updated_at": srv.stamp()}})
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite")); c = cloud.Cloud({}, lambda: None, log=lambda t: None)
+        c.sign_in("e@x", "pw"); c.relink(inv); line("One")
+        assert c.push(inv)["received"] == 1
+        srv.asked = 0; assert c.push(inv)["ok"] and srv.asked == 1
+        line("Two"); assert c.push(inv)["received"] == 1                             # a change in an app still comes in
+        srv.tables["decks"]["D"] = {"id": "D", "name": "Sauron", "format": "commander", "updated_at": srv.stamp()}
+        c.push(inv); assert [x["name"] for x in inv.decks()] == ["Sauron"]
+        inv.bulk_edit({"q": "One"}, {"qty": 4}); assert c.push(inv)["sent"] == 1 and srv.tables["items"]["One"]["qty"] == 4
+        srv.old = True; line("Three"); assert c.push(inv)["received"] >= 1            # a cloud without it: every table is asked, like before
+        c.sign_in("e@x", "pw"); srv.old = False; c.relink(inv); c.push(inv); assert [x["name"] for x in inv.decks()] == ["Sauron"]

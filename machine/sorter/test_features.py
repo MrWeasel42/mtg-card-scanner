@@ -592,3 +592,25 @@ def test_everything_else_over_several_bins_and_flagged_only_end():
     assert rules.choose(lots, bulk, ctx={"counts": {1: 1}})["bin"] == 1
     assert rules.choose(lots, bulk, ctx={"counts": {1: 2}})["bin"] == 2
     assert rules.bin_labels(lots)[-1] == "Flagged + everything else"
+
+
+def test_a_session_is_all_there_after_the_power_goes_out():
+    import json, sessions
+    with tempfile.TemporaryDirectory() as d:
+        s = _session_with_cards(d)
+        n = len(s.cards); whole = os.path.join(s.folder, "session.json"); size = os.path.getsize(whole)
+        s.mark_dropped(1, 3); s.review(2, "ok", note="fine")
+        assert os.path.getsize(whole) == size and os.path.exists(os.path.join(s.folder, "changes.jsonl"))       # only the cards that changed were written
+        same = lambda a, b: json.loads(json.dumps(a)) == json.loads(json.dumps(b))
+        root = os.path.dirname(s.folder)
+        with open(os.path.join(s.folder, "changes.jsonl"), "a") as f:
+            f.write('{"save": 1, "card": {"n": 1, "na')                               # cut off in the middle
+        again = sessions.Store(root).get(s.id)
+        assert len(again.cards) == n and same(again.d, s.d) and again.cards[0]["dropped"] == 3
+        old = open(os.path.join(s.folder, "changes.jsonl")).read()
+        again.mark_dropped(1, 4)                                                       # the first save after a start writes everything
+        assert not os.path.exists(os.path.join(s.folder, "changes.jsonl"))
+        with open(os.path.join(s.folder, "changes.jsonl"), "w") as f:
+            f.write(old)                                                               # power out before the old changes were removed: they don't count
+        assert sessions.Store(root).get(s.id).cards[0]["dropped"] == 4
+        again.mark_dropped(1, 5); again.zip_bytes(); assert json.load(open(whole))["cards"][0]["dropped"] == 5

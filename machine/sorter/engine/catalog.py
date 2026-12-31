@@ -8,6 +8,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import unicodedata
 import urllib.request
 import zlib
@@ -169,6 +170,10 @@ EXTRA_COLS = {"layout": "layout", "oracle_id": "oracleId", "border_color": "bord
               "back_of": "backOf"}
 
 
+# goes through the names only (they have an index), a third of the reading of "name LIKE ?" over every printing
+NAMES_LIKE = "name IN (SELECT DISTINCT name FROM cards WHERE name LIKE ?)"
+
+
 def _extra_value(col: str, v):
     if col in ("full_art", "game_changer"):
         return bool(v)
@@ -190,6 +195,7 @@ def _connect(path: str) -> sqlite3.Connection:
 class CardCatalog:
     def __init__(self, db_path: str):
         self._con = _connect(db_path)
+        self._loose: tuple = (None, [])
         self._names: list[str] | None = None          # every card name, read the first time a search needs it
         has = lambda sql: self._con.execute(sql).fetchone() is not None
         self._cols = _BASE_COLUMNS + (", lang" if has("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'lang'") else ", 'en'")
@@ -274,7 +280,7 @@ class CardCatalog:
         if not text:
             return []
         alts = self._alt_hits(text)
-        if not alts and self._alts and not self._con.execute("SELECT 1 FROM cards WHERE name LIKE ? LIMIT 1", (f"%{text}%",)).fetchone():
+        if not alts and self._alts and not self._con.execute(f"SELECT 1 FROM cards WHERE {NAMES_LIKE} LIMIT 1", (f"%{text}%",)).fetchone():
             close = self._loose_names(text, limit)            # misspelled: it may be an alternate name
             alts = [a for n in close for a in self._alts if a[0] == n]
         found = self.get_many([a[2] for a in alts[:limit]])
@@ -285,7 +291,7 @@ class CardCatalog:
 
     def _search_real(self, text: str, limit: int) -> list[CardInfo]:
         out, seen = [], set()
-        for r in self._con.execute(f"SELECT {self._cols} FROM cards WHERE name LIKE ? ORDER BY (name LIKE ?) DESC, "
+        for r in self._con.execute(f"SELECT {self._cols} FROM cards WHERE {NAMES_LIKE} ORDER BY (name LIKE ?) DESC, "
                                    "length(name), released_at DESC", (f"%{text}%", f"{text}%")):
             c = self._read(r)
             if c.name.lower() not in seen:
@@ -303,7 +309,9 @@ class CardCatalog:
             self._names = [r[0] for r in self._con.execute("SELECT DISTINCT name FROM cards WHERE layout IS NULL OR layout NOT IN "
                                                            "('token','double_faced_token','token_back','emblem','art_series')")]
             self._names += sorted({a[0] for a in self._alts} - set(self._names))
-        return namesearch.find(text, self._names, limit) or namesearch.close_names(text, self._names, limit)
+        if self._loose[0] != (text, limit):       # one search can ask twice
+            self._loose = (text, limit), namesearch.find(text, self._names, limit) or namesearch.close_names(text, self._names, limit)
+        return list(self._loose[1])
 
     def rulings(self, oracle_id: str) -> list[dict]:
         try:
@@ -317,9 +325,9 @@ class CardCatalog:
         text = (text or "").strip()
         if len(text) < 2:
             return []
-        rows = self._con.execute("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND (layout IS NULL OR layout NOT IN "
+        rows = self._con.execute(f"SELECT DISTINCT name FROM cards WHERE {NAMES_LIKE} AND (layout IS NULL OR layout NOT IN "
                                  "('token','double_faced_token','token_back','emblem','art_series')) "
-                                 "ORDER BY (name LIKE ?) DESC, length(name) LIMIT ?", (f"%{text}%", f"{text}%", limit))
+                                 "ORDER BY (name LIKE ?) DESC, length(name), name LIMIT ?", (f"%{text}%", f"{text}%", limit))
         names = [r[0] for r in rows] + [a[1] for a in self._alt_hits(text)]                    # Barrow-Downs suggests Bojuka Bog
         if not names:
             real = {a[0]: a[1] for a in self._alts}
@@ -365,7 +373,7 @@ def collector_key(set_code: str, number: str) -> str:
     return set_code.lower() + "|" + number.lower().lstrip("0")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PrintingKey:
     id: str
     name: str = ""
@@ -403,11 +411,12 @@ class CardIndex:
         self.by_id: dict[str, PrintingKey] = {}
         self.by_set: dict[str, list[PrintingKey]] = {}
         n = 0
+        one = sys.intern                  # the same few names, sets and frames over and over: each text kept once
         for r in rows:
             rel = r[7] or ""
             year = int(rel[:4]) if len(rel) >= 4 and rel[:4].isdigit() else 0
-            p = PrintingKey(r[0], r[1], r[2], r[3], r[4] or "", r[5] or "", r[6] or "", year, r[8] or "en",
-                            "stamped" in (r[9] or "") and r[3].endswith("p") and promo.printed(r[2], r[3])[0] != r[2], r[10] or "", "serialized" in (r[9] or ""))
+            p = PrintingKey(r[0], one(r[1]), one(r[2]), one(r[3]), one(r[4] or ""), one(r[5] or ""), one(r[6] or ""), year, one(r[8] or "en"),
+                            "stamped" in (r[9] or "") and r[3].endswith("p") and promo.printed(r[2], r[3])[0] != r[2], one(r[10] or ""), "serialized" in (r[9] or ""))
             n += 1
             self.by_id[p.id] = p
             if p.layout not in NOT_REAL_CARDS and p.lang == "en":
@@ -470,7 +479,7 @@ class CardIndex:
 class FingerprintIndex:
     def __init__(self, bin_path: str, ids_path: str, dim: int):
         ids = [l for l in open(ids_path, encoding="utf-8").read().splitlines() if l]
-        v = np.fromfile(bin_path, dtype="<f2").astype(F32)
+        v = np.memmap(bin_path, dtype="<f2", mode="r").astype(F32)      # not read into memory twice
         if v.size != len(ids) * dim:
             raise ValueError(f"Fingerprint file has {v.size // max(dim, 1)} rows but {len(ids)} ids")
         self.ids = ids

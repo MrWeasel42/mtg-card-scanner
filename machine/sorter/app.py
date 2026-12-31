@@ -137,6 +137,7 @@ class Machine:
         self.messages: list[dict] = []
         self.last_card: dict | None = None
         self.started_at = 0.0
+        self._version = ""
         self.hw_status = {"motors": "unknown", "servos": "unknown", "camera": "unknown", "levels": "unknown", "tower": "unknown"}
         self._signed_queue: queue.Queue | None = None      # photos waiting for the signature check
         self._signed_lock = threading.Lock()
@@ -848,8 +849,12 @@ class Machine:
                               check=True).stdout.strip()
 
     def version(self) -> str:
+        """The version that's running (an update restarts it). Asked for with every /api/state: git is only started once."""
+        if self._version:
+            return self._version
         try:
-            return self._git("log", "-1", "--format=%cd · %h", "--date=format:%b %-d %Y", timeout=5)
+            self._version = self._git("log", "-1", "--format=%cd · %h", "--date=format:%b %-d %Y", timeout=5)
+            return self._version
         except Exception:
             return "dev"
 

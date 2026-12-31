@@ -27,6 +27,7 @@ URL = "https://unfevuftxztcaaiwlimq.supabase.co"
 KEY = "sb_publishable_WT9YAReH6kzkFFRUsQz4Gw_LZmgqo2e"      # the public key the apps use; rows are locked to their owner
 KEEP_DAYS = 30            # the cloud purges deleted rows this many days after the delete (supabase/migrations)
 STALE_DAYS = KEEP_DAYS - 1  # away longer than this (1 day spare for clock drift): full re-sync
+PULL_V = 5                # what a pull takes; see _since
 NS = uuid.UUID("5c1d7a3e-1f2b-4b8e-9c55-7a1b9e0d2f10")
 
 
@@ -98,7 +99,7 @@ class Cloud:
             inv.con.commit()
 
     def sign_out(self) -> None:
-        for k in ("cloudRefresh", "cloudEmail", "cloudUser", "cloudLastPush", "cloudPullSince", "cloudLastPull", "cloudDecksSince"):
+        for k in ("cloudRefresh", "cloudEmail", "cloudUser", "cloudLastPush", "cloudPullSince", "cloudLastPull", "cloudDecksSince", "cloudMarks"):
             self.s.pop(k, None)
         self.access = None
         self.save()
@@ -167,7 +168,11 @@ class Cloud:
         self.ensure(inv)
         if self.stale():
             self._resync(inv, tok)
-        self._pull_folders(inv, tok)      # first: a location that is already a binder in the apps must not become a second one
+        marks = self._marks(tok)
+        # the newest change of each table is the same as after the last whole pull: nothing to ask for (one small request instead of five)
+        settled = bool(marks) and marks == self.s.get("cloudMarks") and self.s.get("cloudPullV") == PULL_V and bool(self.s.get("cloudPullSince"))
+        if not settled:
+            self._pull_folders(inv, tok)      # first: a location that is already a binder in the apps must not become a second one
         with inv.lock:
             rows = [dict(r) for r in inv.con.execute("SELECT * FROM items WHERE dirty = 1")]
             gone = [dict(r) for r in inv.con.execute("SELECT * FROM tomb2")]
@@ -226,15 +231,31 @@ class Cloud:
                 inv.con.execute("DELETE FROM tomb2")
                 inv.con.commit()
         self._wishes(inv, tok)
-        pulled = self._pull(inv, tok)
-        self._pull_decks(inv, tok)
-        self._pull_opened(inv, tok)
+        pulled = {"changed": 0}
+        if settled:
+            self.s["cloudLastPull"] = dt.datetime.now().isoformat(timespec="seconds")
+        else:
+            self.s["cloudMarks"] = None               # until all of it is in
+            pulled = self._pull(inv, tok)
+            self._pull_decks(inv, tok)
+            self._pull_opened(inv, tok)
+            self.s["cloudMarks"] = marks
         self.s["cloudLastPush"] = dt.datetime.now().isoformat(timespec="seconds")
         self.save()
         self.last_error = ""
         if out or gone or pulled["changed"]:
             self.log(f"Cloud: sent {len(out)} lines" + (f", deleted {len(gone)}" if gone else "") + f", got {pulled['changed']} changes from the apps.")
         return {"ok": True, "sent": len(out), "deleted": len(gone), "boxes": len(boxes), "received": pulled["changed"]}
+
+    def _marks(self, tok) -> dict | None:
+        """The newest change of each table (sync_marks in supabase/migrations). None: ask every table, like before it was there."""
+        try:
+            r = _call("POST", "/rest/v1/rpc/sync_marks", {}, tok)
+            return r if isinstance(r, dict) else None
+        except RuntimeError as e:
+            if str(e)[:3] in ("404", "500", "502", "503", "504"):
+                return None
+            raise
 
     def _wishes(self, inv, tok) -> None:
         """Tells the cloud what sessions added, so it goes off the wishlist (wish_added in supabase/migrations, CheckWishesAsync in
@@ -311,7 +332,7 @@ class Cloud:
         # Pull format 2 sorts by id after updated_at: a 500-row upload shares one timestamp, and paging on the timestamp
         # alone could skip rows at a page edge. Format 3 also takes how a card was acquired, format 4 its grade, format 5 if it's up for trade. Machines on an older format
         # re-download everything once.
-        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 5 else None) or "1970-01-01T00:00:00+00:00"
+        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == PULL_V else None) or "1970-01-01T00:00:00+00:00"
 
     def _pull_folders(self, inv, tok) -> None:
         """Binders and boxes: their names are the machine's "locations". One renamed in an app is renamed on its lines too."""
@@ -432,6 +453,6 @@ class Cloud:
                 break
             off += 1000
         self.s["cloudPullSince"] = newest
-        self.s["cloudPullV"] = 5
+        self.s["cloudPullV"] = PULL_V
         self.s["cloudLastPull"] = dt.datetime.now().isoformat(timespec="seconds")
         return {"changed": changed}

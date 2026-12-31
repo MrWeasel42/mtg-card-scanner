@@ -288,7 +288,7 @@ const Sync = {
     return data.session ? null : "Check your email and tap the link to finish signing up, then sign in here.";
   },
   /** This device only: the other apps, the PC and the sorter stay signed in. */
-  async signOut() { await this.sb.auth.signOut({ scope: "local" }); await Store.clearAll(); },
+  async signOut() { await this.sb.auth.signOut({ scope: "local" }); await Store.clearAll(); SC.list = []; SC.back = false; },
 };
 window.addEventListener("online", () => Sync.soon());
 // Every minute while the page is on screen, and right away when it comes back. A tab left open in the background doesn't need to ask.

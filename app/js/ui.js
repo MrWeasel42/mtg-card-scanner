@@ -82,6 +82,7 @@ function draw() {
   catch (e) { console.error(e); drawShell(brokenHtml(), route.v); if (e instanceof ReferenceError) mendApp(); return; }
   drawShell(html, route.v);
   V[route.v]?.after?.(route.arg);
+  scanKeep(route.v === "scan");
 }
 /** A page that can't be drawn says so. Without this a tap on it did nothing at all. */
 const brokenHtml = () => `<div class="empty">${icon("sync")}This page didn't load right.<div style="margin-top:14px"><button class="btn primary" onclick="mendApp(true)">Reload the app</button></div></div>`;

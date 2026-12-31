@@ -6,6 +6,7 @@ card the machine scans is saved with its photo. Stop ends the scanning; then the
 
 On disk (~/sorter_data/sessions/<date time> <name>/):
     session.json      the session, every card and its review
+    changes.jsonl     cards added or changed since session.json was last written (see Session.save)
     photos/0001.jpg   each card's photo
     <name> - ManaBox.csv, <name> - Moxfield.csv, ...   written at Finish (Catalog sessions), in the export
                       formats picked in Settings (the same six as the Windows app: exports.py)
@@ -48,6 +49,7 @@ class Session:
         self.d = data
         self.full_bins = lambda: set()      # bins the level sensors say are full (set by the app while sorting)
         self.lock = threading.RLock()
+        self._logging = False               # card changes go to changes.jsonl once session.json has been written by this run
 
     # ------------------------------------------------------------ basics
     @property
@@ -61,12 +63,40 @@ class Session:
     @property
     def setup(self) -> dict: return self.d["bins"]
 
-    def save(self) -> None:
+    def save(self, card: dict | None = None) -> None:
+        """Writes the session. card: only this card changed, so just that card goes on the end of changes.jsonl. Writing
+        everything again for every card took longer with each one (a second or more at 1,000 cards) and wore out the SD card."""
         with self.lock:
+            changes = os.path.join(self.folder, "changes.jsonl")
+            if card is not None and self._logging:
+                with open(changes, "a") as f:
+                    f.write(json.dumps({"save": self.d["saveNo"], "card": card}, separators=(",", ":")) + "\n")
+                return
+            self.d["saveNo"] = int(self.d.get("saveNo") or 0) + 1        # changes from before this save don't count any more
             tmp = os.path.join(self.folder, "session.json.tmp")
             with open(tmp, "w") as f:
-                json.dump(self.d, f, indent=1)
+                f.write(json.dumps(self.d, separators=(",", ":")))       # in one go: json.dump in small pieces takes five times as long
             os.replace(tmp, os.path.join(self.folder, "session.json"))
+            if os.path.exists(changes):
+                os.remove(changes)
+            self._logging = True
+
+    @staticmethod
+    def read(folder: str) -> dict:
+        """session.json plus the cards changed since it was written. A last line cut off by a power loss is left out."""
+        with open(os.path.join(folder, "session.json")) as f:
+            d = json.load(f)
+        try:
+            with open(os.path.join(folder, "changes.jsonl")) as f:
+                for line in f:
+                    ch = json.loads(line)
+                    c = ch["card"]
+                    if ch["save"] != d.get("saveNo") or not 1 <= c["n"] <= len(d["cards"]) + 1:
+                        continue
+                    d["cards"][c["n"] - 1:c["n"]] = [c]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return d
 
     def photo_path(self, n: int) -> str:
         return os.path.join(self.folder, "photos", f"{n:04d}.jpg")
@@ -91,7 +121,7 @@ class Session:
             self._decide(c, ident.get("flagReason"))
             c["alerts"] = self.alerts_for(c)
             self.cards.append(c)
-            self.save()
+            self.save(c)
             return c
 
     def _decide(self, c: dict, pc_flag: str | None = None) -> None:
@@ -237,7 +267,7 @@ class Session:
                  "priceAssumed": False, "flagged": False, "flagReason": None, "deckBin": None, "deckLine": -1, "wanted": b,
                  "binLabel": "Tokens", "binReason": "token mode: every token goes to the same bin", "tok": tok}
             self.cards.append(c)
-            self.save()
+            self.save(c)
             return c
 
     def crop_path(self, n: int) -> str:
@@ -297,13 +327,13 @@ class Session:
             c = self.cards[n - 1]
             if (c.get("card") or {}).get("id") == card_id:
                 c["looksSigned"] = True
-                self.save()
+                self.save(c)
 
     def mark_dropped(self, n: int, bin_no: int) -> None:
         with self.lock:
             c = self.cards[n - 1]
             c["dropped"] = bin_no
-            self.save()
+            self.save(c)
 
     def review(self, n: int, verdict: str, card: dict | None = None, finish: str | None = None,
                note: str | None = None, condition: str | None = None, altered: bool | None = None,
@@ -335,7 +365,7 @@ class Session:
             if verdict:
                 c["reviewedAt"] = now()
             self._decide(c)
-            self.save()
+            self.save(c)
             return c
 
     def replace_ident(self, n: int, ident: dict) -> dict:
@@ -348,7 +378,7 @@ class Session:
                       "finishes": ident.get("finishes") or [], "finish": ident.get("finish") or "nonfoil",
                       "finishUnsure": bool(ident.get("finishUnsure")), "card": ident.get("card"), "looksSigned": False})
             self._decide(c, ident.get("flagReason"))
-            self.save()
+            self.save(c)
             return c
 
     # ------------------------------------------------------------ summary
@@ -427,6 +457,9 @@ class Session:
             return self.d["exports"]
 
     def zip_bytes(self) -> bytes:
+        with self.lock:
+            if os.path.exists(os.path.join(self.folder, "changes.jsonl")):
+                self.save()                 # everything in session.json, for whoever unpacks it
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             for root, _, files in os.walk(self.folder):
@@ -457,6 +490,7 @@ class Store:
         self.root = root
         os.makedirs(root, exist_ok=True)
         self._cache: dict[str, Session] = {}
+        self._folders: dict[str, Session] = {}
 
     def new(self, name: str, mode: str, setup: dict, set_lock: list[str] | None = None, assume_nonfoil: bool = False,
             source: str = "machine") -> Session:
@@ -476,17 +510,19 @@ class Store:
     def all(self) -> list[Session]:
         out = []
         for d in sorted(os.listdir(self.root), reverse=True):
-            p = os.path.join(self.root, d, "session.json")
-            if not os.path.exists(p):
+            known = self._folders.get(d)               # read once: they only change here
+            if known is not None and known.id in self._cache:
+                out.append(known)
                 continue
             try:
-                data = json.load(open(p))
+                data = Session.read(os.path.join(self.root, d))
             except (OSError, ValueError):
                 continue
             s = self._cache.get(data["id"])
             if s is None:
                 s = Session(os.path.join(self.root, d), data)
                 self._cache[data["id"]] = s
+            self._folders[d] = s
             out.append(s)
         return out
 

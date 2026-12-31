@@ -5,6 +5,7 @@
   Sync.init(); Cards.alts(); setTimeout(() => { Cards.names(); if (PCCAT) Cards.loadNewer(); }, 1500);
   const { data } = await Sync.sb.auth.getSession();
   Sync.user = data?.session?.user || null;
+  if (Sync.user) scanBack();
   if (Store.meta.lastSync) Sync.last = new Date(Store.meta.lastSync);
   // Phone app, once: the copy bundled in the APK uploads anything unsynced and hands its sign-in and settings to the
   // live site (the native side then opens schmidt-tcg.vercel.app).

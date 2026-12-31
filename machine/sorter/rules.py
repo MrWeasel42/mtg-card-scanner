@@ -760,6 +760,7 @@ def use_decks(s: dict, deck) -> dict:
     return s
 
 
+@functools.lru_cache(maxsize=20000)
 def _norm(s: str) -> str:
     s = unicodedata.normalize("NFD", (s or "").replace("Æ", "AE").replace("æ", "ae"))
     return "".join(ch.lower() if ch not in "/" else "/" for ch in s if (ch.isalnum() or ch == "/") and not unicodedata.combining(ch))

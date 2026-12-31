@@ -26,6 +26,18 @@ window.onNative = (ev, data) => {
 };
 SC.opt = (() => { try { return { preferFoil: false, showValue: true, ignoreLow: false, showOwned: true, ...JSON.parse(localStorage.getItem("scanOpt") || "{}") }; } catch { return { preferFoil: false, showValue: true, ignoreLow: false, showOwned: true }; } })();
 SC.target = null; SC.lang = "en";
+/** Scanned cards that aren't added yet stay on this device, so a reload, or a phone closing the page to free memory, doesn't lose them. */
+function scanKeep(whole) {
+  if (!SC.back && Sync.user && Store.db) scanBack();
+  if (!SC.back || (!whole && SC.list.length)) return;
+  const s = SC.list.length ? JSON.stringify(Object.fromEntries(["list", "from", "dest", "folder", "box", "deck", "own"].map(k => [k, SC[k]]))) : "";
+  if (s !== (Store.meta.scans || "")) Store.setMeta("scans", s);
+}
+function scanBack() {
+  if (SC.back) return; SC.back = true;
+  try { const s = JSON.parse(Store.meta.scans || "null"); if (s?.list?.length) Object.assign(SC, s, { list: [...SC.list, ...s.list.filter(x => x?.c?.id)] }); } catch (e) { console.warn("scans", e); }
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) scanKeep(true); });
 try { Object.assign(SC, JSON.parse(localStorage.getItem("scanDefs") || "{}")); } catch { /* none */ }
 const scanSaveDefs = () => { try { localStorage.setItem("scanDefs", JSON.stringify({ finish: SC.finish, condition: SC.condition, lang: SC.lang })); } catch { /* full */ } };
 const scanSaveOpt = () => { try { localStorage.setItem("scanOpt", JSON.stringify(SC.opt)); } catch { /* full */ } };

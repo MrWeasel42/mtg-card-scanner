@@ -120,3 +120,12 @@ test("A session from the Windows app opens the deck sheet, and the app hears whe
   assert.deepEqual(j(`(d => [d.name, d.built, deckCards(d.id).map(c => [c.name, c.qty])])(Store.rows("decks").find(d => d.name === "Bears"))`), ["Bears", true, [["Lumra", 1], ["Forest", 9]]]);
   assert.equal(j("SC.from"), ""); run(`tap("undo")`); assert.deepEqual(j("[said[1], SC.from, SC.list.length]"), [{ scans: "S1", added: false }, "S1", 2]);
 });
+test("Scanned cards that aren't added yet are still there after a reload, and gone once they're added", () => {
+  const { run, j } = app([], [], [["Opt", "X-1", 2, "foil", { sure: false }]]);
+  run(`Sync.user = { id: "u" }; Store.db = {}; SC.back = true; SC.dest = "deck"; SC.deck = "D"; scanKeep(true); var kept = Store.meta.scans; SC.list = []; SC.dest = "collection"; SC.back = false; scanBack()`);
+  assert.deepEqual(j("SC.list.map(x => [x.c.id, x.qty, x.finish, x.sure])"), [["X-1", 2, "foil", false]]); assert.equal(j("SC.dest"), "deck");
+  assert.equal(j("scanBack(), SC.list.length"), 1);                                      // only once
+  run("SC.list = []; scanKeep()"); assert.equal(j("Store.meta.scans"), "");
+  run(`Store.meta.scans = "{broken"; SC.back = false; scanBack()`); assert.equal(j("SC.list.length"), 0);
+  run(`Store.meta.scans = kept; SC.back = false; SC.list = [{ c: card("New", "N-1"), qty: 1 }]; scanBack()`); assert.equal(j("SC.list.length"), 2);      // scanned while the page was still starting
+});
