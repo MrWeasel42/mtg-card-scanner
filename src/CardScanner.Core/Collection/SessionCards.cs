@@ -45,6 +45,8 @@ public sealed class SessionCard
     public List<string> Others { get; set; } = [];
     /// <summary>Which version of the scanner's rules last looked at its photo (0 = before that was kept).</summary>
     public int Looked { get; set; }
+    /// <summary>What was read off the card. Null = from before the app kept that.</summary>
+    public CardScanner.Core.Recognition.CardRead? Read { get; set; }
 
     [JsonIgnore] public bool LeftOut => Verdict is "wrong" or "notlisted";
     [JsonIgnore] public bool WaitsForReview => Flagged && Verdict.Length == 0;

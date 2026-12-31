@@ -21,6 +21,14 @@
     </Flyout>
   </UserControl.Resources>
   <UserControl.Styles>
+    <Style Selector="TextBlock.read">
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style Selector="TextBlock.read.off">
+      <Setter Property="Foreground" Value="{DynamicResource WarnTextBrush}" />
+    </Style>
     <Style Selector="Border.choice">
       <Setter Property="Padding" Value="8" />
       <Setter Property="Margin" Value="0,0,10,10" />
@@ -627,15 +635,32 @@
             </Canvas>
           </Panel>
 
-          <!-- Under your photo: the scan number (top layout only) -->
+          <!-- Under your photo: the scan number (top layout only) and what was read -->
           <StackPanel Grid.Row="2" Name="LeftCaption" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0" Spacing="4">
+            <!-- What was read off the card, line for line like the printing on the right -->
+            <StackPanel DataContext="{Binding Candidate.ReadBack}" Spacing="2" IsVisible="{Binding Converter={x:Static ObjectConverters.IsNotNull}}">
+              <TextBlock Classes="read" Classes.off="{Binding Name.Differs}" Classes.muted="{Binding Name.Unread}" Text="{Binding Name.Text}" FontSize="22" FontWeight="Bold" />
+              <TextBlock Classes="read" Classes.off="{Binding Print.Differs}" Classes.muted="{Binding Print.Unread}" Text="{Binding Print.Text}" FontSize="16" />
+              <TextBlock Classes="read" Classes.off="{Binding Mark.Differs}" Classes.muted="{Binding Mark.Unread}" Text="{Binding Mark.Text}" FontSize="15" />
+              <Border Classes="pill" HorizontalAlignment="Center" Margin="0,4,0,0" IsVisible="{Binding !AnyDiffers}">
+                <TextBlock Classes="muted" Text="Read from your photo" FontSize="13" />
+              </Border>
+              <Border Classes="pill" HorizontalAlignment="Center" Margin="0,4,0,0" Background="#1AF59E0B" BorderBrush="#F59E0B" IsVisible="{Binding AnyDiffers}">
+                <TextBlock Text="Read from your photo: doesn't match" FontSize="13" Foreground="{DynamicResource WarnTextBrush}" />
+              </Border>
+            </StackPanel>
+            <!-- Nothing kept (scanned with an older version): just the match -->
+            <StackPanel Spacing="2" IsVisible="{Binding Candidate.ReadBack, Converter={x:Static ObjectConverters.IsNull}}">
+              <TextBlock Classes="read" Text="{Binding Title}" FontSize="22" FontWeight="Bold" />
+              <TextBlock Classes="read" Text="{Binding Subtitle}" FontSize="16" />
+            </StackPanel>
             <TextBlock Text="{Binding PhotoName}" FontSize="14" Classes="muted" HorizontalAlignment="Center" IsVisible="{Binding IsTopLayout}" />
           </StackPanel>
           <!-- Under the reference image: which printing this is -->
           <StackPanel Grid.Row="2" Grid.Column="2" Name="RightCaption" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0" Spacing="2">
             <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
             <TextBlock Text="{Binding Subtitle}" FontSize="16" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
-            <TextBlock Classes="gold" Text="{Binding Extra}" FontSize="15" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+            <TextBlock Classes="gold" Text="{Binding Candidate.Extra}" FontSize="15" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
             <Border Classes="pill" HorizontalAlignment="Center" Margin="0,4,0,0" Background="{Binding RarityBackground}" BorderBrush="{Binding RarityBorder}" BorderThickness="1" IsVisible="{Binding HasRarity}">
               <TextBlock Text="{Binding Rarity}" FontSize="13" FontWeight="Bold" Foreground="{Binding RarityForeground}" />
             </Border>

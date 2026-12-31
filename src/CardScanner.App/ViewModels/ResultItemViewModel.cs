@@ -82,6 +82,18 @@ public partial class ResultItemViewModel : ObservableObject
         }
     }
 
+    /// <summary>What was read off the card, short: kept with the session, and shown under your photo in the big view.</summary>
+    internal CardRead Read => _keptRead ?? (Result is null || _saved ? CardRead.None
+        : new(Result.NameRead ?? "", (_secondLook?.Collector ?? Result.Collector).Raw, Result.FoilFromCollector ?? _markFoil));
+    private CardRead? _keptRead;
+    /// <summary>A saved card was read again: the card stays, but now it's known what is on it.</summary>
+    internal void TakeRead(CardRead read)
+    {
+        _keptRead = read;
+        foreach (var c in Candidates) c.FinishChanged();
+    }
+    internal bool IsSetCode(string code) => _owner.IsSetCode(code);
+
     /// <summary>Whether the current filter tab shows this result.</summary>
     [ObservableProperty] private bool _isShown = true;
 
@@ -449,6 +461,7 @@ public partial class ResultItemViewModel : ObservableObject
         FinishUnsure = !sure && FinishOptions.Count > 1 && !_finishByUser;
         FinishNote = FinishOptions.Count <= 1 ? $"({reason})" : sure ? $"detected: {reason}" : reason;
         OnPropertyChanged(nameof(HasFinishChoice));
+        foreach (var c in Candidates) c.FinishChanged();                      // the mark may have been read meanwhile
     }
 
     /// <summary>The finish picked on the phone while scanning: counts like one you set here.</summary>
@@ -522,6 +535,7 @@ public partial class ResultItemViewModel : ObservableObject
 
     partial void OnSelectedFinishChanged(Finish.Option? value)
     {
+        foreach (var c in Candidates) c.FinishChanged();                      // the price shown is that finish's
         if (_settingFinish || value is null) return;
         _finishByUser = true;
         FinishUnsure = false;
@@ -563,6 +577,7 @@ public partial class ResultItemViewModel : ObservableObject
         item.ScanNumber = c.Scan;
         item.From = (c.FromSession, c.FromScan);
         item.Looked = c.Looked;
+        item._keptRead = c.Read;
         (item.CropFile, item.Committed, item.NeedsLook, item.Copy) = (cropFile, c.Committed, c.Flagged, c.Copy);
         (item.Condition, item.Altered, item.Misprint, item.Signed, item.SignedBy) = (c.Condition, c.Altered, c.Misprint, c.Signed, c.SignedBy);
         if (item.Result is not null)
@@ -778,13 +793,33 @@ public partial class CandidateViewModel(Candidate candidate, int rank, ResultIte
         {
             var parts = new List<string>();
             if (Card.IsListReprint) parts.Add("The List");
-            if (!string.IsNullOrEmpty(Card.SpecialFoil)) parts.Add(Card.SpecialFoil);
+            if (FinishKey != "nonfoil" && !string.IsNullOrEmpty(Card.SpecialFoil)) parts.Add(Card.SpecialFoil);
             if (Card.PromoTypes.Contains("prerelease")) parts.Add("Prerelease");
             if (Card.PromoTypes.Contains("promopack")) parts.Add("Promo pack");
-            parts.Add(Card.BestPriceText ?? "no price");
+            parts.Add(FinishKey switch
+            {
+                "foil" when Card.PriceUsdFoil is { } f => $"${f:0.00} foil",
+                "etched" when Card.PriceUsdEtched is { } e => $"${e:0.00} etched",
+                "nonfoil" when Card.PriceUsd is { } p => $"${p:0.00}",
+                "nonfoil" => Card.BestPriceText ?? "no price",
+                var k => Card.PriceUsd is { } p ? $"no {k} price, ${p:0.00} non-foil" : Card.BestPriceText ?? "no price",
+            });
             return string.Join(" · ", parts);
         }
     }
+    /// <summary>The finish set for the card, or the first one this printing was made in.</summary>
+    private string FinishKey
+    {
+        get
+        {
+            var made = Finish.OptionsFor(Card);
+            return Owner.SelectedFinish is { } f && made.Any(o => o.Key == f.Key) ? f.Key : made.FirstOrDefault()?.Key ?? "nonfoil";
+        }
+    }
+    internal void FinishChanged() { OnPropertyChanged(nameof(Extra)); OnPropertyChanged(nameof(ReadBack)); }
+
+    /// <summary>What was read off your card, line for line next to this printing. Null when nothing was kept.</summary>
+    public ReadBack? ReadBack => ReadBack.Of(Owner.Read, Card, FinishKey, Owner.IsSetCode);
     public string ScoreText
     {
         get

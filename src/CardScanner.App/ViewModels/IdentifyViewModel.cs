@@ -505,6 +505,16 @@ public partial class IdentifyViewModel : ObservableObject
         Compare = new CompareViewModel(item, candidate, () => Compare = null, AdvanceCompare, bottomOnly, QueueText(item), FlipInCompare,
             HasHistory ? GoBack : null, Layout, l => Layout = l, id => _recognizer?.Catalog.TextOf(id)) { ShowText = Compare?.ShowText ?? _showText };
 
+    private HashSet<string>? _setCodes;
+    /// <summary>Whether a set with this code exists (the catalog's sets, looked up once).</summary>
+    internal bool IsSetCode(string code)
+    {
+        if (_recognizer is null) return true;
+        try { _setCodes ??= [.. Catalog.Sets().Select(s => s.Code.ToLowerInvariant())]; }
+        catch (Exception ex) { Log.Error("Set codes", ex); _setCodes = []; }
+        return _setCodes.Contains(code.ToLowerInvariant());
+    }
+
     /// <summary>The rules text stays open from card to card.</summary>
     private bool _showText;
     partial void OnCompareChanging(CompareViewModel? oldValue, CompareViewModel? newValue) { if (oldValue is not null) _showText = oldValue.ShowText; }

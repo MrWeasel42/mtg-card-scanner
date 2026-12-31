@@ -87,6 +87,35 @@ public class ReopenSessionTests
     }
 
     [AvaloniaFact]
+    public async Task What_was_read_off_a_card_is_kept_with_the_session()
+    {
+        var scan = await PhoneSession("Opt", "Shock");
+        Finish(scan);
+        var s = Only(scan);
+        Assert.Equal("Opt", SessionCards.Load(s.Folder)![0].Read!.Name);
+        scan = NewScan(scan.AppPaths.Root);
+        Assert.Null(await scan.ReopenAsync(s));
+        Assert.Equal("Shock", scan.Results.Single(r => r.Top!.Name == "Shock").Top!.ReadBack!.Name.Text);
+    }
+
+    [AvaloniaFact]
+    public void The_price_next_to_a_printing_is_the_one_of_the_finish_set()
+    {
+        var scan = NewScan();
+        var item = new ResultItemViewModel(new RecognitionResult
+        {
+            Source = "x.jpg", CardImageJpeg = [], CardOutlineFound = true, UpsideDown = false, Elapsed = TimeSpan.Zero, Pinned = true, PinReason = "x", NameRead = "Necrogoyf",
+            Candidates = [new Candidate(Card("Necrogoyf") with { SpecialFoil = "Ripple Foil" }, 1, 1, true, true, true)],
+        }, scan);
+        item.SelectedFinish = item.FinishOptions.Single(o => o.Key == "nonfoil");
+        Assert.Equal("$2.00", item.Top!.Extra);
+        int told = 0;
+        item.Top.PropertyChanged += (_, e) => told += e.PropertyName == "Extra" ? 1 : 0;
+        item.SelectedFinish = item.FinishOptions.Single(o => o.Key == "foil");
+        Assert.Equal(("Ripple Foil · $3.00 foil", true), (item.Top.Extra, told > 0));
+    }
+
+    [AvaloniaFact]
     public async Task A_saved_session_opens_again_as_it_was_left()
     {
         var first = await PhoneSession("Opt");

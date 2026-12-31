@@ -71,6 +71,7 @@ public partial class IdentifyViewModel
             // the same printing, but this time the photo shows a foil (or that it isn't one)
             if (now is { FinishUnsure: false } && now.ShownCard?.Id == was?.Id && now.HasFinishChoice && now.SelectedFinish is { } f && old.SelectedFinish is { } g && f.Key != g.Key)
                 old.DoubtFinish($"saved as {g.Label.ToLowerInvariant()}, but looked at again: {now.FinishReason}");
+            if (now?.Read is { HasAny: true } read) old.TakeRead(read);
             SessionCardsChanged();
             return SessionCards.Look.Keep;
         }
