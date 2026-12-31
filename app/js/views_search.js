@@ -222,7 +222,6 @@ async function fsSetOp() {
   if (v) { FS.setop = v; redraw(); }
 }
 function setPick(code) {
-  if (route.v === "scan") return scanSetPick(code);
   const nm = (SETS_LIST || []).find(s => s.code === code)?.name || code, c = code.toLowerCase();
   if (FS.setop === "!=") addFilter("set", `Not ${nm}`, `-s:${c}`);
   else if (FS.setop === "in") addFilter("set", `Any version: ${nm}`, `in:${c}`);

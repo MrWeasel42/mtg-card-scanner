@@ -463,12 +463,22 @@ const Cards = {
     const d = await this.api(`/cards/${setCode.toLowerCase()}/${encodeURIComponent(String(number).replace(/^0+/, ""))}`).catch(() => null);
     return d && this.fromScryfall(d);
   },
+  /** Every set. Scryfall's list (it has the icons, and which set belongs to which) is kept for a day; an old one is better than none. */
   async sets() {
     if (this._sets) return this._sets;
-    const d = this.offline() && !PCCAT ? null : await this.api("/sets").catch(() => null);      // the PC asks Scryfall once: its list has the icons, and which set belongs to which
-    if (this.offline() && !d) this._sets = this.sql("SELECT set_code AS code, MAX(set_name) AS name, MAX(set_type) AS type, MIN(released_at) AS released, COUNT(*) AS n FROM cards WHERE lang = 'en' GROUP BY set_code ORDER BY MIN(released_at) DESC")
+    let list = null;
+    if (!this.offline() || PCCAT) {
+      const old = await Store.cacheGet("sets").catch(() => null); if (old && Date.now() - old.t < 864e5) list = old.list;
+      else {
+        const d = await this.api("/sets").catch(() => null);
+        if (d?.data?.length) { list = d.data.filter(s => !s.digital && s.card_count).map(s => ({ code: s.code.toUpperCase(), name: s.name, type: s.set_type, released: s.released_at, n: s.card_count, icon: s.icon_svg_uri, parent: s.parent_set_code ? s.parent_set_code.toUpperCase() : null })); Store.cacheSet("sets", { t: Date.now(), list }); }
+        else list = old?.list;
+      }
+    }
+    if (!list && this.offline()) list = this.sql("SELECT set_code AS code, MAX(set_name) AS name, MAX(set_type) AS type, MIN(released_at) AS released, COUNT(*) AS n FROM cards WHERE lang = 'en' GROUP BY set_code ORDER BY MIN(released_at) DESC")
       .map(s => ({ ...s, code: s.code.toUpperCase() }));
-    else { this._sets = (d?.data || []).filter(s => !s.digital && s.card_count).map(s => ({ code: s.code.toUpperCase(), name: s.name, type: s.set_type, released: s.released_at, n: s.card_count, icon: s.icon_svg_uri, parent: s.parent_set_code ? s.parent_set_code.toUpperCase() : null })); }
+    if (!list?.length) { setTimeout(() => { if (!SETS_LIST?.length) { SETS_LIST = null; if (["search", "set", "badges", "folder"].includes(route.v)) redrawBehind(); } }, 31e3); return []; }      // no answer: the page asks again in half a minute
+    this._sets = list;
     // offline catalog has no parent links: tokens/promos/commander sets hang under their main set (TLTR, PLTR -> LTR)
     const codes = new Set(this._sets.map(s => s.code));
     for (const s of this._sets) if (s.parent === undefined) s.parent = s.code.length > 3 && /^[TPAF]/.test(s.code) && codes.has(s.code.slice(1)) ? s.code.slice(1) : null;

@@ -10,7 +10,11 @@ const TYPE_ORDER = ["Creature", "Planeswalker", "Battle", "Instant", "Sorcery", 
 const TYPE_PLURAL = { Creature: "Creatures", Planeswalker: "Planeswalkers", Battle: "Battles", Instant: "Instants", Sorcery: "Sorceries", Artifact: "Artifacts", Enchantment: "Enchantments", Land: "Lands", Other: "Other" };
 const TYPE_COLOR = { Creature: "#ff6b63", Artifact: "#d0d0d0", Land: "#4a4a4c", Instant: "#6b8cff", Sorcery: "#7bd14f", Enchantment: "#ffd75e", Planeswalker: "#b07cff", Battle: "#ff9f43", Other: "#888" };
 const typeOf = tl => { const front = (tl || "").split(" // ")[0]; return TYPE_ORDER.find(t => front.includes(t)) || "Other"; };
-const deckCards = id => Store.rows("deck_cards").filter(c => c.deck_id === id);
+let DCS = { ver: -1, m: null };                                          // every deck's cards, sorted out once after a change
+function deckCards(id) {
+  if (DCS.ver !== Store.ver) { const m = new Map(); for (const c of Store.rows("deck_cards")) (m.get(c.deck_id) || m.set(c.deck_id, []).get(c.deck_id)).push(c); DCS = { ver: Store.ver, m }; }
+  return (DCS.m.get(id) || []).slice();
+}
 function ownedCount(name) { return Store.byName(name).filter(i => !isWant(i)).reduce((t, i) => t + i.qty, 0); }
 const fmtLabel = f => f ? f[0].toUpperCase() + f.slice(1) : "";
 /** Cards in a full deck. Commander and Brawl: exactly 100 (Brawl here is Scryfall's "brawl", not the 60-card Standard Brawl).
