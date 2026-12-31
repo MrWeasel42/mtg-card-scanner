@@ -218,24 +218,27 @@ async function importFind(read, say = () => {}) {
 let IM_LAST = null;       // the last import on this screen: { lines: Map(row id -> copies added), folders, key }
 /** Every copy goes on a line of its own kind (same printing, finish, condition, language, price, day), so nothing you have is changed. */
 async function importAdd(read, folder = null, say = () => {}) {
-  const binders = new Map(folders().map(f => [f.name.toLowerCase(), f.id])), undo = { lines: new Map(), folders: [], key: read.key }; let cards = 0;
+  const binders = new Map(folders().map(f => [f.name.toLowerCase(), f.id])), undo = { lines: new Map(), folders: [], key: read.key }, at = wishMark(), got = []; let cards = 0;
+  const wanted = new Map(Store.rows("items").filter(isWish).map(i => [i.id, i.qty]));       // the file's own wishlist stays: only what was wanted before comes off
   for (const [n, x] of read.rows.entries()) {
     let folder_id = folder; const b = x.binder.toLowerCase();
     if (b) {
       if (!binders.has(b)) { const f = Store.save("folders", { name: x.binder, kind: x.btype.includes("wish") ? "wishlist" : ["list", "box"].includes(x.btype) ? x.btype : "binder" }); binders.set(b, f.id); undo.folders.push(f.id); }
       folder_id = binders.get(b);
     }
-    const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition, folder_id, source: "import", tags: x.tags, lang: x.lang || x.c.lang || "en", acquired_at: x.got, got: { purchase_price: x.paid, ...(x.how ? { acquired_how: x.how } : {}) }, marks: x.marks });
+    const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition, folder_id, source: "import", tags: x.tags, lang: x.lang || x.c.lang || "en", acquired_at: x.got, got: { purchase_price: x.paid, ...(x.how ? { acquired_how: x.how } : {}) }, marks: x.marks, wish: false }); got.push([it, x.qty]);
     undo.lines.set(it.id, (undo.lines.get(it.id) || 0) + x.qty); cards += x.qty;
     if (n % 200 === 199) { say(`Adding cards: ${(n + 1).toLocaleString()} of ${read.rows.length.toLocaleString()}…`); await new Promise(ok => setTimeout(ok)); }
   }
-  IM_LAST = undo; imSeen(read.key, Date.now()); snapValue(); Sync.run();
+  for (const [it, n] of got) wishGot(it, n, wanted);
+  undo.wish = wishSince(at); IM_LAST = undo; imSeen(read.key, Date.now()); snapValue(); Sync.run();
   return cards;
 }
 /** Takes back exactly what the last import added. */
 function importUndo() {
   const u = IM_LAST; if (!u) return 0; IM_LAST = null; let n = 0;
   for (const [id, q] of u.lines) { const i = Store.get("items", id); if (!i) continue; n += Math.min(q, i.qty); if (i.qty > q) Store.save("items", { ...i, qty: i.qty - q }); else Store.remove("items", id); }
+  wishBack(u.wish);
   for (const id of u.folders) if (!Store.rows("items").some(i => i.folder_id === id)) Store.remove("folders", id);
   imSeen(u.key, 0); snapValue(); Sync.run(); return n;
 }

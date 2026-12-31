@@ -23,6 +23,7 @@ function deckAddRun(lines, { folder_id = null, condition = "Near Mint" } = {}) {
 }
 function deckAddUndo(u) {
   for (const { id, qty } of u.lines) { const i = Store.get("items", id); if (!i) continue; if (i.qty > qty) Store.save("items", { ...i, qty: i.qty - qty }); else Store.remove("items", id); }
+  if (u.wish) wishBack(u.wish);
   for (const c of u.prox || []) if (Store.get("deck_cards", c.id)) Store.save("deck_cards", { ...Store.get("deck_cards", c.id), proxies: c.proxies });
   const d = Store.get("decks", u.deck);
   if (d && u.built) Store.save("decks", { ...d, built: false });
@@ -78,7 +79,7 @@ async function deckToCollection(id) {
       let folder_id = st.dest || null; const undo = { deck: id };
       if (st.dest === "new") { const nm = await ask("New binder name"); if (!nm) return; folder_id = undo.newFolder = Store.save("folders", { name: nm, kind: "binder" }).id; }
       if (st.dest === "box") { const had = d.box_id && Store.get("folders", d.box_id); folder_id = deckBox(Store.get("decks", id)).id; if (!had) undo.newBox = folder_id; }
-      undo.lines = deckAddRun(lines, { folder_id, condition: st.condition });
+      const at = wishMark(); undo.lines = deckAddRun(lines, { folder_id, condition: st.condition }); undo.wish = wishSince(at);
       if (st.dest === "box") undo.prox = proxFit(id, new Set(lines.map(l => l.card.name)));
       const loose = st.dest === "box" && !Store.get("decks", id).built ? deckLoose(id) : 0;
       if (st.dest === "box" && !Store.get("decks", id).built && !loose) { Store.save("decks", { ...Store.get("decks", id), built: true }); undo.built = true; }

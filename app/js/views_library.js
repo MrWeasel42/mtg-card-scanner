@@ -402,7 +402,7 @@ V.folder = key => {
     ...(IB.f.tags ? ["Tag: " + IB.f.tags] : []), ...(IB.f.pmin ? ["From $" + IB.f.pmin] : []), ...(IB.f.pmax ? ["Up to $" + IB.f.pmax] : [])];
   return `${ibSelHtml()}${head}${key === "uptrade" && !IB.sel ? extrasDoor() : ""}${fchips.length ? `<div class="chips" style="margin:6px 0">${fchips.map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="IB.fs=null;IB.f=IF_DEFAULT();redraw()">Clear filters</button></div>` : ""}
     <div class="${f?.pockets ? "bkbar" : ""}"><div class="count">${Sync.partial() ? partialNote() : `${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> checking your cards (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} card${cards === 1 ? "" : "s"}${IB.loading ? " so far" : ""} · ${moneyK(value)}`}</div>${f?.pockets ? `<div class="seg">${BK_MODES.map(([k, l, ic]) => `<button class="${IB.mode === k ? "on" : ""}" onclick="ibModeSet('${k}')" title="Show it as ${k === "pages" ? "binder pages" : "a " + l.toLowerCase()}">${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}</div>
-    ${IB.failed ? `<div class="row" style="margin:8px 2px 14px;gap:12px"><span class="warn grow">Couldn't look up ${IB.failed.toLocaleString()} of your cards, so some may be missing here.</span><button class="btn tonal small" onclick="IB.failed=0;redraw()">Try again</button></div>` : ""}${close && IB.q ? closeNote(IB.q) : ""}${f?.kind === "wishlist" ? window.ftrWishNote?.(f.id) ?? "" : ""}${body}<div style="height:90px"></div>
+    ${IB.failed ? `<div class="row" style="margin:8px 2px 14px;gap:12px"><span class="warn grow">Couldn't look up ${IB.failed.toLocaleString()} of your cards, so some may be missing here.</span><button class="btn tonal small" onclick="IB.failed=0;redraw()">Try again</button></div>` : ""}${close && IB.q ? closeNote(IB.q) : ""}${f?.kind === "wishlist" ? (window.wlNote?.() ?? "") + (window.ftrWishNote?.(f.id) ?? "") : ""}${body}<div style="height:90px"></div>
     <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="ibModeSet(IB.mode==='collector'?'${f?.pockets ? "pages" : "grid"}':'collector')">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="${f?.pockets && IB.mode === "pages" ? `bkLayout()" title="Binder pages: which pocket cards go in` : `ibSort()" title="Sort and group (now: ${IB_SORTS.find(s => s[0] === IB.sort)?.[1] || ""}, ${IB.dir === "asc" ? "low to high" : "high to low"})`}">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()" title="Add a card here">${icon("add")}</button>` : key === "uptrade" ? `<button class="fab" onclick="tradePickCards()" title="Pick cards to put up for trade">${icon("add")}</button>` : key === "graded" ? `<button class="fab" onclick="slabAdd()" title="Add a graded card">${icon("add")}</button>` : ""}</div>`;
 };
 function folderAddAsk() {
@@ -590,7 +590,7 @@ function editItem(id, order = null, back = null) {
     for (const x of todo.filter(x => !x.row && x.st.qty > 0)) {      // kinds that weren't here: switched copies keep their line's history, the rest are new
       const { to, after } = filled(x); let left = x.st.qty, line = null;
       for (const { e: from, n } of x.from) { const row = Store.get("items", from.row.id); if (row) { line = itemSet(row, to, n); left -= n; } }
-      if (left > 0) line = line ? Store.save("items", { ...line, qty: line.qty + left }) : lineAdd(to, left);
+      if (left > 0) { line = line ? Store.save("items", { ...line, qty: line.qty + left }) : lineAdd(to, left); window.wishGot?.(line, left); }
       after(line);
     }
     for (const x of todo.filter(x => x.row)) {
@@ -598,9 +598,10 @@ function editItem(id, order = null, back = null) {
       if (n > 0 && base && OWN_COPY.every(k => s[k] == null) && itemTwin(i, { ...s, ...marksOf(s), ...Object.fromEntries(OWN_COPY.map(k => [k, i[k]])) })) for (const k of OWN_COPY) s[k] = i[k];      // nothing but the count: more of the same
       if (!s.qty) { const now = Store.get("items", i.id); if (now) { gone.push([now, base]); now.qty > base ? Store.save("items", { ...now, qty: now.qty - base }) : Store.remove("items", i.id); } continue; }
       const { to, after } = filled(x), slab = s.grade && gradeKey(s.grade) !== gradeKey(i.grade);
-      if (!base) { after(lineAdd(to, s.qty)); continue; }
+      if (!base) { const line = lineAdd(to, s.qty); window.wishGot?.(line, s.qty); after(line); continue; }
       let now = Store.get("items", i.id); if (!now) continue;
       if (n < 0) gone.push([now, -n]); if (n) now = Store.save("items", { ...now, qty: now.qty + n });
+      if (n > 0) window.wishGot?.({ ...now, ...to }, n);
       after(itemSet(now, to, n > 0 ? slab ? 1 : n : x.all && !(s.grade && s.qty > 1) ? now.qty : 1));      // more copies: only the new ones get the changes. The count is for the whole line, everything else for one copy
     }
     if (gone.length) { const k = gone.reduce((t, [, n]) => t + n, 0);

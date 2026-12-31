@@ -9,7 +9,7 @@ function app() {
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: k => mem[k] ?? null, setItem(k, v) { mem[k] = String(v); }, removeItem(k) { delete mem[k]; } }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "own_mark", "graded", "binder", "views_decks", "deck_share", "cardpop", "views_search", "views_game", "views_extra", "opened", "badges", "friends", "friend_trades"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "wish_got", "own_mark", "graded", "binder", "views_decks", "deck_share", "cardpop", "views_search", "views_game", "views_extra", "opened", "badges", "friends", "friend_trades"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   run(`Sync.soon = () => {}; Sync.settled = async () => {}; Store._put = () => {}; Store.meta.since_items = "x"; redraw = () => {}; go = (v, a) => { route = { v, arg: a }; }; SAID = []; toast = toastAct = t => SAID.push(t); confirmBox = async () => true; snapValue = () => {}; Sync.user = { id: "${ME}" };
     FR = { user: "${ME}", at: Date.now(), busy: false, err: "", d: { name: "Me", library: "all", friends: [{ id: "${BOB}", name: "<b>Bob", open: "both", badges: [] }, { id: "${CAT}", name: "Cat", open: "both", badges: [] }] } };
@@ -36,11 +36,11 @@ test("never more copies than someone has, and look-alike lines are sent as the l
 });
 const DEAL = `var deal = lines => { FTR.list = [ftrClean({ id: "${id("f", 1)}", maker: "${BOB}", status: "agreed", at: "2026-12-31", cash: { "${BOB}": 5 }, lines, people: [{ id: "${ME}", name: "Me", yes: true }, { id: "${BOB}", name: "Bob", yes: true }] })]; }; pick = async () => "update"; Cards.getMany = async ids => new Map(ids.map(i => [i, { id: i, name: "Got", setCode: "TST", number: "1", prices: { usd: 3 } }]));
   Store.save("folders", { id: "W", name: "Wishlist", kind: "wishlist" }); Store.save("folders", { id: "BX", name: "Box", kind: "box" });`;
-test("finishing a trade: that very copy leaves, the others stay, what I got comes in once and comes off the wishlist", async () => {
+test("finishing a trade: that very copy leaves, the others stay, what I got comes in once, and another finish than I wanted is asked about", async () => {
   const run = app(); run(DEAL + `Store.save("items", card(1, "Gave", { qty: 3, folder_id: "BX" })); Store.save("items", card(2, "Gave", { card_id: card(1).card_id, qty: 1, for_trade: true })); Store.save("items", card(9, "Got", { folder_id: "W", qty: 2 }));
     deal([{ from: "${ME}", to: "${BOB}", qty: 1, card: card(1, "Gave") }, { from: "${BOB}", to: "${ME}", qty: 1, card: card(3, "Got", { condition: "Lightly Played", finish: "foil", price: 7 }) }])`);
   await run(`ftrDone("${id("f", 1)}")`); const items = plain(run(`Store.rows("items").map(i => [i.name, i.qty, i.folder_id || "", i.condition, i.finish, i.purchase_price ?? "", i.acquired_how || ""].join("|")).sort()`));
-  assert.deepEqual(items, ["Gave|1||Near Mint|nonfoil||", "Gave|2|BX|Near Mint|nonfoil||", "Got|1|W|Near Mint|nonfoil||", "Got|1||Lightly Played|foil|7|traded"]);
+  assert.deepEqual(items, ["Gave|1||Near Mint|nonfoil||", "Gave|2|BX|Near Mint|nonfoil||", "Got|1||Lightly Played|foil|7|traded", "Got|2|W|Near Mint|nonfoil||"]); assert.deepEqual(plain(run(`wlFlush(); wishAsks().map(r => [r.a.name, r.a.finish, r.n])`)), [["Got", "foil", 1]]);
   const log = plain(run(`logs("trade")[0].data`)); assert.equal(log.get_total, 12); assert.equal(log.give_total, 1); assert.deepEqual(log.cash, [0, 5]); assert.equal(log.give[0].lots.length, 1);
   run(`friendRpc = async f => f === "friend_trade_done" ? false : []; deal([{ from: "${ME}", to: "${BOB}", qty: 1, card: card(1, "Gave") }])`); await run(`ftrDone("${id("f", 1)}")`); assert.equal(run(`Store.byName("Gave").reduce((t, i) => t + i.qty, 0)`), 3);      // the cloud says it was done already
 });

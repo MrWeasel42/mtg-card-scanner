@@ -28,7 +28,7 @@ function app(net = LIVE ? (u, o) => fetch(u, { ...o, headers: { ...o?.headers, "
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) },
     crypto: globalThis.crypto, setTimeout: (f, ms) => setTimeout(f, LIVE ? ms : 0), clearTimeout, setInterval() {}, fetch: net, URL, TextDecoder, addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "import", "graded", "binder", "views_search", "own_mark", "views_decks", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "wish_got", "import", "graded", "binder", "views_search", "own_mark", "views_decks", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   run(`redraw = draw = () => {}; Sync.soon = Sync.run = () => {}; Store._put = () => {}; Store.cacheSetMany = () => {}; closeSheet = () => {}; toast = () => {}; snapValue = () => {}; var shown = "", tap;
     sheet = (h, on) => { shown = h; tap = a => on({ target: { closest: s => s.includes("data-a") ? { dataset: { a } } : null } }); }; ${LIVE ? "" : "Cards.turn = async () => {};"}`);
