@@ -247,6 +247,40 @@ public class CloudSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task A_scanned_copy_never_joins_a_line_that_is_up_for_trade()
+    {
+        Add("Opt");
+        await SignIn(); await _sync.RunAsync();
+        var path = Path.Combine(_dir, "inventory.sqlite");
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            con.Open();                                                                      // a collection from before the list
+            using var c = con.CreateCommand();
+            c.CommandText = "ALTER TABLE items DROP COLUMN for_trade";
+            c.ExecuteNonQuery();
+        }
+        var id = (string)_cloud.Item("Opt")["id"]!;
+        _cloud.Put("items", new JsonObject { ["id"] = id, ["for_trade"] = true, ["qty"] = 2 });
+        using (var again = new Inventory(path)) { }
+        Assert.Equal(new SyncResult(0, 0, 1), await _sync.RunAsync());
+        (int, bool)[] Lines() => [.. _cloud.Tables["items"].Values.Select(i => ((int)i["qty"]!, (bool?)i["for_trade"] ?? false)).Order()];
+
+        Add("Opt"); Add("Opt");                                                              // both on one line of their own
+        await _sync.RunAsync();
+        Assert.Equal([(2, false), (2, true)], Lines());
+
+        _inv.Edit(new(), new() { Condition = "Damaged" }, everyCopy: false);                 // one copy of each: listed stays listed, not listed stays off
+        await _sync.RunAsync();
+        Assert.Equal([(1, false), (1, false), (1, true), (1, true)], Lines());
+
+        foreach (var row in _cloud.Tables["items"].Values.ToList()) _cloud.Put("items", new JsonObject { ["id"] = (string)row["id"]!, ["for_trade"] = false });
+        await _sync.RunAsync();
+        Add("Opt");                                                                          // off the list again: scans join it like before
+        await _sync.RunAsync();
+        Assert.Equal([1, 1, 1, 2], _cloud.Tables["items"].Values.Select(i => (int)i["qty"]!).Order());
+    }
+
+    [Fact]
     public async Task Existing_binders_are_used_renames_come_in_and_wishlists_stay_out()
     {
         Add("Opt");

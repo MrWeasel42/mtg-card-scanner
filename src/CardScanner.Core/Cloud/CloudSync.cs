@@ -156,8 +156,8 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             r.Row["folder_id"] = r.Location.Length > 0 ? folders[r.Location] : null;
             if (r.IsNew) r.Row["source"] = "windows";            // a line that came from another app keeps its source
         }
-        // every row of one request needs the same fields, so new and known lines, and new ones out of a box, go separately
-        foreach (var kind in rows.GroupBy(r => (r.IsNew, r.Row.ContainsKey("acquired_ref"))))
+        // every row of one request needs the same fields, so new and known lines, and new ones out of a box or up for trade, go separately
+        foreach (var kind in rows.GroupBy(r => (r.IsNew, r.Row.ContainsKey("acquired_ref"), r.Row.ContainsKey("for_trade"))))
             foreach (var batch in kind.Chunk(500))
             {
                 var saved = await UpsertAsync("items", batch.Select(r => r.Row), ct);
@@ -201,7 +201,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         var (from, newest, changed) = (Uri.EscapeDataString(From(since)), since, 0);
         var live = full ? "&deleted=is.false" : "";              // everything from scratch: old deletes don't matter
         const string columns = "id,card_id,name,set_code,set_name,number,rarity,type_line,mana_value,colors,finish,condition,lang,qty,price,tags,note," +
-                               "location,folder_id,altered,misprint,signed,signed_by,acquired_at,acquired_how,acquired_ref,acquired_value,grade,added_at,updated_at,deleted";
+                               "location,folder_id,altered,misprint,signed,signed_by,acquired_at,acquired_how,acquired_ref,acquired_value,grade,for_trade,added_at,updated_at,deleted";
         for (int off = 0; ; off += Page)
         {
             var rows = await GetAsync($"items?select={columns}&updated_at=gt.{from}{live}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);

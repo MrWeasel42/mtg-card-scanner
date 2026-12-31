@@ -40,6 +40,11 @@ public sealed partial class Inventory
             Run("ALTER TABLE items ADD COLUMN grade TEXT", []);
             learn = true;
         }
+        if (!have.Contains("for_trade"))                          // and from before the Up for trade list (the web app sets it)
+        {
+            Run("ALTER TABLE items ADD COLUMN for_trade INTEGER DEFAULT 0", []);
+            learn = true;
+        }
         Run("""
             CREATE INDEX IF NOT EXISTS idx_items_cloud ON items(cloud_id);
             CREATE TABLE IF NOT EXISTS cloud_deleted (cloud_id TEXT PRIMARY KEY);
@@ -133,7 +138,7 @@ public sealed partial class Inventory
         foreach (var id in fresh) Run("UPDATE items SET cloud_id = $1, dirty = 1 WHERE id = $2", [Guid.NewGuid().ToString(), id], tx);
         var rows = new List<Outgoing>();
         using (var c = Command("SELECT id, cloud_id, cloud_at, card_id, name, set_code, set_name, number, rarity, type_line, mana_value, colors, " +
-                               "finish, condition, lang, qty, price, tags, note, location, altered, misprint, signed, signed_by, acquired_at, acquired_how, acquired_ref, acquired_value FROM items WHERE dirty = 1", [], tx))
+                               "finish, condition, lang, qty, price, tags, note, location, altered, misprint, signed, signed_by, acquired_at, acquired_how, acquired_ref, acquired_value, for_trade FROM items WHERE dirty = 1", [], tx))
         using (var r = c.ExecuteReader())
             while (r.Read())
             {
@@ -150,6 +155,7 @@ public sealed partial class Inventory
                     ["signed"] = !r.IsDBNull(22) && r.GetInt64(22) != 0, ["signed_by"] = Str(r, 23), ["deleted"] = false,
                 }));
                 // only with a new line: after that the web app keeps these, and what a line cost, up to date
+                if (r.IsDBNull(2) && !r.IsDBNull(28) && r.GetInt64(28) != 0) rows[^1].Row["for_trade"] = true;      // a copy split off a listed line stays listed
                 if (r.IsDBNull(2) && Str(r, 26).Length > 0)
                     foreach (var (k, v) in new (string, JsonNode?)[] { ("acquired_at", Str(r, 24)), ("acquired_how", Str(r, 25)), ("acquired_ref", Str(r, 26)), ("acquired_value", Dec(r, 27)) })
                         rows[^1].Row[k] = v;
@@ -269,18 +275,18 @@ public sealed partial class Inventory
             object?[] values = [S(o, "card_id"), S(o, "name"), S(o, "set_code").ToLowerInvariant(), S(o, "set_name"), S(o, "number"), S(o, "rarity"),
                 S(o, "colors"), S(o, "type_line"), N(o, "mana_value"), finish, condition, lang, qty, N(o, "price"), location, tags, S(o, "note"),
                 B(o, "altered") ? 1 : 0, B(o, "misprint") ? 1 : 0, B(o, "signed") ? 1 : 0, S(o, "signed_by"), Now(), at,
-                Blank(S(o, "acquired_at")), Blank(S(o, "acquired_how")), Blank(S(o, "acquired_ref")), N(o, "acquired_value"), GradeText(o["grade"])];
+                Blank(S(o, "acquired_at")), Blank(S(o, "acquired_how")), Blank(S(o, "acquired_ref")), N(o, "acquired_value"), GradeText(o["grade"]), B(o, "for_trade") ? 1 : 0];
             // dirty = 0 in the WHERE: a change made on this PC a moment ago (another connection) isn't overwritten
             if (have)
                 changed += Run("UPDATE items SET card_id=$1, name=$2, set_code=$3, set_name=$4, number=$5, rarity=$6, colors=$7, type_line=$8, " +
                     "mana_value=$9, finish=$10, condition=$11, lang=$12, qty=$13, price=$14, location=$15, tags=$16, note=$17, altered=$18, " +
-                    "misprint=$19, signed=$20, signed_by=$21, updated_at=$22, cloud_at=$23, acquired_at=$24, acquired_how=$25, acquired_ref=$26, acquired_value=$27, grade=$28, dirty=-1 WHERE id=$29 AND dirty=0", [.. values, mine.Id], tx);
+                    "misprint=$19, signed=$20, signed_by=$21, updated_at=$22, cloud_at=$23, acquired_at=$24, acquired_how=$25, acquired_ref=$26, acquired_value=$27, grade=$28, for_trade=$29, dirty=-1 WHERE id=$30 AND dirty=0", [.. values, mine.Id], tx);
             else
             {
                 var card = cards.GetValueOrDefault(S(o, "card_id")) ?? CardFrom(o);
                 Run("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, condition, lang, " +
-                    "qty, price, location, tags, note, altered, misprint, signed, signed_by, updated_at, cloud_at, acquired_at, acquired_how, acquired_ref, acquired_value, grade, added_at, session_id, session_name, store, card_json, " +
-                    "cloud_id, dirty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,'','','',$30,$31,-1)",
+                    "qty, price, location, tags, note, altered, misprint, signed, signed_by, updated_at, cloud_at, acquired_at, acquired_how, acquired_ref, acquired_value, grade, for_trade, added_at, session_id, session_name, store, card_json, " +
+                    "cloud_id, dirty) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,'','','',$31,$32,-1)",
                     [.. values, S(o, "added_at") is { Length: > 18 } a ? a[..19] : Now(), CardJson.Write(card), id], tx);
                 changed++;
             }
