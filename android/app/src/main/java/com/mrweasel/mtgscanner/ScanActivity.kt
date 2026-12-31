@@ -79,7 +79,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
     /** A camera picture and the card's corners in it (upright pixels, the card's own top first; null: no outline found). Its buffers are reused: only good during accept(). */
     class Shot(val frame: CameraFrame, val corners: Quad?)
     /** A card taken, with the settings of that moment. */
-    class Taken(val card: CardMatcher.Match, val finish: String, val condition: String, val lang: String, val picked: Boolean)
+    class Taken(val card: CardMatcher.Match, val finish: String, val condition: String, val lang: String, val picked: Boolean, val look: PrintingLook? = null)
     private val found = mutableListOf<Taken>()
     private val sender by lazy { PcSender(this, lifecycleScope, this) }
     private val toPc get() = options.to == "pc"
@@ -226,7 +226,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
 
     /** Reads the card inside the outline, laid flat, with its bottom left corner once more at double size underneath. No outline: the whole picture. */
     private fun read(fr: CameraFrame, at: Quad?, place: Quad?) {
-        val lines: List<String>; val small: List<String>
+        val lines: List<String>; val small: List<String>; var titles = 3
         if (at == null) {
             val w = 1080; val h = w * fr.height / fr.width; val x = fr.width - 1f; val y = fr.height - 1f
             lines = ocr(bitmap(fr.flatten(Quad(floatArrayOf(0f, x, x, 0f), floatArrayOf(0f, 0f, y, y)), w, h), w, h)).map { it.first }
@@ -238,11 +238,14 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
             both.setPixels(fr.flatten(q, w, h), 0, w, 0, 0, w, h)
             both.setPixels(fr.flatten(q, sw, sh, 0f, 0.875f, 0.62f, 1f), 0, sw, 0, h, sw, sh)
             val (a, b) = ocr(both).partition { it.second < h - 4 }
+            titles = a.count { it.second < h * 0.17f }
             lines = a.map { it.first }; small = b.map { it.first }
         }
-        val m = try { matcher.match(lines, small) } catch (_: Exception) { null }
+        val m = try { matcher.match(lines, small, titles) } catch (_: Exception) { null }
         if (m == null && at != null) flip = !flip          // maybe it's upside down: try the other way next time
-        runOnUiThread { try { if (!isDestroyed) onRead(m, place) } finally { busy = false } }
+        val look = if (m == null || at == null) null else PrintingLook.of(fr.flatten(if (flip) at.turned() else at, 288, 402), 288, 402)
+        if (m != null && !m.sure) canLook = matcher.canLook()
+        runOnUiThread { try { if (!isDestroyed) onRead(m, place, look) } finally { busy = false } }
     }
 
     private fun bitmap(px: IntArray, w: Int, h: Int) = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
@@ -251,7 +254,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         Tasks.await(ocrReader.value.process(InputImage.fromBitmap(b, 0))).textBlocks.flatMap { it.lines }.map { it.text to (it.boundingBox?.top ?: 0) }.sortedBy { it.second }
 
     /** What the text reader made of the last picture. */
-    internal fun onRead(m: CardMatcher.Match?, place: Quad?) {
+    internal fun onRead(m: CardMatcher.Match?, place: Quad?, look: PrintingLook? = null) {
         if (toPc) return
         if (held != null) {                          // waiting for the last card to leave
             val was = heldAt
@@ -260,7 +263,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
                     goneFrames = 0; heldAt = place
                     val x = found.lastOrNull()
                     if (m.sure && again == null && x != null && x.card.name == m.name && !x.card.sure) {
-                        if (sureId == m.id) { found[found.size - 1] = Taken(m, if (x.picked) x.finish else options.finishFor(m), x.condition, x.lang, x.picked); show() } else sureId = m.id
+                        if (sureId == m.id) { settle(x, m) } else sureId = m.id
                     }
                 }
                 // an outline that hasn't moved is still the same card, just not readable right now
@@ -274,30 +277,47 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         tries++
         val same = m.sure && sureId == m.id
         if (m.sure) sureId = m.id
-        if (!same && tries < 4) return               // read it again, for the printing
+        if (!same && tries < (if (look != null && canLook) 2 else 4)) return               // read it again, for the printing
         candidate = null; sureId = null; held = m.name; heldAt = place; goneFrames = 0
         // the card just scanned, back in the picture (or an unreadable number on the same card): don't count it again by itself
-        val x = found.lastOrNull()?.card
-        if (x != null && x.name == m.name && (x.id == m.id || !m.sure || !x.sure)) {
+        val y = found.lastOrNull(); val x = y?.card
+        if (x != null && x.name == m.name && (x.id == m.id && x.sure && m.sure || !otherArt(y.look, look) && (x.id == m.id || !m.sure || !x.sure))) {
             again = if (m.sure) m else x
             last.text = "${m.name} again?"; hint.text = "Already scanned  · tap for another copy"
             return
         }
-        accept(m)
+        accept(m, look)
+    }
+
+    @Volatile private var canLook = false
+    private val looker = Executors.newSingleThreadExecutor()        // compares a card with pictures of its printings
+    private fun otherArt(a: PrintingLook?, b: PrintingLook?) = a != null && b != null && !a.sameArt(b)
+
+    /** The printing of a card already taken is known now. */
+    private fun settle(x: Taken, m: CardMatcher.Match) {
+        val i = found.indexOfFirst { it === x }; if (i < 0) return
+        found[i] = Taken(m, if (x.picked) x.finish else options.finishFor(m), x.condition, x.lang, x.picked, x.look)
+        if (!toPc) { if (i == found.size - 1 && again == null) show() else showCount() }
     }
 
     /** The one place a card is taken. */
-    private fun accept(m: CardMatcher.Match) {
+    private fun accept(m: CardMatcher.Match, look: PrintingLook? = null) {
         val finish = options.finishFor(m)
-        found.add(Taken(m, finish, options.condition, options.lang, options.finish != "nonfoil" && finish == options.finish))
+        val x = Taken(m, finish, options.condition, options.lang, options.finish != "nonfoil" && finish == options.finish, look); found.add(x)
         again = null
         beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
         show()
+        // the small print couldn't be read: see which printing it looks like, while the next card is scanned
+        if (!m.sure && look != null) { looking++; looker.execute { val c = try { matcher.closer(m, look) } catch (_: Exception) { m }; runOnUiThread { looking--; if (c !== m) settle(x, c) } } }
     }
 
     /** One more of the last card, by the button or a tap on the picture. */
     private fun addAnother() {
-        if (!toPc) { (again ?: found.lastOrNull()?.card)?.let { accept(it) }; return }
+        if (!toPc) {
+            val x = found.lastOrNull(); val m = again?.takeIf { it.sure || it.name != x?.card?.name } ?: x?.card
+            if (m != null) accept(m, x?.look?.takeIf { x.card.name == m.name })
+            return
+        }
         if (!sender.ready) { hint.text = "The PC isn't ready for another one yet."; return }
         val now = android.os.SystemClock.elapsedRealtime()
         if (now < whole) { wholeNow = true; whole = 0 } else taker.ask(now)          // each copy gets its own picture: its printing, finish and wear can differ
@@ -464,7 +484,16 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         held = x.card.name; goneFrames = 0                  // still under the camera: don't take it straight back
     }
 
-    private fun finishWithResult() { if (toPc) finishPc() else handBack() }
+    private var looking = 0
+    private fun finishWithResult() {
+        if (toPc) return finishPc()
+        if (closing) return
+        closing = true
+        lifecycleScope.launch {         // the last printings are still being looked up
+            var waited = 0; while (looking > 0 && waited < 6000) { hint.text = "Checking the last printings…"; delay(100); waited += 100 }
+            handBack()
+        }
+    }
 
     private fun handBack() {
         val arr = JSONArray()
@@ -474,5 +503,5 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         finish()
     }
 
-    override fun onDestroy() { super.onDestroy(); exec.shutdown(); reader.shutdown(); if (ocrReader.isInitialized()) ocrReader.value.close() }
+    override fun onDestroy() { super.onDestroy(); exec.shutdown(); reader.shutdown(); looker.shutdownNow(); if (ocrReader.isInitialized()) ocrReader.value.close() }
 }

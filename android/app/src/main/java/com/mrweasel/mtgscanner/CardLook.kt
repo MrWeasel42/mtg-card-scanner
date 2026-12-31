@@ -13,30 +13,11 @@ class CardLook private constructor(private val d: FloatArray) {
     fun like(o: CardLook): Float = max(match(o, false), match(o, true))
     fun same(o: CardLook) = like(o) >= SAME
 
-    /** Best correlation of this one's art box with the other's, moved a little either way (the outline is never exact). */
-    private fun match(o: CardLook, turned: Boolean): Float {
-        var best = -1f
-        for (my in -MOVE..MOVE) for (mx in -MOVE..MOVE) {
-            var a0 = 0f; var a1 = 0f; var b0 = 0f; var b1 = 0f; var aa = 0f; var bb = 0f; var ab = 0f
-            for (y in Y0 until Y1) for (x in X0 until X1) {
-                val i = (y * W + x) * 2
-                val v = y + my; val u = x + mx
-                val j = if (turned) ((H - 1 - v) * W + W - 1 - u) * 2 else (v * W + u) * 2
-                val s = if (turned) -1 else 1                    // upside down, every edge points the other way
-                val p = d[i]; val q = d[i + 1]; val r = s * o.d[j]; val t = s * o.d[j + 1]
-                a0 += p; a1 += q; b0 += r; b1 += t; aa += p * p + q * q; bb += r * r + t * t; ab += p * r + q * t
-            }
-            val n = ((Y1 - Y0) * (X1 - X0)).toFloat()
-            val va = aa - (a0 * a0 + a1 * a1) / n; val vb = bb - (b0 * b0 + b1 * b1) / n
-            best = max(best, (ab - (a0 * b0 + a1 * b1) / n) / (sqrt(max(0f, va) * max(0f, vb)) + 1e-3f))
-        }
-        return best
-    }
+    private fun match(o: CardLook, turned: Boolean) = correlate(d, o.d, W, H, 5, 8, 43, 37, 3, turned)          // the art
 
     companion object {
         const val SAME = 0.66f
-        private const val W = 48; private const val H = 67; private const val MOVE = 3; private const val FINE = 4
-        private const val X0 = 5; private const val X1 = 43; private const val Y0 = 8; private const val Y1 = 37       // the art
+        internal const val W = 48; internal const val H = 67; private const val FINE = 4
 
         fun of(fr: CameraFrame, q: Quad) = of(fr.flatten(q, W * FINE, H * FINE))
 
@@ -44,18 +25,42 @@ class CardLook private constructor(private val d: FloatArray) {
         fun of(px: IntArray): CardLook {
             val g = FloatArray(W * H)
             for (y in 0 until H * FINE) for (x in 0 until W * FINE) g[y / FINE * W + x / FINE] += (px[y * W * FINE + x] and 0xFF) / (FINE * FINE).toFloat()
-            // soften, then the brightness slope at each spot, long ones shortened so that glare and contrast hardly count
-            fun at(s: FloatArray, x: Int, y: Int) = s[y.coerceIn(0, H - 1) * W + x.coerceIn(0, W - 1)]
-            val t = FloatArray(W * H) { (at(g, it % W - 1, it / W) + 2 * g[it] + at(g, it % W + 1, it / W)) / 4 }
-            val b = FloatArray(W * H) { (at(t, it % W, it / W - 1) + 2 * t[it] + at(t, it % W, it / W + 1)) / 4 }
-            val d = FloatArray(W * H * 2)
-            for (y in 0 until H) for (x in 0 until W) {
+            return CardLook(slopes(g, W, H))
+        }
+
+        /** Softened, then the brightness slope at each spot, long ones shortened so that glare and contrast hardly count. */
+        internal fun slopes(g: FloatArray, w: Int, h: Int): FloatArray {
+            fun at(s: FloatArray, x: Int, y: Int) = s[y.coerceIn(0, h - 1) * w + x.coerceIn(0, w - 1)]
+            val t = FloatArray(w * h) { (at(g, it % w - 1, it / w) + 2 * g[it] + at(g, it % w + 1, it / w)) / 4 }
+            val b = FloatArray(w * h) { (at(t, it % w, it / w - 1) + 2 * t[it] + at(t, it % w, it / w + 1)) / 4 }
+            val d = FloatArray(w * h * 2)
+            for (y in 0 until h) for (x in 0 until w) {
                 val dx = at(b, x + 1, y - 1) + 2 * at(b, x + 1, y) + at(b, x + 1, y + 1) - at(b, x - 1, y - 1) - 2 * at(b, x - 1, y) - at(b, x - 1, y + 1)
                 val dy = at(b, x - 1, y + 1) + 2 * at(b, x, y + 1) + at(b, x + 1, y + 1) - at(b, x - 1, y - 1) - 2 * at(b, x, y - 1) - at(b, x + 1, y - 1)
                 val m = sqrt(dx * dx + dy * dy) + 12
-                d[(y * W + x) * 2] = dx / m; d[(y * W + x) * 2 + 1] = dy / m
+                d[(y * w + x) * 2] = dx / m; d[(y * w + x) * 2 + 1] = dy / m
             }
-            return CardLook(d)
+            return d
+        }
+
+        /** Best correlation of a box of the one with the other, moved a little either way (the outline is never exact). turned: the other one upside down. */
+        internal fun correlate(d: FloatArray, o: FloatArray, w: Int, h: Int, x0: Int, y0: Int, x1: Int, y1: Int, move: Int, turned: Boolean = false): Float {
+            var best = -1f
+            for (my in -move..move) for (mx in -move..move) {
+                var a0 = 0f; var a1 = 0f; var b0 = 0f; var b1 = 0f; var aa = 0f; var bb = 0f; var ab = 0f
+                for (y in y0 until y1) for (x in x0 until x1) {
+                    val i = (y * w + x) * 2
+                    val v = y + my; val u = x + mx
+                    val j = if (turned) ((h - 1 - v) * w + w - 1 - u) * 2 else (v * w + u) * 2
+                    val s = if (turned) -1 else 1                    // upside down, every edge points the other way
+                    val p = d[i]; val q = d[i + 1]; val r = s * o[j]; val t = s * o[j + 1]
+                    a0 += p; a1 += q; b0 += r; b1 += t; aa += p * p + q * q; bb += r * r + t * t; ab += p * r + q * t
+                }
+                val n = ((y1 - y0) * (x1 - x0)).toFloat()
+                val va = aa - (a0 * a0 + a1 * a1) / n; val vb = bb - (b0 * b0 + b1 * b1) / n
+                best = max(best, (ab - (a0 * b0 + a1 * b1) / n) / (sqrt(max(0f, va) * max(0f, vb)) + 1e-3f))
+            }
+            return best
         }
 
         /** How sharp the card is in this picture: only good for comparing pictures of the same card. */
