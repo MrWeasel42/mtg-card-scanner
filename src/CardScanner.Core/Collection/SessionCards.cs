@@ -25,6 +25,9 @@ public sealed class SessionCard
     /// <summary>Needs a look: not sure of the printing or the finish.</summary>
     public bool Flagged { get; set; }
     public int Bin { get; set; }
+    /// <summary>The deck bin and line of its list this card filled, so scanning can go on later without filling it again. -1 = none.</summary>
+    public int DeckBin { get; set; }
+    public int DeckLine { get; set; } = -1;
     /// <summary>Already added to the collection (so adding the session again skips it).</summary>
     public bool Committed { get; set; }
     /// <summary>The picture of the card (inside the session's folder), so the session can be opened again to check it.</summary>

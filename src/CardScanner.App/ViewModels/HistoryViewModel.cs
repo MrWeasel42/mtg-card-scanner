@@ -223,6 +223,13 @@ public partial class HistoryViewModel : ObservableObject
         if (Selected is { } s && await _main.OpenSession(s) is { } said) Note = said;
     }
 
+    /// <summary>Its cards on the Scan page again, and the next scans join them.</summary>
+    [RelayCommand]
+    private async Task KeepScanning()
+    {
+        if (Selected is { } s && await _main.GoOnWith(s) is { } said) Note = said;
+    }
+
     /// <summary>The start panel, filled in with this session's name, mode, bins, run options and set lock.</summary>
     [RelayCommand]
     private void RunAgain()

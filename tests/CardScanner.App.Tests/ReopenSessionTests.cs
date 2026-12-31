@@ -145,6 +145,37 @@ public class ReopenSessionTests
     }
 
     [AvaloniaFact]
+    public async Task Scanning_goes_on_in_an_old_session_after_the_app_was_closed()
+    {
+        var start = new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone");
+        var first = await PhoneSession("Opt", "Shock");                    // closed without Finish
+        first.FlushSessionCards();
+        var scan = NewScan(first.AppPaths.Root);
+        Assert.False(Only(scan).Finished);
+        Assert.Null(await scan.GoOnAsync(Only(scan)));
+        Assert.True(scan.SessionRunning);
+        await scan.HandlePhoneRequestAsync(start);                         // the phone joins it
+        Assert.True((await Send(scan, Scanned(scan, "Shock"))).GetProperty("held").GetBoolean());                      // the last card, held up again
+        var next = await Send(scan, Scanned(scan, "Duress"));
+        Assert.Equal((3, "Scan 0003"), (next.GetProperty("count").GetInt32(), next.GetProperty("scan").GetString()));
+        Finish(scan);
+        Assert.Equal(["Opt", "Shock", "Duress"], Saved(scan));
+        Assert.Equal(3, scan.AddToCollection(Only(scan).Folder, Only(scan).Record, "", "", "")!.Added);
+
+        var later = NewScan(first.AppPaths.Root);                          // finished and added: more cards can still join
+        Assert.Null(await later.GoOnAsync(Only(later)));
+        Assert.False(Only(later).Finished);
+        await Send(later, Scanned(later, "Ponder"));
+        later.StopSessionCommand.Execute(null);
+        later.KeepScanningCommand.Execute(null);                           // stopped too early
+        Assert.True((await Send(later, Scanned(later, "Brainstorm"))).GetProperty("ok").GetBoolean());
+        Finish(later);
+        Assert.Equal(["Opt", "Shock", "Duress", "Ponder", "Brainstorm"], Saved(later));
+        Assert.True(Only(later).Finished);
+        Assert.Equal(2, later.AddToCollection(Only(later).Folder, Only(later).Record, "", "", "")!.Added);
+    }
+
+    [AvaloniaFact]
     public async Task Pictures_of_an_older_session_are_found_by_their_order()
     {
         var scan = await PhoneSession("Opt", "Shock");

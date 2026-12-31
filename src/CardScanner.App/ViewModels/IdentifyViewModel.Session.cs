@@ -175,6 +175,7 @@ public partial class IdentifyViewModel
         _phoneItems.Clear();
         _stopRequested = false;
         _reopened = false;
+        _goneOn = null;
         _lastCardId = null;
         _lastItem = null;
         ApplyFilter();
@@ -362,13 +363,13 @@ public partial class IdentifyViewModel
     private void UpdateSessionText()
     {
         if (_session is null) return;
-        var mins = Math.Max(0.5, (DateTime.Now - _session.Started).TotalMinutes);
+        var mins = Math.Max(0.5, (DateTime.Now - (_goneOn?.At ?? _session.Started)).TotalMinutes);
         int n = _sessionItems.Count;
         int open = _sessionItems.Count(i => i.NeedsLook && i.Verdict == Verdict.None);
         SessionTitle = $"{(_session.Catalog ? "📋 Catalog" : "🗂 Sort")} · {_session.Name}" +
             (_session.SetLock.Count > 0 ? $" · 🔒 {string.Join(", ", _session.SetLock.Select(x => x.ToUpperInvariant()))}" : "") + (_session.Bins.ScanOnly && !_session.Phone ? " · scan only" : "") + (SessionPaused ? " · paused" : "") +
                        (_reopened ? " · opened again" : SessionReviewing ? " · stopped" : "");
-        SessionStats = $"{n} card{(n == 1 ? "" : "s")}" + (_reopened ? "" : $" · {n / mins:0.0} per minute") +
+        SessionStats = $"{n} card{(n == 1 ? "" : "s")}" + (_reopened ? "" : $" · {Math.Max(0, n - (_goneOn?.Cards ?? 0)) / mins:0.0} per minute") +
                        (_session.NoCardPhotos > 0 ? $" · {_session.NoCardPhotos} photo{(_session.NoCardPhotos == 1 ? "" : "s")} with no card skipped" : "");
         FlaggedLabel = $"⚑ Review flagged ({open})";
         ReviewBanner = _reopened ? (open == 0 ? "" : $"{open} flagged card{(open == 1 ? "" : "s")} to review. ") + "Check, fix or remove cards, then Finish" + (_session.Catalog ? " to write the CSVs again." : ".")

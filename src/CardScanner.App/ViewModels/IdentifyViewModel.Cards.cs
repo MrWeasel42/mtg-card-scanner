@@ -35,7 +35,7 @@ public partial class IdentifyViewModel
     private List<SessionCard> LiveCards() => [.. _sessionItems.Select(i => new SessionCard
     {
         Scan = i.ScanNumber, Card = i.HasResult ? i.ShownCard : null, Finish = i.SelectedFinish?.Key ?? "nonfoil", Condition = i.Condition,
-        Altered = i.Altered, Misprint = i.Misprint, Signed = i.Signed, SignedBy = i.Signed ? i.SignedBy.Trim() : "", Price = i.Price, Bin = i.Bin?.Bin ?? 0, Committed = i.Committed,
+        Altered = i.Altered, Misprint = i.Misprint, Signed = i.Signed, SignedBy = i.Signed ? i.SignedBy.Trim() : "", Price = i.Price, Bin = i.Bin?.Bin ?? 0, DeckBin = i.Bin?.DeckBin ?? 0, DeckLine = i.Bin?.DeckLine ?? -1, Committed = i.Committed,
         Flagged = !i.HasResult || FlagWhy(i, _session?.Catalog ?? _lastCatalog) is not null,
         Why = i.HasResult ? FlagWhy(i, _session?.Catalog ?? _lastCatalog) ?? "" : "",
         Photo = InSession(i.CropFile), File = i.Result?.FilePath ?? i.PhotoFile ?? "",

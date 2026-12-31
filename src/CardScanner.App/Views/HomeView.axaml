@@ -53,7 +53,7 @@
             <TextBlock Text="Start a session" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />
           </StackPanel>
         </Button>
-        <Button Classes="tile" Command="{Binding ContinueSessionCommand}" IsEnabled="{Binding SessionRunning}" ToolTip.Tip="{Binding ContinueText}" ToolTip.ShowOnDisabled="True">
+        <Button Classes="tile" Command="{Binding ContinueSessionCommand}" IsEnabled="{Binding CanContinue}" ToolTip.Tip="{Binding ContinueText}" ToolTip.ShowOnDisabled="True">
           <StackPanel Spacing="9" HorizontalAlignment="Center">
             <Border Classes="ico" HorizontalAlignment="Center"><PathIcon Data="{StaticResource Icon.resume}" /></Border>
             <TextBlock Text="Continue session" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" />

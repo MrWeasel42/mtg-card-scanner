@@ -191,7 +191,7 @@ public partial class IdentifyViewModel
             if (!s.Record.Phone) item.Setup = s.Record.Bins;
             if (item.Result is { } r) r.Folder = s.Name;
             if (c.Bin <= 0 || c.Bin > labels.Count) continue;
-            item.Bin = new BinChoice(c.Bin, labels[c.Bin - 1], c.Flagged ? 0 : c.Bin, "");
+            item.Bin = new BinChoice(c.Bin, labels[c.Bin - 1], c.Flagged ? 0 : c.Bin, "", c.DeckBin, c.DeckLine);
             item.BinText = $"→ Bin {c.Bin} · {labels[c.Bin - 1]}";
         }
         _sessionItems.Clear();
@@ -203,6 +203,7 @@ public partial class IdentifyViewModel
         _session.Cards = items.Count;
         _scanCount = Math.Max(_scanCount, items.Max(i => i.ScanNumber));
         _reopened = true;
+        _goneOn = null;
         _stopRequested = true;
         SessionPaused = false;
         SessionHasBins = !s.Record.Phone;
@@ -221,6 +222,38 @@ public partial class IdentifyViewModel
         ApplyFilter();
         _ = LoadPicturesAsync(items);
         return null;
+    }
+
+    /// <summary>When scanning went on again, and with how many cards (for the cards per minute).</summary>
+    private (DateTime At, int Cards)? _goneOn;
+
+    /// <summary>A stopped or opened-again session takes cards again: the phone's and the machine's next ones join it.</summary>
+    [RelayCommand]
+    private void KeepScanning()
+    {
+        if (_session is null || !SessionReviewing) return;
+        if (_session.Friend?.SentAt is not null) { ExportText = "This session was already sent to your friend: start a new one for more cards."; return; }
+        _goneOn = (DateTime.Now, _sessionItems.Count);
+        if (_reopened && _sessionItems.LastOrDefault() is { ShownCard: { } card } last)               // held up again, it's still the same card
+            (_lastItem, _lastCardId) = (last, $"{card.Id}|{last.SelectedFinish?.Key}");
+        _reopened = false;
+        _stopRequested = false;
+        _session.Ended = null;
+        if (_recognizer is not null) _recognizer.SetLock = _session.SetLock.Count > 0 ? new HashSet<string>(_session.SetLock) : null;
+        SessionReviewing = false;
+        SessionPaused = false;
+        ExportText = "";
+        OnPropertyChanged(nameof(CanToDeck));
+        SaveSession();
+        UpdateSessionText();
+    }
+
+    /// <summary>Opens a saved session and scans on in it. Null when it worked, else what to tell the user.</summary>
+    internal async Task<string?> GoOnAsync(PastSession s)
+    {
+        if (await ReopenAsync(s) is { } said) return said;
+        KeepScanning();
+        return SessionRunning ? null : ExportText;
     }
 
     /// <summary>The catalog's pictures, one card after another, the ones on screen first.</summary>

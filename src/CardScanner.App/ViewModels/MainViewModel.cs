@@ -169,6 +169,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
         if (said is null) ShowScan();
         return said;
     }
+    /// <summary>The same, and the next cards join it.</summary>
+    internal async Task<string?> GoOnWith(PastSession s)
+    {
+        if (Scan is null) return null;
+        var said = await Scan.GoOnAsync(s);
+        if (said is null || Scan.IsOpenSession(s.Folder)) ShowScan();
+        return said;
+    }
     /// <summary>The Collection page, or the Library (the same cards) while that page is switched off in Settings.</summary>
     public void ShowCollection() { if (CollectionShown) Open(CollectionPage); else ShowWeb("collection", "Library"); }
     public bool CollectionShown => Scan?.Settings.ShowCollection == true;
