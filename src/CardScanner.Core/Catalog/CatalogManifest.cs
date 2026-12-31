@@ -42,6 +42,8 @@ public sealed class ModelInfo
 
 public sealed class FileInfoEntry
 {
+    /// <summary>Size of the packed copy (name.gz), when there is one: a quarter of the download for the card database.</summary>
+    [JsonPropertyName("gz_size")] public long GzSize { get; set; }
     [JsonPropertyName("size")] public long Size { get; set; }
     [JsonPropertyName("sha256")] public string Sha256 { get; set; } = "";
 }

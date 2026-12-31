@@ -29,6 +29,14 @@
   <ItemGroup>
     <ProjectReference Include="..\CardScanner.Core\CardScanner.Core.csproj" />
   </ItemGroup>
+  <!-- Not for running the app: OpenCV's video reader (only pictures are read), a file for linking C++ programs, and the
+       debug information of other people's libraries. A quarter of the installed size. -->
+  <Target Name="LeaveOutUnused" AfterTargets="Publish">
+    <ItemGroup>
+      <UnusedFile Include="$(PublishDir)opencv_videoio_ffmpeg*.dll;$(PublishDir)*.lib;$(PublishDir)Microsoft.DiaSymReader.Native.*.dll" />
+    </ItemGroup>
+    <Delete Files="@(UnusedFile)" />
+  </Target>
   <!-- Only WebView2's core is used; its WPF and WinForms parts would drag in a second WindowsBase. -->
   <Target Name="OnlyWebView2Core" AfterTargets="ResolvePackageAssets" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

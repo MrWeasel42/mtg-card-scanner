@@ -54,7 +54,7 @@ jobs:
         if: ${{ !inputs.full_rebuild }}
         run: |
           mkdir -p prev
-          gh release download catalog-latest -D prev || echo "No previous catalog; building from scratch"
+          gh release download catalog-latest -D prev -p manifest.json -p '*.sqlite' -p '*.bin' -p '*.txt' || echo "No previous catalog; building from scratch"
 
       - name: Install
         run: pip install -r requirements.txt
@@ -71,6 +71,7 @@ jobs:
             gh release create catalog-latest --latest=false --title "Card catalog" \
               --notes "Automatically rebuilt every week. The app downloads these files; no need to grab them by hand."
           # Data files first, manifest last, so the app never sees a manifest pointing at old files.
-          gh release upload catalog-latest pack/catalog.sqlite pack/fingerprints.bin pack/fingerprint_ids.txt --clobber
+          # The plain files are for apps from before the packed ones (Windows 0.14, sorter software and phone app of Dec 2026).
+          gh release upload catalog-latest pack/catalog.sqlite pack/fingerprints.bin pack/fingerprint_ids.txt pack/*.gz --clobber
           gh release upload catalog-latest pack/manifest.json --clobber
           echo "Published catalog $(python -c "import json;print(json.load(open('pack/manifest.json'))['catalog_version'])")" >> "$GITHUB_STEP_SUMMARY"

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 
 namespace CardScanner.Core.Catalog;
@@ -75,7 +76,7 @@ public sealed class CatalogUpdater
             jobs.Add((remote.Model.File, ModelUrl(ModelTag(remote.Model.Version), remote.Model.File), remote.Model.Sha256, remote.Model.Size));
         foreach (var (name, info) in remote.Files)
             if (!await HashMatchesAsync(_paths.CatalogFile(name), info.Sha256, ct))
-                jobs.Add((name, CatalogUrl(name), info.Sha256, info.Size));
+                jobs.Add(info.GzSize > 0 ? (name, CatalogUrl(name + ".gz"), info.Sha256, info.GzSize) : (name, CatalogUrl(name), info.Sha256, info.Size));
 
         long total = jobs.Sum(j => j.Size), done = 0;
         foreach (var job in jobs)
@@ -128,17 +129,10 @@ public sealed class CatalogUpdater
             {
                 using var resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
                 resp.EnsureSuccessStatusCode();
-                await using var src = await resp.Content.ReadAsStreamAsync(ct);
+                await using var down = new Counted(await resp.Content.ReadAsStreamAsync(ct), progress);
+                await using var src = url.EndsWith(".gz") ? new GZipStream(down, CompressionMode.Decompress) : (Stream)down;
                 await using var dst = File.Create(dest);
-                var buffer = new byte[1 << 20];
-                long got = 0;
-                int n;
-                while ((n = await src.ReadAsync(buffer, ct)) > 0)
-                {
-                    await dst.WriteAsync(buffer.AsMemory(0, n), ct);
-                    got += n;
-                    progress.Report(got);
-                }
+                await src.CopyToAsync(dst, 1 << 20, ct);
                 return;
             }
             catch (HttpRequestException) when (attempt < 3)
@@ -146,6 +140,33 @@ public sealed class CatalogUpdater
                 await Task.Delay(TimeSpan.FromSeconds(3 * attempt), ct);
             }
         }
+    }
+
+    /// <summary>A download that reports how much has come in, also when it's unpacked on the way to disk.</summary>
+    private sealed class Counted(Stream from, IProgress<long> progress) : Stream
+    {
+        private long _got, _said;
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            int n = await from.ReadAsync(buffer, ct);
+            _got += n;
+            if (n == 0 || _got - _said >= 1 << 18) progress.Report(_said = _got);
+            return n;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) => ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+        public override int Read(byte[] buffer, int offset, int count) => from.Read(buffer, offset, count);
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => _got; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        protected override void Dispose(bool disposing) { if (disposing) from.Dispose(); base.Dispose(disposing); }
     }
 
     private static async Task<bool> HashMatchesAsync(string path, string sha, CancellationToken ct) =>

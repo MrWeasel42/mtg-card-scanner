@@ -10,6 +10,7 @@ import re
 import sqlite3
 import unicodedata
 import urllib.request
+import zlib
 from dataclasses import dataclass, field
 
 import cv2
@@ -67,16 +68,18 @@ def update_catalog(d: str, progress=lambda text: None) -> dict:
     for name, info in remote["files"].items():
         p = os.path.join(d, name)
         if not (os.path.exists(p) and sha256(p) == info["sha256"]):
-            jobs.append((name, f"{RELEASE_BASE}/catalog-latest/{name}", info["sha256"], info["size"]))
+            gz = info.get("gz_size")            # a packed copy: a quarter of the download for the card database
+            jobs.append((name, f"{RELEASE_BASE}/catalog-latest/{name}" + (".gz" if gz else ""), info["sha256"], gz or info["size"]))
     staging = os.path.join(d, "staging")
     os.makedirs(staging, exist_ok=True)
     total, done = sum(j[3] for j in jobs) or 1, 0
     for name, url, sha, size in jobs:
         tmp = os.path.join(staging, name)
         req = urllib.request.Request(url, headers={"User-Agent": UA})
+        unpack = zlib.decompressobj(31) if url.endswith(".gz") else None
         with urllib.request.urlopen(req, timeout=60) as r, open(tmp, "wb") as f:
             while chunk := r.read(1 << 20):
-                f.write(chunk)
+                f.write(unpack.decompress(chunk) if unpack else chunk)
                 done += len(chunk)
                 progress(f"Downloading the card catalog: {done * 100 // total}%")
         if sha256(tmp) != sha:

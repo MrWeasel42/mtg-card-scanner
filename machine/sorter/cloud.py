@@ -16,6 +16,7 @@ never hear about some deletes, so it first checks its whole collection against t
 from __future__ import annotations
 
 import datetime as dt
+import gzip
 import json
 import threading
 import urllib.error
@@ -33,16 +34,18 @@ def _call(method: str, path: str, body=None, token: str | None = None, headers: 
     req = urllib.request.Request(URL + path, data=None if body is None else json.dumps(body).encode(), method=method)
     req.add_header("apikey", KEY)
     req.add_header("Content-Type", "application/json")
+    req.add_header("Accept-Encoding", "gzip")
     if token:
         req.add_header("Authorization", "Bearer " + token)
     for k, v in (headers or {}).items():
         req.add_header(k, v)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            t = r.read()
+            t = gzip.decompress(r.read()) if r.headers.get("Content-Encoding") == "gzip" else r.read()
             return json.loads(t) if t else None
     except urllib.error.HTTPError as e:
-        msg = e.read().decode(errors="replace")
+        raw = e.read()
+        msg = (gzip.decompress(raw) if e.headers.get("Content-Encoding") == "gzip" else raw).decode(errors="replace")
         try:
             j = json.loads(msg)
             msg = j.get("msg") or j.get("message") or j.get("error_description") or j.get("error") or msg

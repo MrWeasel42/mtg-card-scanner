@@ -6,6 +6,7 @@ Output (all in --out):
   catalog.sqlite         every English paper printing + per-set foil rules + prices
   fingerprints.bin       float16 little-endian, N x DIM, row i belongs to line i of the ids file
   fingerprint_ids.txt    one Scryfall card id per line
+  *.gz                   the three files above, packed: what the apps download
   manifest.json          versions, model preprocessing contract, file sizes and SHA-256 hashes
 
 The model file itself is published separately (it rarely changes).
@@ -14,8 +15,10 @@ The model file itself is published separately (it rarely changes).
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
+import shutil
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -166,7 +169,10 @@ def main(argv: list[str] | None = None) -> int:
     files = {}
     for name in ["catalog.sqlite", "fingerprints.bin", "fingerprint_ids.txt"]:
         p = args.out / name
-        files[name] = {"size": p.stat().st_size, "sha256": sha256(p)}
+        gz = args.out / (name + ".gz")            # what the apps download (the card data is a quarter of the size), checked once unpacked
+        with open(p, "rb") as src, gzip.GzipFile(gz, "wb", compresslevel=9, mtime=0) as dst:
+            shutil.copyfileobj(src, dst, 1 << 20)
+        files[name] = {"size": p.stat().st_size, "sha256": sha256(p), "gz_size": gz.stat().st_size}
 
     manifest = {
         "format": 1,
