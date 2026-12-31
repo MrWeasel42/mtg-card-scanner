@@ -646,7 +646,7 @@ function whereChip(d, c) {
   const s = cardStatus(d, c); if (whereSaid(d, c, s)) return "";
   if (s.mine >= c.qty) return `<span class="ownchip ok" title="These copies are in this deck's box">${icon("decks", "s")} in deck box</span>`;
   if (s.mine + s.freeN >= c.qty) return `<span class="ownchip ok" title="${esc(s.free.map(x => x.label).join(", "))}">${icon("inbox", "s")} ${esc(s.free[0]?.label || "")}${s.free.length > 1 ? " +" : ""}</span>`;
-  if (s.mine + s.freeN + s.otherN >= c.qty) return `<span class="ownchip" style="color:var(--gold)" title="Your copy is in another deck">${icon("decks", "s")} in ${esc(s.other[0].deck.name)}</span>`;
+  if (s.mine + s.freeN + s.otherN >= c.qty) return `<span class="ownchip" style="color:var(--blue)" title="Your copy is in another deck">${icon("decks", "s")} in ${esc(s.other[0].deck.name)}</span>`;
   const have = s.mine + s.freeN + s.otherN, any = ownedCount(c.name); if (!any) return "";       // the marker already says you don't own it
   return `<span class="ownchip" style="color:var(--red)" title="${have ? `You own ${have} of the ${c.qty} needed` : "Your copies are on this card's other lines in the deck"}">${have ? `${have}/${c.qty}` : icon("close", "s")} ${icon("inbox", "s")}</span>`;
 }

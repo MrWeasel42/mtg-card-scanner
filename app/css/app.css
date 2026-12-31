@@ -763,7 +763,7 @@ button.swb { color: inherit; font: inherit; cursor: pointer; width: 100%; } butt
 #tip[hidden] { display: none; }
 
 /* ---- "do I own it" marker (js/own_mark.js): green same printing, gold other printing, gray don't own */
-.om.same { color: var(--green); } .om.other { color: var(--gold); } .om.none, .om.wait { color: var(--muted); }
+.om.same { color: var(--green); } .om.away { color: var(--blue); } .om.other { color: var(--gold); } .om.none, .om.wait { color: var(--muted); }
 .ownchip.om { max-width: 100%; } .ownchip.om .i { width: 16px; height: 16px; } .oms { display: inline-flex; flex-wrap: wrap; gap: 5px; max-width: 100%; vertical-align: top; }
 .ownchip.om.none { background: none; padding-left: 0; }
 .rpr .oms { margin-top: 8px; }
