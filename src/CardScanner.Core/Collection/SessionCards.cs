@@ -69,6 +69,30 @@ public static class SessionCards
         File.Move(path + ".tmp", path, overwrite: true);
     }
 
+    public enum StampCheck { Fine, Changed, Unsure, AnswerDiffers }
+
+    /// <summary>A saved card looked at again for the promo pack stamp (its picture shows it: true, doesn't: false, can't tell: null).
+    /// Versions = the ones that print the same set code and number; they are always offered. An answer of yours, or a card that is
+    /// in the collection, is never changed.</summary>
+    public static StampCheck CheckStamp(SessionCard c, bool? stamp, IReadOnlyCollection<CardInfo> versions, string finishOnly)
+    {
+        if (c.Card is not { } card) return StampCheck.Fine;
+        c.Others = [.. versions.Select(v => v.Id).Concat(c.Others ?? []).Where(id => id != card.Id).Distinct()];
+        if (c.Committed || c.LeftOut || PromoTwin.IsDated(card) || !PromoTwin.Matters(card, versions)) return StampCheck.Fine;
+        bool mine = PromoTwin.IsStamped(card);
+        if (c.Verdict.Length > 0) return stamp is { } seen && seen != mine ? StampCheck.AnswerDiffers : StampCheck.Fine;
+        if (stamp is not { } s)
+        {
+            if (c.Flagged && c.Why != finishOnly) return StampCheck.Fine;
+            (c.Flagged, c.Why) = (true, PromoTwin.Doubt);
+            return StampCheck.Unsure;
+        }
+        if (s == mine || PromoTwin.Version(card, s, versions) is not { } right) return StampCheck.Fine;
+        c.Card = right;
+        c.Others = [card.Id, .. c.Others.Where(id => id != right.Id)];
+        return StampCheck.Changed;
+    }
+
     /// <summary>May "Mark pinned correct" take this card? With a price ceiling, cards worth more (or with no price)
     /// are left to check by eye.</summary>
     public static bool Within(decimal? price, decimal? maxPrice) => maxPrice is not { } max || (price is { } p && p <= max);

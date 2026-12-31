@@ -1,6 +1,7 @@
 using CardScanner.Core.Catalog;
 using CardScanner.Core.Collection;
 using CardScanner.Core.Sorting;
+using CardScanner.Core.Vision;
 using CommunityToolkit.Mvvm.Input;
 
 namespace CardScanner.App.ViewModels;
@@ -155,17 +156,33 @@ public partial class IdentifyViewModel
         if (cards.Count == 0) return "This session has no cards.";
 
         List<ResultItemViewModel> items;
+        var stamps = new List<(SessionCard Card, SessionCards.StampCheck Result)>();
         IsBusy = true;
         BusyText = $"Opening “{s.Name}” ({cards.Count} cards)";
         try
         {
             var known = new Dictionary<string, CardInfo>();
+            var versions = new Dictionary<string, List<string>>();
             if (_recognizer is { } reader)
-                foreach (var ids in cards.SelectMany(c => c.Others ?? []).Distinct().Chunk(400))
+            {
+                foreach (var c in cards.Select(c => c.Card).OfType<CardInfo>()) versions.TryAdd(c.Id, reader.VersionsOf(c));
+                foreach (var ids in cards.SelectMany(c => c.Others ?? []).Concat(versions.Values.SelectMany(v => v)).Distinct().Chunk(400))
                     foreach (var (id, card) in reader.Catalog.GetMany(ids)) known[id] = card;
+            }
             items = await Task.Run(() =>
             {
                 var photos = PhotosOf(s.Folder, cards);
+                // The version scanned with may not have looked for the promo pack stamp, nor kept the other choices.
+                foreach (var (c, (crop, _)) in cards.Zip(photos))
+                {
+                    if (c.Card is not { } card || versions.GetValueOrDefault(card.Id) is not { Count: > 0 } ids) continue;
+                    var same = ids.Select(id => known.GetValueOrDefault(id)).OfType<CardInfo>().ToList();
+                    if (crop is null) { c.Others = [.. same.Select(v => v.Id).Union(c.Others ?? [])]; continue; }
+                    bool? stamp = !c.Committed && PromoTwin.Matters(card, same) ? PromoStamp.Read(File.ReadAllBytes(crop), PromoStamp.IsOddLayout(card.Layout)) : null;
+                    var was = SessionCards.CheckStamp(c, stamp, same, FoilOrNot);
+                    known.TryAdd(card.Id, card);
+                    if (was != SessionCards.StampCheck.Fine) stamps.Add((c, was));
+                }
                 return cards.Select((c, i) =>
                 {
                     var (crop, photo) = photos[i];
@@ -220,8 +237,21 @@ public partial class IdentifyViewModel
         Recount();
         UpdateScore();
         ApplyFilter();
+        ExportText = StampText(stamps);
+        if (stamps.Any(x => x.Result != SessionCards.StampCheck.AnswerDiffers)) SessionCardsChanged();
         _ = LoadPicturesAsync(items);
         return null;
+    }
+
+    /// <summary>What looking for the promo pack stamp again changed, with the scan numbers.</summary>
+    internal static string StampText(IReadOnlyList<(SessionCard Card, SessionCards.StampCheck Result)> found)
+    {
+        string List(SessionCards.StampCheck which) => string.Join(", ", found.Where(f => f.Result == which).Select(f => $"{f.Card.Scan:0000} {f.Card.Card?.Name}"));
+        var lines = new List<string>();
+        if (List(SessionCards.StampCheck.Changed) is { Length: > 0 } a) lines.Add("Promo pack stamp checked again, now the other version: " + a + ".");
+        if (List(SessionCards.StampCheck.Unsure) is { Length: > 0 } b) lines.Add("Can't tell if the promo pack stamp is there, please look: " + b + ".");
+        if (List(SessionCards.StampCheck.AnswerDiffers) is { Length: > 0 } c) lines.Add("You already answered these, but the photo's stamp says otherwise (not changed): " + c + ".");
+        return string.Join("\n", lines);
     }
 
     /// <summary>When scanning went on again, and with how many cards (for the cards per minute).</summary>

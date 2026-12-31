@@ -46,6 +46,10 @@ public sealed class RecognitionResult
     /// <summary>Needs a human look, and why.</summary>
     public bool Flagged => FlagReason is not null;
     public string? FlagReason { get; init; }
+    /// <summary>The planeswalker stamp of a promo pack card: seen, not there, or null (can't tell, or the card has no such version).</summary>
+    public bool? Stamp { get; init; }
+    /// <summary>All that keeps it from being pinned is not knowing whether the stamp is there.</summary>
+    public bool StampDoubt { get; init; }
 
     public Candidate? Best => Candidates.FirstOrDefault();
 
@@ -90,6 +94,8 @@ public sealed partial class Recognizer : IDisposable
     private const double ListBonus = 0.60;          // List symbol seen: the List printing
     private const double ListPenalty = 0.30;        // List symbol clearly absent (or seen, for non-List printings)
     internal const float MinPinSimilarity = 0.65f;   // picture match needed to pin without a readable name
+    private const double StampBonus = 0.60, StampPenalty = 0.30;   // promo pack stamp seen: the stamped version
+    private const double StampMissing = 0.60;                      // no stamp there: not the stamped version
     private const double BorderPenalty = 0.40;      // clearly white border vs a black-bordered printing, or vice versa
     private const double YearBonus = 0.25;
     private const double SizeBonus = 0.25;          // set size printed on the card ("124/280") = this printing's set size          // copyright year printed on the card = the printing's release year
@@ -142,9 +148,9 @@ public sealed partial class Recognizer : IDisposable
     /// printing by its set code and number, read the small print again now that it's known exactly where it is. (A crop
     /// that's a little off had the reader looking at rules text instead.)
     /// </summary>
-    public (byte[] Jpeg, SecondLook? Look)? Straighten(RecognitionResult result, string referenceImagePath) => RefineCrop(result, referenceImagePath, this);
+    public (byte[] Jpeg, SecondLook? Look, bool? Stamp)? Straighten(RecognitionResult result, string referenceImagePath) => RefineCrop(result, referenceImagePath, this);
 
-    private static (byte[] Jpeg, SecondLook? Look)? RefineCrop(RecognitionResult result, string referenceImagePath, Recognizer? reader)
+    private static (byte[] Jpeg, SecondLook? Look, bool? Stamp)? RefineCrop(RecognitionResult result, string referenceImagePath, Recognizer? reader)
     {
         if (result.FilePath is null || string.IsNullOrEmpty(result.OutlineCorners)) return null;
         var corners = result.OutlineCorners.Split(' ', StringSplitOptions.RemoveEmptyEntries)
@@ -158,14 +164,21 @@ public sealed partial class Recognizer : IDisposable
         using var card = CardDetector.Warp(photo, better, HiW, HiH);
         if (result.UpsideDown) Cv2.Rotate(card, card, RotateFlags.Rotate180);
         SecondLook? look = null;
-        if (reader is not null && SecondLook.Wanted(result))
+        // The stamp is judged again too: on the lined-up card it's exactly where it belongs.
+        bool? stamp = reader is not null && result.Best is { } b && PromoTwin.Matters(b.Card, [.. result.Candidates.Select(c => c.Card)])
+            ? PromoStamp.Read(card, PromoStamp.IsOddLayout(b.Card.Layout)) : null;
+        if (reader is not null) look = SecondLook.ByStamp(result, stamp);
+        if (look is null && reader is not null && SecondLook.Wanted(result))
         {
             using var sharp = CardDetector.Warp(photo, better, HiW * 2, HiH * 2);
             if (result.UpsideDown) Cv2.Rotate(sharp, sharp, RotateFlags.Rotate180);
-            look = SecondLook.Decide(result, reader.ReadCollector(sharp, upscale: 1), ListSymbol.Score(card));
+            look = SecondLook.Decide(result, reader.ReadCollector(sharp, upscale: 1), ListSymbol.Score(card), stamp ?? result.Stamp);
+            // No set code to go by (older and retro frames): the number at the end of the copyright line, the year, the set's
+            // size and the border settle it by the same rules as the first time.
+            if (look is null && !result.Pinned) look = SecondLook.Again(result, reader.Identify(photo, result.Source, forceUpsideDown: result.UpsideDown, corners: better));
         }
         Cv2.ImEncode(".jpg", card, out var jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, 92));
-        return (jpeg, look);
+        return (jpeg, look, stamp);
     }
 
     /// <summary>
@@ -335,8 +348,9 @@ public sealed partial class Recognizer : IDisposable
             nameScore[h.Key] = Math.Max(nameScore.GetValueOrDefault(h.Key), h.Score);
         var pool = new Dictionary<string, PrintingKey>();
         var setLock = SetLock is { Count: > 0 } sl0 ? sl0 : null;
+        // (a promo pack card prints its regular version's set code, so it belongs to that set)
         bool Allowed(PrintingKey p) => setLock is null || setLock.Contains(p.SetCode.ToLowerInvariant())
-           ;
+            || (p.Stamped && setLock.Contains(PromoTwin.Printed(p.SetCode, p.Number).Set.ToLowerInvariant()));
         foreach (var key in nameScore.Keys)
             foreach (var p in _cards.PrintingsOfName(key)) if (Allowed(p)) pool[p.Id] = p;
         foreach (var set in collector.SetCodes)
@@ -357,6 +371,12 @@ public sealed partial class Recognizer : IDisposable
                 .Select(p => (P: p, Sim: _index.Similarity(vec, p.Id))).OrderByDescending(t => t.Sim).Take(PictureCandidates);
             foreach (var (p, _) in close) { pool[p.Id] = p; pictureIds.Add(p.Id); }
         }
+        // The versions that print the same set code and number are always in the running (and so in the list to pick from).
+        foreach (var p in pool.Values.ToList())
+            foreach (var v in _cards.Versions(p))
+                if (!pool.ContainsKey(v.Id) && Allowed(v)) { pool[v.Id] = v; if (pictureIds.Contains(p.Id)) pictureIds.Add(v.Id); }
+        bool? stamp = pool.Values.Any(p => p.Stamped)
+            ? PromoStamp.Read(hi[view], pool.Values.Any(p => p.Stamped && PromoStamp.IsOddLayout(p.Layout) && !pictureIds.Contains(p.Id))) : null;
         // Clearly from somewhere else: a confident name read with no printing in the locked sets, or a set code
         // + number that point at a real printing outside them.
         string? outsideLock = null;
@@ -374,12 +394,13 @@ public sealed partial class Recognizer : IDisposable
         // the possible printings (Incendiary Command read "nc1" out of "Inc. 179/301").
         bool SetHit(PrintingKey p) => collector.SetCodes.Contains(p.SetCode.ToLowerInvariant())
             || (collector.SetCodes.Contains("prm") && p.SetType == "promo")
+            || (p.Stamped && collector.SetCodes.Contains(PromoTwin.Printed(p.SetCode, p.Number).Set.ToLowerInvariant()))
             || (p.SetCode is "plst" or "ulst" && p.Number.Split('-') is [var os, _] && collector.SetCodes.Contains(os.ToLowerInvariant()));
         bool noSetCode = collector.SetCodes.Count == 0 || !pool.Values.Any(SetHit);
         // "124/280": the set size settles reprints that share a number (Act of Treason M10 #124 vs M20 #124).
         HashSet<int>? SizesOf(PrintingKey p)
         {
-            var code = p.SetCode is "plst" or "ulst" && p.Number.Split('-') is [var os, _] ? os : p.SetCode;
+            var code = p.SetCode is "plst" or "ulst" && p.Number.Split('-') is [var os, _] ? os : p.Stamped ? PromoTwin.Printed(p.SetCode, p.Number).Set : p.SetCode;
             return _catalog.SetSizes.TryGetValue(code, out var n) ? n : null;
         }
         var scored = new List<(PrintingKey P, double Score, float Sim, bool Name, bool Num, bool Set, bool BorderMismatch, bool Year, bool Size)>();
@@ -402,6 +423,13 @@ public sealed partial class Recognizer : IDisposable
                        || (noSetCode && collector.CopyrightDigitsContain(origNum));
                 set |= collector.SetCodes.Contains(origSet.ToLowerInvariant());
             }
+            // So does a promo pack card: the catalog calls it PTDM 118p, it prints TDM 118.
+            if (p.Stamped)
+            {
+                var (regularSet, regularNum) = PromoTwin.Printed(p.SetCode, p.Number);
+                num |= collector.Numbers.Contains(regularNum.ToLowerInvariant().TrimStart('0')) || (noSetCode && collector.CopyrightDigitsContain(regularNum));
+                set |= collector.SetCodes.Contains(regularSet.ToLowerInvariant());
+            }
             bool pinnedByCollector = num && set;
             bool borderMismatch = border switch
             {
@@ -419,7 +447,12 @@ public sealed partial class Recognizer : IDisposable
                 + (isList && listSeen ? ListBonus : 0)
                 - (isList && listAbsent ? ListPenalty : 0)
                 - (isList && !listSeen && !listAbsent ? 0.05 : 0)   // unsure: lean to the far more common original
-                - (!isList && listSeen ? ListPenalty : 0);
+                - (!isList && listSeen ? ListPenalty : 0)
+                + (p.Stamped && stamp == true ? StampBonus : 0)
+                - (p.Stamped && stamp == false ? StampMissing : 0)
+                - (p.Stamped && stamp is null ? 0.05 : 0)          // unsure: lean to the far more common regular card
+                - (!p.Stamped && stamp == true ? StampPenalty : 0)
+                - (PromoTwin.Printed(p.SetCode, p.Number).Set != p.SetCode && !p.Stamped ? 0.05 : 0);   // prerelease: the date isn't looked for
             scored.Add((p, score, sim, ns > 0, num, set, borderMismatch && !pinnedByCollector, yearMatch, sizeMatch));
         }
 
@@ -439,10 +472,13 @@ public sealed partial class Recognizer : IDisposable
         // Picture-only extras are only shown when they're the best guess or the photo really looks like
         // them, so a Kjeldoran Dead doesn't come with random red cards attached.
         var shown = scored.Where((t, i) => i == 0 || !pictureIds.Contains(t.P.Id) || t.Num || t.Sim >= 0.85f).ToList();
+        // Right after the best match: its versions that print the same.
+        var versions = shown.Count > 0 ? _cards.Versions(shown[0].P).Select(v => v.Id).ToHashSet() : [];
         var top = shown.Take(1)
+            .Concat(shown.Skip(1).Concat(scored.Skip(1)).DistinctBy(t => t.P.Id).Where(t => versions.Contains(t.P.Id)))
             .Concat(shown.Skip(1).Where(t => !t.BorderMismatch))
             .Concat(shown.Skip(1).Where(t => t.BorderMismatch))
-            .Take(topK).ToList();
+            .DistinctBy(t => t.P.Id).Take(topK).ToList();
 
         var cards = _catalog.GetMany(top.Select(t => t.P.Id).ToList());
         var candidates = top.Where(t => cards.ContainsKey(t.P.Id))
@@ -459,6 +495,7 @@ public sealed partial class Recognizer : IDisposable
         bool pinned = best is { NameMatched: true, NumberMatched: true, SetMatched: true };
         string? pinReason = pinned ? "name + set + number agree" : null;
         bool bestIsList = best?.Card.IsListReprint == true;
+        if (pinned && stamp == true) pinReason = "name + set + number + planeswalker stamp";
         if (pinned && bestIsList) pinReason = "name + set + number + List symbol";
         // A List printing is only proven by actually seeing the symbol (Niv-Mizzet, Parun was pinned to The
         // List on a tie with its original printing).
@@ -472,7 +509,9 @@ public sealed partial class Recognizer : IDisposable
         // When the number alone fits two printings (8th and 9th Edition Scathe Zombies are both #160),
         // the printed copyright year (1993-2005) can settle it.
         // The List symbol settles original vs List reprint (same number): drop whichever it rules out.
-        bool ListFits(PrintingKey p) => (p.SetCode is "plst" or "ulst") ? !listAbsent : !listSeen;
+        // The same goes for the promo pack stamp.
+        bool ListFits(PrintingKey p) => ((p.SetCode is "plst" or "ulst") ? !listAbsent : !listSeen)
+            && (p.Stamped ? stamp == true : stamp != true);
         if (!pinned && best is { NameMatched: true, NumberMatched: true } && noSetCode)
         {
             // 7th–9th Edition foils are listed as separate "★" printings with the same number ("139" and
@@ -556,6 +595,14 @@ public sealed partial class Recognizer : IDisposable
         }
 
         if (listDoubt) { pinned = false; pinReason = null; }
+        // Name, set code and number are the same on the promo pack version: without knowing about the stamp, don't pin either.
+        bool stampDoubt = false;
+        if (best is not null && PromoTwin.Matters(best.Card, [.. candidates.Select(c => c.Card)]) && stamp != PromoTwin.IsStamped(best.Card))
+        {
+            stampDoubt = pinned;
+            pinned = false; pinReason = null;
+            flag ??= PromoTwin.Doubt;
+        }
         if (setLock is not null && outsideLock is null && bestIsList && !listSeen)
         {
             // only its List reprint is in the locked sets, so the List symbol has to be there
@@ -597,6 +644,8 @@ public sealed partial class Recognizer : IDisposable
             ShootingStarScore = ShootingStar.Score(hi[view]),
             ListSymbolScore = listScore,
             PinReason = pinReason,
+            Stamp = stamp,
+            StampDoubt = stampDoubt && outsideLock is null,
             FlagReason = flag,
             Elapsed = sw.Elapsed,
         };
@@ -611,6 +660,20 @@ public sealed partial class Recognizer : IDisposable
         return setCodes.FirstOrDefault(sc => !setLock.Contains(sc) && numbers.Any(n => exists(sc, n))
                                              && !lists.Any(l => numbers.Any(n => exists(l, $"{sc}-{n}"))));
     }
+
+    /// <summary>How much a straightened card looks like each of these printings (0..1), closest first.</summary>
+    public List<(CardInfo Card, float Similarity)> ByLook(byte[] cardJpeg, IEnumerable<CardInfo> printings)
+    {
+        using var card = Cv2.ImDecode(cardJpeg, ImreadModes.Color);
+        if (card.Empty()) return [.. printings.Select(p => (p, 0f))];
+        using var small = Resize(card, CardDetector.Width, CardDetector.Height);
+        var vec = _fingerprinter.EmbedBatch([small])[0];
+        return [.. printings.Select(p => (p, _index.Contains(p.Id) ? _index.Similarity(vec, p.Id) : 0f)).OrderByDescending(p => p.Item2)];
+    }
+
+    /// <summary>The other versions of a card that print the same set code and number (promo pack, prerelease, regular).</summary>
+    public List<string> VersionsOf(CardInfo card) =>
+        _cards.ById(card.Id) is { } p ? [.. _cards.Versions(p).Where(v => v.Id != p.Id).OrderBy(v => v.Number.EndsWith('s')).Select(v => v.Id)] : [];
 
     private static decimal Price(CardInfo c) => c.PriceUsd ?? c.PriceUsdFoil ?? c.PriceUsdEtched ?? 0m;
 

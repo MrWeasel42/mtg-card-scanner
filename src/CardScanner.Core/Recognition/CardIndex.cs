@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using CardScanner.Core.Catalog;
 using Microsoft.Data.Sqlite;
 
 namespace CardScanner.Core.Recognition;
@@ -8,6 +9,9 @@ namespace CardScanner.Core.Recognition;
 public sealed record PrintingKey(string Id, string Name, string SetCode, string Number, string Layout,
     string SetType = "", string BorderColor = "", int ReleaseYear = 0, string Lang = "en")
 {
+    /// <summary>The promo pack version of a regular card: prints the same, plus the planeswalker stamp (see PromoTwin).</summary>
+    public bool Stamped { get; init; }
+
     /// <summary>Printings that are rarely what's being scanned: collector-only reprints (Collectors'
     /// Edition, World Championship decks, Pro Tour collector sets, oversized cards), the tiny Summer
     /// Magic print run (looks just like Revised) and the 1990s boxed reprints that copy core-set cards
@@ -46,7 +50,7 @@ public sealed partial class CardIndex
         }
         using var cmd = con.CreateCommand();
         cmd.CommandText = "SELECT id, name, set_code, collector_number, layout, set_type, border_color, released_at"
-            + (hasLang ? ", lang" : ", 'en'") + " FROM cards";
+            + (hasLang ? ", lang" : ", 'en'") + ", promo_types FROM cards";
         using var r = cmd.ExecuteReader();
         int n = 0;
         while (r.Read())
@@ -55,7 +59,8 @@ public sealed partial class CardIndex
             var p = new PrintingKey(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3),
                 r.IsDBNull(4) ? "" : r.GetString(4), r.IsDBNull(5) ? "" : r.GetString(5), r.IsDBNull(6) ? "" : r.GetString(6),
                 released.Length >= 4 && int.TryParse(released[..4], out var y) ? y : 0,
-                r.IsDBNull(8) ? "en" : r.GetString(8));
+                r.IsDBNull(8) ? "en" : r.GetString(8))
+            { Stamped = !r.IsDBNull(9) && r.GetString(9).Contains("stamped") && r.GetString(3).EndsWith('p') && PromoTwin.Printed(r.GetString(2), r.GetString(3)).Set != r.GetString(2) };
             n++;
             _byId[p.Id] = p;
             // Japanese printings carry their English name, but what's printed on them is Japanese: they're
@@ -99,6 +104,16 @@ public sealed partial class CardIndex
 
     public IReadOnlyList<PrintingKey> PrintingsAt(string setCode, string number) =>
         _byCollector.TryGetValue(CollectorKey(setCode, number), out var l) ? l : [];
+
+    /// <summary>Every version of a card that prints the same name, set code and number: the regular one, the promo pack one and
+    /// the prerelease one. Only this one when there is no regular version.</summary>
+    public IReadOnlyList<PrintingKey> Versions(PrintingKey p)
+    {
+        var (set, number) = PromoTwin.Printed(p.SetCode, p.Number);
+        var plain = PrintingsAt(set, number).Where(x => x.Name == p.Name && x.Lang == p.Lang).ToList();
+        if (plain.Count == 0) return [p];
+        return [.. plain, .. PrintingsAt("p" + set, number + "p").Concat(PrintingsAt("p" + set, number + "s")).Where(x => x.Name == p.Name && x.Lang == p.Lang)];
+    }
 
     /// <summary>Best-matching card name for some OCR text, with a 0..1 similarity score.</summary>
     public (string Name, double Score)? MatchName(string text, double minScore = 0.8)

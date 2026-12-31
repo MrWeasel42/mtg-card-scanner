@@ -95,6 +95,8 @@ public partial class ResultItemViewModel : ObservableObject
 
     /// <summary>The small print read again after the card was lined up, when that settled the printing.</summary>
     private SecondLook? _secondLook;
+    /// <summary>The promo pack stamp on the lined-up card, when it could be told there.</summary>
+    private bool? _stamp;
 
     public bool IsPinned => Result?.Pinned == true || _secondLook is not null || _detailPinned;
     public string? PinReason => _secondLook is { } look ? look.Reason : Result?.Pinned == true ? Result.PinReason : _detailPinned ? "card details (set symbol, text box, artist line)" : null;
@@ -131,6 +133,11 @@ public partial class ResultItemViewModel : ObservableObject
     {
         if (Result is null || Top is null || Verdict != Verdict.None || _secondLook is not null) return;
         var group = Candidates.Where(c => c.Card.Name == Top.Card.Name && c.ImagePath is not null).ToList();
+        // Versions that print the same (promo pack, prerelease) look the same up close: the stamp decides, so only one of them takes part.
+        var stamp = _stamp ?? Result.Stamp;
+        var all = Candidates.Select(c => c.Card).ToList();
+        group = [.. group.Where(c => PromoTwin.Version(c.Card, false, all) is not { } plain || c.Card.Id == ((stamp == true ? PromoTwin.Version(c.Card, true, all) : null) ?? plain).Id)];
+        if (group.Count == 1 && group[0] != Top && PromoTwin.Same(group[0].Card, Top.Card)) Rebuild([group[0], .. Candidates.Where(c => c != group[0])]);
         if (group.Count < 2) return;
         var jpeg = _cardJpeg ?? Result.CardImageJpeg;
         var scores = await Task.Run(() => DetailCompare.Score(jpeg, group.Select(c => (c.Card.Id, c.ImagePath!))));
@@ -158,7 +165,7 @@ public partial class ResultItemViewModel : ObservableObject
             Rebuild(order);
             _detailNote = $"Close-up check preferred {pick.Card.SetCode.ToUpperInvariant()} #{pick.Card.CollectorNumber} over the picture match.";
         }
-        if (DetailMargin >= DetailCompare.PinMargin && !Result.Pinned) _detailPinned = true;
+        if (DetailMargin >= DetailCompare.PinMargin && !Result.Pinned && (stamp is not null || !PromoTwin.Matters(pick.Card, all))) _detailPinned = true;
         OnPropertyChanged(string.Empty);   // everything about this card may have changed
         RefreshFinish();
         _owner.ApplyFilter();
@@ -492,7 +499,8 @@ public partial class ResultItemViewModel : ObservableObject
         if (Result is null || Top?.ImagePath is not { } refPath) return;
         var r = Result;
         var done = await Task.Run(() => _owner.Straighten(r, refPath));
-        if (done is not var (jpeg, look)) return;
+        if (done is not var (jpeg, look, stamp)) return;
+        _stamp = stamp;
         _cardJpeg = jpeg;
         _fullImage = null;
         CardImage = Images.Small(jpeg, 420);
@@ -659,7 +667,8 @@ public partial class CandidateViewModel(Candidate candidate, int rank, ResultIte
             if (candidate.SetMatched) why.Add("set");
             if (candidate.NumberMatched) why.Add("number");
             var matched = why.Count > 0 ? $"matched {string.Join(" + ", why)} · " : "";
-            return $"{matched}picture {candidate.ImageSimilarity * 100:0}%";
+            // (a session opened again doesn't know how close the picture was)
+            return candidate.ImageSimilarity > 0 ? $"{matched}picture {candidate.ImageSimilarity * 100:0}%" : matched.TrimEnd(' ', '·');
         }
     }
 

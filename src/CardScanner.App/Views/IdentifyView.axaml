@@ -132,7 +132,7 @@
             </StackPanel>
           </StackPanel>
         </Border>
-        <TextBlock Classes="muted" FontSize="12" Text="{Binding ExportText}" IsVisible="{Binding ExportText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding ExportText}" IsVisible="{Binding ExportText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </StackPanel>
       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
         <Button Classes="accent" Content="▶ Start session" Command="{Binding OpenSessionSetupCommand}" IsVisible="{Binding ShowStartSession}"
