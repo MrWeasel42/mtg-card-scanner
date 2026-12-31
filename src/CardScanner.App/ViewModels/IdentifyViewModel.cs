@@ -183,7 +183,12 @@ public partial class IdentifyViewModel : ObservableObject
             : NameSearch.Close(SearchText, [.. Results.SelectMany(r => r.Candidates).SelectMany(c => new[] { c.Card.Name, NameSearch.AltOf(c.Card.SetCode, c.Card.CollectorNumber) }).Where(n => n.Length > 0).Distinct()]);
         foreach (var r in Results) r.IsShown = Matches(r, Filter) && r.MatchesSearch(SearchText, close) && MatchesRarity(r) && MatchesPrice(r);
         var list = Sorted(Results.Where(r => r.IsShown)).ToList();
-        SyncShown(list);
+        var look = (Filter, SearchText, RarityFilter, PriceFilter, SortOrder);
+        if (look != _pagedLook) { _pagedLook = look; _page = 0; }
+        _found = list.Count;
+        _page = Math.Clamp(_page, 0, Math.Max(0, (list.Count - 1) / PageSize));
+        SyncShown([.. list.Skip(_page * PageSize).Take(PageSize)]);
+        PageChanged();
         int Count(ReviewFilter f) => Results.Count(r => Matches(r, f));
         int q = Count(ReviewFilter.Queue);
         QueueLabel = $"To verify ({q})";
@@ -206,20 +211,67 @@ public partial class IdentifyViewModel : ObservableObject
         };
     }
 
+    // ---- a big session a page at a time: only these cards are built and have their pictures in memory. Search, filters, counts and
+    // everything done to "all" cards still go over the whole list.
+    internal const int PageSize = 100;
+    private int _page, _found;
+    private (ReviewFilter, string, string, string, string) _pagedLook;
+    /// <summary>Another page is shown: the list goes back to its top.</summary>
+    public event Action? PageTurned;
+
+    public bool HasPages => _found > PageSize;
+    public string PageText => $"Cards {_page * PageSize + 1:N0} to {Math.Min(_found, (_page + 1) * PageSize):N0} of {_found:N0}";
+    public bool HasNextPage => (_page + 1) * PageSize < _found;
+    public bool HasPreviousPage => _page > 0;
+    [RelayCommand] private void NextPage() => Turn(+1);
+    [RelayCommand] private void PreviousPage() => Turn(-1);
+
+    private void Turn(int by)
+    {
+        if (by > 0 ? !HasNextPage : !HasPreviousPage) return;
+        _page += by;
+        ApplyFilter();
+        PageTurned?.Invoke();
+    }
+
+    private void PageChanged()
+    {
+        OnPropertyChanged(nameof(HasPages));
+        OnPropertyChanged(nameof(PageText));
+        OnPropertyChanged(nameof(HasNextPage));
+        OnPropertyChanged(nameof(HasPreviousPage));
+    }
+
+    private const int AtOnce = 6;
+    private List<ResultItemViewModel> _wanted = [];
+
     /// <summary>Update the visible list in place (remove / move / insert) instead of rebuilding it, so
     /// marking a card doesn't redraw hundreds of cards (that made "This is the one" feel sluggish).</summary>
     private void SyncShown(List<ResultItemViewModel> list)
     {
+        _wanted = list;
         if (list.SequenceEqual(Shown)) return;
         var keep = list.ToHashSet();
         for (int i = Shown.Count - 1; i >= 0; i--)
-            if (!keep.Contains(Shown[i])) Shown.RemoveAt(i);
+            if (!keep.Contains(Shown[i])) { var gone = Shown[i]; Shown.RemoveAt(i); gone.LeavePage(); }
+        int added = 0;
         for (int i = 0; i < list.Count; i++)
         {
             if (i < Shown.Count && Shown[i] == list[i]) continue;
             int at = Shown.IndexOf(list[i]);
             if (at >= 0) Shown.Move(at, i);
-            else Shown.Insert(i, list[i]);
+            else
+            {
+                // the ones you see first right away, the rest a few at a time, so the window never stands still
+                if (added == AtOnce)
+                {
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (ReferenceEquals(_wanted, list)) SyncShown(list); }, Avalonia.Threading.DispatcherPriority.Background);
+                    return;
+                }
+                added++;
+                Shown.Insert(i, list[i]);
+                list[i].EnterPage();
+            }
         }
     }
 

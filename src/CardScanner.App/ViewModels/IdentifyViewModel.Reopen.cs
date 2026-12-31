@@ -343,7 +343,7 @@ public partial class IdentifyViewModel
     /// <summary>The catalog's pictures, one card after another, the ones on screen first.</summary>
     private async Task LoadPicturesAsync(List<ResultItemViewModel> items)
     {
-        foreach (var i in items.OrderByDescending(i => i.IsShown).ThenByDescending(i => i.ScanNumber).ToList())
+        foreach (var i in items.OrderByDescending(i => i.OnPage).ThenByDescending(i => i.ScanNumber).ToList())
         {
             if (!Results.Contains(i)) continue;
             try { await i.LoadThumbnailsAsync(_thumbs); }

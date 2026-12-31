@@ -27,6 +27,11 @@ public partial class IdentifyView : UserControl
             SidePanel.Width = Math.Clamp(e.NewSize.Width * 0.22, 340, 540);
             PlaceFacts(e.NewSize.Height < ShortWindow);
         };
+        DataContextChanged += (_, _) =>
+        {
+            if (_paged is not null) _paged.PageTurned -= ToTop;
+            if ((_paged = Vm) is not null) _paged.PageTurned += ToTop;
+        };
         LeftImg.PropertyChanged += (_, e) => { if (e.Property == Image.SourceProperty) Resize(); };
     }
 
@@ -65,6 +70,9 @@ public partial class IdentifyView : UserControl
             case Key.Back when e.Source is not TextBox: c.LastCardCommand.Execute(null); e.Handled = true; break;
         }
     }
+
+    private IdentifyViewModel? _paged;
+    private void ToTop() => List.Offset = default;
 
     private IdentifyViewModel? Vm => DataContext as IdentifyViewModel;
 

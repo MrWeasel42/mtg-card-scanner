@@ -45,7 +45,7 @@ public partial class ResultItemViewModel : ObservableObject
     /// <summary>Downsized copy for the list (saves memory).</summary>
     [ObservableProperty] private Bitmap? _cardImage;
     /// <summary>Full-resolution straightened photo, loaded the first time the compare view needs it.</summary>
-    public Bitmap? FullImage => _fullImage ??= Images.Full(_cardJpeg);
+    public Bitmap? FullImage { get { _fullImage ??= Images.Full(_cardJpeg); Images.Keep(this, ForgetFull, _fullImage); return _fullImage; } }
     public bool Straightened { get; private set; }
     public string? Error { get; }
     public bool HasError => Error is not null;
@@ -140,7 +140,7 @@ public partial class ResultItemViewModel : ObservableObject
     private async Task ShowPicture(CandidateViewModel vm)
     {
         vm.ImagePath ??= await _owner.Thumbs.GetPathAsync(vm.Card);
-        vm.Thumbnail ??= Images.SmallFromFile(vm.ImagePath, 360);
+        await UnpackAsync();
     }
 
     /// <summary>The printing stands, but the finish it was saved with may be wrong: "Check finish".</summary>
@@ -338,7 +338,7 @@ public partial class ResultItemViewModel : ObservableObject
             try
             {
                 vm.ImagePath ??= await _owner.Thumbs.GetPathAsync(vm.Card);
-                vm.Thumbnail ??= Images.SmallFromFile(vm.ImagePath, 360);
+                await UnpackAsync();
             }
             catch (Exception ex) { Log.Error($"Printing picture {vm.Card.Id}", ex); }
         }
@@ -409,7 +409,6 @@ public partial class ResultItemViewModel : ObservableObject
         Result = result;
         Photo = string.IsNullOrEmpty(result.Folder) ? result.Source : $"{result.Folder} / {result.Source}";
         _cardJpeg = result.CardImageJpeg;
-        CardImage = Images.Small(_cardJpeg, 420);
         int rank = 1;
         foreach (var c in result.Candidates)
         {
@@ -561,7 +560,7 @@ public partial class ResultItemViewModel : ObservableObject
     {
         ResultItemViewModel item;
         if (c.Card is not { } card)
-            item = new ResultItemViewModel($"Scan {c.Scan:0000}", "This card couldn't be read.", owner) { _cardJpeg = picture, CardImage = Images.Small(picture, 420), PhotoFile = photo };
+            item = new ResultItemViewModel($"Scan {c.Scan:0000}", "This card couldn't be read.", owner) { _cardJpeg = picture, PhotoFile = photo };
         else
         {
             bool finishOnly = c.Why == IdentifyViewModel.FoilOrNot;
@@ -603,7 +602,7 @@ public partial class ResultItemViewModel : ObservableObject
         foreach (var c in Candidates.ToList())
         {
             c.ImagePath = await cache.GetPathAsync(c.Card);
-            c.Thumbnail = Images.SmallFromFile(c.ImagePath, 360);
+            _ = UnpackAsync();
         }
         if (_saved)
         {
@@ -648,10 +647,8 @@ public partial class ResultItemViewModel : ObservableObject
     private void ShowStraightened(byte[] jpeg)
     {
         _cardJpeg = jpeg;
-        _fullImage = null;
-        CardImage = Images.Small(jpeg, 420);
         Straightened = true;
-        OnPropertyChanged(nameof(FullImage));
+        PhotoChanged();
         _owner.SaveStraightenedCrop(this, jpeg);
     }
 
@@ -855,7 +852,7 @@ public partial class CandidateViewModel(Candidate candidate, int rank, ResultIte
     }
 
     public string? ImagePath { get; set; }
-    public Bitmap? FullImage => _fullImage ??= Images.FullFromFile(ImagePath);
+    public Bitmap? FullImage { get { _fullImage ??= Images.FullFromFile(ImagePath); Images.Keep(this, () => _fullImage = null, _fullImage); return _fullImage; } }
 
     [ObservableProperty] private Bitmap? _thumbnail;
     [ObservableProperty] private bool _isChosen;
@@ -867,6 +864,38 @@ public partial class CandidateViewModel(Candidate candidate, int rank, ResultIte
 /// <summary>Helpers for decoding images at the right size.</summary>
 internal static class Images
 {
+    internal static long Size(Bitmap? b) => b is null ? 0 : 4L * b.PixelSize.Width * b.PixelSize.Height;
+
+    // ---- the big pictures: only the last few looked at stay unpacked
+    private const int Big = 12;
+    private static readonly List<(object Of, Action Forget, long Size)> Recent = [];
+
+    /// <summary>This one was just looked at; the one looked at longest ago is let go. (UI thread.)</summary>
+    internal static void Keep(object of, Action forget, Bitmap? full)
+    {
+        if (full is null) return;
+        int i = Recent.FindIndex(r => ReferenceEquals(r.Of, of));
+        if (i >= 0) Recent.RemoveAt(i);
+        Recent.Add((of, forget, Size(full)));
+        if (Recent.Count <= Big) return;
+        var old = Recent[0];
+        Recent.RemoveAt(0);
+        old.Forget();
+        Dropped(old.Size);
+    }
+
+    // ---- pictures nobody shows any more: .NET doesn't see how big they are, so it would leave them in memory for a long time
+    private const long Much = 128L << 20;
+    private static long _dropped;
+
+    internal static void Dropped(long bytes)
+    {
+        if (bytes == 0 || Interlocked.Add(ref _dropped, bytes) < Much) return;
+        Interlocked.Exchange(ref _dropped, 0);
+        // a moment later, when the page has let go of them
+        _ = Task.Delay(500).ContinueWith(_ => GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false), TaskScheduler.Default);
+    }
+
     public static Bitmap? Small(byte[]? bytes, int width)
     {
         if (bytes is null) return null;

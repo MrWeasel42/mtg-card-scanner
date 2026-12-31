@@ -365,6 +365,40 @@ public class ReopenSessionTests
     }
 
     [AvaloniaFact]
+    public async Task A_big_session_shows_100_cards_at_a_time_and_everything_else_covers_all()
+    {
+        var first = await PhoneSession("Opt");
+        Finish(first);
+        var s = Only(first);
+        SessionCards.Save(s.Folder, [.. Enumerable.Range(1, 250).Select(i => new SessionCard { Scan = i, Card = Card($"Card {i}", i.ToString()), Finish = "nonfoil" })]);
+        var scan = NewScan(first.AppPaths.Root);
+        Assert.Null(await scan.ReopenAsync(s));
+        scan.Filter = ReviewFilter.All;
+        Assert.NotEmpty(scan.Shown);                                       // the first ones right away
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((100, true, false, true), (scan.Shown.Count, scan.HasPages, scan.HasPreviousPage, scan.HasNextPage));
+        Assert.Equal("Cards 1 to 100 of 250", scan.PageText);
+        Assert.Equal("Card 250", scan.Shown[0].ShownCard!.Name);
+        scan.NextPageCommand.Execute(null);
+        scan.NextPageCommand.Execute(null);
+        scan.NextPageCommand.Execute(null);                                // there's no fourth
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(("Cards 201 to 250 of 250", 50, false), (scan.PageText, scan.Shown.Count, scan.HasNextPage));
+        Assert.Equal(scan.Shown.ToHashSet(), scan.Results.Where(r => r.OnPage).ToHashSet());
+        scan.SearchText = "Card 249";                                      // on another page
+        Assert.Equal("Card 249", Assert.Single(scan.Shown).ShownCard!.Name);
+        Assert.False(scan.HasPages);
+        scan.SearchText = "";
+        Assert.Equal("Card 250", scan.Shown[0].ShownCard!.Name);
+        scan.Filter = ReviewFilter.Good;
+        scan.NextPageCommand.Execute(null);
+        scan.AcceptGoodCommand.Execute(null);                              // all of them, not only the page
+        Assert.Equal("✓ Done (250)", scan.DoneLabel);
+        Assert.Empty(scan.Shown);
+        Assert.Equal(250, scan.AddToCollection(s.Folder, s.Record, "", "", "")!.Added);
+    }
+
+    [AvaloniaFact]
     public async Task The_page_shows_it()
     {
         var scan = await PhoneSession("Opt", "Shock", "Shock");
