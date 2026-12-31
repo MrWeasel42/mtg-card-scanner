@@ -60,21 +60,27 @@ class CameraFrame(
         val w = (width / step).toInt(); val h = (height / step).toInt()
         val out = Array(3) { FloatArray(w * h) }
         val n = min(3, max(1, step.roundToInt()))
-        for (j in 0 until h) for (i in 0 until w) {
-            var sum = 0
-            for (b in 0 until n) for (a in 0 until n) {
-                val px = (i + (a + 0.5f) / n) * step - 0.5f; val py = (j + (b + 0.5f) / n) * step - 0.5f
-                sum += y[sy(px, py).toInt() * yRow + sx(px, py).toInt() * yPix].toInt() and 0xFF
+        // a point's place in the camera's buffers is a part that hangs on x plus one that hangs on y: work each out once
+        fun part(count: Int, per: Int, start: Float, gap: Float, color: Boolean, across: Boolean) = IntArray(count * per) {
+            val p = (it / per + start + (it % per) * gap) * step - 0.5f
+            val a = if (across) sx(p, 0f) else sx(0f, p); val b = if (across) sy(p, 0f) else sy(0f, p)
+            val moves = across != sideways                      // it's this one that runs along the sensor's rows
+            val at = (if (moves) a else b).toInt()
+            if (color) (at shr 1) * (if (moves) cPix else cRow) else at * (if (moves) yPix else yRow)
+        }
+        val yx = part(w, n, 0.5f / n, 1f / n, false, true); val yy = part(h, n, 0.5f / n, 1f / n, false, false)
+        val cx = part(w, 2, 0.25f, 0.5f, true, true); val cy = part(h, 2, 0.25f, 0.5f, true, false)
+        val light = out[0]; val pu = out[1]; val pv = out[2]; val all = (n * n).toFloat()
+        for (j in 0 until h) {
+            val c0 = cy[2 * j]; val c1 = cy[2 * j + 1]
+            for (i in 0 until w) {
+                var sum = 0
+                for (b in j * n until j * n + n) { val row = yy[b]; for (a in i * n until i * n + n) sum += y[row + yx[a]].toInt() and 0xFF }
+                val k = j * w + i; val x0 = cx[2 * i]; val x1 = cx[2 * i + 1]
+                light[k] = sum / all
+                pu[k] = ((u[c0 + x0].toInt() and 0xFF) + (u[c0 + x1].toInt() and 0xFF) + (u[c1 + x0].toInt() and 0xFF) + (u[c1 + x1].toInt() and 0xFF)) / 4f
+                pv[k] = ((v[c0 + x0].toInt() and 0xFF) + (v[c0 + x1].toInt() and 0xFF) + (v[c1 + x0].toInt() and 0xFF) + (v[c1 + x1].toInt() and 0xFF)) / 4f
             }
-            val k = j * w + i
-            out[0][k] = sum.toFloat() / (n * n)
-            var su = 0; var sv = 0
-            for (b in 0..1) for (a in 0..1) {
-                val px = (i + 0.25f + a * 0.5f) * step - 0.5f; val py = (j + 0.25f + b * 0.5f) * step - 0.5f
-                val o = (sy(px, py).toInt() shr 1) * cRow + (sx(px, py).toInt() shr 1) * cPix
-                su += u[o].toInt() and 0xFF; sv += v[o].toInt() and 0xFF
-            }
-            out[1][k] = su / 4f; out[2][k] = sv / 4f
         }
         return Small(w, h, step, out)
     }
@@ -154,8 +160,15 @@ object CardEdges {
         val gx = FloatArray(n); val gy = FloatArray(n); val mag = FloatArray(n)
         val tmp = FloatArray(n); val bl = FloatArray(n)
         for ((p, src) in pic.planes.withIndex()) {
-            for (y in 0 until h) for (x in 0 until w) { val k = y * w + x; tmp[k] = (src[if (x > 0) k - 1 else k] + 2 * src[k] + src[if (x < w - 1) k + 1 else k]) / 4 }
-            for (y in 0 until h) for (x in 0 until w) { val k = y * w + x; bl[k] = (tmp[if (y > 0) k - w else k] + 2 * tmp[k] + tmp[if (y < h - 1) k + w else k]) / 4 }
+            for (y in 0 until h) {
+                val k0 = y * w; val k1 = k0 + w - 1
+                tmp[k0] = (3 * src[k0] + src[k0 + 1]) / 4; tmp[k1] = (src[k1 - 1] + 3 * src[k1]) / 4
+                for (k in k0 + 1 until k1) tmp[k] = (src[k - 1] + 2 * src[k] + src[k + 1]) / 4
+            }
+            for (y in 0 until h) {
+                val k0 = y * w; val up = if (y > 0) w else 0; val dn = if (y < h - 1) w else 0
+                for (k in k0 until k0 + w) bl[k] = (tmp[k - up] + 2 * tmp[k] + tmp[k + dn]) / 4
+            }
             val f = if (p == 0) 0.125f else 0.25f             // color differences are smaller than brightness ones
             for (y in 1 until h - 1) for (x in 1 until w - 1) {
                 val k = y * w + x
@@ -183,6 +196,7 @@ object CardEdges {
         var kept = 0
         for (i in 0 until ne) if (ew[i] >= floor) { ex[kept] = ex[i]; ey[kept] = ey[i]; ea[kept] = ea[i]; ew[kept] = 0.2f + 0.8f * min(1f, ew[i] / full); kept++ }
         ne = kept
+        val edges = Edges(ex, ey, ea, ne)
         val half = hypot(w.toFloat(), h.toFloat()) / 2 + 3; val nr = (2 * half).toInt() + 2
         val votes = FloatArray(ANGLES * nr)
         for (i in 0 until ne) {
@@ -194,17 +208,17 @@ object CardEdges {
         }
         val lines = ArrayList<Line>()
         fun add(l: Line?) { if (l != null && lines.none { same(it, l, w, h) }) lines.add(l) }
-        for ((a, r) in peaks(votes, nr)) add(refine(COS[a], SIN[a], r - half + w / 2f * COS[a] + h / 2f * SIN[a], ex, ey, ea, ne, w, h))
+        for ((a, r) in peaks(votes, nr)) add(refine(COS[a], SIN[a], r - half + w / 2f * COS[a] + h / 2f * SIN[a], edges, w, h))
         // a sleeve's edge right beside the card's much stronger one gets lost in its votes: look alongside each line
         val beside = IntArray(2 * BESIDE + 1)
         for (l in lines.toList()) {
             beside.fill(0)
-            for (i in 0 until ne) {
-                val d = l.c * ex[i] + l.s * ey[i] - l.r
-                if (abs(d) <= BESIDE && turn(ea[i], l.angle) < 0.15f) beside[d.roundToInt() + BESIDE]++
+            edges.along(l.angle, 0.15f) { x, y, a ->
+                val d = l.c * x + l.s * y - l.r
+                if (abs(d) <= BESIDE && turn(a, l.angle) < 0.15f) beside[d.roundToInt() + BESIDE]++
             }
             for (k in 1 until 2 * BESIDE) if (abs(k - BESIDE) > 2 && beside[k] >= beside[k - 1] && beside[k] > beside[k + 1] && beside[k - 1] + beside[k] + beside[k + 1] > 50)
-                add(refine(l.c, l.s, l.r + k - BESIDE, ex, ey, ea, ne, w, h))
+                add(refine(l.c, l.s, l.r + k - BESIDE, edges, w, h))
         }
         return best(lines, w, h, last)
     }
@@ -235,16 +249,36 @@ object CardEdges {
         return keep
     }
 
+    /** The edge pixels sorted by the direction of their edge, as most questions are about those along one line. */
+    private class Edges(ex: IntArray, ey: IntArray, ea: FloatArray, n: Int) {
+        val x = FloatArray(n); val y = FloatArray(n); val a = FloatArray(n)
+        val from = IntArray(BINS + 1)
+        init {
+            fun bin(v: Float) = (v * BINS / PI.toFloat()).toInt().coerceIn(0, BINS - 1)
+            for (i in 0 until n) from[bin(ea[i]) + 1]++
+            for (b in 0 until BINS) from[b + 1] += from[b]
+            val next = from.copyOf()
+            for (i in 0 until n) { val k = next[bin(ea[i])]++; x[k] = ex[i].toFloat(); y[k] = ey[i].toFloat(); a[k] = ea[i] }
+        }
+        /** Those within about [near] of the direction [angle], and maybe a few more. */
+        inline fun along(angle: Float, near: Float, each: (Float, Float, Float) -> Unit) {
+            val mid = Math.floorMod((angle * BINS / PI.toFloat()).roundToInt(), BINS); val reach = (near * BINS / PI.toFloat()).toInt() + 2
+            for (part in -1..1) {                   // directions go round: 179 degrees is next to 0
+                val lo = max(0, mid - reach + part * BINS); val hi = min(BINS - 1, mid + reach + part * BINS)
+                if (lo <= hi) for (i in from[lo] until from[hi + 1]) each(x[i], y[i], a[i])
+            }
+        }
+    }
+    private const val BINS = 90
+
     /** Fits the line to the edge pixels along it, and notes where along it there are any. */
-    private fun refine(c0: Float, s0: Float, r0: Float, ex: IntArray, ey: IntArray, ea: FloatArray, ne: Int, w: Int, h: Int): Line? {
+    private fun refine(c0: Float, s0: Float, r0: Float, edges: Edges, w: Int, h: Int): Line? {
         var c = c0; var s = s0; var r = r0
         for (pass in 0..1) {
             val near = if (pass == 0) 2.5f else 1.4f; val ang = atan2(s, c)
             var m = 0; var mx = 0.0; var my = 0.0; var xx = 0.0; var yy = 0.0; var xy = 0.0
-            for (i in 0 until ne) {
-                val x = ex[i]; val y = ey[i]
-                if (abs(c * x + s * y - r) > near || turn(ea[i], ang) > 0.21f) continue
-                m++; mx += x; my += y; xx += x * x.toDouble(); yy += y * y.toDouble(); xy += x * y.toDouble()
+            edges.along(ang, 0.21f) { x, y, a ->
+                if (abs(c * x + s * y - r) <= near && turn(a, ang) <= 0.21f) { m++; mx += x; my += y; xx += x * x.toDouble(); yy += y * y.toDouble(); xy += x * y.toDouble() }
             }
             if (m < 20) return null
             mx /= m; my /= m; xx = xx / m - mx * mx; yy = yy / m - my * my; xy = xy / m - mx * my
@@ -253,10 +287,11 @@ object CardEdges {
         }
         val l = Line(c, s, r); val reach = hypot(w.toFloat(), h.toFloat()).toInt() + 2
         val on = BooleanArray(2 * reach + 1)
-        for (i in 0 until ne) {
-            if (abs(c * ex[i] + s * ey[i] - r) > 1.2f || turn(ea[i], l.angle) > 0.3f) continue
-            val t = l.t(ex[i].toFloat(), ey[i].toFloat()).roundToInt() + reach
-            for (d in -1..1) if (t + d in on.indices) on[t + d] = true       // bridges the one-pixel steps of a tilted edge
+        edges.along(l.angle, 0.3f) { x, y, a ->
+            if (abs(c * x + s * y - r) <= 1.2f && turn(a, l.angle) <= 0.3f) {
+                val t = l.t(x, y).roundToInt() + reach
+                for (d in -1..1) if (t + d in on.indices) on[t + d] = true       // bridges the one-pixel steps of a tilted edge
+            }
         }
         l.t0 = -reach; l.run = IntArray(on.size); var k = 0
         for (i in on.indices) { if (on[i]) k++; l.run[i] = k }

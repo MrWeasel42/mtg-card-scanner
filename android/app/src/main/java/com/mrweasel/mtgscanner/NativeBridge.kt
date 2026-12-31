@@ -26,10 +26,14 @@ class NativeBridge(private val app: AppActivity) {
     private val ai by lazy { Ai(app) }
     @Volatile private var downloading = false
     @Volatile private var progress = ""
+    @Volatile private var updating = false
 
     fun startup() {
         if (catalog.ready() && wifiOrAllowed() && System.currentTimeMillis() - prefs.getLong("catalogChecked", 0) > 3 * 86_400_000L) catalogDownload()
-        app.lifecycleScope.launch(Dispatchers.IO) { ai.prepare() }
+        app.lifecycleScope.launch(Dispatchers.IO) {
+            File(app.cacheDir, "exports/SchmidtTCG-update.apk").let { if (System.currentTimeMillis() - it.lastModified() > 3_600_000L) it.delete() }       // installed by now
+            ai.prepare()
+        }
     }
 
     @JavascriptInterface fun version(): String = try { app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
@@ -65,6 +69,8 @@ class NativeBridge(private val app: AppActivity) {
             app.runOnUiThread { app.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:${app.packageName}"))) }
             return
         }
+        if (updating) return
+        updating = true
         app.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val dir = File(app.cacheDir, "exports").apply { mkdirs() }
@@ -72,14 +78,18 @@ class NativeBridge(private val app: AppActivity) {
                 var c = URL(url).openConnection() as HttpURLConnection
                 var hops = 0
                 while (c.responseCode in 300..399 && hops++ < 5) { val next = c.getHeaderField("Location"); c.disconnect(); c = URL(next).openConnection() as HttpURLConnection }
+                if (c.responseCode !in 200..299) throw Exception("HTTP ${c.responseCode}")
                 val total = c.contentLengthLong; var got = 0L; var last = 0L
                 c.inputStream.use { input -> f.outputStream().use { out ->
                     val buf = ByteArray(64 * 1024); while (true) { val n = input.read(buf); if (n < 0) break; out.write(buf, 0, n); got += n
                         if (got - last > 512 * 1024) { last = got; app.send("update", JSONObject().put("state", "downloading").put("got", got).put("total", total).toString()) } } } }
+                c.disconnect()
+                if (total > 0 && got != total) throw Exception("the download stopped halfway")
                 val uri = FileProvider.getUriForFile(app, "${app.packageName}.files", f)
                 app.send("update", JSONObject().put("state", "installing").toString())
                 app.runOnUiThread { app.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)) }
             } catch (e: Exception) { app.send("update", JSONObject().put("state", "error").put("error", e.message ?: "download failed").toString()) }
+            finally { updating = false }
         }
     }
     @JavascriptInterface fun exit() { app.runOnUiThread { app.finish() } }

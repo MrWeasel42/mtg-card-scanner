@@ -48,8 +48,17 @@ class NameIndex {
 
     companion object {
         private val TYPES = setOf("artifact", "creature", "enchantment", "instant", "sorcery", "legendary artifact", "island", "forest", "swamp", "mountain", "plains")
-        fun norm(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}"), "").lowercase()
-            .replace("æ", "ae").replace(Regex("[^a-z0-9' ,\\-]"), " ").replace(Regex("\\s+"), " ").trim()
+        private val ACCENTS = Regex("\\p{M}")
+        /** Lower case letters without accents, digits and ' , - with single spaces between. Done for every card name at the start, so no patterns here. */
+        fun norm(s: String): String {
+            val t = if (s.all { it.code < 128 }) s else Normalizer.normalize(s, Normalizer.Form.NFD).replace(ACCENTS, "").lowercase().replace("æ", "ae")
+            val out = StringBuilder(t.length); var gap = false
+            for (c0 in t) {
+                val c = if (c0 in 'A'..'Z') c0 + 32 else c0
+                if (c in 'a'..'z' || c in '0'..'9' || c == '\'' || c == ',' || c == '-') { if (gap && out.isNotEmpty()) out.append(' '); gap = false; out.append(c) } else gap = true
+            }
+            return out.toString()
+        }
         /** Levenshtein distance, giving up once it's over max. */
         fun lev(a: String, b: String, max: Int): Int {
             if (abs(a.length - b.length) > max) return max + 1

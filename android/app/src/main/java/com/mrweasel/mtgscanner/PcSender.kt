@@ -58,14 +58,16 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
 
     fun start() {
         if (jobs.isNotEmpty()) return
-        jobs += scope.launch { while (isActive) { connect(); delay(if (pc == null) 3000 else 2000) } }
-        jobs += scope.launch { while (isActive) { if (!sendNext()) delay(40) } }
+        jobs += scope.launch { while (isActive) { if (!away || queue.isNotEmpty()) connect(); delay(if (pc == null) 3000 else 2000) } }
+        jobs += scope.launch { while (isActive) { if (!sendNext()) delay(if (queue.isEmpty()) 100 else 40) } }
         tell()
     }
 
     /** Stops talking to the PC. Pictures that weren't sent are dropped. */
     fun stop() { jobs.forEach { it.cancel() }; jobs.clear(); queue.clear(); lose(); scans.clear(); ours = false }
 
+    /** The screen isn't showing: once everything is sent, it stops asking after the PC. */
+    var away = false
     val connected get() = pc != null
     /** Paused or stopped on the PC: [resume] carries on. */
     val halted get() = pc != null && status?.let { !it.active || it.paused || it.stop } == true

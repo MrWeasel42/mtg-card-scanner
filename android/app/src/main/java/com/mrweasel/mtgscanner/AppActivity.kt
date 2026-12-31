@@ -39,8 +39,8 @@ class AppActivity : AppCompatActivity() {
 
     val scanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         val json = r.data?.getStringExtra(ScanActivity.RESULT) ?: return@registerForActivityResult
-        r.data?.getStringExtra(ScanActivity.OPTIONS)?.let { send("scanSettings", it) }
-        send("scan", json)
+        r.data?.getStringExtra(ScanActivity.OPTIONS)?.let { deliver("scanSettings", it) }
+        deliver("scan", json)
     }
 
     // A page asks for a picture (a photo of a graded card: the camera or one from the phone) or a file. The page always gets an
@@ -115,6 +115,14 @@ class AppActivity : AppCompatActivity() {
             setSupportZoom(false)
         }
         web.webViewClient = object : WebViewClientCompat() {
+            /** Android stopped the page's process to free memory, or it crashed: open the page again instead of closing the app. */
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                pictureAsk?.onReceiveValue(null); pictureAsk = null
+                (view.parent as? android.view.ViewGroup)?.removeView(view); view.destroy()
+                val now = android.os.SystemClock.elapsedRealtime(); val again = pageGone != 0L && now - pageGone < 10_000; pageGone = now
+                if (again) return false                   // it crashes every time: don't go round in circles
+                recreate(); return true
+            }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) { trusted = trustedHost(Uri.parse(url).host) }
             override fun onPageFinished(view: WebView, url: String) { trusted = trustedHost(Uri.parse(url).host); pushInsets() }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: androidx.webkit.WebResourceErrorCompat) {
@@ -146,7 +154,7 @@ class AppActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { send("back", "{}") }
         })
-        if (savedInstanceState != null) web.restoreState(savedInstanceState)
+        if (savedInstanceState != null && web.restoreState(savedInstanceState) != null) { }
         else if (!prefs.getBoolean("movedToLive", false)) web.loadUrl("$BUNDLED?moveToLive=1")   // once: hand sign-in over
         else web.loadUrl(LIVE + linkHash(intent))
         bridge.startup()
@@ -159,6 +167,7 @@ class AppActivity : AppCompatActivity() {
     fun openLive() = runOnUiThread { prefs.edit().putBoolean("movedToLive", true).apply(); web.loadUrl(LIVE + linkHash(intent)) }
 
     companion object {
+        private var pageGone = 0L
         const val LIVE_HOST = "schmidt-tcg.vercel.app"
         const val LIVE = "https://$LIVE_HOST/"
         const val BUNDLED = "https://appassets.androidplatform.net/assets/app/index.html"
@@ -173,6 +182,12 @@ class AppActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); web.saveState(outState) }
 
+    /** Like [send], for what mustn't get lost: waits for a page that's still loading (Android may have thrown it out while the camera was on). */
+    private fun deliver(event: String, json: String, tries: Int = 60) {
+        web.evaluateJavascript("window.onNative ? (window.onNative(${JSONObject.quote(event)}, ${JSONObject.quote(json)}), 1) : 0") { r ->
+            if (r == "0" && tries > 0) web.postDelayed({ if (!isDestroyed) deliver(event, json, tries - 1) }, 500)
+        }
+    }
     /** Calls window.onNative(event, data) in the page. */
     fun send(event: String, json: String) {
         runOnUiThread { web.evaluateJavascript("window.onNative && window.onNative(${JSONObject.quote(event)}, ${JSONObject.quote(json)})", null) }
