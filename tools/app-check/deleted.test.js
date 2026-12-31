@@ -59,7 +59,7 @@ test("Nothing new: nothing is downloaded again, however big the last change was"
   const sb = cloud(); for (const id of many(2500)) sb.put("items", line(id)); for (const r of sb.tables.items.values()) r.updated_at = "2026-12-21T15:30:00.123456+00:00";
   const web = device(sb); await web("Sync.run()"); assert.equal(web(`Store.rows("items").length`), 2500); assert.equal(sb.got.rows, 2500);
   for (let k = 0; k < 5; k++) await web("Sync.run()"); assert.equal(sb.got.rows, 2500);
-  web("Store.meta.seen_items -= 200e3"); await web("Sync.run()"); sb.got.asks = 0; await web("Sync.run()"); assert.equal(sb.got.asks, 5);   // one short question per table
+  web("Store.meta.seen_items.at -= 200e3"); await web("Sync.run()"); sb.got.asks = 0; await web("Sync.run()"); assert.equal(sb.got.asks, 5);   // one short question per table
   sb.put("items", line("c00007", { qty: 3 })); await web("Sync.run()"); assert.equal(sb.got.rows, 2501); assert.equal(web(`Store.get("items", "c00007").qty`), 3);
 });
 test("A device's own changes don't come back down, and other devices get all of them", async () => {
@@ -78,4 +78,17 @@ test("What the cloud adds to a new row, or changes in a slab, comes back", async
   const sb = cloud(); sb.put("items", line("a", { source: "phone" })); const web = device(sb); await web("Sync.run()"); sb.got.rows = 0;
   web(`Store.save("items", { id: "n", name: "n", qty: 1, price: 1 }); Store.save("items", { ...Store.get("items", "a"), grade: { co: "PSA" } })`); await web("Sync.run()");
   assert.equal(sb.got.rows, 2); assert.equal(web(`"restored_at" in Store.get("items", "n")`), true);
+});
+/* On Dec 30 2026 every open app downloaded the last import (887 lines) again every minute, all night: 1 GB in a day. */
+test("Lines already downloaded aren't downloaded again every minute, and a late one still arrives", async () => {
+  const sb = cloud(); for (let i = 0; i < 50; i++) sb.put("items", { id: "i" + i, name: "n", qty: 1 });
+  const web = device(sb), later = ms => web(`{ const now = Date.now.bind(Date), t = now() + ${ms}; Date.now = () => t; }`);
+  await web("Sync.run()"); assert.equal(sb.got.rows, 50);
+  later(30e3); await web("Sync.run()"); assert.equal(sb.got.rows, 50);                  // still looking back, but by id
+  const newest = sb.tables.items.get("i49").updated_at;                         // saved late, with an earlier time than the newest
+  sb.tables.items.set("late", { id: "late", name: "late", qty: 1, deleted: false, updated_at: new Date(Date.parse(newest) - 500).toISOString() });
+  later(600e3); await web("Sync.run()"); assert.equal(sb.got.rows, 51); assert.equal(web(`Store.rows("items").length`), 51);
+  later(60e3); await web("Sync.run()"); await web("Sync.run()"); assert.equal(sb.got.rows, 51);   // settled: nothing sent
+  sb.put("items", { id: "new", name: "new", qty: 1 }); await web("Sync.run()");
+  assert.equal(sb.got.rows, 52); assert.equal(web(`Store.rows("items").length`), 52);
 });

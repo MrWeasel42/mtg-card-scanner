@@ -74,6 +74,7 @@ class Inventory:
         have = {r[1] for r in self.con.execute("PRAGMA table_info(items)")}      # collections from before signed cards
         for col, kind in (("signed", "INTEGER DEFAULT 0"), ("signed_by", "TEXT DEFAULT ''"),
                           ("acquired_at", "TEXT"), ("acquired_how", "TEXT"), ("acquired_ref", "TEXT"), ("acquired_value", "REAL"),
+                          ("for_trade", "INTEGER DEFAULT 0"),       # on the Up for trade list (the web app sets it)
                           ("grade", "TEXT")):          # a graded card: "TAG 10 #Y6304908" (the web app sets it; see cloud.grade_text)
             if col not in have:
                 self.con.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
@@ -117,6 +118,7 @@ class Inventory:
                                "AND store = ? AND location = ? AND altered = ? AND misprint = ? "
                                "AND COALESCE(signed, 0) = ? AND COALESCE(signed_by, '') = ? COLLATE NOCASE "
                                "AND grade IS NULL "                             # a card in a slab is its own line
+                               "AND COALESCE(for_trade, 0) = 0 "                # nor does a new card go up for trade by itself
                                # copies you got another way (a trade, a box) keep their own line, with what they cost
                                "AND COALESCE(acquired_ref, '') = ? AND (acquired_ref IS NOT NULL OR (acquired_at IS NULL AND acquired_how IS NULL))",
                                (card["id"], finish, cond, lang, store, location, alt, mis, sig, by, box["id"] if box else "")).fetchone()

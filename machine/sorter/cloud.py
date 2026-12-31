@@ -193,6 +193,8 @@ class Cloud:
                         "misprint": bool(r.get("misprint")), "signed": bool(r.get("signed")), "signed_by": r.get("signed_by") or "", "source": "sorter" if not r.get("cloud_id") or r.get("session_id") else "phone",
                         "source_ref": str(r["id"]), "deleted": False})
             # only with a new line: after that the web app keeps these, and what a line cost, up to date
+            if not r.get("cloud_id") and r.get("for_trade"):
+                out[-1]["for_trade"] = True              # a copy split off a listed line stays listed
             if not r.get("cloud_id") and r.get("acquired_ref"):
                 out[-1].update({k: r[k] for k in ("acquired_at", "acquired_how", "acquired_ref", "acquired_value")})
         for i in range(0, len(out), 500):
@@ -201,9 +203,11 @@ class Cloud:
             # the source/source_ref of a line that came from the app stays as it was. These go in their own request: the
             # cloud refuses one whose rows don't all have the same fields
             apps = [{k: v for k, v in o.items() if k not in ("source", "source_ref")} for o in batch if o["source"] != "sorter"]
-            for part in ([o for o in ours if "acquired_ref" in o], [o for o in ours if "acquired_ref" not in o], apps):
-                if part:
-                    _call("POST", "/rest/v1/items?on_conflict=id", part, tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
+            same = {}
+            for o in ours + apps:
+                same.setdefault(tuple(sorted(o)), []).append(o)
+            for part in same.values():
+                _call("POST", "/rest/v1/items?on_conflict=id", part, tok, {"Prefer": "resolution=merge-duplicates,return=minimal"})
         with inv.lock:
             for r in rows:                      # sent: clean, unless it changed again meanwhile
                 inv.con.execute("UPDATE items SET cloud_id = ?, dirty = 0 WHERE id = ? AND updated_at IS ? AND dirty = 1",
@@ -280,9 +284,9 @@ class Cloud:
 
     def _since(self) -> str:
         # Pull format 2 sorts by id after updated_at: a 500-row upload shares one timestamp, and paging on the timestamp
-        # alone could skip rows at a page edge. Format 3 also takes how a card was acquired, format 4 its grade. Machines on an older format
+        # alone could skip rows at a page edge. Format 3 also takes how a card was acquired, format 4 its grade, format 5 if it's up for trade. Machines on an older format
         # re-download everything once.
-        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 4 else None) or "1970-01-01T00:00:00+00:00"
+        return (self.s.get("cloudPullSince") if self.s.get("cloudPullV") == 5 else None) or "1970-01-01T00:00:00+00:00"
 
     def _pull_folders(self, inv, tok) -> None:
         """Binders and boxes: their names are the machine's "locations". One renamed in an app is renamed on its lines too."""
@@ -374,11 +378,12 @@ class Cloud:
                             it.get("finish") or "nonfoil", it.get("condition") or "Near Mint", it.get("lang") or "en", it.get("qty") or 1,
                             it.get("price"), loc, ",".join(it.get("tags") or []), it.get("note") or "", int(bool(it.get("altered"))),
                             int(bool(it.get("misprint"))), int(bool(it.get("signed"))), it.get("signed_by") or "",
-                            it.get("acquired_at"), it.get("acquired_how"), it.get("acquired_ref"), it.get("acquired_value"), grade_text(it.get("grade")))
+                            it.get("acquired_at"), it.get("acquired_how"), it.get("acquired_ref"), it.get("acquired_value"), grade_text(it.get("grade")),
+                            int(bool(it.get("for_trade"))))
                     if local:
                         con.execute("UPDATE items SET card_id=?, name=?, set_code=?, set_name=?, number=?, rarity=?, colors=?, type_line=?, "
                                     "mana_value=?, finish=?, condition=?, lang=?, qty=?, price=?, location=?, tags=?, note=?, altered=?, "
-                                    "misprint=?, signed=?, signed_by=?, acquired_at=?, acquired_how=?, acquired_ref=?, acquired_value=?, grade=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
+                                    "misprint=?, signed=?, signed_by=?, acquired_at=?, acquired_how=?, acquired_ref=?, acquired_value=?, grade=?, for_trade=?, updated_at=?, dirty=-1 WHERE id=?", vals + (dt.datetime.now().isoformat(timespec="seconds"), local["id"]))
                     else:
                         card = None
                         try:
@@ -392,8 +397,8 @@ class Cloud:
                         now = dt.datetime.now().isoformat(timespec="seconds")
                         con.execute("INSERT INTO items (card_id, name, set_code, set_name, number, rarity, colors, type_line, mana_value, finish, "
                                     "condition, lang, qty, price, location, tags, note, altered, misprint, signed, signed_by, "
-                                    "acquired_at, acquired_how, acquired_ref, acquired_value, grade, added_at, updated_at, session_id, "
-                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
+                                    "acquired_at, acquired_how, acquired_ref, acquired_value, grade, for_trade, added_at, updated_at, session_id, "
+                                    "session_name, card_json, store, cloud_id, dirty) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'','',?,'',?,-1)",
                                     vals + (now, now, json.dumps(card), it["id"]))
                     changed += 1
                 con.execute("UPDATE items SET dirty = 0 WHERE dirty = -1")
@@ -402,6 +407,6 @@ class Cloud:
                 break
             off += 1000
         self.s["cloudPullSince"] = newest
-        self.s["cloudPullV"] = 4
+        self.s["cloudPullV"] = 5
         self.s["cloudLastPull"] = dt.datetime.now().isoformat(timespec="seconds")
         return {"changed": changed}

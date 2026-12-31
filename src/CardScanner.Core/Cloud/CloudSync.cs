@@ -79,9 +79,28 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         inv.SetCloudState("items_since", "");
     }
 
-    /// <summary>Where the next pull starts: a bit before the newest change seen.</summary>
-    private static string From(string since) => since.Length == 0 ? Epoch
+    /// <summary>The clock, so a test can move it.</summary>
+    internal Func<DateTime> Now { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>
+    /// Where the next pull starts: a bit before the newest change seen. Once such a look back has come LookBack after that change
+    /// arrived, nothing older can still turn up, and only what's newer is asked for. (Looking back every time downloaded the last
+    /// import again every minute, about 1 GB in a day.) The same rule is in app/js/core.js.
+    /// </summary>
+    private static string From(Inventory inv, string key, string since) => since.Length == 0 ? Epoch
+        : inv.CloudState(key + "_seen") == "ok|" + since ? since
         : DateTimeOffset.Parse(since, CultureInfo.InvariantCulture).Subtract(LookBack).ToString("O", CultureInfo.InvariantCulture);
+
+    /// <summary>Saves how far a pull that began at <paramref name="began"/> got.</summary>
+    private void Pulled(Inventory inv, string key, string since, string newest, DateTime began)
+    {
+        var seen = inv.CloudState(key + "_seen").Split('|', 2);  // "ok" or when it arrived | the newest change
+        if (since.Length == 0 || newest != since || seen.Length < 2 || seen[1] != newest)
+            inv.SetCloudState(key + "_seen", Now().ToString("O", CultureInfo.InvariantCulture) + "|" + newest);
+        else if (seen[0] != "ok" && began - DateTime.Parse(seen[0], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) >= LookBack)
+            inv.SetCloudState(key + "_seen", "ok|" + newest);
+        inv.SetCloudState(key + "_since", newest);
+    }
 
     private static string Newest(string a, string b) =>
         a.Length == 0 || DateTimeOffset.Parse(b, CultureInfo.InvariantCulture) > DateTimeOffset.Parse(a, CultureInfo.InvariantCulture) ? b : a;
@@ -89,7 +108,8 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
     private async Task PullFoldersAsync(Inventory inv, CancellationToken ct)
     {
         var since = inv.CloudState("folders_since");
-        var (from, newest) = (Uri.EscapeDataString(From(since)), since);
+        var began = Now();
+        var (from, newest) = (Uri.EscapeDataString(From(inv, "folders", since)), since);
         for (int off = 0; ; off += Page)
         {
             var rows = await GetAsync($"folders?select=id,name,kind,deleted,updated_at&updated_at=gt.{from}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
@@ -97,7 +117,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
             if (rows.Count < Page) break;
         }
-        inv.SetCloudState("folders_since", newest);
+        Pulled(inv, "folders", since, newest, began);
     }
 
     /// <summary>The decks from the Decks page, to sort with. They only come in: decks are edited in the web app's pages.</summary>
@@ -106,7 +126,8 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         foreach (var (table, columns) in new[] { ("decks", "id,name,format"), ("deck_cards", "id,deck_id,card_id,name,qty,board") })
         {
             var since = inv.CloudState(table + "_since");
-            var (from, newest) = (Uri.EscapeDataString(From(since)), since);
+            var began = Now();
+            var (from, newest) = (Uri.EscapeDataString(From(inv, table, since)), since);
             var live = since.Length == 0 ? "&deleted=is.false" : "";
             for (int off = 0; ; off += Page)
             {
@@ -115,7 +136,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
                 foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
                 if (rows.Count < Page) break;
             }
-            inv.SetCloudState(table + "_since", newest.Length > 0 ? newest : Epoch);
+            Pulled(inv, table, since, newest.Length > 0 ? newest : Epoch, began);
         }
     }
 
@@ -123,7 +144,8 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
     private async Task PullOpenedAsync(Inventory inv, CancellationToken ct)
     {
         var since = inv.CloudState("opened_since");
-        var (from, newest) = (Uri.EscapeDataString(From(since)), since);
+        var began = Now();
+        var (from, newest) = (Uri.EscapeDataString(From(inv, "opened", since)), since);
         for (int off = 0; ; off += Page)
         {
             var rows = await GetAsync($"logs?select=id,day,data,deleted,updated_at&kind=eq.opened&updated_at=gt.{from}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
@@ -131,7 +153,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
             if (rows.Count < Page) break;
         }
-        inv.SetCloudState("opened_since", newest.Length > 0 ? newest : Epoch);
+        Pulled(inv, "opened", since, newest.Length > 0 ? newest : Epoch, began);
     }
 
     private async Task<int> PushAsync(Inventory inv, string user, CancellationToken ct)
@@ -156,8 +178,8 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             r.Row["folder_id"] = r.Location.Length > 0 ? folders[r.Location] : null;
             if (r.IsNew) r.Row["source"] = "windows";            // a line that came from another app keeps its source
         }
-        // every row of one request needs the same fields, so new and known lines, and new ones out of a box, go separately
-        foreach (var kind in rows.GroupBy(r => (r.IsNew, r.Row.ContainsKey("acquired_ref"))))
+        // every row of one request needs the same fields, so new and known lines, and new ones out of a box or up for trade, go separately
+        foreach (var kind in rows.GroupBy(r => (r.IsNew, r.Row.ContainsKey("acquired_ref"), r.Row.ContainsKey("for_trade"))))
             foreach (var batch in kind.Chunk(500))
             {
                 var saved = await UpsertAsync("items", batch.Select(r => r.Row), ct);
@@ -198,10 +220,11 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
     private async Task<int> PullItemsAsync(Inventory inv, bool full, CancellationToken ct)
     {
         var since = inv.CloudState("items_since");
-        var (from, newest, changed) = (Uri.EscapeDataString(From(since)), since, 0);
+        var began = Now();
+        var (from, newest, changed) = (Uri.EscapeDataString(From(inv, "items", since)), since, 0);
         var live = full ? "&deleted=is.false" : "";              // everything from scratch: old deletes don't matter
         const string columns = "id,card_id,name,set_code,set_name,number,rarity,type_line,mana_value,colors,finish,condition,lang,qty,price,tags,note," +
-                               "location,folder_id,altered,misprint,signed,signed_by,acquired_at,acquired_how,acquired_ref,acquired_value,grade,added_at,updated_at,deleted";
+                               "location,folder_id,altered,misprint,signed,signed_by,acquired_at,acquired_how,acquired_ref,acquired_value,grade,for_trade,added_at,updated_at,deleted";
         for (int off = 0; ; off += Page)
         {
             var rows = await GetAsync($"items?select={columns}&updated_at=gt.{from}{live}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
@@ -209,7 +232,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
             if (rows.Count < Page) break;
         }
-        inv.SetCloudState("items_since", newest.Length > 0 ? newest : Epoch);
+        Pulled(inv, "items", since, newest.Length > 0 ? newest : Epoch, began);
         return changed;
     }
 }

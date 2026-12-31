@@ -148,7 +148,7 @@ const Sync = {
   async run() {
     if (!this.user || (navigator.onLine === false)) return;
     if (this.busy) { this.again = true; return; }                     // changed mid-sync: go again when this one ends
-    this.busy = true; this.again = false; this.tried = Date.now(); this.error = ""; this.emit();
+    this.busy = true; this.again = false; this.error = ""; this.emit();
     try {
       // The cloud permanently removes rows deleted more than KEEP_DAYS ago. A device that hasn't synced in that long
       // may never hear about some deletes, so it starts over from the cloud instead of pushing those rows back.
@@ -188,12 +188,13 @@ const Sync = {
       skipped at page edges, so a device on an older format re-downloads everything once. */
   async pull(full) {
     for (const t of CONFIG.tables) {
-      const last = full ? null : Store.meta["since_" + t], started = Date.now();
+      const last = full ? null : Store.meta["since_" + t], seen = Store.meta["seen_" + t], began = Date.now();
       // Nothing here yet: old deletes don't matter, and there can be several times more of them than live rows.
       const newest = !last && !Store.data[t].size ? await this.pullAll(t) : await this.pullNew(t, last, full);
-      if (newest !== last) { Store.setMeta("since_" + t, newest); Store.setMeta("seen_" + t, Date.now()); }
-      // A pull that began LOOK_MS after the newest change was first seen has everything up to it: no need to look back again
-      else if (Store.meta["done_" + t] !== last && Math.abs(started - (Store.meta["seen_" + t] || 0)) > LOOK_MS) Store.setMeta("done_" + t, last);
+      if (newest !== last || seen?.v !== last) Store.setMeta("seen_" + t, { v: newest, at: Date.now() });
+      // A pull that began LOOK_MS after the newest change arrived has everything up to it: from then on only ask for what's newer
+      else if (!seen.ok && began - seen.at >= LOOK_MS) Store.setMeta("seen_" + t, { ...seen, ok: true });
+      if (newest !== last) Store.setMeta("since_" + t, newest);
       if (t === "items") this.progress = null;
     }
     if (full) Store.setMeta("pullV", 2);
@@ -226,7 +227,7 @@ const Sync = {
   async pullNew(t, last, full) {
     // Look back 2 minutes past the last pull (a row can commit a moment after its timestamp), and sort by id too:
     // a 500-row upload shares one timestamp, and paging on timestamp alone can skip rows at a page edge.
-    const since = !last ? EPOCH : Store.meta["done_" + t] === last ? last : new Date(Date.parse(last) - LOOK_MS).toISOString();
+    const seen = Store.meta["seen_" + t], since = !last ? EPOCH : seen?.ok && seen.v === last ? last : new Date(Date.parse(last) - LOOK_MS).toISOString();
     const list = (cols, from) => this.ask(t, this.sb.from(t).select(cols).gt("updated_at", since).order("updated_at").order("id").range(from, from + 999));
     let newest = last || since;
     for (let from = 0; ; from += 1000) {
@@ -269,7 +270,6 @@ const Sync = {
   async signOut() { await this.sb.auth.signOut({ scope: "local" }); await Store.clearAll(); },
 };
 window.addEventListener("online", () => Sync.soon());
-// Every minute, or every 10 while nobody can see it (a tab in the background). Coming back to it syncs right away.
-const sinceSync = () => Date.now() - (Sync.tried || 0);
-setInterval(() => { if (document.visibilityState !== "hidden" || sinceSync() > 590e3) Sync.run(); }, 60000);
-document.addEventListener?.("visibilitychange", () => { if (document.visibilityState === "visible" && sinceSync() > 15e3) Sync.run(); });
+// Every minute while the page is on screen, and right away when it comes back. A tab left open in the background doesn't need to ask.
+setInterval(() => { if (!document.hidden) Sync.run(); }, 60000);
+window.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - (Sync.last || 0) > 30000) Sync.run(); });

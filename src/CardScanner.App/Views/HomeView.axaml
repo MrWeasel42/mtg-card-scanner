@@ -97,6 +97,39 @@
         </Button>
       </UniformGrid>
 
+      <!-- set badges, like the web app's home -->
+      <StackPanel Spacing="10" IsVisible="{Binding HasBadges}">
+        <Grid ColumnDefinitions="Auto,*,Auto">
+          <TextBlock Text="Badges" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <TextBlock Grid.Column="1" Classes="muted" FontSize="13" Margin="8,2,0,0" Text="{Binding BadgeNote}" VerticalAlignment="Center" />
+          <Button Grid.Column="2" Content="All badges" FontSize="12" Command="{Binding OpenBadgesCommand}" />
+        </Grid>
+        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+          <ItemsControl ItemsSource="{Binding Badges}" Margin="0,0,0,16">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="10" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button Classes="tile" Width="150" Margin="0" Padding="10,14,10,12" VerticalContentAlignment="Stretch" ToolTip.Tip="{Binding Tip}"
+                        Command="{Binding $parent[ItemsControl].DataContext.OpenBadgeCommand}" CommandParameter="{Binding}">
+                  <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" Width="128">
+                    <Panel Width="76" Height="76" HorizontalAlignment="Center">
+                      <Ellipse Width="76" Height="76" Fill="{Binding Glow}" IsVisible="{Binding IsSerial}" />
+                      <Ellipse Width="64" Height="64" Fill="{Binding Face}" Stroke="{Binding Rim}" StrokeThickness="{Binding RimWidth}" StrokeDashArray="{Binding Dashes}" />
+                      <Ellipse Width="64" Height="64" Fill="{Binding Shine}" IsVisible="{Binding Done}" />
+                      <TextBlock Text="{Binding Glyph}" FontFamily="{x:Static vm:SetSymbols.Font}" FontSize="30" Foreground="{Binding Ink}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Panel>
+                    <TextBlock Grid.Row="1" Text="{Binding SetName}" FontSize="14" FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center" MaxLines="3" TextTrimming="CharacterEllipsis" Margin="0,6,0,3" />
+                    <TextBlock Grid.Row="2" Text="{Binding Name}" FontSize="13" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock Grid.Row="3" Text="{Binding Count}" FontSize="12" Foreground="{Binding CountInk}" TextAlignment="Center" Margin="0,6,0,0" />
+                    <ProgressBar Grid.Row="4" Value="{Binding Percent}" Maximum="100" MinWidth="0" Height="5" Margin="0,5,0,0" Foreground="{DynamicResource TealBrush}" IsVisible="{Binding !Done}" />
+                  </Grid>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </StackPanel>
+
       <StackPanel Spacing="10" IsVisible="{Binding HasNewCards}">
         <TextBlock Text="Recently added" FontSize="17" FontWeight="SemiBold" />
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
