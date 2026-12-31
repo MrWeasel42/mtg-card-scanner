@@ -3,7 +3,7 @@
 import "./read.js";
 const R = globalThis.ScanRead, tracker = new R.Tracker();
 console.warn = console.error = console.log = () => {};          // the text reader reports every picture there; real errors go back to the page
-let eng = null, names = null, last = null; const how = {};          // last: the picture a card was just read in
+let eng = null, names = null, last = null; const how = {};          // last: the picture just read, or tried
 const lines = im => { eng.loadImage(new ImageData(im.data, im.width, im.height)); const t = eng.getText(); eng.clearImage(); return t.split("\n").map(s => s.trim()).filter(Boolean); };
 const file = async p => { const r = await fetch(new URL("../../vendor/ocr/" + p, import.meta.url)); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r.arrayBuffer(); };
 const jobs = {
@@ -20,7 +20,7 @@ const jobs = {
     const [wasmBinary, model] = await Promise.all([file(supportsFastBuild() ? "tesseract-core.wasm" : "tesseract-core-fallback.wasm"), file("eng-small.traineddata")]);
     eng = await createOCREngine({ wasmBinary }); eng.loadModel(model); names = new R.Names(list, alts); return true;
   },
-  read({ px, w, h, quads }) { const data = new Uint8ClampedArray(px), r = R.readCard({ data, w, h }, quads, lines, names, how); last = r && { data, w, h, quad: r.quad }; if (r) r.quad = null; return r; },
+  read({ px, w, h, quads }) { const data = new Uint8ClampedArray(px), r = R.readCard({ data, w, h }, quads, lines, names, how); last = quads.length ? { data, w, h, quad: r?.quad || quads[0] } : null; if (r) r.quad = null; return r; },
   /** A small picture of the card just read, nothing around it: a JPEG in base64, or its pixels where this browser can't make one here. */
   async crop({ w, h }) {
     if (!last) return null; const im = R.cardPicture(last.data, last.w, last.h, last.quad, w, h); last = null;

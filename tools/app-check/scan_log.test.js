@@ -58,6 +58,14 @@ test("The picture is only the card, laid flat, in color", () => {
 test("The server keeps known fields only, and takes nothing but a small JPEG", async () => {
   const { card, readOf, picture, PIC_MAX } = await import(path.join(__dirname, "../../supabase/functions/scan-log/clean.js"));
   assert.deepEqual(card({ id: ID(1), name: "x".repeat(999), set: "DOM", number: 5, sure: 1, evil: 1 }), { id: ID(1), name: "x".repeat(200), set: "DOM", number: null, finish: null, sure: true }); assert.equal(card({ id: "1; drop" }), null); assert.equal(card(null), null);
-  assert.deepEqual(readOf({ sets: Array(50).fill("ABC"), off: "2" }), { alt: null, off: null, sets: Array(6).fill("ABC"), numbers: [], tries: null });
+  assert.deepEqual(readOf({ sets: Array(50).fill("ABC"), off: "2" }), { name: null, alt: null, off: null, sets: Array(6).fill("ABC"), numbers: [], tries: null });
   assert.equal(picture(btoa("\xff\xd8\xff\xe0abc")).length, 7); assert.equal(picture(btoa("<svg/>")), null); assert.equal(picture("###"), null); assert.equal(picture(btoa("\xff\xd8\xff" + "a".repeat(PIC_MAX))), null);
+});
+test("A card it can't recognize is logged once, and the log hears it if it's read after all", async () => {
+  const a = app(); a.run(`CAMV.taker = new CamTaker(); Object.assign(CAMV, { blank: 0, tried: 0, miss: null }); CamCards.errors = 0; var nope = n => { for (let k = 0; k < n; k++) camMissed(null, "", undefined); };`);
+  a.run("nope(CAM_TRIES - 1)"); await a.flush(); assert.equal(a.adds().length, 0, "not at the first blurry picture");
+  a.run("nope(30)"); await a.flush(); assert.equal(a.adds().length, 1); const m = a.adds()[0]; assert.equal(m.guess, null); assert.equal(m.miss, true); assert.equal(m.pic, "/9j/AAAA");
+  a.run("camMissed({ name: 'Opt' }, 'took', { card: CS[1], finish: 'nonfoil', sure: true })"); await a.flush(); assert.deepEqual([a.ends()[m.id].outcome, a.ends()[m.id].final.id], ["later", ID(2)]);
+  a.run("CAMV.taker.held = 'Opt'; nope(40)"); await a.flush(); assert.equal(a.adds().length, 1, "a card that's already taken isn't a miss");
+  a.run("CAMV.taker.held = null; CamCards.errors = 5; nope(40)"); await a.flush(); assert.equal(a.adds().length, 1, "no signal isn't a miss");
 });

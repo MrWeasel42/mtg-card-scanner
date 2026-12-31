@@ -73,7 +73,7 @@ const CAMV = { on: false };
 /** Opens the camera over the page. o: the scan page's settings (scanSettingsOut); done(cards, settings). */
 async function camOpen(o, done) {
   if (CAMV.on) return;
-  const v = CAMV; Object.assign(v, { on: true, o, done, busy: 0, reading: false, stream: null, light: false, error: "", zoom: +(camKeep("camZoom") || (/iPhone|iPod/.test(navigator.userAgent) ? 2 : 1)) });
+  const v = CAMV; Object.assign(v, { on: true, o, done, busy: 0, blank: 0, tried: 0, miss: null, reading: false, stream: null, light: false, error: "", zoom: +(camKeep("camZoom") || (/iPhone|iPod/.test(navigator.userAgent) ? 2 : 1)) });
   const finishFor = c => { const f = c.finishes || []; return o.finish !== "nonfoil" && f.includes(o.finish) ? o.finish : o.preferFoil && f.includes("foil") ? "foil" : !f.length ? o.finish : f.includes("nonfoil") ? "nonfoil" : f[0]; };
   v.taker = new CamTaker(finishFor);
   v.taker.extra = c => ({ condition: o.condition, lang: o.lang, picked: o.finish !== "nonfoil" && finishFor(c) === o.finish });
@@ -174,7 +174,7 @@ async function camTick() {
       if (!v.on) { v.ticking = false; return; }
       camOutline(at.quad);
       if (sharp && at.seen) { v.reading = true; camRead(big.getImageData(0, 0, W, H).data.buffer, W, H, [at.seen, at.inner].filter(Boolean).map(q => ScanRead.scaled(q, W, H)), at.quad).catch(e => console.warn("read", e)).finally(() => { v.reading = false; }); }
-      else if (sharp && !at.quad) camTook(v.taker.read(null, null));
+      else if (sharp && !at.quad) { if (++v.blank > 2) { v.tried = 0; v.miss = null; } camTook(v.taker.read(null, null)); }
     }
   } catch (e) { console.warn("scan", e); }
   setTimeout(camTick, Math.max(10, 70 - (performance.now() - t0)));
@@ -182,8 +182,17 @@ async function camTick() {
 async function camRead(px, w, h, quads, place) {
   const v = CAMV, r = await v.reader.ask("read", { px, w, h, quads }, [px]); if (!v.on) return;
   const tries = (v.taker.cand?.name === r?.name && v.taker.cand?.tries || 0) + 1, what = v.taker.read(camCard(r), place), x = v.taker.found.at(-1);
+  camMissed(r, what, x);
   if (what === "took") x.log = ScanLog.add(x, r, tries); else if (what === "fixed") ScanLog.better(x); else if (what === "again") v.againLog = { r, tries, pic: ScanLog.picture() };
   camTook(what);
+}
+/** A card that lies there but can't be recognized goes in the log too, once. If it's read after all, the log hears which card it was. */
+const CAM_TRIES = 12;
+function camMissed(r, what, x) {
+  const v = CAMV; v.blank = 0;
+  if (what === "took" && v.miss) ScanLog.end(v.miss, x, "later");
+  if (what || v.taker.held != null) { v.tried = 0; v.miss = null; return; }
+  if (++v.tried >= CAM_TRIES && !v.miss && CamCards.errors < 2) v.miss = ScanLog.add(null, r, v.tried);
 }
 /** What was read, as a card to take: by its name; or by the small print alone, when that names a card. */
 function camCard(r) {

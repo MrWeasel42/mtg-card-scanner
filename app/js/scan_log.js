@@ -6,12 +6,12 @@ const ScanLog = {
   W: 640, H: 894, KEEP: 60, HOLD: 20000,          // picture size; scans waiting without a connection; how long the last one waits for a better read
   queue: [], ends: new Map(), open: new Map(), busy: false, timer: 0, wait: 0,
   card(x) { const c = x.card || x.c; return { id: c.id, name: c.name, set: c.setCode, number: c.number, finish: x.finish, sure: !!x.sure }; },
-  /** A card was taken: x from CamTaker, r: what was read. Returns the scan's id, which stays with it on the scan list. */
+  /** A card was taken: x from CamTaker (null: there was a card, but it couldn't be recognized), r: what was read. Returns the scan's id, which stays with it on the scan list. */
   add(x, r, tries, pic = this.picture()) {
     try {
       const s = r?.small || {}, id = uuid(), ua = navigator.userAgent, kind = /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : "iPad";
       for (const q of this.queue) q.due = 0;
-      this.queue.push({ due: Date.now() + this.HOLD, pic, add: { id, guess: this.card(x), read: { alt: r?.alt, off: r?.off, sets: s.sets, numbers: s.numbers, tries }, device: `${kind} ${(ua.match(/(?:iPhone OS|CPU OS|Android) ([\d_.]+)/) || [])[1]?.replace(/_/g, ".") || ""} ${CAMV.zoom}x` } });
+      this.queue.push({ due: Date.now() + this.HOLD, pic, add: { id, guess: x && this.card(x), ...(x ? {} : { miss: true }), read: { name: r?.name || undefined, alt: r?.alt, off: r?.off, sets: s.sets, numbers: s.numbers, tries }, device: `${kind} ${(ua.match(/(?:iPhone OS|CPU OS|Android) ([\d_.]+)/) || [])[1]?.replace(/_/g, ".") || ""} ${CAMV.zoom}x` } });
       if (this.queue.length > this.KEEP) this.queue.shift();
       this.send(); return id;
     } catch (e) { console.warn("scan log", e); return undefined; }
@@ -60,27 +60,27 @@ const ScanLog = {
 document.addEventListener("visibilitychange", () => { if (document.hidden) ScanLog.send(true); });
 
 // ---- the owner's page (#scanlog): every scan, newest first
-let SLG = { rows: null, wrong: false, more: false, error: "" };
+let SLG = { rows: null, show: "all", more: false, error: "" };
 async function scanLogLoad(more) {
   const before = more ? SLG.rows.at(-1)?.at : undefined; if (!more) SLG = { ...SLG, rows: null, error: "" };
-  const wrong = SLG.wrong, { data, error } = await Sync.sb.functions.invoke("scan-log", { body: { list: { before, wrong } } });
-  if (route.v !== "scanlog" || wrong !== SLG.wrong) return;
+  const show = SLG.show, { data, error } = await Sync.sb.functions.invoke("scan-log", { body: { list: { before, wrong: show === "wrong", miss: show === "miss" } } });
+  if (route.v !== "scanlog" || show !== SLG.show) return;
   if (error) SLG.error = error.context?.status === 403 ? "Only the owner of this app can look at the scans." : "Couldn't load the scans. Check the connection."; else { SLG.error = ""; SLG.rows = [...(more ? SLG.rows : []), ...data.rows]; SLG.more = data.rows.length === 60; }
   redraw();
 }
 const slgCard = c => c ? `${esc(c.name)} <span class="muted">${esc(c.set)} #${esc(c.number)}${c.finish && c.finish !== "nonfoil" ? " · " + esc(c.finish) : ""}</span>` : "";
-const SLG_END = { added: "Added as is", fixed: "Changed", removed: "Taken off the list", undone: "Undone right away", cleared: "List cleared" };
+const SLG_END = { added: "Added as is", fixed: "Changed", removed: "Taken off the list", undone: "Undone right away", cleared: "List cleared", later: "Recognized a moment later" };
 /** Whose log it is: asked once per account, when Settings is opened (the server checks again for every look). */
 V.settings.after = async () => {
   if (!Sync.user || Store.meta.scanOwner != null || SLG.asked) return; SLG.asked = true;
   const { data } = await Sync.sb.functions.invoke("scan-log", { body: { owner: true } }).catch(() => ({})); if (typeof data?.owner !== "boolean") return;
   Store.setMeta("scanOwner", data.owner); if (data.owner && route.v === "settings") redraw();
 };
-V.scanlog = () => `<div class="chips" style="margin-bottom:12px">${[[false, "All scans"], [true, "Fixed or removed"]].map(([k, l]) => `<button class="chip ${SLG.wrong === k ? "on" : ""}" onclick="SLG.wrong=${k};scanLogLoad();redraw()">${l}</button>`).join("")}${SLG.rows?.length ? `<button class="chip" onclick="scanLogSave()">Download these</button>` : ""}</div>
+V.scanlog = () => `<div class="chips" style="margin-bottom:12px">${[["all", "All scans"], ["wrong", "Fixed or removed"], ["miss", "Not recognized"]].map(([k, l]) => `<button class="chip ${SLG.show === k ? "on" : ""}" onclick="SLG.show='${k}';scanLogLoad();redraw()">${l}</button>`).join("")}${SLG.rows?.length ? `<button class="chip" onclick="scanLogSave()">Download these</button>` : ""}</div>
   ${SLG.error ? `<p class="muted">${esc(SLG.error)}</p>` : !SLG.rows ? `<p class="muted"><span class="spinner"></span></p>` : !SLG.rows.length ? `<p class="muted">Nothing here yet.</p>`
-    : `<div class="panel divs">${SLG.rows.map(r => { const moved = r.final && r.wrong && r.final.id !== r.guess.id; return `<div class="row" style="padding:10px 0;gap:12px;align-items:flex-start">${r.pic ? `<a href="${esc(r.pic)}" target="_blank" rel="noopener" title="Open the picture"><img src="${esc(r.pic)}" alt="" loading="lazy" style="width:96px;aspect-ratio:63/88;border-radius:6px;display:block"></a>` : `<div class="muted small" style="width:96px">No picture</div>`}
-        <div class="grow" style="min-width:0"><div><span class="muted small">Scanner:</span> ${slgCard(r.guess)}${r.guess.sure ? "" : ` <span class="tag gold">unsure</span>`}</div>${moved ? `<div><span class="muted small">Really:</span> ${slgCard(r.final)}</div>` : ""}
-          <div class="small ${r.wrong ? "bad" : "muted"}">${moved && r.outcome === "added" ? "Changed, then added" : SLG_END[r.outcome] || "Not added yet"}</div><div class="muted small">${new Date(r.at).toLocaleString()} · ${r.mine ? "you" : "a friend"} · ${esc(r.device || "")}</div></div></div>`; }).join("")}</div>${SLG.more ? `<button class="btn" onclick="this.disabled=true;scanLogLoad(true)">Show more</button>` : ""}`}`;
+    : `<div class="panel divs">${SLG.rows.map(r => { const moved = r.final && r.final.id !== r.guess?.id; return `<div class="row" style="padding:10px 0;gap:12px;align-items:flex-start">${r.pic ? `<a href="${esc(r.pic)}" target="_blank" rel="noopener" title="Open the picture"><img src="${esc(r.pic)}" alt="" loading="lazy" style="width:96px;aspect-ratio:63/88;border-radius:6px;display:block"></a>` : `<div class="muted small" style="width:96px">No picture</div>`}
+        <div class="grow" style="min-width:0"><div><span class="muted small">Scanner:</span> ${r.guess ? slgCard(r.guess) : `<b>couldn't recognize it</b>`}${!r.guess || r.guess.sure ? "" : ` <span class="tag gold">unsure</span>`}</div>${moved ? `<div><span class="muted small">Really:</span> ${slgCard(r.final)}</div>` : ""}
+          <div class="small ${r.wrong ? "bad" : "muted"}">${moved && r.outcome === "added" ? "Changed, then added" : r.guess || r.outcome ? SLG_END[r.outcome] || "Not added yet" : ""}</div><div class="muted small">${new Date(r.at).toLocaleString()} · ${r.mine ? "you" : "a friend"} · ${esc(r.device || "")}</div></div></div>`; }).join("")}</div>${SLG.more ? `<button class="btn" onclick="this.disabled=true;scanLogLoad(true)">Show more</button>` : ""}`}`;
 V.scanlog.after = () => { if (!SLG.rows && !SLG.error && !SLG.busy) { SLG.busy = true; scanLogLoad().finally(() => { SLG.busy = false; }); } };
 /** The scans on screen as one file with their pictures inside, for working on the scanner. */
 async function scanLogSave() {
