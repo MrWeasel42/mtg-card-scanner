@@ -84,7 +84,7 @@ async function camOpen(o, done) {
       <div class="ctop"><b class="ccount"></b><button class="cbtn" data-a="zoom" title="Zoom: 2× lets you hold the phone further away, where it can focus"></button><button class="cbtn" data-a="light" title="Light on or off" hidden>${icon("flash")}</button></div>
       <div class="cwait"><span class="spinner"></span><p></p></div></div>
     <div class="cstrip">${choice("finish", "Finish of the cards you scan next", o.finishes)}${choice("condition", "Condition of the cards you scan next", o.conditions)}${choice("lang", "Language of the cards you scan next", o.langs)}${flip("preferFoil", "Prefer foil")}${flip("showValue", "Show total")}${flip("ignoreLow", "Ignore under $1")}</div>
-    <div class="cfoot"><div class="clast" aria-live="polite">Point the camera at a card</div><div class="chint"></div><div class="row"><button class="btn tonal" data-a="undo">Undo</button><button class="btn tonal" data-a="more" disabled>${icon("add", "s")} Another copy</button><button class="btn primary" data-a="done">Done</button></div></div>`;
+    <div class="cfoot"><div class="clast" aria-live="polite">Point the camera at a card</div><div class="chint"></div><div class="row"><button class="btn tonal" data-a="undo">Undo</button><button class="btn tonal" data-a="more" disabled>${icon("add", "s")} Another copy</button><button class="btn primary" data-a="done">Done</button></div><div class="cnote">Card pictures are saved to improve the scanner</div></div>`;
   document.documentElement.append(el);                   // beside the page, which redraws itself while syncing
   v.video = el.querySelector("video"); v.lines = el.querySelector("canvas");
   el.addEventListener("click", e => { const a = e.target.closest("[data-a]")?.dataset.a, t = e.target.closest("[data-t]");
@@ -181,7 +181,9 @@ async function camTick() {
 }
 async function camRead(px, w, h, quads, place) {
   const v = CAMV, r = await v.reader.ask("read", { px, w, h, quads }, [px]); if (!v.on) return;
-  camTook(v.taker.read(camCard(r), place), r);
+  const tries = (v.taker.cand?.name === r?.name && v.taker.cand?.tries || 0) + 1, what = v.taker.read(camCard(r), place), x = v.taker.found.at(-1);
+  if (what === "took") x.log = ScanLog.add(x, r, tries); else if (what === "fixed") ScanLog.better(x); else if (what === "again") v.againLog = { r, tries, pic: ScanLog.picture() };
+  camTook(what);
 }
 /** What was read, as a card to take: by its name; or by the small print alone, when that names a card. */
 function camCard(r) {
@@ -214,8 +216,11 @@ function camShow() {
   el.querySelector(".ccount").textContent = `${n} card${n === 1 ? "" : "s"}${o.showValue ? " · " + money(total) : ""}`;
   el.querySelector("[data-a=more]").disabled = !n && !taker.again; el.querySelector("[data-a=undo]").disabled = !n;
 }
-function camMore() { if (!CAMV.taker.another()) return; camBeep(); camFlash(); camLast(); camShow(); camSaveList(); }
-function camUndo() { const x = CAMV.taker.undo(); if (!x) return; camSay(`Removed ${x.card.name}`); camShow(); camSaveList(); }
+function camMore() {
+  const v = CAMV, again = v.taker.again && v.againLog; if (!v.taker.another()) return; v.againLog = null;
+  if (again) { const x = v.taker.found.at(-1); x.log = ScanLog.add(x, again.r, again.tries, again.pic); }      // another real card, not one more of the same picture
+  camBeep(); camFlash(); camLast(); camShow(); camSaveList(); }
+function camUndo() { const x = CAMV.taker.undo(); if (!x) return; ScanLog.end(x.log, x, "undone"); camSay(`Removed ${x.card.name}`); camShow(); camSaveList(); }
 function camBeep() {
   navigator.vibrate?.(40); const a = CAMV.sound; if (!a) return;
   try { if (a.state !== "running") a.resume(); const o = a.createOscillator(), g = a.createGain(), t = a.currentTime; o.frequency.value = 1320; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13); o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.14); } catch { /* silent */ }
@@ -232,14 +237,14 @@ function camOutline(q) {
 }
 
 /** Safari may drop a page in the background: the cards of an unfinished scan are kept, and offered again (camLeft). */
-const camOut = () => CAMV.taker.found.map(x => ({ id: x.card.id, sure: x.sure, foil: x.finish === "foil", finish: x.finish, finSure: !!x.picked, condition: x.condition, lang: x.lang }));
+const camOut = () => CAMV.taker.found.map(x => ({ id: x.card.id, sure: x.sure, foil: x.finish === "foil", finish: x.finish, finSure: !!x.picked, condition: x.condition, lang: x.lang, log: x.log }));
 function camSaveList() { const xs = camOut(); if (xs.length) camKeep("camLeft", JSON.stringify({ target: SC.target, cards: xs })); else try { localStorage.removeItem("camLeft"); } catch { /* none */ } }
 function camLeft() {
   if (CAMV.on) return; let x = null; try { x = JSON.parse(localStorage.getItem("camLeft") || "null"); localStorage.removeItem("camLeft"); } catch { /* none */ }
   if (x?.cards?.length) { SC.target = null; scanResults(x.cards); toast(`Your last scan was cut off: here are its ${x.cards.length} card${x.cards.length === 1 ? "" : "s"}.`); }
 }
 function camClose() {
-  const v = CAMV; if (!v.on) return; v.on = false; const cards = camOut();
+  const v = CAMV; if (!v.on) return; v.on = false; const cards = camOut(); ScanLog.send(true);
   camStop(); v.video.srcObject = null; v.el.remove(); v.big = v.little = null; v.sound?.close?.().catch?.(() => {});
   removeEventListener("hashchange", camClose); document.removeEventListener("visibilitychange", camBack);
   try { localStorage.removeItem("camLeft"); } catch { /* none */ }

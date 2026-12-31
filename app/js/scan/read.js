@@ -221,12 +221,29 @@
     }
   }
 
+  /** From a spot on the card (u, v: 0 to 1) to the picture: x = (a u + b v + x0) / (g u + k v + 1), y the same with d and e. */
+  function plane({ x, y }) {
+    const dx1 = x[1] - x[2], dx2 = x[3] - x[2], dx3 = x[0] - x[1] + x[2] - x[3], dy1 = y[1] - y[2], dy2 = y[3] - y[2], dy3 = y[0] - y[1] + y[2] - y[3];
+    const den = dx1 * dy2 - dx2 * dy1, g = (dx3 * dy2 - dx2 * dy3) / den, k = (dx1 * dy3 - dx3 * dy1) / den;
+    const a = x[1] - x[0] + g * x[1], b = x[3] - x[0] + k * x[3], d = y[1] - y[0] + g * y[1], e = y[3] - y[0] + k * y[3];
+    return { g, k, a, b, d, e };
+  }
+  /** Just the card, laid flat, in color: { data, width, height } RGBA. For the scan log (scan_log.js). */
+  function cardPicture(rgba, W, H, q, w, h) {
+    const { x, y } = q, { g, k, a, b, d, e } = plane(q), out = new Uint8ClampedArray(w * h * 4);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const u = (i + 0.5) / w, v = (j + 0.5) / h, z = g * u + k * v + 1, fx = (a * u + b * v + x[0]) / z, fy = (d * u + e * v + y[0]) / z, ix = Math.floor(fx), iy = Math.floor(fy), t = (j * w + i) * 4;
+      out[t + 3] = 255; if (!(ix >= 0 && iy >= 0 && ix < W - 1 && iy < H - 1)) continue;
+      const o = (iy * W + ix) * 4, n = o + W * 4, tx = fx - ix, ty = fy - iy;
+      for (let c = 0; c < 3; c++) out[t + c] = (rgba[o + c] * (1 - tx) + rgba[o + 4 + c] * tx) * (1 - ty) + (rgba[n + c] * (1 - tx) + rgba[n + 4 + c] * tx) * ty;
+    }
+    return { data: out, width: w, height: h };
+  }
+
   /** The part (x0, y0) to (x1, y1) of the card inside q (fractions of its width and height), laid flat, in gray: w x h. Contrast is
       stretched to the full range. light: text is light on dark there, so turn it around (the text reader likes dark on light). */
   function flatten(rgba, W, H, q, w, h, x0 = 0, y0 = 0, x1 = 1, y1 = 1, light = false) {
-    const { x, y } = q, dx1 = x[1] - x[2], dx2 = x[3] - x[2], dx3 = x[0] - x[1] + x[2] - x[3], dy1 = y[1] - y[2], dy2 = y[3] - y[2], dy3 = y[0] - y[1] + y[2] - y[3];
-    const den = dx1 * dy2 - dx2 * dy1, g = (dx3 * dy2 - dx2 * dy3) / den, k = (dx1 * dy3 - dx3 * dy1) / den;
-    const a = x[1] - x[0] + g * x[1], b = x[3] - x[0] + k * x[3], d = y[1] - y[0] + g * y[1], e = y[3] - y[0] + k * y[3];
+    const { x, y } = q, { g, k, a, b, d, e } = plane(q);
     const px = new Uint8ClampedArray(w * h), hist = new Uint32Array(256), lum = o => 0.299 * rgba[o] + 0.587 * rgba[o + 1] + 0.114 * rgba[o + 2];
     for (let j = 0; j < h; j++) {
       const cv = y0 + (y1 - y0) * (j + 0.5) / h;
@@ -343,6 +360,6 @@
     return null;
   }
 
-  const api = { LONG, quad, turned, scaled, mix, farthest, qW, qH, planes, findCard, Tracker, flatten, readCard, smallPrint, pickPrinting, norm, lev, Names };
+  const api = { LONG, quad, turned, scaled, mix, farthest, qW, qH, planes, findCard, Tracker, flatten, cardPicture, readCard, smallPrint, pickPrinting, norm, lev, Names };
   root.ScanRead = api; if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

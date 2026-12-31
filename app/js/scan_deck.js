@@ -177,7 +177,7 @@ function scanDeckGo(cards, st) {
   const P = own ? scanPlan(scanDeck()?.id, was, cards, st) : scanListPlan(was);
   const d = isNew ? Store.save("decks", { name: scanName(cards, st), format: fmt, built: own }) : scanDeck();
   const r = scanRun(d.id, P, { own, fmt, cmd, cards: cards || new Map() }), lead = CMD_FMTS.includes(fmt) && !deckCards(d.id).some(c => c.board === "commander");
-  SC.list = []; SC.from = ""; if (own) scanTell(from, true); SC.deck = d.id; if (isNew) SC.own = { ...SC.own, new: undefined, [d.id]: own }; snapValue(); redraw();
+  ScanLog.close(was); SC.list = []; SC.from = ""; if (own) scanTell(from, true); SC.deck = d.id; if (isNew) SC.own = { ...SC.own, new: undefined, [d.id]: own }; snapValue(); redraw();
   const need = own && !isNew ? buildLines(d.id, cards).reduce((t, l) => t + Math.max(0, l.short - proxOf(l.c)), 0) : 0, nothing = !r.added && !r.pulled && !r.listed;
   sheet(`<h2 style="margin-top:0">${nothing ? "Nothing new to add" : isNew ? `${esc(d.name)} is ready` : `Added to ${esc(d.name)}`}</h2><p class="muted">${[!own ? `${n(r.listed, "card", "cards")} added to the deck list.` : "", r.added ? `${n(r.added, "new card", "new cards")} added to your collection, in the deck box.` : "", r.pulled ? `${n(r.pulled, "card", "cards")} you already had moved into the deck box.` : "", r.dup ? `${n(r.dup, "card was", "cards were")} already in the deck box.` : "",
       cmd.length ? `Commander: ${cmd.map(esc).join(" & ")}.` : lead ? "No commander picked yet: open the deck, tap the card and move it to Commander." : "", need ? `${n(need, "card", "cards")} on the list ${need === 1 ? "isn't" : "aren't"} in the deck box yet.` : own && !isNew ? "Every card on the list is in the deck box." : ""].filter(Boolean).join(" ")}</p>

@@ -36,14 +36,14 @@ async function scanResults(cards) {
   const t = SC.target; SC.target = null;
   if (t && t.startsWith("trade:")) {
     const side = +t.slice(6);
-    for (const s of cards || []) { const c = m.get(s.id); if (c) tradePush(side, c, s.finish || (s.foil ? "foil" : "nonfoil"), s.sure === false, s.condition && s.condition !== "Near Mint" ? s.condition : undefined); }
+    for (const s of cards || []) { const c = m.get(s.id); if (c) tradePush(side, c, s.finish || (s.foil ? "foil" : "nonfoil"), s.sure === false, s.condition && s.condition !== "Near Mint" ? s.condition : undefined); if (c) ScanLog.end(s.log, { card: c, finish: s.finish, sure: s.sure }, "added"); }
     if (route.v !== "trade") go("trade"); else redraw();
     if (cards?.length) toast(`Added ${cards.length} to ${TR.names[side]}`);
     return;
   }
   for (const s of cards || []) { const c = m.get(s.id); if (!c) continue;
     const finish = s.finish || (s.foil ? "foil" : SC.opt.preferFoil && c.finishes?.includes("foil") ? "foil" : SC.finish);
-    SC.list.unshift({ c, qty: 1, finish, condition: s.condition || SC.condition, lang: s.lang || SC.lang, sure: s.sure !== false, finSure: s.finSure ?? !!s.foil }); }
+    SC.list.unshift({ c, qty: 1, finish, condition: s.condition || SC.condition, lang: s.lang || SC.lang, sure: s.sure !== false, finSure: s.finSure ?? !!s.foil, ...(s.log ? { log: s.log } : {}) }); }
   if (route.v !== "scan") go("scan"); else redraw();
 }
 const scanTotal = () => SC.list.reduce((t, x) => { const p = copyPrice(x.c, x.finish, x.condition, x.lang) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
@@ -64,9 +64,9 @@ V.scan = arg => {
             <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)" title="One less">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)" title="One more">${icon("add")}</button></div></div></div>`; }).join("")}`}
       <div style="height:30px"></div></div>`;
 };
-V.scan.after = () => { pcWatch(); if (WEBCAM) camLeft(); };
+V.scan.after = () => { pcWatch(); if (WEBCAM) { camLeft(); ScanLog.watch(SC.list); } };
 function scanQty(i, d) { const x = SC.list[i]; x.qty += d; if (x.qty <= 0) SC.list.splice(i, 1); redraw(); }
-async function scanClear() { if (await confirmBox("Clear the scanned cards?", "They haven't been added anywhere yet.", "Clear")) { SC.list = []; SC.from = ""; redraw(); } }
+async function scanClear() { if (await confirmBox("Clear the scanned cards?", "They haven't been added anywhere yet.", "Clear")) { ScanLog.close(SC.list, "cleared"); SC.list = []; SC.from = ""; redraw(); } }
 async function scanDef(k) {
   if (k === "finish") { const v = await pick("Finish for new scans", FINISHES, SC.finish); if (v) SC.finish = v; }
   if (k === "cond") { const v = await pick("Condition for new scans", CONDITIONS.map(c => [c, c]), SC.condition); if (v) SC.condition = v; }
@@ -187,17 +187,17 @@ async function scanCommit() {
     for (const x of SC.list) { const it = openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
     scanSent(); openedSplit(id); snapValue(); redraw(); return openedResult(id, n);
   }
-  if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); SC.list = []; SC.from = ""; return go("trade"); }
+  if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); ScanLog.close(SC.list); SC.list = []; SC.from = ""; return go("trade"); }
   { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
     for (const x of SC.list) { const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
     toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
-  if (SC.dest === "collection") scanSent(); else { SC.list = []; SC.from = ""; }
+  if (SC.dest === "collection") scanSent(); else { ScanLog.close(SC.list); SC.list = []; SC.from = ""; }
   redraw();
 }
 /** Tells the Windows app that session's cards are in the collection now (or not any more), so it doesn't add them again. */
 function scanTell(from, added) { if (from) try { window.chrome?.webview?.postMessage({ scans: from, added }); } catch { /* not in the Windows app */ } }
 /** The list went into the collection. */
-function scanSent() { SC.list = []; scanTell(SC.from, true); SC.from = ""; }
+function scanSent() { ScanLog.close(SC.list); SC.list = []; scanTell(SC.from, true); SC.from = ""; }
 
 // ------------------------------------------------------------------------------------------------ rules
 let RU = { q: "", hits: null, card: null, answer: null, asking: false, text: null };
