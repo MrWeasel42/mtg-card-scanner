@@ -1,4 +1,4 @@
-/* Extras: binder pages, collection value history, wishlist price alerts, QR labels, extras to sell or trade,
+/* Extras: binder pages, collection value history, wishlist price alerts, QR labels, extra copies for trade,
    trade history and game records (life counter decks + win rates). History lives in the synced "logs" table. */
 "use strict";
 
@@ -169,54 +169,109 @@ V.label = arg => {
 };
 V.label.title = arg => (arg || "all").startsWith("all") ? "Labels" : "Label";
 
-// ------------------------------------------------------------------------------------------------ extras to sell / trade
-let EX = (() => { try { return { keep: 1, min: 0.5, hold: true, sell: "pricey", ...JSON.parse(localStorage.getItem("extras") || "{}") }; } catch { return { keep: 1, min: 0.5, hold: true, sell: "pricey" }; } })();
-const exSave = () => { lsSet("extras", JSON.stringify(EX)); redraw(); };
-/** Copies beyond what you keep: EX.keep of each card (more if your unbuilt decks need more), never basics, never cards in
-    deck boxes or lists. EX.sell picks which printings go: the priciest copies (keep the cheap one) or the cheapest. */
-function extrasRows() {
-  const boxes = new Set(folders().filter(f => ["deckbox", "list", "wishlist"].includes(f.kind)).map(f => f.id));
-  const need = new Map();
-  if (EX.hold) for (const d of Store.rows("decks").filter(d => !d.built)) for (const c of deckCards(d.id)) if (c.board !== "maybe") need.set(c.name, (need.get(c.name) || 0) + c.qty);
-  const by = new Map();
-  for (const i of Store.rows("items")) { if (boxes.has(i.folder_id) || isBasic(i)) continue; (by.get(i.name) || by.set(i.name, []).get(i.name)).push(i); }
-  const out = [];
-  for (const [name, xs] of by) {
-    const total = xs.reduce((t, i) => t + i.qty, 0), keep = Math.max(EX.keep, need.get(name) || 0); let extra = total - keep; if (extra <= 0) continue;
-    xs.sort((a, b) => EX.sell === "pricey" ? (b.price || 0) - (a.price || 0) : (a.price || 0) - (b.price || 0));
-    for (const i of xs) { if (!extra) break; const q = Math.min(extra, i.qty); extra -= q; if ((i.price || 0) >= EX.min) out.push({ i, qty: q }); }
-  }
-  return out.sort((a, b) => (b.i.price || 0) * b.qty - (a.i.price || 0) * a.qty);
+// ------------------------------------------------------------------------------------------------ extra copies: up for trade by themselves
+let EX = null;                                                             // settings changed on the page and not saved yet
+const extrasOpen = () => { EX = null; go("extras"); };
+function tradeRuleSave(to) { const row = tradeRuleRow(); Store.save("logs", { ...(row || {}), kind: "traderule", day: localDay(), data: { ...tradeRule(), ...to } }); }
+/** Lines with extra copies under these settings, most valuable first. */
+const extrasRows = r => [...extraCopies(r)].map(([id, qty]) => ({ i: Store.get("items", id), qty })).sort((a, b) => (b.i.price || 0) * b.qty - (a.i.price || 0) * a.qty || a.i.name.localeCompare(b.i.name));
+const exCount = rows => rows.reduce((t, r) => t + r.qty, 0), exCards = n => `${n.toLocaleString()} card${n === 1 ? "" : "s"}`;
+const exDraft = () => ({ ...(EX || tradeRule()), cards: tradeRule().cards });
+/** The page changes a draft: nothing is listed until it's saved. */
+function exSet(k, v) { EX = { ...exDraft(), [k]: v }; redraw(); }
+/** A number typed in the box: takes effect once you stop typing, and the box keeps the cursor. */
+function exType(v) { clearTimeout(exType.t); if (v !== "") exType.t = setTimeout(() => { if (route.v !== "extras") return; exSet("keep", exKeep(v)); $("#ex_keep")?.focus(); }, 500); }
+const exKeep = v => Math.min(999, Math.max(0, Math.floor(+v) || 0));
+const exSays = r => `keeping ${r.keep} of each ${r.per === "print" ? "printing" : "card"}`;
+/** A card's own setting, in words. */
+function exOwnSays(name, o) {
+  if (o.never) return "Keep every copy"; if (!o.prints) return `Keep ${o.keep}, any printing`;
+  return Object.entries(o.prints).map(([id, n]) => { const i = Store.byName(name).find(x => x.card_id === id); return `Keep ${n} of ${i ? `${esc((i.set_code || "").toUpperCase())} #${esc(i.number)}` : "one printing"}`; }).join(", ");
+}
+/** On top of the Up for trade list. */
+function extrasDoor() {
+  const r = tradeRule(), n = [...autoTrade().values()].reduce((t, x) => t + x, 0), own = Object.values(r.cards).filter(o => !o.never).length, on = r.all || own;
+  return `<div class="card-s row" style="gap:12px;margin:10px 0"><div class="grow"><div style="font-weight:600">Extra copies${on ? `: ${exCards(n)} listed` : ""}</div><div class="muted small">${r.all ? `On, ${exSays(r)}.` : own ? `On for ${exCards(own)} you picked.` : "Keep as many as you want of each card, and list the rest automatically."}</div></div><button class="btn tonal" onclick="extrasOpen()">${on ? "Change" : "Set up"}</button></div>`;
 }
 V.extras = () => {
-  const rows = extrasRows(), n = rows.reduce((t, r) => t + r.qty, 0), v = rows.reduce((t, r) => t + (r.i.price || 0) * r.qty, 0);
-  const chips = (key, opts) => `<div class="chips">${opts.map(([val, l]) => `<button class="chip ${EX[key] === val ? "on" : ""}" onclick="EX.${key}=${JSON.stringify(val).replace(/"/g, "'")};exSave()">${l}</button>`).join("")}</div>`;
-  return `<div class="card-s" style="text-align:center"><div class="muted small">Extras worth selling or trading</div><div style="font-size:30px;font-weight:700">${moneyK(v)}</div><div class="muted">${n.toLocaleString()} cards</div></div>
-    <div class="card-s"><div class="flt" style="margin-top:0"><div class="lbl">Keep this many of each card</div>${chips("keep", [[1, "1"], [2, "2"], [4, "4"]])}</div>
-      <div class="flt"><div class="lbl">Only cards worth at least</div>${chips("min", [[0, "Any"], [0.5, "$0.50"], [1, "$1"], [5, "$5"], [20, "$20"]])}</div>
-      <div class="flt"><div class="lbl">Which copy goes</div>${chips("sell", [["pricey", "Priciest (keep the cheap one)"], ["cheap", "Cheapest (keep the best one)"]])}</div>
-      <div class="togrow" style="margin:6px 0 0"><span>Hold back cards my unbuilt decks need<br><small>Cards in deck boxes, lists and basics never count</small></span>${sw(EX.hold, "EX.hold=!EX.hold;exSave()")}</div></div>
+  if (Sync.partial()) return `<div class="empty">${partialNote()}</div>`;
+  const now = tradeRule(), d = exDraft(), rows = extrasRows({ ...d, all: true }), n = exCount(rows), v = rows.reduce((t, r) => t + (r.i.price || 0) * r.qty, 0);
+  const dirty = !!EX && Object.keys(RULE0).some(k => !["all", "cards"].includes(k) && d[k] !== now[k]), own = Object.entries(now.cards).sort((a, b) => a[0].localeCompare(b[0]));
+  const chips = (key, opts) => `<div class="chips">${opts.map(([val, l]) => `<button class="chip ${d[key] === val ? "on" : ""}" onclick="exSet('${key}',${JSON.stringify(val).replace(/"/g, "'")})">${l}</button>`).join("")}</div>`;
+  const tog = (key, l, tip) => `<div class="togrow"><span>${l}<br><small>${tip}</small></span>${sw(d[key], `exSet('${key}',${!d[key]})`)}</div>`;
+  return `<div class="card-s" style="text-align:center"><div class="${now.all ? "" : "muted"} small">${now.all ? `${icon("check", "s")} On, ${exSays(now)}` : own.length ? "Off, except for the cards with their own number below" : "Off. Nothing is listed until you turn it on"}</div>
+      <div style="font-size:30px;font-weight:700">${exCards(n)}</div><div class="muted">${moneyK(v)} · ${now.all && !dirty ? "on your trade list as extras" : "would be on your trade list"}</div>
+      <div class="row center wrap" style="margin-top:14px">${!now.all || dirty ? `<button class="btn primary" onclick="exTurn(true)">${now.all ? "Save changes" : "Turn it on"}</button>` : ""}${now.all ? dirty ? `<button class="btn text" onclick="EX=null;redraw()">Undo changes</button>` : `<button class="btn tonal" onclick="exTurn(false)">Turn it off</button>` : ""}</div>
+      <p class="muted small" style="margin:12px 0 0">The list keeps up as you add, sell or move cards. Cards stay where they are, and cards you put up for trade by hand stay on the list. <a href="#friends">Choose who can see it</a>.</p></div>
+    <div class="card-s"><div class="flt" style="margin-top:0"><div class="lbl">Keep this many</div><div class="row" style="gap:10px"><button class="ib" onclick="exSet('keep',exKeep(${d.keep - 1}))" title="One less" ${d.keep ? "" : "disabled"}>${icon("remove")}</button><input id="ex_keep" type="number" min="0" max="999" inputmode="numeric" style="width:84px;text-align:center" value="${d.keep}" oninput="exType(this.value)" title="How many to keep"><button class="ib" onclick="exSet('keep',exKeep(${d.keep + 1}))" title="One more">${icon("add")}</button></div></div>
+      <div class="flt"><div class="lbl">Of each</div>${chips("per", [["card", "Card, any printing"], ["print", "Printing on its own"]])}</div>
+      <div class="flt"><div class="lbl">Which copies to list first</div>${chips("go", [["cheap", "Cheapest (keep the best)"], ["pricey", "Priciest (keep the cheap ones)"]])}</div>
+      <div class="flt"><div class="lbl">Only list copies worth at least</div>${chips("min", [[0, "Any"], [0.5, "$0.50"], [1, "$1"], [5, "$5"], [20, "$20"]])}</div>
+      ${tog("hold", "Hold back cards my unbuilt decks need", "Copies in your built decks are never counted or listed")}${tog("binders", "List cards from my binders too", "Off: they count as copies you keep. Signed and graded cards always do")}</div>
+    <div class="hd">Cards with their own number</div>${own.length ? `<div class="list">${own.map(([name, o]) => `<div class="li" data-n="${esc(name)}" onclick="extraSheet(this.dataset.n)"><div class="grow"><div class="t1">${esc(name)}</div><div class="t2" style="white-space:normal">${exOwnSays(name, o)}</div></div><span class="muted">${icon("edit", "s")}</span></div>`).join("")}</div>` : `<p class="muted small">Want a different number for one card, or only one printing of it? These work even when the rest is off.</p>`}
+    <button class="btn tonal" style="margin:10px 0 4px" onclick="extraPick()">${icon("add")} Pick a card</button>
+    <div class="hd">${now.all && !dirty ? "Listed as extras" : "What would be listed"}</div>
     ${rows.length ? `<div class="list">${rows.slice(0, 400).map(r => `<div class="li" data-item="${r.i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><div class="thumb" style="background-image:url('${cardImg(r.i.card_id)}')"></div><div class="grow"><div class="t1">${esc(r.i.name)}</div>
         <div class="t2">${setIcon(r.i.set_code)} ${esc((r.i.set_code || "").toUpperCase())} #${esc(r.i.number)}${r.i.finish !== "nonfoil" ? ` · <span class="warn">${esc(r.i.finish)}</span>` : ""} · ${esc(folderName(r.i.folder_id) || "Not in a binder")}</div></div>
-        <div class="end"><span class="qty" style="background:var(--s3)">${r.qty}</span><div class="price">${money(r.i.price)}</div></div></div>`).join("")}</div>${rows.length > 400 ? `<div class="muted small" style="text-align:center;margin:10px">Showing the top 400 of ${rows.length}.</div>` : ""}`
-    : `<div class="empty">${icon("swap")}No extras with these settings.</div>`}
-    <div style="height:90px"></div><div class="fabs"><button class="fab wide" onclick="extrasMenu()">${icon("more")} Do something</button></div>`;
+        <div class="end"><span class="qty" style="background:var(--s3)">${r.qty}${r.qty < r.i.qty ? ` of ${r.i.qty}` : ""}</span><div class="price">${money(r.i.price)}</div></div><button class="ib" onclick="event.stopPropagation();const i=Store.get('items','${r.i.id}');extraSheet(i.name,i.card_id)" title="Keep a different number of this card">${icon("edit")}</button></div>`).join("")}</div>${rows.length > 400 ? `<div class="muted small" style="text-align:center;margin:10px">Showing the top 400 of ${rows.length.toLocaleString()} lines.</div>` : ""}`
+    : `<div class="empty">${icon("swap")}No extra copies with these settings.</div>`}<div style="height:60px"></div>`;
 };
-V.extras.title = () => "Extras to sell or trade";
+V.extras.title = () => "Extra copies";
+V.extras.actions = () => `<button class="ib" onclick="extrasMenu()" title="Move, export or copy these cards">${icon("more")}</button>`;
+function exTurn(on) {
+  tradeRuleSave({ ...exDraft(), all: on }); EX = null; const n = [...autoTrade().values()].reduce((t, x) => t + x, 0); redraw();
+  on ? toastAct(`${exCards(n)} on your trade list as extras.`, "See the list", () => go("folder", "uptrade")) : toast("Extra copies aren't listed automatically anymore. Cards you picked by hand, or gave their own number, stay.");
+}
 async function extrasMenu() {
-  const rows = extrasRows(); if (!rows.length) return toast("No extras with these settings.");
-  const k = await menu("", [["list", "swap", "Put them on my Up for trade list"], ["move", "folder", "Move them to a trade binder"], ["tcg", "cart", "Copy TCGplayer Mass Entry list"], ["csv", "download", "Export CSV (ManaBox format)"]]);
+  const rows = extrasRows({ ...exDraft(), all: true }); if (!rows.length) return toast("No extra copies with these settings.");
+  const k = await menu("", [["move", "folder", "Move them to a trade binder"], ["tcg", "cart", "Copy TCGplayer Mass Entry list"], ["csv", "download", "Export CSV (ManaBox format)"]]);
   if (k === "tcg") { navigator.clipboard?.writeText(rows.map(r => `${r.qty} ${r.i.name.split(" // ")[0]} [${(r.i.set_code || "").toUpperCase()}]`).join("\n")); toast("Copied: paste it at tcgplayer.com/massentry"); }
-  else if (k === "list") { let n = 0; for (const r of rows) { const cur = Store.get("items", r.i.id); if (cur && !isUpTrade(cur)) { const q = Math.min(r.qty, cur.qty); itemSet(cur, { for_trade: true }, q); n += q; } } toast(`Put ${n.toLocaleString()} card${n === 1 ? "" : "s"} up for trade.`); go("folder", "uptrade"); }
   else if (k === "csv") exportRows(rows.map(r => ({ ...r.i, qty: r.qty })), "Extras");
   else if (k === "move") {
     const tb = folders("trade"), v = await pick("Move to", [...tb.map(f => [f.id, esc(f.name), icon("swap")]), ["_new", "New trade binder", icon("add")]], ""); if (!v) return;
-    const to = v === "_new" ? Store.save("folders", { name: "Trade binder", kind: "trade" }).id : v;
-    const n = rows.reduce((t, r) => t + r.qty, 0);
-    if (!await confirmBox(`Move ${n} cards?`, `They go to ${esc(folderName(to))}. You can move them back from there any time.`, "Move")) return;
+    const to = v === "_new" ? Store.save("folders", { name: "Trade binder", kind: "trade" }).id : v, n = exCount(rows);
+    if (!await confirmBox(`Move ${exCards(n)}?`, `They go to ${folderName(to)}. You can move them back from there any time.`, "Move")) return;
     for (const r of rows) { const cur = Store.get("items", r.i.id); if (cur) moveQty(cur, Math.min(r.qty, cur.qty), to); }
-    toast(`Moved ${n} cards.`); go("folder", to);
+    toast(`Moved ${exCards(n)}.`); go("folder", to);
   }
+}
+/** Any card you own, to give it its own number. */
+function extraPick() {
+  const all = [...new Set(Store.rows("items").filter(i => !isWant(i)).map(i => i.name))].sort(); let q = "";
+  const list = () => { const s = q.trim().toLowerCase(), xs = !s ? [] : rankByName(q, all.filter(n => n.toLowerCase().includes(s) || nameHas(n, s)).map(name => ({ name }))).slice(0, 30); return xs.map(x => `<div class="mi" data-n="${esc(x.name)}"><span class="grow">${esc(x.name)}</span><span class="muted small">${ownedCount(x.name)}</span></div>`).join("") || `<p class="muted small">${s ? "You don't own a card like that." : "Type a card's name."}</p>`; };
+  const d = sheet(`<div class="shead" style="margin:-14px -18px 14px">Which card?</div><input id="xp_q" placeholder="Search your cards" autocomplete="off"><div class="menu" style="margin-top:10px">${list()}</div>`, e => { const m = e.target.closest("[data-n]"); if (m) extraSheet(m.dataset.n); });
+  const i = $("#xp_q"); if (i) { i.oninput = () => { q = i.value; d.querySelector(".menu").innerHTML = list(); }; setTimeout(() => i.focus(), 50); }
+}
+/** The settings with this card's own one put in. st.how: "print" (only the printing st.id), "card", "never", or "" = none of its own. */
+function exWith(r, name, st) {
+  const cards = { ...r.cards }, was = Object.hasOwn(cards, name) ? cards[name] : null; delete cards[name];
+  if (st.how === "never") cards[name] = { never: true }; else if (st.how === "card") cards[name] = { keep: st.keep }; else if (st.how === "print") cards[name] = { prints: { ...was?.prints, [st.id]: st.keep } };
+  return { ...r, cards };
+}
+/** One card's own number: of any printing, or of one printing and nothing else of it. Shows what that lists before it's saved. */
+function extraSheet(name, cardId = null, back = null) {
+  const r = tradeRule(), own = Object.hasOwn(r.cards, name) ? r.cards[name] : null, prints = new Map(), decks = [];
+  for (const i of Store.byName(name).filter(i => !isWant(i))) { if (Store.get("folders", i.folder_id)?.kind === "deckbox") { decks.push(i); continue; } const p = prints.get(i.card_id) || { i, n: 0 }; p.n += i.qty; prints.set(i.card_id, p); }
+  const first = [...prints.keys()].sort((a, b) => prints.get(b).n - prints.get(a).n)[0];
+  const st = { how: own ? own.never ? "never" : own.prints ? "print" : "card" : "card", id: own?.prints ? (Object.hasOwn(own.prints, cardId) ? cardId : Object.keys(own.prints).find(k => prints.has(k)) || cardId || first) : prints.has(cardId) ? cardId : first, keep: own?.keep ?? r.keep };
+  const load = () => { if (st.how === "print" && own?.prints && Object.hasOwn(own.prints, st.id)) st.keep = own.prints[st.id]; }; load();
+  const says = i => `${esc((i.set_code || "").toUpperCase())} #${esc(i.number)}`, total = [...prints.values()].reduce((t, p) => t + p.n, 0), inDecks = decks.reduce((t, i) => t + i.qty, 0);
+  const body = () => {
+    const m = extraCopies(exWith(r, name, st), [name]), hand = Store.byName(name).filter(i => isUpTrade(i)).reduce((t, i) => t + i.qty, 0), out = Store.byName(name).filter(i => m.get(i.id)), n = out.reduce((t, i) => t + m.get(i.id), 0);
+    const chip = (k, l) => `<button class="chip ${st.how === k ? "on" : ""}" data-how="${k}">${l}</button>`;
+    return `<div class="shead" style="margin:-14px -18px 14px">${back ? backBtn() : ""}Extra copies</div><div style="font-size:20px;font-weight:600">${esc(name)}</div><div class="muted small">You have ${total}${inDecks ? `, not counting ${inDecks} in ${inDecks === 1 ? "a deck" : "decks"}` : ""}</div>
+      <div class="chips" style="margin-top:14px">${chip("card", "Any printing")}${chip("print", "Only one printing")}${chip("never", "Keep every copy")}${own || r.all ? chip("", r.all ? `Same as every card (keep ${r.keep})` : "No number of its own") : ""}</div>
+      ${st.how === "print" ? `<div class="chips" style="margin-top:12px">${[...prints].map(([id, p]) => `<button class="chip ${st.id === id ? "on" : ""}" data-id="${esc(id)}" title="${esc(p.i.set_name || "")}">${setIcon(p.i.set_code)} ${says(p.i)} · you have ${p.n}</button>`).join("")}</div>` : ""}
+      ${["card", "print"].includes(st.how) ? `<div class="row center" style="margin:14px 0 4px;gap:10px"><span>Keep</span><button class="ib" data-q="-1" title="One less" ${st.keep ? "" : "disabled"}>${icon("remove")}</button><input id="xs_keep" type="number" min="0" max="999" inputmode="numeric" style="width:84px;text-align:center" value="${st.keep}" title="How many to keep"><button class="ib" data-q="1" title="One more">${icon("add")}</button></div>` : ""}
+      <div class="card-s" id="xs_out" style="margin-top:14px"><div style="font-weight:600">${n ? `${exCards(n)} would be listed` : "Nothing would be listed"}</div>${out.map(i => `<div class="small">${m.get(i.id)}× ${says(i)}${i.finish !== "nonfoil" ? ` ${esc(i.finish)}` : ""} · ${COND_SHORT[i.condition] || "NM"} · ${esc(folderName(i.folder_id) || "Not in a binder")}</div>`).join("")}${hand ? `<div class="muted small">Plus ${hand} you put up for trade by hand.</div>` : ""}</div>
+      <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button></div>`; };
+  const read = () => { const e = $("#xs_keep"); if (e) st.keep = exKeep(e.value); }, done = () => { closeSheet(); back ? back() : redraw(); };
+  const d = sheet(body(), e => { const t = e.target.closest("button"); if (!t) return; read();
+    if (t.dataset.a === "x") return done();
+    if (t.dataset.a === "save") { tradeRuleSave({ cards: exWith(tradeRule(), name, st).cards }); done(); return toast(st.how === "never" ? `Every copy of ${name} stays off the automatic list.` : st.how ? `Saved: keep ${st.keep}${st.how === "print" ? ` of ${says(prints.get(st.id)?.i || {})}` : ""}.` : `${name} has no number of its own now.`); }
+    if (t.dataset.q) st.keep = exKeep(st.keep + +t.dataset.q); else if ("how" in t.dataset) { st.how = t.dataset.how; load(); } else if (t.dataset.id) { st.id = t.dataset.id; load(); }
+    d.querySelector(".box").innerHTML = body(); }, { back: back && done });
+  d.addEventListener?.("input", e => { if (e.target.id !== "xs_keep") return; read(); const t = document.createElement("div"); t.innerHTML = body(); $("#xs_out").innerHTML = t.querySelector("#xs_out").innerHTML; });      // only the answer, so typing goes on
 }
 
 // ------------------------------------------------------------------------------------------------ packs & lots
