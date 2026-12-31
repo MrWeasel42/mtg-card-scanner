@@ -242,7 +242,7 @@ public partial class ResultItemViewModel : ObservableObject
     private async Task<bool> AnotherFitsAsync(string name, byte[] jpeg, double score)
     {
         var have = Candidates.Select(c => c.Card.Id).ToHashSet();
-        var near = (await Task.Run(() => _owner.ClosestPrintings(name, jpeg, have))).Where(m => !IsRare(m.Card) && !m.Card.IsListReprint).Take(6).ToList();
+        var near = (await Task.Run(() => _owner.ClosestPrintings(name, jpeg, have))).Where(m => m.Similarity >= 0 && !IsRare(m.Card) && !m.Card.IsListReprint).Take(6).ToList();
         var paths = await Task.WhenAll(near.Select(async m => (m.Card.Id, Path: await _owner.Thumbs.GetPathAsync(m.Card))));
         var close = await Task.Run(() => DetailCompare.Score(jpeg, paths.Where(p => p.Path is not null).Select(p => (p.Id, p.Path!))));
         return close.Any(c => c.Score > score - DetailCompare.PinMargin);
@@ -300,16 +300,17 @@ public partial class ResultItemViewModel : ObservableObject
         var picture = _cardJpeg ?? r.CardImageJpeg;
         var have = Candidates.Select(c => c.Card.Id).ToHashSet();
         var more = await Task.Run(() => _owner.ClosestPrintings(name, picture, have));
-        bool all = more.Count <= max;
+        var offer = max == int.MaxValue ? more : more.Where(m => m.Similarity > CardScanner.Core.Recognition.Recognizer.OtherBorder).Take(max).ToList();
+        bool all = offer.Count == more.Count;
         if (max == int.MaxValue) AllPrintingsShown = true;
         var added = new List<CandidateViewModel>();
         void Append()
         {
             int rank = Candidates.Count + 1;
-            foreach (var (c, sim) in more.Take(max))
+            foreach (var (c, sim) in offer)
             {
                 if (Candidates.Any(x => x.Card.Id == c.Id)) continue;
-                var vm = new CandidateViewModel(new Candidate(c, 0, sim, true, false, false), rank++, this);
+                var vm = new CandidateViewModel(new Candidate(c, 0, Math.Max(0, sim), true, false, false), rank++, this);
                 Candidates.Add(vm);
                 if (PrintingMatches(vm.Card, PrintingFilter)) Others.Add(vm);
                 added.Add(vm);
@@ -337,7 +338,7 @@ public partial class ResultItemViewModel : ObservableObject
         }
         var paths = new Dictionary<string, string>();
         foreach (var c in Candidates.Where(c => c.ImagePath is not null && c.Card.Name == name)) paths[c.Card.Id] = c.ImagePath!;
-        foreach (var (id, path) in await Task.WhenAll(more.Take(max).Select(async m => (m.Card.Id, Path: await _owner.Thumbs.GetPathAsync(m.Card)))))
+        foreach (var (id, path) in await Task.WhenAll(offer.Select(async m => (m.Card.Id, Path: await _owner.Thumbs.GetPathAsync(m.Card)))))
             if (path is not null) paths[id] = path;
         var close = await Task.Run(() => DetailCompare.Score(picture, paths.Select(p => (p.Key, p.Value))).ToDictionary(x => x.Id, x => x.Score));
         var sims = more.ToDictionary(m => m.Card.Id, m => (double)m.Similarity);

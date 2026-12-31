@@ -432,12 +432,7 @@ public sealed partial class Recognizer : IDisposable
                 set |= collector.SetCodes.Contains(regularSet.ToLowerInvariant());
             }
             bool pinnedByCollector = num && set;
-            bool borderMismatch = border switch
-            {
-                "white" => p.BorderColor is "black" or "gold",
-                "black" => p.BorderColor == "white",
-                _ => false,
-            } || (collector.OldFrameArtist && !p.OldFrame);       // "Illus." is only printed on the old frames
+            bool borderMismatch = CardBorder.RulesOut(border, p.BorderColor) || (collector.OldFrameArtist && !p.OldFrame);       // "Illus." is only printed on the old frames
             bool yearMatch = collector.CopyrightYear is { } cy && p.ReleaseYear == cy;
             bool sizeMatch = num && collector.SetTotals.Count > 0 && SizesOf(p) is { } sizes && sizes.Overlaps(collector.SetTotals);
             double score = ImageWeight * sim + ns + (num ? NumberBonus : 0) + (set ? SetBonus : 0) + (pinnedByCollector ? BothBonus : 0)
@@ -672,13 +667,16 @@ public sealed partial class Recognizer : IDisposable
     }
 
     /// <summary>How much a straightened card looks like each of these printings (0..1), closest first.</summary>
+    public const float OtherBorder = -1;      // white-bordered card, black-bordered printing (or the other way round): last, and only in the full list
     public List<(CardInfo Card, float Similarity)> ByLook(byte[] cardJpeg, IEnumerable<CardInfo> printings)
     {
         using var card = Cv2.ImDecode(cardJpeg, ImreadModes.Color);
         if (card.Empty()) return [.. printings.Select(p => (p, 0f))];
         using var small = Resize(card, CardDetector.Width, CardDetector.Height);
         var vec = _fingerprinter.EmbedBatch([small])[0];
-        return [.. printings.Select(p => (p, _index.Contains(p.Id) ? _index.Similarity(vec, p.Id) : 0f)).OrderByDescending(p => p.Item2)];
+        using var big = Resize(card, HiW, HiH);
+        var border = CardBorder.ClassifySides(big);
+        return [.. printings.Select(p => (p, CardBorder.RulesOut(border, p.BorderColor) ? OtherBorder : _index.Contains(p.Id) ? _index.Similarity(vec, p.Id) : 0f)).OrderByDescending(p => p.Item2)];
     }
 
     /// <summary>The other versions of a card that print the same set code and number (promo pack, prerelease, regular).</summary>

@@ -427,7 +427,7 @@ class LocalIdentifier:
 
     def _closest(self, rec, name, crop, known, n=6):
         cards = [c for c in rec.catalog.printings_of(name) if c.id not in known and not is_rare(c) and not c.is_list_reprint]
-        cards = [c for c, _ in rec.by_look(crop, cards)[:n]]
+        cards = [c for c, look in rec.by_look(crop, cards) if look >= 0][:n]
         return list(zip(cards, self.pictures.paths(cards)))
 
     # -- review helpers (the PC's /api/printings, /api/search, /api/card-image)

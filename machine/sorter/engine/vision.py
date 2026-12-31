@@ -43,6 +43,27 @@ def border_classify(card) -> str | None:
     return measured
 
 
+def border_sides(card) -> str | None:
+    """For the order of the other printings only: border_classify, or else the color three of the four sides agree on (one side cut off)."""
+    sure = border_classify(card)
+    if sure is not None:
+        return sure
+    h, w = card.shape[:2]
+    a, b, m = int(0.012 * w), int(0.035 * w), int(0.06 * w)
+    white = black = 0
+    for part in (card[a:b, m:w - m], card[h - b:h - a, m:w - m], card[m:h - m, a:b], card[m:h - m, w - b:w - a]):
+        _, s, v = np.median(cv2.cvtColor(part, cv2.COLOR_BGR2HSV).reshape(-1, 3), axis=0)
+        if v > 150 and s < 90:
+            white += 1
+        elif v < 70:
+            black += 1
+    return "white" if white >= 3 else "black" if black >= 3 else None
+
+
+def border_rules_out(seen, printed) -> bool:
+    return printed in ("black", "gold") if seen == "white" else printed == "white" if seen == "black" else False
+
+
 # ------------------------------------------------------------------------------------------------ PrintedMark
 class PrintedMark:
     """A small printed graphic in one area of a straightened 976 x 1360 card, matched on a top-hat filter."""

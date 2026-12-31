@@ -1,4 +1,6 @@
 """The second look at the small print once the card is lined up. Same cases as SecondLookTests.cs on the PC."""
+import numpy as np
+
 from types import SimpleNamespace as NS
 
 from engine import promo, vision
@@ -37,6 +39,11 @@ for star, dot, foil in ((.934, .881, True), (.919, .888, True), (.919, .903, Non
 assert CollectorLine.parse("R 0016 SLC.EN").maybe_dot and not CollectorLine.parse("R 0016 SLC•EN").maybe_dot
 for star, dot, foil in ((.924, .881, True), (.90, .925, False), (.91, .92, None), (.547, .711, None)):
     assert vision.star_mark_read((star, dot), True) is foil
+side = np.full((1360, 976, 3), (170, 215, 231), np.uint8)        # scan 0512: warm light, left border cut off
+side[60:-60, :-60] = (40, 60, 200)
+side[:, :60] = (40, 60, 200)
+assert vision.border_classify(side) is None and vision.border_sides(side) == "white"
+assert vision.border_rules_out("white", "black") and not vision.border_rules_out(None, "black") and not vision.border_rules_out("black", "borderless")
 both = [eld, card("plst", "ELD-157")]
 assert look(both, LINE, list_score=0.68) is None and look(both, LINE, list_score=0.5).card.id == "eld-157"
 assert look([card("eld", "157", name=False, picture=0.5)], LINE) is None

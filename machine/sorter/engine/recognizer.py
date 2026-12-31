@@ -398,7 +398,7 @@ class Recognizer:
                 num = num or rn.lower().lstrip("0") in collector.numbers or (no_set_code and collector.copyright_digits_contain(rn))
                 st = st or rs.lower() in cs
             pinned_by_collector = num and st
-            bm = (p.border_color in ("black", "gold")) if border == "white" else (p.border_color == "white") if border == "black" else False
+            bm = vision.border_rules_out(border, p.border_color)
             bm = bm or (collector.old_frame_artist and not p.old_frame)       # "Illus." is only printed on the old frames
             year_match = collector.copyright_year is not None and p.release_year == collector.copyright_year
             sz = sizes_of(p)
@@ -575,7 +575,9 @@ class Recognizer:
         """How much a straightened card looks like each of these printings: [(card, 0..1)], closest first."""
         img = cv2.imdecode(np.frombuffer(card_jpeg, np.uint8), cv2.IMREAD_COLOR)
         vec = self.fp.embed_batch([_resize(img, detector.WIDTH, detector.HEIGHT)])[0]
-        return sorted(((p, self.index.similarity(vec, p.id)) for p in printings), key=lambda t: -t[1])
+        border = vision.border_sides(_resize(img, HI_W, HI_H))          # the other border color: last, with -1
+        return sorted(((p, -1.0 if vision.border_rules_out(border, p.border_color) else self.index.similarity(vec, p.id)) for p in printings),
+                      key=lambda t: -t[1])
 
     # ------------------------------------------------------------------ helpers
     def _best_similarity(self, key, vec) -> float:
