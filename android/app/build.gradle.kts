@@ -13,6 +13,7 @@ android {
         targetSdk = 35
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
         versionName = System.getenv("VERSION_NAME") ?: "dev"
+        resourceConfigurations += listOf("en")                  // the app is in English: leave out the libraries' 80 other languages
         ndk { abiFilters += listOf("arm64-v8a") }        // phones only (Pixel 10 Pro etc.): about half the download size
     }
 

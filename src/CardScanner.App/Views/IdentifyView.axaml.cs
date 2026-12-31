@@ -27,8 +27,11 @@ public partial class IdentifyView : UserControl
             SidePanel.Width = Math.Clamp(e.NewSize.Width * 0.22, 340, 540);
             PlaceFacts(e.NewSize.Height < ShortWindow);
         };
+        Cards.ContainerPrepared += (_, _) => Look();
+        Cards.ContainerClearing += (_, _) => Look();
         DataContextChanged += (_, _) =>
         {
+            Look();
             if (_paged is not null) _paged.PageTurned -= ToTop;
             if ((_paged = Vm) is not null) _paged.PageTurned += ToTop;
         };
@@ -73,6 +76,20 @@ public partial class IdentifyView : UserControl
 
     private IdentifyViewModel? _paged;
     private void ToTop() => List.Offset = default;
+
+    private bool _looking;
+    /// <summary>Cards scrolled in or out: only those on the screen, and the next few, have their pictures in memory.</summary>
+    private void Look()
+    {
+        if (_looking) return;
+        _looking = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _looking = false;
+            var at = Cards.GetRealizedContainers().Select(Cards.IndexFromContainer).Where(i => i >= 0).ToList();
+            if (at.Count > 0) Vm?.LookingAt(at.Min(), at.Max());
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
 
     private IdentifyViewModel? Vm => DataContext as IdentifyViewModel;
 

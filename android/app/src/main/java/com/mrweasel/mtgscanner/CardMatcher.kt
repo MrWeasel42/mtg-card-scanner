@@ -54,8 +54,8 @@ class CardMatcher private constructor(private val ctx: Context) {
 
     /** The card's printings, newest first. */
     private fun printings(name: String): List<JSONObject> {
-        val rows = catalog.query("SELECT id, name, set_code, collector_number, price_usd, price_usd_foil, price_usd_etched, finishes, promo_types, image_url FROM cards WHERE (name = ? OR name LIKE ?) AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('art_series','token_back')) ORDER BY released_at DESC",
-            arrayOf(name, "$name // %"))
+        val rows = catalog.query("SELECT id, name, set_code, collector_number, price_usd, price_usd_foil, price_usd_etched, finishes, promo_types, image_url FROM cards WHERE (name = ? OR (name >= ? AND name < ?)) AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('art_series','token_back')) ORDER BY released_at DESC",
+            arrayOf(name, "$name // ", "$name //!"))           // a range, as LIKE goes through all 100,000 rows
         return (0 until rows.length()).map { rows.getJSONObject(it) }
     }
 

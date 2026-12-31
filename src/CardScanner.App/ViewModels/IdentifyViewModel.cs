@@ -245,6 +245,9 @@ public partial class IdentifyViewModel : ObservableObject
     private const int AtOnce = 6;
     private List<ResultItemViewModel> _wanted = [];
 
+    /// <summary>The list shows these cards of the page now: they get their pictures, and those further off give them up.</summary>
+    internal void LookingAt(int from, int to) { for (int i = 0; i < Shown.Count; i++) Shown[i].See(i >= from - 3 && i <= to + 3); }
+
     /// <summary>Update the visible list in place (remove / move / insert) instead of rebuilding it, so
     /// marking a card doesn't redraw hundreds of cards (that made "This is the one" feel sluggish).</summary>
     private void SyncShown(List<ResultItemViewModel> list)

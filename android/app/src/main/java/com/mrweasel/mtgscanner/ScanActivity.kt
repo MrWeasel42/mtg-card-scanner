@@ -74,7 +74,9 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
     private var flip = false                                        // the card lies upside down
     private val ocrReader = lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private val matcher by lazy { CardMatcher.get(this) }
-    private val beeper by lazy { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }
+    /** Null when the phone has no sound to spare: then it scans without beeps. */
+    private val beeper = lazy { try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) } catch (_: RuntimeException) { null } }
+    private fun beep(tone: Int, ms: Int) { beeper.value?.startTone(tone, ms) }
 
     /** A camera picture and the card's corners in it (upright pixels, the card's own top first; null: no outline found). Its buffers are reused: only good during accept(). */
     class Shot(val frame: CameraFrame, val corners: Quad?)
@@ -305,7 +307,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         val finish = options.finishFor(m)
         val x = Taken(m, finish, options.condition, options.lang, options.finish != "nonfoil" && finish == options.finish, look); found.add(x)
         again = null
-        beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+        beep(ToneGenerator.TONE_PROP_BEEP, 120)
         show()
         // the small print couldn't be read: see which printing it looks like, while the next card is scanned
         if (!m.sure && look != null) { looking++; looker.execute { val c = try { matcher.closer(m, look) } catch (_: Exception) { m }; runOnUiThread { looking--; if (c !== m) settle(x, c) } } }
@@ -371,7 +373,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
     private fun take(shot: Shot, card: PictureTaker.Card?, copy: Boolean) {
         if (!toPc || closing || isDestroyed) return
         val x = Sent(card, copy, ++pictures); sent.add(x)
-        beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+        beep(ToneGenerator.TONE_PROP_BEEP, 120)
         last.text = "Picture ${x.number} taken"; hint.text = "Sending it to the PC…"
         moreBtn.isEnabled = true
         picture(shot, options.forPc(null), x)
@@ -416,7 +418,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
                 sent.remove(x); x.card?.let(taker::forget)          // not on the PC's list: showing it again is no repeat
                 last.text = (if (r.noCard) "No card found in picture " else "The PC couldn't read picture ") + x.number
                 hint.text = if (newest) "Take the card away and show it again." else "Scan that card again."
-                beeper.startTone(ToneGenerator.TONE_PROP_NACK, 250)
+                beep(ToneGenerator.TONE_PROP_NACK, 250)
             }
         }
     }
@@ -504,5 +506,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         finish()
     }
 
-    override fun onDestroy() { super.onDestroy(); exec.shutdown(); reader.shutdown(); looker.shutdownNow(); if (ocrReader.isInitialized()) ocrReader.value.close() }
+    override fun onStart() { super.onStart(); sender.away = false }
+    override fun onStop() { super.onStop(); sender.away = true }
+    override fun onDestroy() { super.onDestroy(); exec.shutdown(); reader.shutdown(); looker.shutdownNow(); if (beeper.isInitialized()) beeper.value?.release(); if (ocrReader.isInitialized()) ocrReader.value.close() }
 }
