@@ -35,6 +35,11 @@ def version(card, stamped: bool, among):
     return next((c for c in [card, *among] if same(c, card) and is_stamped(c) == stamped and not is_dated(c)), None)
 
 
+def dated(card, among):
+    """Of these, the prerelease version of a regular card. None for the promo pack and prerelease versions themselves."""
+    return None if is_stamped(card) or is_dated(card) else next((c for c in among if is_dated(c) and same(c, card)), None)
+
+
 def matters(card, among) -> bool:
     """There is a stamped and a plain version among these, so the stamp decides."""
     return version(card, True, among) is not None and version(card, False, among) is not None

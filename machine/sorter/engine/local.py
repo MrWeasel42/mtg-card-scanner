@@ -21,7 +21,7 @@ import numpy as np
 
 from . import catalog as catalog_mod
 from . import promo, vision
-from .recognizer import Recognizer, RecognitionResult
+from .recognizer import Recognizer, RecognitionResult, SecondLook
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 OCR_DIR = os.path.join(REPO, "src", "CardScanner.Core", "OcrModels")
@@ -220,6 +220,24 @@ class Item:
         if foil is None:
             return
         self.mark_foil = foil
+        self.refresh_finish()
+
+    def check_date(self):
+        """The prerelease version prints the same as the regular one, plus a gold date on the picture. It only comes in foil."""
+        top = self.top
+        if top is None or not self.straight or (self.finish == "nonfoil" and not self.photo_unsure):
+            return
+        card = promo.dated(top.card, [c.card for c in self.order])
+        if card is None or not self.paths.get(card.id) or not self.paths.get(top.card.id):
+            return
+        read = lambda c: cv2.imread(self.paths[c.id], cv2.IMREAD_COLOR)
+        year = int(card.released_at[:4]) if card.released_at[:4].isdigit() else 0
+        if not vision.date_stamp_seen(self._card(), read(top.card), read(card), year):
+            return
+        pick = next(c for c in self.order if c.card.id == card.id)
+        if self.pinned or self.r.stamp_doubt:
+            self.look = SecondLook(card, self.look.collector if self.look else self.r.collector, "name + set + number agree, date stamp found (second look)")
+        self.order = [pick] + [c for c in self.order if c is not pick]
         self.refresh_finish()
 
     def check_shimmer(self):
@@ -428,7 +446,7 @@ class LocalIdentifier:
                 for c, p in zip(cands, self.pictures.paths(cands)):
                     item.paths[c.id] = p
                 item.closest = lambda name, crop, known: self._closest(rec, name, crop, known)
-                for step in (lambda: item.straighten(rec), item.check_star, item.detail_check, item.check_shimmer):
+                for step in (lambda: item.straighten(rec), item.check_star, item.detail_check, item.check_date, item.check_shimmer):
                     if time.monotonic() > deadline:
                         break
                     try:

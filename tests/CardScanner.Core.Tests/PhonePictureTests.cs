@@ -33,6 +33,9 @@ public class PhonePictureTests
         var corners = Recognizer.PhoneCorners(photo, "phone_125337_269.jpg")!;
         var found = CardScanner.Core.Vision.CropRefine.Refine(photo, corners, card, false)!;
         Assert.All(found.Zip(at), p => Assert.InRange(p.First.DistanceTo(p.Second), 0, 12));
+        Point2f[] crooked = [at[0] + new Point2f(60, 90), at[1] + new Point2f(-20, 60), at[2] + new Point2f(40, -70), at[3] + new Point2f(90, -100)];
+        foreach (var start in new[] { CardScanner.Core.Vision.CropRefine.Whole(photo), crooked })      // no outline was found; a crooked one was
+            Assert.All(CardScanner.Core.Vision.CropRefine.Refine(photo, start, card, false)!.Zip(at), p => Assert.InRange(p.First.DistanceTo(p.Second), 0, 12));
         Assert.Null(CardScanner.Core.Vision.CropRefine.Refine(photo, corners, other, false));          // another card: the crop stays
         Assert.Null(CardScanner.Core.Vision.CropRefine.Find(photo, corners, card, true));              // the wrong way up
     }

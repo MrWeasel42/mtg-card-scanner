@@ -618,6 +618,8 @@ public partial class ResultItemViewModel : ObservableObject
         catch (Exception ex) { Log.Error($"Star check {Photo}", ex); }
         try { await RunDetailCheckAsync(); }
         catch (Exception ex) { Log.Error($"Detail check {Photo}", ex); }
+        try { await CheckDateAsync(); }
+        catch (Exception ex) { Log.Error($"Date stamp check {Photo}", ex); }
         try { await CheckShimmerAsync(); }
         catch (Exception ex) { Log.Error($"Shimmer check {Photo}", ex); }
         _ = OfferPrintingsAsync();                                            // (sorting doesn't wait for it)
@@ -635,6 +637,20 @@ public partial class ResultItemViewModel : ObservableObject
         if (StarMark.Read(score, Result.Collector.MaybeDot || _secondLook?.Collector.MaybeDot == true,
                 Result.Collector.MaybeStar || _secondLook?.Collector.MaybeStar == true) is not { } foil) return;
         _markFoil = foil;
+        RefreshFinish();
+        _owner.ApplyFilter();
+    }
+
+    /// <summary>The prerelease version prints the same as the regular one, plus a gold date on the picture. It only comes in foil.</summary>
+    private async Task CheckDateAsync()
+    {
+        if (Verdict != Verdict.None || !Straightened || _cardJpeg is not { } jpeg || Top is not { ImagePath: { } regular } top) return;
+        if (SelectedFinish?.Key == "nonfoil" && !_photoUnsure) return;
+        if (PromoTwin.Dated(top.Card, Candidates.Select(c => c.Card)) is not { } card || Candidates.First(c => c.Card.Id == card.Id) is not { ImagePath: { } dated } pick) return;
+        int.TryParse(card.ReleasedAt.AsSpan(0, Math.Min(4, card.ReleasedAt.Length)), out int year);
+        if (!await Task.Run(() => DateStamp.Seen(jpeg, regular, dated, year)) || Verdict != Verdict.None || Top != top) return;
+        if (IsPinned || Result?.StampDoubt == true) ApplySecondLook(new SecondLook(card, _secondLook?.Collector ?? Result!.Collector) { Reason = SecondLook.PinReasonDate });
+        else Rebuild([pick, .. Candidates.Where(c => c != pick)]);
         RefreshFinish();
         _owner.ApplyFilter();
     }

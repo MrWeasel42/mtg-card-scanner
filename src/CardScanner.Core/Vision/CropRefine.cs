@@ -25,6 +25,10 @@ public static class CropRefine
     /// <summary>Moves over 8% must also line up well (ECC correlation), so a bad lock can't distort the card.</summary>
     private const double BigMove = 0.08, BigMoveMinFit = 0.5;
 
+    /// <summary>A crop can settle a little crooked. On 221 photos of Dec 31, 2026: 0.94 is usual, and the 17 under 0.8 were such crops or
+    /// had a finger or strong light on them. Looking for the whole card put 9 of them right.</summary>
+    private const double GoodFit = 0.80, BetterBy = 0.03;
+
     /// <summary>New corners (photo coordinates, TL TR BR BL), or null to keep the original ones.
     /// Two passes: a coarse lock that may move far, then a polish from the new crop.</summary>
     public static Point2f[]? Refine(Mat photo, Point2f[] corners, Mat reference, bool upsideDown)
@@ -36,7 +40,24 @@ public static class CropRefine
         using var b = Gray(refSmall);
         var first = Pass(photo, corners, b, MaxMove) ?? Find(photo, corners, reference, upsideDown);
         if (first is null) return null;
-        return Pass(photo, first, b, PolishMove) ?? first;
+        var nudged = Pass(photo, first, b, PolishMove) ?? first;
+        double fit = Fit(photo, nudged, b);
+        if (fit >= GoodFit || Find(photo, corners, reference, upsideDown) is not { } found) return nudged;
+        found = Pass(photo, found, b, PolishMove) ?? found;
+        return Fit(photo, found, b) >= fit + BetterBy ? found : nudged;
+    }
+
+    /// <summary>The whole photo, to start from when no card outline was found.</summary>
+    public static Point2f[] Whole(Mat photo) => [new(0, 0), new(photo.Width - 1, 0), new(photo.Width - 1, photo.Height - 1), new(0, photo.Height - 1)];
+
+    /// <summary>How well the crop matches the clean picture, 1 at best.</summary>
+    private static double Fit(Mat photo, Point2f[] corners, Mat refGray)
+    {
+        using var card = CardDetector.Warp(photo, corners, Wd, Hd);
+        using var a = Gray(card);
+        using var r = new Mat();
+        Cv2.MatchTemplate(a, refGray, r, TemplateMatchModes.CCoeffNormed);
+        return r.At<float>(0, 0);
     }
 
     /// <summary>The crop is too far off to be nudged into place (the phone took the edge of the desk mat for the card's, or a
