@@ -31,13 +31,14 @@ import kotlin.concurrent.thread
 @Config(sdk = [35], qualifiers = "w411dp-h914dp-420dpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PcScanTest {
-    /** The Windows app's phone link. old: from before it knew "same=hold". */
+    /** The Windows app's phone link. old: from before it knew "same=hold" and took pictures while still reading. */
     private class FakePc(val old: Boolean = false) {
+        @Volatile var reading = 0L; private val line = java.util.concurrent.locks.ReentrantLock(true); val names = CopyOnWriteArrayList<String>()
         val log = CopyOnWriteArrayList<String>(); val pictures = CopyOnWriteArrayList<ByteArray>(); val list = CopyOnWriteArrayList<String>()
         @Volatile var active = false; @Volatile var next = "Sol Ring"; private var last = ""
         private val server = ServerSocket(0)
         val host = "127.0.0.1:${server.localPort}"
-        init { thread(isDaemon = true) { while (!server.isClosed) try { server.accept().use { serve(it.getInputStream(), it.getOutputStream()) } } catch (_: Exception) { } } }
+        init { thread(isDaemon = true) { while (!server.isClosed) try { val c = server.accept(); thread(isDaemon = true) { try { c.use { serve(it.getInputStream(), it.getOutputStream()) } } catch (_: Exception) { } } } catch (_: Exception) { } } }
         fun close() = server.close()
         private fun line(i: InputStream): String { val b = StringBuilder(); while (true) { val c = i.read(); if (c < 0 || c == 10) break; if (c != 13) b.append(c.toChar()) }; return b.toString() }
         private fun serve(i: InputStream, o: java.io.OutputStream) {
@@ -47,13 +48,15 @@ class PcScanTest {
             val path = target.substringBefore('?'); val q = target.substringAfter('?', "")
             if (path != "/api/status") log += "$method $target"
             val answer = when (path) {
-                "/api/hello" -> """{"pc":"ERIC-PC"}"""
+                "/api/hello" -> if (old) """{"pc":"ERIC-PC"}""" else """{"pc":"ERIC-PC","features":["scan","scan-queue"]}"""
                 "/api/session/stop" -> { active = false; """{"ok":true}""" }
                 "/api/undo" -> { list.removeAt(list.size - 1); last = ""; """{"ok":true}""" }
                 "/api/scan" -> {
-                    pictures += body; val same = next == last; last = next
+                    pictures += body; val next = names.removeFirstOrNull() ?: next
+                    line.lock(); Thread.sleep(reading)
+                    val same = next == last; last = next
                     if (same && !old && "same=hold" in q) """{"ok":false,"held":true,"name":"$next","setCode":"CMR","number":"472","count":${list.size}}"""
-                    else { list += next; """{"ok":true,"scan":"${list.size}","name":"$next","setCode":"CMR","number":"472","finish":"Non-foil","pinned":true,"price":1.25,"sameAsLast":$same,"count":${list.size},"bin":1}""" }
+                    else { list += next; """{"ok":true,"scan":"${list.size}","name":"$next","setCode":"CMR","number":"472","finish":"Non-foil","pinned":true,"price":1.25,"sameAsLast":$same,"count":${list.size},"bin":1}""" }.also { line.unlock() }
                 }
                 else -> { if (path == "/api/session/start") active = true; """{"ok":true,"active":$active,"count":${list.size},"session":"Phone scan"}""" }
             }.toByteArray()
@@ -63,13 +66,18 @@ class PcScanTest {
 
     private var pc = FakePc()
     @After fun done() = pc.close()
-    private val ring = CardMatcher.Match("ring", "Sol Ring", "CMR", "472", mapOf("nonfoil" to 1.25), listOf("nonfoil", "foil"), true)
-    private val armix = ring.copy(id = "108", name = "Armix, Filigree Thrasher", number = "108")
-    private val here = Quad(floatArrayOf(.1f, .9f, .9f, .1f), floatArrayOf(.2f, .2f, .8f, .8f))
     private val w = 400; private val h = 600
-    private val frame = CameraFrame(ByteArray(w * h) { 76 }, w, 1, ByteArray(w * h / 4) { 85 }, ByteArray(w * h / 4) { 255.toByte() }, w / 2, 1, 0, 0, w, h, 0)
-    private val other = CameraFrame(ByteArray(w * h) { 120 }, w, 1, ByteArray(w * h / 4) { 85 }, ByteArray(w * h / 4) { 200.toByte() }, w / 2, 1, 0, 0, w, h, 0)     // the next copy
     private val card = Quad(floatArrayOf(60f, 340f, 340f, 60f), floatArrayOf(100f, 100f, 491f, 491f))
+    /** A camera picture with a card in it, a different one for each number. light: the same card in another light. */
+    private fun cam(card: Int, light: Int = 0): CameraFrame {
+        val r = java.util.Random(card.toLong()); val spots = List(14) { Triple(60 + r.nextInt(280), 130 + r.nextInt(210), 12 + r.nextInt(30)) to r.nextInt(200) }
+        val y = ByteArray(w * h) { (76 + light).toByte() }
+        for ((p, c) in spots) for (j in -p.third..p.third) for (i in -p.third..p.third) { val a = p.first + i; val b = p.second + j; if (a in 0 until w && b in 0 until h) y[b * w + a] = (c + light).toByte() }
+        return CameraFrame(y, w, 1, ByteArray(w * h / 4) { 85 }, ByteArray(w * h / 4) { 255.toByte() }, w / 2, 1, 0, 0, w, h, 0)
+    }
+    private val ring = 1; private val armix = 2
+    private val match = CardMatcher.Match("108", "Armix, Filigree Thrasher", "CMR", "108", mapOf("nonfoil" to 1.25), listOf("nonfoil", "foil"), true)
+    private var clock = 1000L
 
     private fun open(options: String = """{"to":"pc"}""", at: String = pc.host): ScanActivity {
         val app = RuntimeEnvironment.getApplication()
@@ -80,8 +88,12 @@ class PcScanTest {
         val end = System.currentTimeMillis() + 15_000
         while (!ok()) { if (System.currentTimeMillis() > end) throw AssertionError("never: $what; the PC saw ${pc.log}"); shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)); Thread.sleep(10) }
     }
-    private fun ScanActivity.see(m: CardMatcher.Match?, times: Int = 1, at: Quad? = if (m == null) null else here, look: CameraFrame = frame) =
-        repeat(times) { onRead(m, at, ScanActivity.Shot(look, if (at == null) null else card)) }
+    /** The camera sees this card (null: none) for so many pictures, ten a second. */
+    private fun ScanActivity.see(card: Int?, times: Int = 1, light: Int = 0) {
+        shadowOf(Looper.getMainLooper()).idle()
+        repeat(times) { clock += 100; forPc(cam(card ?: 0, light), if (card == null) null else this@PcScanTest.card, clock) }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
     private fun texts(v: View): List<TextView> = if (v is ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else listOfNotNull(v as? TextView)
     private fun ScanActivity.all() = texts(findViewById(android.R.id.content))
     private fun ScanActivity.says(t: String) = all().any { t in it.text }
@@ -95,48 +107,48 @@ class PcScanTest {
     @Test fun eachCardGoesToThePcOnceUntilAnotherCopyIsAskedFor() {
         val a = open("""{"to":"pc","finish":"foil","condition":"Lightly Played"}""")
         until("connected") { a.says("ERIC-PC") }
-        a.see(ring, 10); until("listed") { a.says("✓ Sol Ring") }
-        assertTrue(pc.log.toString(), pc.log.contains("POST /api/scan?same=hold&finish=foil&condition=LP"))
+        a.see(ring, 30); until("listed") { a.says("✓ Sol Ring") }
+        assertTrue("says it's sent", a.says("✓ Picture 1 sent"))
+        assertTrue(pc.log.toString(), pc.log.any { it.startsWith("POST /api/scan?same=hold&id=") && it.endsWith("&finish=foil&condition=LP") })
         val b = BitmapFactory.decodeByteArray(pc.pictures[0], 0, pc.pictures[0].size)
-        val px = b.getPixel(b.width / 2, b.height / 2); assertTrue("red, not gray", (px shr 16 and 0xFF) > 200 && (px and 0xFF) < 60)
+        val px = b.getPixel(4, 4); assertTrue("red, not gray", (px shr 16 and 0xFF) > 200 && (px and 0xFF) < 60)
         a.shoot("pc-card")
-        a.see(null, 5); a.see(ring, 10)                         // the same card again
+        a.see(null, 5); a.see(ring, 30, light = 20)                    // the same card again, in another light
         assertTrue(a.says("again?")); assertEquals(1, pc.pictures.size); a.shoot("pc-again")
         a.press("+ Another copy"); assertEquals("a new picture first", 1, pc.pictures.size)
-        a.see(ring, 4, look = other); until("second copy") { pc.list.size == 2 }
-        assertTrue(pc.log.last().contains("same=add")); assertEquals("one tap, one copy", 2, pc.pictures.size)
+        a.see(ring, 30, light = 10); until("second copy") { pc.list.size == 2 }
+        assertTrue(pc.log.last { "scan" in it }.contains("same=add")); assertEquals("one tap, one copy", 2, pc.pictures.size)
         assertTrue("each copy has its own picture", !pc.pictures[0].contentEquals(pc.pictures[1]))
-        a.press("+ Another copy"); a.see(null, 12); assertTrue(a.says("No card in view")); a.see(ring, 3); assertEquals(2, pc.pictures.size)
-        a.see(null, 5)
-        pc.next = "Armix"; a.see(armix, 10); until("next card") { a.says("✓ Armix") }
+        a.press("+ Another copy"); a.see(null, 45); assertTrue(a.says("No card edges in view")); a.see(ring, 10); assertEquals(2, pc.pictures.size)
+        pc.next = "Armix"; a.see(armix, 10); until("next card") { a.says("✓ Armix") }       // straight on top, never an empty table
         a.press("Undo"); until("undone") { pc.list.size == 2 && a.says("Removed") }
+        a.see(armix, 10); assertEquals("not straight back", 3, pc.pictures.size)
         a.press("Done"); until("closed") { a.isFinishing }
         assertEquals("POST /api/session/stop", pc.log.last())
     }
 
-    @Test fun aCardThePhoneCantReadStillGoesToThePc() {
+    @Test fun theNextCardDoesntWaitForThePcToRead() {
+        pc.reading = 1500; pc.names += listOf("One", "Two", "Three")
         val a = open(); until("connected") { a.says("ERIC-PC") }
-        a.see(null, 20, here); until("listed") { a.says("✓ Sol Ring") }
-        assertEquals(1, pc.pictures.size)
-        a.see(null, 4); a.see(null, 20, here); until("held") { a.says("Sol Ring again?") }     // only the PC knows it's the same one
-        assertEquals(1, pc.list.size)
-        a.press("+ Another copy"); a.see(null, 5, here, other); until("second copy") { pc.list.size == 2 }
-        assertTrue(!pc.pictures[1].contentEquals(pc.pictures[2]))
+        for (k in 1..3) { a.see(k, 6); until("picture $k sent") { a.says("✓ Picture $k sent") } }
+        assertTrue("the PC is still reading: ${pc.list}", pc.list.size < 3); assertEquals(3, pc.pictures.size); a.shoot("pc-behind")
+        until("all read") { a.says("✓ Three") }
+        assertEquals(listOf("One", "Two", "Three"), pc.list.toList())
     }
 
-    @Test fun olderPcAppsDontGetRepeatsEither() {
-        pc.close(); pc = FakePc(old = true)
+    @Test fun olderPcAppsGetThemOneByOneAndNoRepeats() {
+        pc.close(); pc = FakePc(old = true); pc.reading = 300
         val a = open(); until("connected") { a.says("ERIC-PC") }
-        a.see(null, 20, here); until("listed") { a.says("✓ Sol Ring") }
-        a.see(null, 4); a.see(null, 20, here); until("taken back") { a.says("Sol Ring again?") }
-        assertEquals(1, pc.list.size)
+        a.see(1, 6); a.see(2, 8); until("taken back") { a.says("Sol Ring again?") }          // two pictures, but the PC says it's one card
+        assertEquals(1, pc.list.size); a.see(1, 20); a.see(null, 3); a.see(2, 20)
+        assertEquals("the phone remembers both looks", 2, pc.pictures.size)
     }
 
     @Test fun switchBetweenPhoneAndPcWhileScanning() {
-        val a = open("""{"to":"phone"}"""); a.see(armix, 3); assertTrue(a.says("1 card"))
+        val a = open("""{"to":"phone"}"""); repeat(3) { a.onRead(match, card) }; assertTrue(a.says("1 card"))
         a.press("PC"); until("connected") { a.says("ERIC-PC") }
         a.see(ring, 6); until("listed") { a.says("✓ Sol Ring") }
-        a.press("Phone"); assertTrue(a.says("1 card ·")); a.shoot("phone-or-pc")
+        a.press("Phone"); assertTrue(a.says("1 card ·")); a.see(armix, 10); assertEquals(1, pc.pictures.size); a.shoot("phone-or-pc")
         a.press("Done")
         val back = shadowOf(a).resultIntent
         assertEquals(1, org.json.JSONArray(back.getStringExtra(ScanActivity.RESULT)).length())

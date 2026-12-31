@@ -28,8 +28,7 @@ class ScanScreenTest {
     private val here = Quad(floatArrayOf(.04f, .57f, .94f, .36f), floatArrayOf(.36f, .25f, .60f, .73f))
     private fun open(options: String = "{}") = Robolectric.buildActivity(ScanActivity::class.java,
         Intent(RuntimeEnvironment.getApplication(), ScanActivity::class.java).putExtra(ScanActivity.OPTIONS, options)).setup().get()
-    private val frame = CameraFrame(ByteArray(16), 4, 1, ByteArray(4), ByteArray(4), 2, 1, 0, 0, 4, 4, 0)
-    private fun ScanActivity.see(m: CardMatcher.Match?, times: Int = 1) = repeat(times) { onRead(m, if (m == null) null else here, ScanActivity.Shot(frame, null)) }
+    private fun ScanActivity.see(m: CardMatcher.Match?, times: Int = 1) = repeat(times) { onRead(m, if (m == null) null else here) }
     private fun texts(v: View): List<TextView> = if (v is ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else listOfNotNull(v as? TextView)
     private fun ScanActivity.all() = texts(findViewById(android.R.id.content))
     private fun ScanActivity.press(t: String) { all().first { it.text.toString() == t }.performClick() }
