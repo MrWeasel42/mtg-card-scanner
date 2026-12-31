@@ -64,3 +64,11 @@ Supabase JavaScript client, Copyright (c) 2020 Supabase. MIT license.
 
 ## QR Code Generator (app/vendor/qrcode.js)
 Copyright (c) 2009 Kazuhiko Arase — MIT license (http://www.opensource.org/licenses/mit-license.php). Used for the QR labels on binders, boxes and deck boxes.
+
+## Text reader for scanning in the browser (app/vendor/ocr)
+| Item | License |
+|---|---|
+| tesseract-wasm 0.11.0, Copyright (c) Robert Knight | BSD-2-Clause (app/vendor/ocr/LICENSE-tesseract-wasm.md) |
+| Tesseract OCR, and tessdata_fast English (changed: dictionaries removed) | Apache 2.0 |
+| Leptonica | BSD-2-Clause |
+| Comlink (inside lib.js), Copyright 2019 Google LLC | Apache 2.0 |

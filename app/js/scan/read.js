@@ -1,6 +1,6 @@
 /* Reads a card from a camera picture, for scanning in a phone's browser (iPhones). Finds the card's edges, lays it flat,
    and turns the text into a printing. The same method as the Android app's CardEdges.kt, CollectorLine.kt and
-   CardMatcher.kt (keep them alike). No page and no network in here: scan_worker.js, scan_cam.js and the tests use it. */
+   CardMatcher.kt (keep them alike). No page and no network in here: worker.js, ../scan_cam.js and the tests use it. */
 "use strict";
 (root => {
   // ---------------------------------------------------------------------------------------------- outlines

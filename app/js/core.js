@@ -19,7 +19,7 @@ const PHONE = !!window.NativeBridge;          // the Android app injects NativeB
 /** A phone or tablet using the web app in its browser: scanning uses the browser's camera (scan_cam.js). iPads say they are Macs, but Macs have no touch screen.
     Computers get no scan buttons. */
 const WEBCAM = !PHONE && !window.WINAPP && (/iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
-const SCANS = PHONE || WEBCAM;                 // this device can scan cards
+const CANSCAN = PHONE || WEBCAM;                 // this device can scan cards
 const PCCAT = window.PcCatalog || null;          // the card database on this PC, handed to these pages by the Windows app (0.12 on)
 const WINAPP = !!window.WINAPP;               // these pages inside the Windows app (src/CardScanner.App/Views/WebPages.cs)
 if (WINAPP) document.documentElement.classList.add("winapp");

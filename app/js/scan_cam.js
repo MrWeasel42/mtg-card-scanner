@@ -1,7 +1,7 @@
 /* The camera scanner for phones and tablets that use the web app in a browser: iPhones and iPads, and Android phones
    without the app (the app has its own, ScanActivity.kt; the rules for taking a card are the same, keep them alike).
    Point it at a card, the outline finds its edges, it reads the name and the small print, beeps, and you lay down the next
-   one. Done hands the cards to the scan page. The reading happens on the phone (scan_worker.js); only the card's
+   one. Done hands the cards to the scan page. The reading happens on the phone (scan/worker.js); only the card's
    printings are looked up. The text reader (about 1 MB) is loaded the first time someone scans. */
 "use strict";
 
@@ -30,7 +30,7 @@ class CamTaker {
     if (p.sure) c.ids.set(p.card.id, (c.ids.get(p.card.id) || 0) + 1);
     // the same printing read twice; or, if the small print can't be read, the name a few times
     const same = p.sure && c.ids.get(p.card.id) >= (r.weak ? 3 : 2);
-    if (!same && c.tries < (r.weak ? 6 : 4)) return "";
+    if (!same && c.tries < (r.weak ? 6 : 3)) return "";
     this.cand = null; this.held = r.name; this.heldAt = place; this.gone = 0; this.fix = null;
     const x = this.found.at(-1);
     if (x && x.card.name === r.name && (x.card.id === p.card.id || !p.sure || !x.sure)) { this.again = p.sure ? p : { card: x.card, sure: x.sure }; return "again"; }
@@ -59,7 +59,7 @@ const CamCards = {
     if (r.id) { const c = this.look(this.codes, r.id, () => Cards.get(r.id)); return c ? { card: c, sure: true } : null; }
     const s = r.small, [set, num] = [s.sets[0], s.whole[0]];
     const ps = this.look(this.prints, r.name, async () => { const ps = await Cards.printings(r.name); if (!ps?.length) throw new Error("no answer"); return ps; }); if (!ps) return null;
-    const [i, sure] = ScanRead.pickPrinting(ps.map(c => ({ set: c.setCode, number: c.number, plain: !c.promo && c.finishes.includes("nonfoil") })), s);
+    const [i, sure] = ScanRead.pickPrinting(ps.map(c => ({ set: c.setCode, number: c.number, plain: !c.promo && c.finishes.includes("nonfoil") && !/^(PLST|MB[12]|SLD)$/i.test(c.setCode) })), s);
     if (!sure && set && num && ps.length >= 175) {      // a basic land: more printings than one page of them
       const c = this.code(set, num); if (c === null) return null; if (c && c.name === r.name) return { card: c, sure: true };
     }
@@ -143,12 +143,12 @@ function camBack() { const v = CAMV; if (!v.on || document.hidden || !v.ticking)
 async function camHelpers() {
   const v = CAMV; if (v.ready) return v.ready;
   camWait("Getting the card reader ready…<br><small>About 1 MB, the first time only.</small>");
-  const helper = () => { const w = new Worker("js/scan_worker.js", { type: "module" }), wait = new Map(); let n = 0;
+  const helper = () => { const w = new Worker("js/scan/worker.js", { type: "module" }), wait = new Map(); let n = 0;
     w.onmessage = e => { const p = wait.get(e.data.id); wait.delete(e.data.id); e.data.error ? p.no(new Error(e.data.error)) : p.ok(e.data.ok); };
     w.onerror = e => { for (const p of wait.values()) p.no(new Error(e.message || "helper failed")); wait.clear(); };
     return { end: () => w.terminate(), ask: (job, a = {}, give = []) => new Promise((ok, no) => { wait.set(++n, { ok, no }); w.postMessage({ id: n, job, ...a }, give); }) }; };
   v.ready = (async () => {
-    if (!window.ScanRead) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "js/scan_read.js"; s.onload = ok; s.onerror = () => { s.remove(); no(new Error("scan_read.js")); }; document.head.append(s); });
+    if (!window.ScanRead) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "js/scan/read.js"; s.onload = ok; s.onerror = () => { s.remove(); no(new Error("scan/read.js")); }; document.head.append(s); });
     v.finder = helper(); v.reader = helper();
     const [list, alts] = await Promise.all([Cards.names(), Cards.alts()]); if (!list?.length) throw new Error("no card names");
     v.alts = alts; await v.reader.ask("open", { list, alts: alts.map(a => ({ alt: a.alt, name: a.name })) });
