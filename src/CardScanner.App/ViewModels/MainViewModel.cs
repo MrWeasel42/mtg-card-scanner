@@ -232,7 +232,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public async Task DownloadCatalogAsync()
     {
         CurrentPage = Setup;
-        Setup.Begin("Downloading the card database (about 210 MB, one time only)...");
+        Setup.Begin("Downloading the card database (about 195 MB, one time only)...");
         try
         {
             var progress = new Progress<DownloadProgress>(p => Setup.Report(p));
