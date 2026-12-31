@@ -18,7 +18,8 @@ public class CloudSyncTests : IDisposable
         public Dictionary<string, SortedDictionary<string, JsonObject>> Tables { get; } = new() { ["items"] = [], ["folders"] = [], ["decks"] = [], ["deck_cards"] = [], ["logs"] = [], ["devices"] = [] };
         public string User = "11111111-1111-1111-1111-111111111111";
         public int Logins;
-        public bool RefuseRefresh, FailItems;
+        public bool RefuseRefresh, FailItems, NoMarks;
+        public int Asked;
         public string Stamp() => DateTimeOffset.UtcNow.AddHours(-10).AddMinutes(5 * ++_t).ToString("yyyy-MM-ddTHH:mm:ss.ffffff+00:00");
 
         public void Put(string table, JsonObject row)
@@ -45,6 +46,10 @@ public class CloudSyncTests : IDisposable
             }
             Assert.StartsWith("Bearer a", req.Headers.GetValues("Authorization").Single());
             var table = uri.AbsolutePath.Split('/')[^1];
+            Asked++;
+            if (table == "sync_marks")
+                return NoMarks ? Json(new JsonObject { ["message"] = "no such function" }, HttpStatusCode.NotFound)
+                    : Json(new JsonObject([.. new[] { "folders", "items", "decks", "deck_cards", "logs" }.Select(t => KeyValuePair.Create(t, (JsonNode?)Tables[t].Values.Select(r => (string)r["updated_at"]!).Max()))]));
             if (table == "wish_added")
             {
                 if (FailWishes) return Json(new JsonObject { ["message"] = "down" }, HttpStatusCode.InternalServerError);
@@ -125,6 +130,21 @@ public class CloudSyncTests : IDisposable
         clock = clock.AddMinutes(1); await _sync.RunAsync(); Assert.Equal(5, _cloud.ItemsSent);
         _cloud.Put("items", Phone("d", "Card d")); await _sync.RunAsync();
         Assert.Equal(6, _cloud.ItemsSent); Assert.NotNull(Line("Card d"));
+    }
+
+    [Fact]
+    public async Task Nothing_new_is_one_question()
+    {
+        var clock = DateTime.UtcNow; _sync.Now = () => clock;
+        await SignIn();
+        _cloud.Put("folders", new JsonObject { ["id"] = "f", ["name"] = "Box", ["kind"] = "box", ["deleted"] = false });
+        _cloud.Put("items", Phone("a", "Card a", "f"));
+        for (int i = 0; i < 3; i++) { await _sync.RunAsync(); clock = clock.AddMinutes(5); }
+        _cloud.Asked = 0; await _sync.RunAsync(); Assert.Equal(1, _cloud.Asked);
+        _cloud.Put("items", Phone("b", "Card b", "f")); Assert.Equal(1, (await _sync.RunAsync()).Received); Assert.NotNull(Line("Card b"));
+        for (int i = 0; i < 3; i++) { await _sync.RunAsync(); clock = clock.AddMinutes(5); }
+        Add("Opt"); _cloud.Asked = 0; Assert.Equal(1, (await _sync.RunAsync()).Sent); Assert.True(_cloud.Asked >= 2);   // changes made here still go up
+        _cloud.NoMarks = true; _cloud.Put("items", Phone("c", "Card c", "f")); await _sync.RunAsync(); Assert.NotNull(Line("Card c"));
     }
 
     [Fact]

@@ -48,17 +48,36 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             bool full = inv.CloudState("items_since").Length == 0;
             if (!full && Stale(inv)) { await ResyncAsync(inv, ct); full = true; }
 
-            await PullFoldersAsync(inv, ct);                     // first: a location that is already a binder must not become a second one
+            var marks = await MarksAsync(ct);
+            bool same = !full && marks is not null && marks == inv.CloudState("marks") && Settled(inv);      // nothing new in the cloud since the last sync
+            if (!same) await PullFoldersAsync(inv, ct);          // first: a location that is already a binder must not become a second one
             int sent = await PushAsync(inv, user, ct);
             int deleted = await PushDeletesAsync(inv, ct);
             var (wished, asks) = await CheckWishesAsync(inv, ct);
-            int received = await PullItemsAsync(inv, full, ct);
-            await PullDecksAsync(inv, ct);
-            await PullOpenedAsync(inv, ct);
+            int received = 0;
+            if (!same)
+            {
+                received = await PullItemsAsync(inv, full, ct);
+                await PullDecksAsync(inv, ct);
+                await PullOpenedAsync(inv, ct);
+                // only once every table is settled (see From): until then a late change can still turn up
+                inv.SetCloudState("marks", marks is not null && Settled(inv) ? marks : "");
+            }
             inv.SetCloudState("last_pull", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
             return new SyncResult(sent, deleted, received) { Wished = wished, WishAsks = asks };
         }
         finally { _one.Release(); }
+    }
+
+    private static bool Settled(Inventory inv) => new[] { "folders", "items", "decks", "deck_cards", "opened" }
+        .All(k => inv.CloudState(k + "_since") is { Length: > 0 } since && inv.CloudState(k + "_seen") == "ok|" + since);
+
+    /// <summary>The newest change in each of the cloud's tables, in one small request instead of a question to every table each
+    /// minute. Null when it can't be told; then the tables are asked. The same as marks() in app/js/core.js.</summary>
+    private async Task<string?> MarksAsync(CancellationToken ct)
+    {
+        try { return (await account.CallAsync(HttpMethod.Post, "rpc/sync_marks", new JsonObject(), ct: ct) as JsonObject)?.ToJsonString(); }
+        catch (CloudException e) when (e.Status is 404 or >= 500) { return null; }
     }
 
     private static bool Stale(Inventory inv) =>
