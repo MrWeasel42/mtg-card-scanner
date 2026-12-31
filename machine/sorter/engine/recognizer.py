@@ -18,7 +18,7 @@ import numpy as np
 
 from . import detector, vision
 from .catalog import CardCatalog, CardIndex, CardInfo, FingerprintIndex, Fingerprinter, PrintingKey, normalize
-from .collector import EMPTY, CollectorLine
+from .collector import CollectorLine
 from .ocr import CardTextReader, TextLine
 
 IMAGE_WEIGHT = 2.0
@@ -169,12 +169,6 @@ class Recognizer:
         self.set_lock: set[str] | None = None
 
     # ------------------------------------------------------------------ public
-    def identify_jpeg(self, jpeg: bytes, source: str = "", top_k: int = 8, force_upside_down=None) -> RecognitionResult:
-        photo = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
-        if photo is None or photo.size == 0:
-            raise ValueError("Couldn't open the photo.")
-        return self.identify(photo, source, top_k, force_upside_down)
-
     @staticmethod
     def refine_crop(photo, result: RecognitionResult, reference) -> bytes | None:
         """Re-straighten by lining the photo up with a candidate's catalog image (Recognizer.RefineCrop)."""

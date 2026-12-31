@@ -39,7 +39,6 @@ function deckSet(row, to, n = row.qty) {
 }
 /** Change one copy of a deck line, and offer to change the others. Returns the line that copy is on. */
 function deckOne(row, to, said, after = redraw) { const line = deckSet(row, to, 1); oneDone("deck_cards", row, said, now => { deckSet(now, to); after(); }); return line; }
-const finWord = f => f === "nonfoil" ? "normal" : f;
 /** The finish of a deck line: what was picked if that printing comes in it, else normal (or foil for foil-only cards). */
 const rowFin = (row, cd) => row?.finish && (!cd?.finishes?.length || cd.finishes.includes(row.finish)) ? row.finish : quickFinish(cd || {});
 const rowPrice = c => { const cd = DV.cards?.get(c.card_id); return Cards.price(cd, rowFin(c, cd)); };
@@ -96,12 +95,6 @@ async function deckFolderMenu(id) {
   const f = Store.get("folders", id), k = await menu(f.name, [["ren", "edit", "Rename"], ["del", "trash", "Delete folder (decks stay)", "bad"]]);
   if (k === "ren") { const n = await ask("Rename", f.name); if (n) { Store.save("folders", { ...f, name: n }); redraw(); } }
   if (k === "del" && await confirmBox(`Delete ${f.name}?`, "The decks inside move back to Decks.", "Delete")) { for (const d of Store.rows("decks").filter(d => d.folder_id === id)) Store.save("decks", { ...d, folder_id: null }); Store.remove("folders", id); back(); }
-}
-async function fillCardImgs() {
-  const els = $$("[data-cardimg]"), ids = els.map(e => e.dataset.cardimg).filter(Boolean);
-  if (!ids.length) return;
-  const m = await Cards.getMany(ids);
-  els.forEach(e => { const c = m.get(e.dataset.cardimg); if (c) e.style.backgroundImage = `url('${c.image}')`; });
 }
 function deckForm(title, d, list = true) {
   return new Promise(ok => {
@@ -288,8 +281,6 @@ function deckListTab(d, cs) {
     + `<div style="height:100px"></div><div class="fabs"><button class="fab mini" onclick="DV.locked=!DV.locked;redraw()" title="${DV.locked ? "Unlock quantities (show − and +)" : "Lock quantities (hide − and +)"}">${icon(DV.locked ? "lock" : "lockopen")}</button><button class="fab mini" onclick="deckGroupSort()" title="Group and sort the cards">${icon("sort")}</button><button class="fab" onclick="window.scrollTo(0,0);$('#dq').focus()" title="Add cards: back to the search box">${icon("search")}</button></div></div>`;
 }
 function deckCmdAdd() { DV.board = "commander"; window.scrollTo(0, 0); const i = $("#dq"); if (i) { i.placeholder = "Search for your commander"; i.focus(); } }
-async function deckAddId(id) { const c0 = DV.res?.find(x => x.id === id) || await Cards.get(id); if (!c0) return; const c = await pickPrint(c0, DV.q); deckAdd(DV.id, c, 1, DV.board); toast(`Added ${c.name}${DV.board !== "main" ? " to " + BOARDS.find(b => b[0] === DV.board)[1] : ""}`); if (DV.board === "commander") { DV.board = "main"; const i = $("#dq"); if (i) i.placeholder = "Add cards"; } deckRefresh(); }
-async function deckAddName(name) { const c0 = await Cards.named(name); const c = c0 && await Cards.standard(c0); if (!c) return toast("Card not found."); deckAdd(DV.id, c, 1, DV.board); redraw(); }
 async function deckBoard() { const v = await pick("Add cards to", BOARDS, DV.board); if (v) { DV.board = v; redraw(); } }
 async function deckGroupSort() {
   const v = await pick("Group and sort", [["g:type", "Group by type"], ["g:mv", "Group by mana value"], ["g:color", "Group by color"], ...(deckCards(DV.id).some(c => c.category) ? [["g:tag", "Group by tag"]] : []), ["s:name", "Sort by name"], ["s:mv", "Sort by mana value"], ["s:price", "Sort by price"]], `g:${DV.group}`);

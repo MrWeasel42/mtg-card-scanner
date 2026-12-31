@@ -21,6 +21,8 @@ Thumbs.db
 # Test fixtures are small and needed by the C# tests
 !tests/**/*.onnx
 !src/CardScanner.Core/OcrModels/*.onnx
+app/node_modules/
+app/dist/
 android/.gradle/
 android/build/
 android/app/build/

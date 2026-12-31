@@ -68,13 +68,6 @@ function cardPopPanel() {
 }
 /** Close; onClose lets the screen behind refresh (redrawing while it's open would wipe it). */
 function cardPopClose(silent = false) { const had = !!$(".peek"); $(".peek")?.remove(); const o = CPOP; CPOP = null; if (had && !silent) o?.onClose?.(); }
-/** Drop the current card (deleted): moves to the next one, or closes when none are left. */
-function cardPopDrop(key) {
-  if (!CPOP) return; const k = CPOP.list.findIndex(x => x.key === key); if (k < 0) return;
-  CPOP.list.splice(k, 1); $(".peek .pk-strip")?.children[k]?.remove();
-  if (!CPOP.list.length) return cardPopClose();
-  CPOP.i = Math.min(CPOP.i, CPOP.list.length - 1); cardPopCenter(); cardPopPanel();
-}
 function cardPopImg(key, img, back = null) { const x = CPOP?.list.find(y => y.key === key); if (!x) return; x.img = img; x.back = back; const n = $(`.peek .pk-c[data-k="${CSS.escape(key)}"] img`); if (n) n.src = img; }
 /** Shared pieces so every panel looks the same. */
 const popQty = n => `<div class="q"><button class="ib" data-a="qty" data-v="-1" title="One less">${icon("remove")}</button><b>${n}</b><button class="ib" data-a="qty" data-v="1" title="One more">${icon("add")}</button></div>`;
