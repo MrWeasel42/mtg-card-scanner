@@ -83,6 +83,13 @@ public partial class IdentifyViewModel
                 {
                     if (!old.TryGetValue(c.FromScan, out var o)) continue;
                     (c.Scan, c.Bin, c.DeckBin, c.DeckLine, c.FromSession, c.FromScan) = (o.Scan, o.Bin, o.DeckBin, o.DeckLine, o.FromSession, o.FromScan);
+                    // a picture made since then (looked at again, straightened) moves along
+                    if (c.Photo.Length > 0 && !Path.IsPathRooted(c.Photo) && Path.Combine(s.Folder, c.Photo) is var from && File.Exists(from))
+                    {
+                        var to = Path.Combine(folder, c.Photo);
+                        Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                        File.Copy(from, to, overwrite: true);
+                    }
                     cards.Add(c);
                 }
                 SessionCards.Save(folder, cards);

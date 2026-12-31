@@ -244,7 +244,14 @@ public class ReopenSessionTests
         Assert.Null(await scan.GoOnAsync(made));                           // more cards can join, and stay when it's taken apart
         await Send(scan, Scanned(scan, "Brainstorm"));
         Finish(scan);
+        var changed = SessionCards.Load(made.Folder)!;                     // a card's picture was made again in here
+        changed[0].Photo = Path.Combine("Crops", "new_straightened.jpg");
+        Directory.CreateDirectory(Path.Combine(made.Folder, "Crops"));
+        File.WriteAllText(Path.Combine(made.Folder, changed[0].Photo), "new");
+        SessionCards.Save(made.Folder, changed);
+        var home = Path.Combine(scan.ExportFolder, changed[0].FromSession);
         Assert.Contains("1 card scanned", scan.Separate(Only(scan)));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(home, SessionCards.Load(home)!.Single(c => c.Photo.EndsWith("new_straightened.jpg")).Photo)));
         Assert.Equal(3, PastSession.All(scan.ExportFolder).Count());
         made = scan.Combine([.. PastSession.All(scan.ExportFolder)]).Made!;
         made.Delete(scan);
