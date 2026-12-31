@@ -28,7 +28,7 @@ public static class Finish
     /// way, then the ★ (foil) / • (non-foil) printed between set code and language on newer cards.
     /// Otherwise it can't tell from a photo (that needs the machine's lighting) and says so.
     /// </summary>
-    public static (string Key, string Reason, bool Sure) Detect(CardInfo card, bool? collectorFoil, double? shootingStar = null)
+    public static (string Key, string Reason, bool Sure) Detect(CardInfo card, bool? collectorFoil, double? shootingStar = null, bool newerStar = false, bool shimmer = false)
     {
         var keys = Keys(card);
         if (keys.Count == 1)
@@ -39,9 +39,11 @@ public static class Finish
             if (st >= Vision.ShootingStar.FoilAt) return ("foil", "shooting star found", true);
             if (st < Vision.ShootingStar.NonFoilBelow) return ("nonfoil", "no shooting star", true);
         }
+        if (newerStar && HasNewerStar(card) && keys.Contains("foil")) return ("foil", "shooting star found", true);
         if (collectorFoil == true && keys.Contains("foil")) return ("foil", "★ in the collector line", true);
         if (collectorFoil == true && keys.Contains("etched")) return ("etched", "★ in the collector line", true);
         if (collectorFoil == false && keys.Contains("nonfoil")) return ("nonfoil", "• in the collector line", true);
+        if (shimmer && keys.Contains("foil")) return ("foil", "rainbow shimmer in the photo — check it", false);
         return (keys.Contains("nonfoil") ? "nonfoil" : keys[0], "couldn't tell from the photo — check it", false);
     }
 
@@ -49,6 +51,9 @@ public static class Finish
     public static bool HasShootingStarEra(CardInfo card) =>
         card.Frame == "1997" && string.CompareOrdinal(card.ReleasedAt, "1999-02-15") >= 0
                              && string.CompareOrdinal(card.ReleasedAt, "2003-07-01") < 0;
+
+    /// <summary>The old frame on a newer card: some of their foils have a shooting star too.</summary>
+    public static bool HasNewerStar(CardInfo card) => card.Frame == "1997" && string.CompareOrdinal(card.ReleasedAt, "2004") >= 0;
 
     private static List<string> Keys(CardInfo card)
     {

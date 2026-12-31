@@ -46,9 +46,9 @@ public static class StarMark
         : null;
 
     /// <summary>The same, when the text reader thought it saw a dot (<see cref="Recognition.CollectorLine.MaybeDot"/>): then a small lead of
-    /// the dot is enough. Every real • of Dec 30-31, 2026 led by 0.02 or more.</summary>
-    public static bool? Read((double Star, double Dot) s, bool maybeDot) =>
-        Read(s) ?? (maybeDot && s.Dot >= NonFoilAt && s.Dot - s.Star >= 0.02 ? false : null);
+    /// the dot is enough. A star read as "+" (<see cref="Recognition.CollectorLine.MaybeStar"/>) stands unless the picture shows a dot. Every real • of Dec 30-31, 2026 led by 0.02 or more.</summary>
+    public static bool? Read((double Star, double Dot) s, bool maybeDot, bool maybeStar = false) =>
+        Read(s) ?? (maybeStar ? true : maybeDot && s.Dot >= NonFoilAt && s.Dot - s.Star >= 0.02 ? false : null);
 
     /// <summary>Best match whose centre falls in the separator window.</summary>
     private static double Best(Mat image, Mat template)

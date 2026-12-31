@@ -111,6 +111,7 @@ public partial class ResultItemViewModel : ObservableObject
     private bool? _stamp;
     /// <summary>The foil shooting star, looked for on the lined-up card.</summary>
     private double _starScore;
+    private bool _newerStar, _shimmer;      // the shooting star of newer old-frame foils; rainbow colors in the photo
 
     /// <summary>Which rules last looked at the photo (see LookAgain).</summary>
     internal int Looked { get; set; } = IdentifyViewModel.LookVersion;
@@ -443,12 +444,12 @@ public partial class ResultItemViewModel : ObservableObject
         if (SelectedCard is not { } card) return;
         var keep = _finishByUser ? SelectedFinish?.Key : null;
         bool? foilMark = Result?.FoilFromCollector ?? _markFoil;
-        var (key, reason, sure) = Finish.Detect(card, foilMark, Result is null || _saved ? null : Math.Max(Result.ShootingStarScore, _starScore));
+        var (key, reason, sure) = Finish.Detect(card, foilMark, Result is null || _saved ? null : Math.Max(Result.ShootingStarScore, _starScore), _newerStar, _shimmer);
         if (_markFoil is { } m && Result?.FoilFromCollector is null && sure)
             reason = m ? "★ found in the photo" : "• found in the photo";
         var options = Finish.OptionsFor(card);
         _photoUnsure = !sure && options.Count > 1;
-        if (_photoUnsure && _owner.AssumeNonFoil && options.Any(o => o.Key == "nonfoil"))
+        if (_photoUnsure && !_shimmer && _owner.AssumeNonFoil && options.Any(o => o.Key == "nonfoil"))
         {
             key = "nonfoil"; reason = "assumed non-foil (setting)"; sure = true;
         }
@@ -617,6 +618,8 @@ public partial class ResultItemViewModel : ObservableObject
         catch (Exception ex) { Log.Error($"Star check {Photo}", ex); }
         try { await RunDetailCheckAsync(); }
         catch (Exception ex) { Log.Error($"Detail check {Photo}", ex); }
+        try { await CheckShimmerAsync(); }
+        catch (Exception ex) { Log.Error($"Shimmer check {Photo}", ex); }
         _ = OfferPrintingsAsync();                                            // (sorting doesn't wait for it)
         if (!Trial) _ = CheckSignedAsync();                                   // only a hint: sorting doesn't wait for it
     }
@@ -629,8 +632,19 @@ public partial class ResultItemViewModel : ObservableObject
         var jpeg = _cardJpeg ?? Result.CardImageJpeg;
         if (jpeg.Length == 0) return;
         var score = await Task.Run(() => StarMark.Score(jpeg));
-        if (StarMark.Read(score, Result.Collector.MaybeDot || _secondLook?.Collector.MaybeDot == true) is not { } foil) return;
+        if (StarMark.Read(score, Result.Collector.MaybeDot || _secondLook?.Collector.MaybeDot == true,
+                Result.Collector.MaybeStar || _secondLook?.Collector.MaybeStar == true) is not { } foil) return;
         _markFoil = foil;
+        RefreshFinish();
+        _owner.ApplyFilter();
+    }
+
+    /// <summary>No mark could be read: strong rainbow colors in the photo make foil the likely answer. You still get asked.</summary>
+    private async Task CheckShimmerAsync()
+    {
+        if (Result is null || !_photoUnsure || _shimmer || !Straightened || _cardJpeg is not { } jpeg || Top?.ImagePath is not { } print) return;
+        if (await Task.Run(() => Shimmer.Score(jpeg, print)) < Shimmer.FoilAt) return;
+        _shimmer = true;
         RefreshFinish();
         _owner.ApplyFilter();
     }
@@ -664,6 +678,11 @@ public partial class ResultItemViewModel : ObservableObject
         if (Top is { } t && Finish.HasShootingStarEra(t.Card))
         {
             _starScore = await Task.Run(() => ShootingStar.Score(jpeg));
+            RefreshFinish();
+        }
+        else if (Top is { } newer && Finish.HasNewerStar(newer.Card))
+        {
+            _newerStar = await Task.Run(() => ShootingStar.NewerScore(jpeg)) >= ShootingStar.NewerFoilAt;
             RefreshFinish();
         }
         if (look is not null) ApplySecondLook(look);

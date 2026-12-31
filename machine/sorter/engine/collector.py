@@ -51,6 +51,7 @@ class CollectorLine:
     copyright_year: int | None = None
     language: str | None = None
     set_totals: frozenset = field(default_factory=frozenset)
+    maybe_star: bool = False         # read as "+": nearly always a small ★, once a •, so the picture has to agree
     maybe_dot: bool = False          # the mark was read as "." or a letter: a smeared ★ is too, so the picture has to agree
 
     @property
@@ -88,14 +89,16 @@ class CollectorLine:
             n = m.group(1).replace("O", "0").lstrip("0")
             if n:
                 numbers.add(n)
-        sets, foil, maybe_dot = set(), None, False
+        sets, foil, maybe_dot, maybe_star = set(), None, False, False
         for m in _SET_AND_LANGUAGE.finditer(up):
             s = m.group(1)
             if len(s) >= 3 and not _all_digits(s):
                 sets.add(s.lower())
             mark = m.group(2) or ""
-            if mark in ("★", "*", "+"):                    # (a small ★ is often read as "+", a • never was)
+            if mark in ("★", "*"):
                 foil = True
+            elif mark == "+":
+                maybe_star = True
             elif mark in ("·", "•") and foil is None:
                 foil = False
             elif mark == ".":
@@ -121,7 +124,9 @@ class CollectorLine:
             s = m.group(1)
             if not _all_digits(s):
                 sets.add(s.lower())
-            if m.group(2) in ("★", "*", "+"):
+            if m.group(2) == "+":
+                maybe_star = True
+            elif m.group(2) in ("★", "*"):
                 foil = True
             elif foil is None:
                 foil = False
@@ -132,12 +137,13 @@ class CollectorLine:
             t = int(m.group(1).replace("O", "0"))
             if 20 <= t <= 999:
                 totals.add(t)
-        return CollectorLine(raw, frozenset(numbers), frozenset(sets), foil, year, lang, frozenset(totals), maybe_dot)
+        return CollectorLine(raw, frozenset(numbers), frozenset(sets), foil, year, lang, frozenset(totals), maybe_star, maybe_dot)
 
     def merged(self, again: "CollectorLine") -> "CollectorLine":
         """A second, sharper read of the same small print added to this one."""
         return replace(self, raw=self.raw + " | " + again.raw, numbers=self.numbers | again.numbers,
-                       set_codes=self.set_codes | again.set_codes, foil=self.foil if self.foil is not None else again.foil, maybe_dot=self.maybe_dot or again.maybe_dot)
+                       set_codes=self.set_codes | again.set_codes, foil=self.foil if self.foil is not None else again.foil, maybe_dot=self.maybe_dot or again.maybe_dot,
+                       maybe_star=self.maybe_star or again.maybe_star)
 
     def with_copyright_numbers(self, line: str) -> "CollectorLine":
         nums = set(self.numbers)

@@ -50,7 +50,12 @@ def shooting_star_era(card) -> bool:
     return card.frame == "1997" and "1999-02-15" <= card.released_at < "2003-07-01"
 
 
-def detect_finish(card, collector_foil, shooting_star=None):
+def newer_star(card) -> bool:
+    """The old frame on a newer card: some of their foils have a shooting star too."""
+    return card.frame == "1997" and card.released_at >= "2004"
+
+
+def detect_finish(card, collector_foil, shooting_star=None, newer=False, shimmer=False):
     """Finish.Detect: (key, reason, sure)."""
     keys = card.finish_keys()
     if len(keys) == 1:
@@ -60,12 +65,16 @@ def detect_finish(card, collector_foil, shooting_star=None):
             return "foil", "shooting star found", True
         if shooting_star < vision.SHOOTING_NONFOIL_BELOW:
             return "nonfoil", "no shooting star", True
+    if newer and newer_star(card) and "foil" in keys:
+        return "foil", "shooting star found", True
     if collector_foil is True and "foil" in keys:
         return "foil", "★ in the collector line", True
     if collector_foil is True and "etched" in keys:
         return "etched", "★ in the collector line", True
     if collector_foil is False and "nonfoil" in keys:
         return "nonfoil", "• in the collector line", True
+    if shimmer and "foil" in keys:
+        return "foil", "rainbow shimmer in the photo — check it", False
     return ("nonfoil" if "nonfoil" in keys else keys[0]), "couldn't tell from the photo — check it", False
 
 
@@ -131,6 +140,7 @@ class Item:
         self.look = None                         # second look at the small print, when it settled the printing
         self.detail_note = None
         self.stamp = None                        # the promo pack stamp, judged again on the lined-up card
+        self.newer = self.shimmer = self.straight = False        # the shooting star of newer old-frame foils; rainbow colors in the photo
         self.star = 0.0                          # the foil shooting star there
         self.printings = None                    # name -> every printing of it (the catalog's)
         self.marks = None
@@ -161,7 +171,7 @@ class Item:
             self.finish, self.finish_unsure, self.options, self.photo_unsure = "nonfoil", False, [], False
             return
         foil_mark = self.r.collector.foil if self.r.collector.foil is not None else self.mark_foil
-        key, _, sure = detect_finish(card, foil_mark, max(self.r.shooting_star, self.star))
+        key, _, sure = detect_finish(card, foil_mark, max(self.r.shooting_star, self.star), self.newer, self.shimmer)
         self.options = finish_options(card)
         self.photo_unsure = not sure and len(self.options) > 1
         self.finish = next((o["key"] for o in self.options if o["key"] == key), self.options[0]["key"] if self.options else key)
@@ -184,6 +194,10 @@ class Item:
         if shooting_star_era(top.card):
             self.star = self.marks.shooting.score(self._card())
             self.refresh_finish()
+        elif newer_star(top.card):
+            self.newer = vision.newer_star_score(self._card()) >= vision.SHOOTING_NEWER_FOIL_AT
+            self.refresh_finish()
+        self.straight = True
         pick = next((c for c in self.order if look is not None and c.card.id == look.card.id), None)
         if pick is None:
             return
@@ -201,11 +215,22 @@ class Item:
         if self.r.collector.foil is not None or self.mark_foil is not None or not self.photo_unsure:
             return
         foil = vision.star_mark_read(vision.star_mark_score(self.jpeg),
-                                     self.r.collector.maybe_dot or (self.look is not None and self.look.collector.maybe_dot))
+                                     self.r.collector.maybe_dot or (self.look is not None and self.look.collector.maybe_dot),
+                                     self.r.collector.maybe_star or (self.look is not None and self.look.collector.maybe_star))
         if foil is None:
             return
         self.mark_foil = foil
         self.refresh_finish()
+
+    def check_shimmer(self):
+        """No mark could be read: strong rainbow colors in the photo make foil the likely answer (still a question)."""
+        ref = self.paths.get(self.top.card.id) if self.top else None
+        if not self.photo_unsure or self.shimmer or not self.straight or not ref:
+            return
+        clean = cv2.imread(ref, cv2.IMREAD_COLOR)
+        if clean is not None and vision.shimmer_score(cv2.imdecode(np.frombuffer(self.jpeg, np.uint8), cv2.IMREAD_COLOR), clean) >= vision.SHIMMER_FOIL_AT:
+            self.shimmer = True
+            self.refresh_finish()
 
     def detail_check(self):
         top = self.top
@@ -403,7 +428,7 @@ class LocalIdentifier:
                 for c, p in zip(cands, self.pictures.paths(cands)):
                     item.paths[c.id] = p
                 item.closest = lambda name, crop, known: self._closest(rec, name, crop, known)
-                for step in (lambda: item.straighten(rec), item.check_star, item.detail_check):
+                for step in (lambda: item.straighten(rec), item.check_star, item.detail_check, item.check_shimmer):
                     if time.monotonic() > deadline:
                         break
                     try:
