@@ -40,7 +40,7 @@ async function friendsLoad(force = false) {
   const u = Sync.user?.id || null; if (FR.user !== u) { FR = { user: u, d: null, err: "", busy: false, at: 0 }; FL = { id: null }; }
   if (!u || FR.busy || (!force && Date.now() - FR.at < 20e3)) return; const me = FR; me.busy = true;
   try { const d = await friendRpc("friend_list"); me.d = { ...d, friends: Array.isArray(d?.friends) ? d.friends : [] }; me.err = ""; } catch (e) { me.err = e.message; }
-  me.busy = false; me.at = Date.now(); if (FR === me && ["friends", "home", "fbadges", "settings"].includes(route.v) && !$("#sheet") && !document.activeElement?.matches("input,textarea,select")) redraw();
+  me.busy = false; me.at = Date.now(); if (FR === me && ["friends", "home", "fbadges", "settings", "ftrades", "ftrade"].includes(route.v) && !$("#sheet") && !document.activeElement?.matches("input,textarea,select")) redraw();
 }
 /** The title of a friend, or mine (FR.d), or nothing. The few that were given are gold with a star. */
 const titleTag = f => typeof f?.title === "string" && f.title ? `<span class="ftitle ${f.given ? "" : "rank"}">${f.given ? icon("star") : ""}<span>${esc(f.title.slice(0, 60))}</span></span>` : "";
@@ -82,7 +82,7 @@ V.fbadges = id => {
     ${bs.length ? `<div class="bdgs">${bs.map(b => badgeTile(b, { set: true })).join("")}</div><p class="muted small">Tap one to see how close you are to it.</p>` : `<p class="muted">${esc(friendName(f))} hasn't earned a badge yet.</p>`}<div style="height:60px"></div>`;
 };
 V.fbadges.title = id => { const f = friendOf(id); return f ? `${esc(friendName(f))}<span class="sub">Badges</span>` : "Friend's badges"; };
-const SHARES = [["library", "Full library", "Every card you own. Not your wishlist or lists."], ["trades", "Up for trade", "Only the cards on your trade list and in your trade binders."]];
+const SHARES = [["library", "Full library", "Every card you own. Not your wishlist or lists, except as below."], ["trades", "Up for trade", "Only the cards on your trade list and in your trade binders."]];
 const WHO = [["off", "Off"], ["all", "All friends"], ["some", "Chosen friends"]];
 V.friends = () => {
   friendsLoad(); const d = FR.user === Sync.user?.id ? FR.d : null;
@@ -101,8 +101,10 @@ V.friends = () => {
       ${d.given ? "" : `<label class="row frank"><input type="checkbox" ${d.ranked ? "checked" : ""} onchange="rankTurn(this.checked)"><span class="grow">Show a title for what my collection is worth${d.ranked || Sync.partial() ? "" : ` <span class="muted">(yours: ${esc(myRank())})</span>`}<span class="muted small" style="display:block">Off unless you turn it on. Friends see the title, so they can tell roughly what your cards are worth.</span></span></label>`}
       <button class="btn text small" style="margin:6px 0 0 -10px" onclick="rankSheet()">${d.given ? "Titles others can earn" : "See all the titles"}</button></div>`;
   return `${me}<div class="row" style="margin-bottom:12px"><button class="btn primary grow" onclick="friendAdd()">${icon("add")} Add a friend</button><button class="btn tonal grow" onclick="friendPaste()">Open a friend's link</button></div>
+    ${d.friends.length ? ftrDoor() : ""}
     ${d.friends.length ? `<div class="list">${d.friends.map(row).join("")}</div>` : `<div class="empty" style="padding:30px 10px">${icon("people")}No friends yet. Send someone a link. Once they accept, you can share cards with each other.</div>`}
     <div class="hd">What my friends can see</div>${SHARES.map(share).join("")}
+    ${d.name ? `<label class="row frank card-s" style="margin-top:0"><input type="checkbox" ${FM.tell ? "checked" : ""} onchange="wishTell(this.checked)"><span class="grow">Tell friends when they have a card on my wishlist<span class="muted small" style="display:block">Only for cards they share with you. It's also used for 3-way trades between friends. They never see the rest of your wishlist.</span></span></label>` : ""}
     <p class="muted small">Your friends always see the badges you've earned, even with both of these off. When you share cards, they see each card's printing, finish, condition, count and market price, and whether it's in a deck. They never see what you paid, how or when you got it, notes, tags, binder names or your email. They can only look, not change anything.</p>
     ${d.name ? `<p class="muted small">Friends know you as <b>${esc(d.name)}</b>. <button class="btn text small" onclick="friendRename()">Change</button></p>` : ""}<div style="height:60px"></div>`;
 };
@@ -127,14 +129,16 @@ async function friendChoose(what, id) {
   try { await friendRpc("friend_share_with", { what, friend: id, chosen: on }); } catch (e) { f[what] = !on; redraw(); toast(`${e.message} Nothing changed.`); }
 }
 async function friendMenu(id) {
-  const f = friendOf(id); if (!f) return; const k = await menu(friendName(f), [["del", "trash", "Remove this friend", "bad"]]);
-  if (k !== "del" || !await confirmBox(`Remove ${friendName(f)}?`, "Neither of you will be able to see the other's cards. To be friends again, one of you sends a new link.", "Remove")) return;
-  if (await friendSay(friendRpc("friend_remove", { friend: id }).then(() => true))) { FL = { id: null }; toast(`Removed ${friendName(f)}.`); friendsLoad(true); }
+  const f = friendOf(id); if (!f) return; const k = await menu(friendName(f), [["trade", "swap", "Propose a trade"], ["del", "trash", "Remove this friend", "bad"]]);
+  if (k === "trade") return ftrStart([id]);
+  if (k !== "del" || !await confirmBox(`Remove ${friendName(f)}?`, "Neither of you will be able to see the other's cards, and open trades between you are called off. To be friends again, one of you sends a new link.", "Remove")) return;
+  if (await friendSay(friendRpc("friend_remove", { friend: id }).then(() => true))) { FL = { id: null }; toast(`Removed ${friendName(f)}.`); friendsLoad(true); FM.at = FTR.at = 0; }
 }
 /** On Home, only when there's something to look at. */
 function friendHome() {
-  friendsLoad(); const xs = FR.user === Sync.user?.id ? (FR.d?.friends || []).filter(f => f.wants) : []; if (!xs.length) return "";
-  return `<div class="card-s" onclick="go('friends')" style="cursor:pointer;display:flex;align-items:center;gap:14px">${icon("people")}<div class="grow">${xs.map(f => `${esc(friendName(f))} wants ${f.wants} of your cards`).join("<br>")}</div>${icon("chev")}</div>`;
+  ftrLoad(); const xs = FR.user === Sync.user?.id ? (FR.d?.friends || []).filter(f => f.wants) : [];
+  const row = (to, ic, html) => `<div class="card-s" onclick="go('${to}')" style="cursor:pointer;display:flex;align-items:center;gap:14px">${icon(ic)}<div class="grow">${html}</div>${icon("chev")}</div>`;
+  const now = ftrSummary(); return (now ? row("ftrades", "swap", now) : "") + (xs.length ? row("friends", "people", xs.map(f => `${esc(friendName(f))} marked ${f.wants} of your cards`).join("<br>")) : "");
 }
 
 // ------------------------------------------------------------------------------------------------ adding a friend
@@ -186,12 +190,10 @@ async function friendWants(id) {
   const xs = ids.map(x => Store.get("items", x)).filter(i => i && !isWant(i)); if (!xs.length) return toast("Those cards aren't in your library anymore.");
   const row = i => `<div class="li" data-i="${i.id}"><div class="thumb" style="background-image:url('${cardImg(i.card_id)}')"></div><div class="grow" style="min-width:0"><div class="t1">${esc(i.name)}</div><div class="t2">${setIcon(i.set_code)} ${esc((i.set_code || "").toUpperCase())} #${esc(i.number)} · ${flCopy(i)}${i.folder_id ? " · " + esc(folderName(i.folder_id)) : ""}</div></div><div class="end">${money(i.price)}</div><button class="ib" data-off="${i.id}" title="Take it off this list">${icon("close")}</button></div>`;
   sheet(`<div class="shead" style="margin:-14px -18px 8px">${esc(friendName(f))} wants</div><div class="list">${xs.map(row).join("")}</div>
-    <div class="row wrap" style="margin-top:14px"><button class="btn text" data-a="clear">Clear the list</button><span class="grow"></span><button class="btn primary" data-a="trade">${icon("swap")} Start a trade with these</button></div>`, async e => {
+    <div class="row wrap" style="margin-top:14px"><button class="btn text" data-a="clear">Clear the list</button><span class="grow"></span><button class="btn primary" data-a="trade">${icon("swap")} Propose a trade with these</button></div>`, async e => {
     const off = e.target.closest("[data-off]")?.dataset.off, a = e.target.closest("[data-a]")?.dataset.a, i = e.target.closest("[data-i]")?.dataset.i;
     if (off || a === "clear") { if (await friendSay(friendRpc("friend_wants_clear", { friend: id, item: off || null }).then(() => true))) { closeSheet(); await friendsLoad(true); if (off && friendOf(id)?.wants) friendWants(id); } }
-    else if (a === "trade") { closeSheet(); const m = await Cards.getMany(xs.map(x => x.card_id)).catch(() => new Map()); let n = 0;
-      for (const x of xs) { const c = m.get(x.card_id); if (c && !TR.sides[0].some(t => t.c.id === c.id && t.finish === x.finish && trCond(t) === (x.condition || "Near Mint"))) { tradePush(0, c, x.finish || "nonfoil", false, x.condition || "Near Mint"); n++; } }
-      go("trade"); toast(m.size ? `Added ${n} card${n === 1 ? "" : "s"} to ${TR.names[0]}.` : "Couldn't look the cards up. Try again in a moment."); }
+    else if (a === "trade") { closeSheet(); ftrStart([id], xs.map(x => ftrLine(Sync.user.id, id, ftrMine(x)))); }
     else if (i) editItem(i, xs.map(x => x.id));
   });
 }
@@ -208,29 +210,29 @@ function flClean(j) {
     colors: str(j.colors, 20).replace(/[^WUBRG]/g, ""), finish: FINISHES.some(f => f[0] === j.finish) ? j.finish : "nonfoil", condition: COND_SHORT[j.condition] ? j.condition : "Near Mint", lang: str(j.lang, 5) || "en", qty: Math.max(1, Math.floor(num(j.qty) || 1)), price: num(j.price),
     signed: j.signed === true, altered: j.altered === true, misprint: j.misprint === true, grade: g?.co ? g : null, tr: j.tr === true, dk: j.dk === true };
 }
-/** Lines that look the same to a friend are one tile; ids = the lines behind it. */
+/** Lines that look the same to a friend are one tile; ids = the lines behind it, qs = how many are on each. */
 function flGroup(items) {
   const m = new Map();
-  for (const i of items) { const k = [i.card_id || i.name, i.finish, i.condition, i.lang, i.signed, i.altered, i.misprint, i.tr, i.dk, i.price, gradeKey(i.grade)].join("|"), e = m.get(k); if (e) { e.qty += i.qty; e.ids.push(i.id); } else m.set(k, { ...i, ids: [i.id] }); }
+  for (const i of items) { const k = [i.card_id || i.name, i.finish, i.condition, i.lang, i.signed, i.altered, i.misprint, i.tr, i.dk, i.price, gradeKey(i.grade)].join("|"), e = m.get(k); if (e) { e.qty += i.qty; e.ids.push(i.id); e.qs.push(i.qty); } else m.set(k, { ...i, ids: [i.id], qs: [i.qty] }); }
   return [...m.values()];
 }
 const flCopy = i => `${i.grade ? esc(gradeText(i.grade)) : COND_SHORT[i.condition] || "NM"}${i.finish && i.finish !== "nonfoil" ? ` · ${ownFinName(i.finish)}` : ""}${i.lang && i.lang !== "en" ? ` · ${esc(i.lang.toUpperCase())}` : ""}${MARKS.filter(([k]) => i[k]).map(([, l]) => ` · ${l}`).join("")}`;
+/** Everything a friend shows me: { open, wanted, rows }, open null when they share nothing. got(n) hears how far it is; null once it returns false. */
+async function flFetch(id, got = () => true) {
+  let open = null, after = null; const all = [], wanted = new Set();
+  for (;;) {
+    const p = await friendRpc("friend_library", { friend: id, after }); if (!p) return { open: null, wanted, rows: null };
+    if (after && p.open !== open) return got(0) === false ? null : flFetch(id, got);      // the sharing changed on the way
+    open = p.open; for (const w of p.wanted || []) wanted.add(w);
+    const xs = Array.isArray(p.items) ? p.items : []; for (const j of xs) { const i = flClean(j); if (i && (i.tr || !isToken(i))) all.push(i); }
+    if (got(all.length) === false) return null;
+    if (xs.length < 2000) return { open, wanted, rows: flGroup(all) }; after = xs.at(-1).id;
+  }
+}
 async function flLoad(id) {
-  FL = { id, user: Sync.user?.id, busy: true, rows: null, got: 0, open: null, wanted: new Set(), err: "", at: Date.now() }; const me = FL, show = () => { if (FL === me && route.v === "flib" && !$("#sheet") && !$(".peek")) redraw(); };
-  try {
-    const all = []; let after = null;
-    for (;;) {
-      const p = await friendRpc("friend_library", { friend: id, after }); if (FL !== me) return;
-      if (!p) { me.open = null; me.rows = null; me.busy = false; return show(); }
-      if (after && p.open !== me.open) return flLoad(id);                          // the sharing changed on the way
-      me.open = p.open; for (const w of p.wanted || []) me.wanted.add(w);
-      const xs = Array.isArray(p.items) ? p.items : []; for (const j of xs) { const i = flClean(j); if (i && (i.tr || !isToken(i))) all.push(i); }
-      me.got = all.length; const e = $("#fl_got"); if (e) e.textContent = `${me.got.toLocaleString()} so far`;
-      if (xs.length < 2000) break; after = xs.at(-1).id;
-    }
-    me.rows = flGroup(all);
-  } catch (e) { me.err = e.message; }
-  me.busy = false; show();
+  FL = { id, user: Sync.user?.id, busy: true, rows: null, open: null, wanted: new Set(), err: "", at: Date.now() }; const me = FL;
+  try { const r = await flFetch(id, n => { if (FL !== me) return false; const e = $("#fl_got"); if (e) e.textContent = `${n.toLocaleString()} so far`; }); if (!r) return; Object.assign(me, r); } catch (e) { me.err = e.message; }
+  me.busy = false; if (FL === me && route.v === "flib" && !$("#sheet") && !$(".peek")) redraw();
 }
 /** While the page is open: is it still shared? Off on their side clears it here too. */
 async function flCheck() {
@@ -241,10 +243,14 @@ async function flCheck() {
 }
 setInterval(flCheck, 30e3);
 document.addEventListener("visibilitychange", flCheck);
+/** Typed words on a list of someone's cards: { rows, close }, close = nothing matched as typed, so these are the nearest names, best first. */
+function flFind(text, rows) {
+  const q = text.trim().toLowerCase(); if (!q) return { rows, close: null };
+  const hit = rows.filter(i => i.name.toLowerCase().includes(q) || nameHas(i.name, q) || nameHas(altOf(i), q) || i.set_code.toLowerCase() === q || i.set_name.toLowerCase().includes(q) || i.type_line.toLowerCase().includes(q)); if (hit.length) return { rows: hit, close: null };
+  const at = closeNames(text, [...new Set(rows.map(i => i.name))]); return { rows: rows.filter(i => at.includes(i.name)), close: at.length ? at : null };
+}
 function flRows() {
-  const f = FF, q = f.q.trim().toLowerCase(), min = f.min === "" ? null : Number(f.min), wishes = f.wish ? new Set(Store.rows("items").filter(isWant).map(i => i.name)) : null; let rows = FL.rows || [], close = null;
-  const typed = i => i.name.toLowerCase().includes(q) || nameHas(i.name, q) || nameHas(altOf(i), q) || i.set_code.toLowerCase() === q || i.set_name.toLowerCase().includes(q) || i.type_line.toLowerCase().includes(q);
-  if (q) { const hit = rows.filter(typed); if (hit.length) rows = hit; else { const at = closeNames(f.q, [...new Set(rows.map(i => i.name))]); close = at.length ? at : null; rows = rows.filter(i => at.includes(i.name)); } }
+  const f = FF, min = f.min === "" ? null : Number(f.min), wishes = f.wish ? new Set(Store.rows("items").filter(isWant).map(i => i.name)) : null; let { rows, close } = flFind(f.q, FL.rows || []);
   rows = rows.filter(i => (!f.color || colorKey(i) === f.color) && (!f.type || typeOf(i.type_line) === f.type) && (!f.rarity || i.rarity === f.rarity) && (min == null || isNaN(min) || (i.price ?? -1) >= min)
     && (!wishes || wishes.has(i.name)) && (!f.trade || i.tr) && (!f.want || flWanted(i)) && (!f.need || !Store.byName(i.name).some(x => !isWant(x))));
   const by = { price: (a, b) => (b.price ?? -1) - (a.price ?? -1), low: (a, b) => (a.price ?? 1e9) - (b.price ?? 1e9), name: () => 0, set: (a, b) => a.set_code.localeCompare(b.set_code) || (parseInt(a.number) || 0) - (parseInt(b.number) || 0) }[f.sort];
@@ -272,7 +278,7 @@ V.flib = id => {
     ${rows.length > f.limit ? `<div class="row center" style="margin:16px 0"><button class="btn tonal" onclick="FF.limit+=240;redraw()">Show more (${(rows.length - f.limit).toLocaleString()} more)</button></div>` : ""}<div style="height:60px"></div>`;
 };
 V.flib.title = id => { const f = friendOf(id); return f ? `${esc(friendName(f))}<span class="sub">${FL.open === "trades" ? "Up for trade" : "Library"}</span>` : "Friend's cards"; };
-V.flib.actions = () => `<button class="ib" onclick="FL={id:null};redraw()" title="Load it again">${icon("sync")}</button>`;
+V.flib.actions = id => `<button class="ib" onclick="ftrStart(['${esc(id)}'])" title="Propose a trade">${icon("swap")}</button><button class="ib" onclick="FL={id:null};redraw()" title="Load it again">${icon("sync")}</button>`;
 V.flib.after = () => {
   if (!FR.d || Date.now() - FR.at > 25e3) { const had = !!FR.d; friendsLoad(true).then(() => { if (!had && FR.d && route.v === "flib" && !$("#sheet") && !$(".peek")) redraw(); }); }
   for (const [id, k] of [["#flq", "q"], ["#ff_min", "min"]]) { const i = $(id); let t; if (i) i.oninput = () => { clearTimeout(t); t = setTimeout(() => { FF[k] = i.value; FF.limit = 120; redraw(); }, 220); }; }
@@ -284,9 +290,10 @@ function flPop(k) {
     panel: id => { const i = byId.get(id), on = flWanted(i);
       return `<div class="pk-n">${esc(i.name)}</div><div class="pk-set">${setIcon(i.set_code)} ${esc(i.set_name || i.set_code)} <span class="muted">#${esc(i.number)}</span></div>
         <div class="pk-chips">${popChip(`They have ${i.qty} · ${flCopy(i)}`)}${i.dk ? popChip("In a deck") : ""}${ownPop(itemAsCard(i), i.finish)}</div><div class="pk-s">${popMoney(i.price, null)}</div>
-        <div class="row center" style="justify-content:center;gap:10px;margin-top:10px"><button class="btn ${on ? "tonal" : "primary"}" data-a="want">${icon(on ? "check" : "heart")} ${on ? "You want this" : "I want this"}</button><button class="ib" data-a="wish" title="Add to my wishlist">${icon("wish")}</button><button class="ib" data-a="card" title="Card page: every version, rulings and prices">${icon("info")}</button></div>`; },
+        <div class="fpacts"><button class="btn ${on ? "tonal" : "primary"}" data-a="want">${icon(on ? "check" : "heart")} ${on ? "You want this" : "I want this"}</button><button class="btn tonal" data-a="ask">${icon("swap")} Trade for it</button><button class="ib" data-a="wish" title="Add to my wishlist">${icon("wish")}</button><button class="ib" data-a="card" title="Card page: every version, rulings and prices">${icon("info")}</button></div>`; },
     act: async (a, _v, id) => {
       const i = byId.get(id), me = FL; if (!i) return;
+      if (a === "ask") { cardPopClose(true); return ftrAsk(me.id, i); }
       if (a === "want") {
         const on = !flWanted(i), ids = on ? [i.id] : i.ids.filter(x => me.wanted.has(x));
         try { for (const x of ids) { const r = await friendRpc("friend_want", { friend: me.id, item: x, want: on }); if (r === null) { cardPopClose(true); FL = { id: null }; redraw(); return toast("That card isn't shared anymore."); } r ? me.wanted.add(x) : me.wanted.delete(x); } } catch (e) { return toast(e.message); }

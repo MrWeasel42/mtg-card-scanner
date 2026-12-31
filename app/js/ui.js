@@ -106,7 +106,7 @@ const NAV = () => CANSCAN
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["friends", "people", "Friends"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export" };
-const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home", friend: "friends", flib: "friends", badges: "friends", fbadges: "friends" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home", friend: "friends", flib: "friends", badges: "friends", fbadges: "friends", ftrades: "friends", ftrade: "friends", ftnew: "friends" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 const OPEN_VIEWS = ["login", "shared", "friend"];                      // pages that work without signing in
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
@@ -120,7 +120,7 @@ function drawShell(body, v) {
       <div class="title">${t}</div><div class="end"><span class="sync" onclick="Sync.run()">${st}</span>${V[v]?.actions?.(route.arg) || ""}</div></header>`;
   const said = $("#toast"), upd = $("#updbox");                      // a message on screen and the update banner survive the redraw
   document.body.innerHTML = `${bar}<main>${body}</main>
-    ${Sync.user ? `<nav class="tabs">${NAV().map(([k, i, l]) => `<button class="${navKey === k ? "on" : ""}" onclick="go('${k}')"><span class="pill">${icon(i)}</span>${l}</button>`).join("")}</nav>` : ""}
+    ${Sync.user ? `<nav class="tabs">${NAV().map(([k, i, l]) => `<button class="${navKey === k ? "on" : ""}" onclick="go('${k}')"><span class="pill">${icon(i)}${k === "friends" && window.ftrTodo?.() ? `<i class="nb" title="Trades waiting for you">${ftrTodo()}</i>` : ""}</span>${l}</button>`).join("")}</nav>` : ""}
     <div id="toast" hidden></div>`;
   if (said) $("#toast").replaceWith(said);
   if (upd) document.body.appendChild(upd);

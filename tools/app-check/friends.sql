@@ -4,15 +4,16 @@ create role anon; create role authenticated; create schema auth;
 create table auth.users (id uuid primary key);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
 grant usage on schema auth, public to anon, authenticated;
-create table folders (id uuid primary key, kind text, deleted boolean default false);
+create table folders (id uuid primary key, kind text, deleted boolean default false, user_id uuid);
 create table items (id uuid primary key, user_id uuid, folder_id uuid, card_id text, name text, set_code text, set_name text, number text, rarity text, type_line text, mana_value real, colors text,
   finish text, condition text, lang text, qty int default 1, price numeric, purchase_price numeric, tags text[], note text, location text, altered boolean default false, misprint boolean default false,
   signed boolean default false, grade jsonb, deleted boolean default false);
 \i supabase/migrations/20261231050000_friends.sql
 \i supabase/migrations/20261231153000_friend_titles_badges.sql
 \i supabase/migrations/20261231160000_friend_rank_titles.sql
+\i supabase/migrations/20261231171000_friend_trades.sql
 insert into auth.users values ('00000000-0000-4000-8000-00000000000a'), ('00000000-0000-4000-8000-00000000000b'), ('00000000-0000-4000-8000-00000000000c');
-insert into folders values ('00000000-0000-4000-8000-0000000000f1', 'wishlist', false), ('00000000-0000-4000-8000-0000000000f2', 'trade', false), ('00000000-0000-4000-8000-0000000000f3', 'deckbox', false), ('00000000-0000-4000-8000-0000000000f4', 'list', true);
+insert into folders (id, kind, deleted) values ('00000000-0000-4000-8000-0000000000f1', 'wishlist', false), ('00000000-0000-4000-8000-0000000000f2', 'trade', false), ('00000000-0000-4000-8000-0000000000f3', 'deckbox', false), ('00000000-0000-4000-8000-0000000000f4', 'list', true);
 insert into items (id, user_id, folder_id, name, price, purchase_price, note, location, tags, grade, deleted) values
   ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000000a', null, 'Sol Ring', 2, 987.65, 'SECRET', 'SECRET', '{SECRET}', null, false),
   ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-0000000000f1', 'Wished', 2, null, null, null, null, null, false),

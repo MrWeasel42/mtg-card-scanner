@@ -147,11 +147,11 @@ async function openedMenu(id) {
 
 // ------------------------------------------------------------------------------------------------ trades: what you gave stays on record
 /** Takes copies of a card out of the collection for a trade: this printing, finish and condition first, plain copies before special
-    ones. Returns what left, with what it had cost, so past value and profit still add up after it's gone. */
+    ones. x.id: the very line it was about, if it's still there. x.exact: no other printing or finish instead. Returns what left, with what it had cost, so past value and profit still add up after it's gone. */
 function tradeTake(x) {
   const lots = []; let left = x.qty;
-  const off = i => (i.card_id !== x.c.id) * 8 + (i.finish !== x.finish) * 4 + ((i.condition || "Near Mint") !== trCond(x)) * 2 + isSpecial(i) - (isUpTrade(i) ? 0.5 : 0);      // of equal copies, the one that was up for trade goes
-  for (const i of Store.byName(x.c.name).filter(i => !isWant(i)).sort((a, b) => off(a) - off(b))) {
+  const off = i => (i.card_id !== x.c.id) * 8 + (i.finish !== x.finish) * 4 + ((i.condition || "Near Mint") !== trCond(x)) * 2 + isSpecial(i) - (isUpTrade(i) ? 0.5 : 0) - (i.id === x.id) * 100;      // of equal copies, the one that was up for trade goes
+  for (const i of Store.byName(x.c.name).filter(i => !isWant(i) && (!x.exact || (i.card_id === x.c.id && i.finish === x.finish && gradeKey(i.grade) === gradeKey(x.grade)))).sort((a, b) => off(a) - off(b))) {
     if (!left) break;
     const take = Math.min(left, i.qty), at = i.added_at || i.created_at; left -= take;
     lots.push({ qty: take, got: i.acquired_at || null, added: at ? localDay(new Date(at)) : localDay(), paid: i.purchase_price ?? null, start: gotWorth(i), price: i.price ?? null });

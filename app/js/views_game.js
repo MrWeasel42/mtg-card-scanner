@@ -305,7 +305,7 @@ V.trade = () => {
         <div class="p"><button class="chip" style="float:left;padding:1px 9px;min-height:0" onclick="event.stopPropagation();tradeCond(${i},${k})" title="Condition: ${trCond(x)}. Click to change">${COND_SHORT[trCond(x)]}</button>${w.est ? `<span class="muted" title="${esc(condNote(x.c.id, x.finish, trCond(x), x.c.lang))}">est.</span> ` : ""}${x.qty} × ${trMoney(p)} = <b>${trMoney(p == null ? null : p * x.qty)}</b></div>${tradeOld(x) && (TF.failed || TF.tried.has(x.c.id)) ? `<div class="s" style="color:var(--gold)">${tradeAge(x)}</div>` : ""}</div></div>`; }).join("")}
       ${+TR.cash[i] ? `<div class="trline cash">${icon("cart", "s")} Cash: <b>${trMoney(+TR.cash[i])}</b></div>` : ""}
       ${!TR.sides[i].length && !+TR.cash[i] ? `<div class="muted" style="text-align:center;padding:30px 8px">No cards yet.<br>Search or scan below.</div>` : ""}</div>`;
-  return `<div class="trade">
+  return `<div class="trade">${window.ftrDoor?.() ?? ""}
     <div class="trhead"><div>${esc(TR.names[0])}<span>${TR.sides[0].reduce((t, x) => t + x.qty, 0)} cards</span></div><div>${esc(TR.names[1])}<span>${TR.sides[1].reduce((t, x) => t + x.qty, 0)} cards</span></div></div>
     <div class="trcols">${col(0)}<div class="trdiv"></div>${col(1)}</div>
     <div class="trfoot">
