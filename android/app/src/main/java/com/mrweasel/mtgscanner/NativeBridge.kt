@@ -288,6 +288,8 @@ class Catalog private constructor(ctx: Context) {
     }
 
     companion object {
+        /** Tests: each has its own files. */
+        internal fun reset() { inst = null }
         @Volatile private var inst: Catalog? = null
         fun get(ctx: Context) = inst ?: synchronized(this) { inst ?: Catalog(ctx.applicationContext).also { inst = it } }
     }

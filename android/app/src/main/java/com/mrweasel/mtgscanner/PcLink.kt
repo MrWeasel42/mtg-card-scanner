@@ -19,7 +19,8 @@ import java.net.URL
  */
 class PcLink(private val context: Context) {
 
-    data class Pc(val host: String, val port: Int, val name: String)
+    /** queues: it takes the next picture while it's still reading the last one. */
+    data class Pc(val host: String, val port: Int, val name: String, val queues: Boolean = false)
 
     data class ScanReply(
         val ok: Boolean, val scan: String, val name: String?, val set: String?, val setCode: String?,
@@ -69,14 +70,14 @@ class PcLink(private val context: Context) {
         val ways = listOfNotNull(aroundVpn()) + null            // a strict VPN refuses the first way
         for (a in (listOf(at) + known.split(',')).map { it.trim() }.filter { it.isNotEmpty() }.distinct()) {
             val there = Pc(a.substringBefore(':'), a.substringAfter(':', "").toIntOrNull() ?: 8770, "")
-            for (way in ways) { via = way; hello(there)?.let { if (a != at && typed == at) typed = ""; return there.copy(name = it) } }
+            for (way in ways) { via = way; hello(there)?.let { if (a != at && typed == at) typed = ""; return it } }
         }
         for (way in ways) {
             via = way
             val pc = discover(way) ?: continue
-            val name = hello(pc) ?: continue
+            val there = hello(pc) ?: continue
             if (at.isNotEmpty() && typed == at) typed = ""
-            return pc.copy(name = name)
+            return there
         }
         return null
     }
@@ -115,7 +116,7 @@ class PcLink(private val context: Context) {
     }
 
     private fun call(pc: Pc, method: String, path: String, body: ByteArray? = null, type: String = "text/plain",
-                     readTimeout: Int = 8000, connectTimeout: Int = 3000): JSONObject {
+                     readTimeout: Int = 8000, connectTimeout: Int = 3000, sent: () -> Unit = {}): JSONObject {
         val url = URL("http://${pc.host}:${pc.port}$path")
         val c = ((via?.openConnection(url) ?: url.openConnection()) as HttpURLConnection).apply {
             requestMethod = method
@@ -127,14 +128,15 @@ class PcLink(private val context: Context) {
                 setFixedLengthStreamingMode(body.size)
             }
         }
-        if (body != null) c.outputStream.use { it.write(body) }
+        if (body != null) { c.outputStream.use { it.write(body) }; sent() }
         val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
         return JSONObject(stream.bufferedReader().use { it.readText() })
     }
 
-    /** Returns the PC name if it answers. */
-    private fun hello(pc: Pc): String? = try {
-        call(pc, "GET", "/api/hello", readTimeout = 3000, connectTimeout = 1500).optString("pc", "PC")
+    /** The PC with its name, if it answers. */
+    private fun hello(pc: Pc): Pc? = try {
+        val j = call(pc, "GET", "/api/hello", readTimeout = 3000, connectTimeout = 1500); val can = j.optJSONArray("features")
+        pc.copy(name = j.optString("pc", "PC"), queues = can != null && (0 until can.length()).any { can.optString(it) == "scan-queue" })
     } catch (_: Exception) { null } catch (_: LinkageError) { null }
 
     private fun status(j: JSONObject) = Status(j.optBoolean("active"), j.optBoolean("paused"), j.optBoolean("stop"), j.optInt("count"),
@@ -150,9 +152,10 @@ class PcLink(private val context: Context) {
         return if (j.optBoolean("ok")) null else j.optString("error", "Couldn't undo")
     }
 
-    /** @param options "same=hold&finish=foil&condition=LP" (AddPhoneScanAsync in the Windows app); older PC apps ignore them */
-    fun send(pc: Pc, jpeg: ByteArray, options: String = ""): ScanReply {
-        val j = call(pc, "POST", "/api/scan" + (if (options.isEmpty()) "" else "?$options"), jpeg, "image/jpeg", readTimeout = 90000)
+    /** @param options "same=hold&finish=foil&condition=LP" (AddPhoneScanAsync in the Windows app); older PC apps ignore them
+     *  @param sent the whole picture is on its way; the answer comes when the PC has read the card */
+    fun send(pc: Pc, jpeg: ByteArray, options: String = "", sent: () -> Unit = {}): ScanReply {
+        val j = call(pc, "POST", "/api/scan" + (if (options.isEmpty()) "" else "?$options"), jpeg, "image/jpeg", readTimeout = 90000, sent = sent)
         fun s(k: String) = if (j.isNull(k)) null else j.optString(k)
         return ScanReply(
             ok = j.optBoolean("ok"), scan = j.optString("scan", ""), name = s("name"), set = s("set"),
