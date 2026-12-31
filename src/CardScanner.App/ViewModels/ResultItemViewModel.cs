@@ -118,6 +118,8 @@ public partial class ResultItemViewModel : ObservableObject
     internal string? PhotoFile { get; set; }
     /// <summary>"Same card as Scan 0012, right before it": maybe scanned twice by accident.</summary>
     [ObservableProperty] private string _twinText = "";
+    /// <summary>The photo of the card, as it was cut out.</summary>
+    internal byte[] Picture => Result?.CardImageJpeg ?? _cardJpeg ?? [];
     [RelayCommand] private void Remove() => _owner.RemoveCard(this);
     [ObservableProperty] private string _binText = "";
     public string? DetailNote => _detailNote;
@@ -659,7 +661,8 @@ public partial class CandidateViewModel(Candidate candidate, int rank, ResultIte
             if (candidate.SetMatched) why.Add("set");
             if (candidate.NumberMatched) why.Add("number");
             var matched = why.Count > 0 ? $"matched {string.Join(" + ", why)} · " : "";
-            return $"{matched}picture {candidate.ImageSimilarity * 100:0}%";
+            // (a card of a saved session: the comparison isn't kept)
+            return candidate.ImageSimilarity > 0 ? $"{matched}picture {candidate.ImageSimilarity * 100:0}%" : string.Join("", matched.SkipLast(3));
         }
     }
 

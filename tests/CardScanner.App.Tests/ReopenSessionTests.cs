@@ -25,9 +25,9 @@ public class ReopenSessionTests
     private static CardInfo Card(string name, string number = "1", string type = "Instant", string finishes = "nonfoil,foil") =>
         new($"{name}-{number}", name, "m10", "Magic 2010", number, "2009-07-17", "2003", finishes, "", "", 2, 3, null, "", "common", "R", type);
 
-    private static ResultItemViewModel Scanned(IdentifyViewModel owner, string name, bool pinned = true, string number = "1", string type = "Instant") => new(new RecognitionResult
+    private static ResultItemViewModel Scanned(IdentifyViewModel owner, string name, bool pinned = true, string number = "1", string type = "Instant", string photo = "") => new(new RecognitionResult
     {
-        Source = name + ".jpg", CardImageJpeg = [], CardOutlineFound = true, UpsideDown = false, Elapsed = TimeSpan.FromSeconds(1), Pinned = pinned,
+        Source = name + ".jpg", CardImageJpeg = System.Text.Encoding.UTF8.GetBytes(photo), CardOutlineFound = true, UpsideDown = false, Elapsed = TimeSpan.FromSeconds(1), Pinned = pinned,
         PinReason = pinned ? "name + set + number agree" : null, NameRead = name,
         Candidates = [new Candidate(Card(name, number, type), 1, 1, true, true, true)],
     }, owner);
@@ -240,6 +240,7 @@ public class ReopenSessionTests
     public async Task Half_a_card_then_the_whole_card_is_one_card()
     {
         var scan = await PhoneSession("Opt");
+        scan.SamePhoto = (_, _) => true;
         Assert.True((await Send(scan, Scanned(scan, "Shock", pinned: false, number: "9"))).GetProperty("ok").GetBoolean());
         var whole = await Send(scan, Scanned(scan, "Shock"));
         Assert.True(whole.GetProperty("held").GetBoolean());               // the phone offers "another copy"
@@ -254,6 +255,40 @@ public class ReopenSessionTests
         Assert.Equal(6, scan.Results.Count);
         scan.FlushSessionCards();
         Assert.Equal(6, SessionCards.Load(Only(scan).Folder)!.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Different_printings_are_different_cards()
+    {
+        var scan = await PhoneSession("Opt");
+        scan.SamePhoto = (a, b) => a.SequenceEqual(b);
+        async Task<bool> Taken(ResultItemViewModel i) => (await Send(scan, i)).GetProperty("ok").GetBoolean();
+        async Task<string> Twins()
+        {
+            for (int i = 0; i < 20; i++) { scan.ApplyFilter(); Dispatcher.UIThread.RunJobs(); await Task.Delay(5); }
+            return string.Join(" ", scan.Results.Reverse().Where(x => x.TwinText.Length > 0).Select(x => x.ShownCard!.Id));
+        }
+        // both read for sure: two cards, whatever the pictures say
+        Assert.True(await Taken(Scanned(scan, "Shock", number: "1", photo: "a")));
+        Assert.True(await Taken(Scanned(scan, "Shock", number: "2", photo: "a")));
+        Assert.Equal("", await Twins());
+        // one isn't sure, and the pictures differ: both stay, and neither takes the other's place
+        Assert.True(await Taken(Scanned(scan, "Duress", pinned: false, number: "1", photo: "a")));
+        Assert.True(await Taken(Scanned(scan, "Duress", number: "2", photo: "b")));
+        Assert.Equal("", await Twins());
+        Assert.Equal(5, scan.Results.Count);
+        // the same picture, read as another printing: the phone asks, and "another copy" shows up in the tab
+        var again = Scanned(scan, "Duress", pinned: false, number: "3", photo: "b");
+        Assert.False(await Taken(again));
+        await Send(scan, again, "same=add&finish=nonfoil");
+        Assert.Equal("Duress-2 Duress-3", await Twins());
+        // both picked by hand: settled
+        foreach (var x in scan.Results.Take(2)) x.MarkTopCorrectCommand.Execute(null);
+        Assert.Equal("", await Twins());
+        // the promo-stamped one with the same number can be a misread: still shown
+        Assert.True(await Taken(Scanned(scan, "Ponder", number: "7", photo: "c")));
+        Assert.True(await Taken(Scanned(scan, "Ponder", number: "7p", photo: "c")));
+        Assert.Equal("Ponder-7 Ponder-7p", await Twins());
     }
 
     [AvaloniaFact]
