@@ -568,6 +568,7 @@ public partial class ResultItemViewModel : ObservableObject
         {
             var (verdict, rank) = c.Verdict switch { "ok" => (Verdict.TopCorrect, 1), "picked" => (Verdict.LowerCorrect, 1), "notlisted" => (Verdict.NameOnly, -1), "wrong" => (Verdict.NotListed, 0), _ => (Verdict.None, 0) };
             item.Restore(new Answer(verdict, rank == 1 ? item.Top : null, rank, null, c.Finish, c.Why != IdentifyViewModel.FoilOrNot));
+            if (item._finishByUser && item.HasFinishChoice) item.FinishNote = "as it was saved";              // by the scanner or by you: that isn't kept
         }
         item._opening = false;
         return item;

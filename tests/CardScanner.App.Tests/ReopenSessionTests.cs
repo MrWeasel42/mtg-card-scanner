@@ -109,6 +109,7 @@ public class ReopenSessionTests
         Assert.Equal(["Ponder", "Duress", "Shock", "Opt"], scan.Results.Select(r => r.ShownCard!.Name));
         Assert.Equal(ReviewFilter.Queue, scan.Filter);
         Assert.Equal("Shock", Assert.Single(scan.Shown).ShownCard!.Name);
+        Assert.Equal("as it was saved", scan.Results.Single(r => r.ShownCard!.Name == "Opt").FinishNote);     // foil: not "set by you", it may have been the scanner
         scan.FinishSessionCommand.Execute(null);
         Assert.Equal(before, File.ReadAllText(Path.Combine(s.Folder, "cards.json")));                  // only looking changes nothing
         Assert.Equal(ended, Only(scan).Record.Ended);
