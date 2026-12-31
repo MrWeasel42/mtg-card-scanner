@@ -35,6 +35,14 @@ class PictureTakerTest {
         repeat(10) { k -> now += 100; val q = at.map { x, y -> x + k * 20 to y }; assertTrue(t.see(q, card(1), 5f, now) != PictureTaker.Do.TAKE) }
     }
 
+    @Test fun halfACardOnItsSideGivesTheWholeCardTime() {
+        val side = Quad(floatArrayOf(0f, 0f, 267f, 267f), floatArrayOf(191f, 0f, 0f, 191f))
+        fun lying(c: CardLook, times: Int) = (1..times).count { now += 100; t.see(side, c, 5f, now) == PictureTaker.Do.TAKE }
+        assertEquals("the whole card comes into view", 0, lying(card(1), 10)); assertEquals(take, see(card(2), 10))
+        see(null, 3); assertEquals("a card really lying on its side", 1, lying(card(3), 20))
+        see(null, 3); assertEquals("and the next one like it doesn't wait", 1, lying(card(4), 6))
+    }
+
     @Test fun waitsForTheCameraToFocus() {
         val c = card(1); var k = 0
         for (s in listOf(1f, 1.5f, 2.2f, 3f, 4f)) { k++; now += 100; assertTrue("$k", t.see(at, c, s, now) != PictureTaker.Do.TAKE) }

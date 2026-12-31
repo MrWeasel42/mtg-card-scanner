@@ -21,6 +21,12 @@ public partial class IdentifyViewModel
     {
         if (!_cardsTimer.IsEnabled) return;
         _cardsTimer.Stop();
+        SaveSessionCards();
+    }
+
+    private void SaveSessionCards()
+    {
+        _cardsTimer.Stop();
         if (!Directory.Exists(_sessionDir)) return;                  // deleted since
         try { SessionCards.Save(_sessionDir, LiveCards()); }
         catch (Exception ex) { Log.Error("Save session cards", ex); }
@@ -31,9 +37,16 @@ public partial class IdentifyViewModel
         Scan = i.ScanNumber, Card = i.HasResult ? i.ShownCard : null, Finish = i.SelectedFinish?.Key ?? "nonfoil", Condition = i.Condition,
         Altered = i.Altered, Misprint = i.Misprint, Signed = i.Signed, SignedBy = i.Signed ? i.SignedBy.Trim() : "", Price = i.Price, Bin = i.Bin?.Bin ?? 0, Committed = i.Committed,
         Flagged = !i.HasResult || FlagWhy(i, _session?.Catalog ?? _lastCatalog) is not null,
+        Why = i.HasResult ? FlagWhy(i, _session?.Catalog ?? _lastCatalog) ?? "" : "",
+        Photo = InSession(i.CropFile), File = i.Result?.FilePath ?? i.PhotoFile ?? "",
+        Others = [.. i.Candidates.Select(c => c.Card.Id).Where(id => id != i.ShownCard?.Id).Take(6)],
         Verdict = i.Verdict switch { Verdict.TopCorrect => "ok", Verdict.LowerCorrect => "picked", Verdict.NameOnly => "notlisted",
                                      Verdict.NotListed => "wrong", _ => "" },
     })];
+
+    /// <summary>A file as the session keeps it: relative while it is in the session's own folder.</summary>
+    private string InSession(string? file) =>
+        file is null ? "" : _sessionDir.Length > 0 && Path.GetRelativePath(_sessionDir, file) is var r && !r.StartsWith("..") && !Path.IsPathRooted(r) ? r : file;
 
     /// <summary>The session whose cards are on the scan page (running, or finished last).</summary>
     private bool IsLive(string folder) =>
@@ -102,6 +115,7 @@ public partial class IdentifyViewModel
         now.NeedsLook = old.NeedsLook;
         now.SessionId = old.SessionId;
         now.Committed = old.Committed;
+        if (ReferenceEquals(_lastItem, old)) _lastItem = now;
         if (old.Result is { } a && now.Result is { } b) b.Folder = a.Folder;
         int i = _sessionItems.IndexOf(old);
         if (i >= 0) _sessionItems[i] = now;

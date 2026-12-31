@@ -173,7 +173,9 @@
                       </TextBlock>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                      <Button Content="📁 Open" FontSize="12"
+                      <Button Content="🔍 Open" FontSize="12" ToolTip.Tip="Check, fix or remove its cards on the Scan page"
+                              Command="{Binding $parent[ItemsControl].DataContext.OpenCardsCommand}" CommandParameter="{Binding}" />
+                      <Button Content="📁" FontSize="12" ToolTip.Tip="Its folder: CSVs, summary and card pictures"
                               Command="{Binding $parent[ItemsControl].DataContext.OpenRecentCommand}" CommandParameter="{Binding}" />
                       <Button Content="✎" FontSize="12" ToolTip.Tip="Rename"
                               Command="{Binding $parent[ItemsControl].DataContext.StartRenameCommand}" CommandParameter="{Binding}" />

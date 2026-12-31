@@ -134,6 +134,11 @@ public partial class HomeViewModel : ObservableObject
     [RelayCommand] private void OpenLogsFolder() => OpenFolder(Scan.AppPaths.LogsDir);
     [RelayCommand] private void OpenPhonePhotosFolder() => OpenFolder(Scan.AppPaths.PhonePhotosDir);
     public string DataFolderText => Scan.AppPaths.Root;
+    [RelayCommand]
+    private async Task OpenCards(PastSession? s)
+    {
+        if (s is not null) RecentNote = await _main.OpenSession(s) ?? "";
+    }
     [RelayCommand] private void OpenRecent(PastSession? s) { if (s is not null) OpenFolder(s.Folder); }
     [RelayCommand] private void OpenMachine() => _main.ShowMachine();
 

@@ -27,6 +27,14 @@ public sealed class SessionCard
     public int Bin { get; set; }
     /// <summary>Already added to the collection (so adding the session again skips it).</summary>
     public bool Committed { get; set; }
+    /// <summary>The picture of the card (inside the session's folder), so the session can be opened again to check it.</summary>
+    public string Photo { get; set; } = "";
+    /// <summary>The photo it was cut from.</summary>
+    public string File { get; set; } = "";
+    /// <summary>Why it is flagged, in the app's words.</summary>
+    public string Why { get; set; } = "";
+    /// <summary>The other printings it could have been (their ids), best first.</summary>
+    public List<string> Others { get; set; } = [];
 
     [JsonIgnore] public bool LeftOut => Verdict is "wrong" or "notlisted";
     [JsonIgnore] public bool WaitsForReview => Flagged && Verdict.Length == 0;

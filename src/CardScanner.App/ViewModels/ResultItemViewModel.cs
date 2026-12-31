@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using CardScanner.Core.Catalog;
+using CardScanner.Core.Collection;
 using CardScanner.Core.Recognition;
 using CardScanner.Core.Vision;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -58,6 +59,7 @@ public partial class ResultItemViewModel : ObservableObject
         get
         {
             if (Result is null) return "";
+            if (_saved) return "";
             var notes = new List<string>();
             if (!Result.CardOutlineFound) notes.Add("Couldn't find the card's edges — used the whole photo. Try a plain, contrasting background.");
             if (Result.UpsideDown) notes.Add("Card was upside down (handled).");
@@ -71,7 +73,7 @@ public partial class ResultItemViewModel : ObservableObject
     {
         get
         {
-            if (Result is null) return "";
+            if (Result is null || _saved) return "";
             var name = Result.NameRead is { Length: > 0 } n ? $"“{n}”" : "couldn't read";
             var coll = (_secondLook?.Collector ?? Result.Collector).Raw is { Length: > 0 } c ? $"“{c}”" : "couldn't read";
             var foil = (Result.FoilFromCollector ?? _secondLook?.Collector.Foil) switch { true => " · ★ foil", false => " · • non-foil", _ => "" };
@@ -106,7 +108,15 @@ public partial class ResultItemViewModel : ObservableObject
     public CardScanner.Core.Sorting.BinChoice? Bin { get; set; }
     public string? SessionId { get; set; }
     /// <summary>Already added to the collection.</summary>
-    internal bool Committed { get; set; }
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanRemove))] private bool _committed;
+    public bool CanRemove => !Committed;
+    /// <summary>The straightened picture's file, kept with the session.</summary>
+    internal string? CropFile { get; set; }
+    /// <summary>The photo of a card that couldn't be read.</summary>
+    internal string? PhotoFile { get; set; }
+    /// <summary>"Same card as Scan 0012, right before it": maybe scanned twice by accident.</summary>
+    [ObservableProperty] private string _twinText = "";
+    [RelayCommand] private void Remove() => _owner.RemoveCard(this);
     [ObservableProperty] private string _binText = "";
     public string? DetailNote => _detailNote;
 
@@ -248,6 +258,7 @@ public partial class ResultItemViewModel : ObservableObject
     public string VerdictText => Verdict switch
     {
         Verdict.TopCorrect => "✓ Exact printing was the top match",
+        Verdict.LowerCorrect when Candidates.Count > 0 && Candidates[0].IsChosen => "✓ The printing you picked",
         Verdict.LowerCorrect => $"✓ Exact printing was #{Candidates.ToList().FindIndex(c => c.IsChosen) + 1}",
         Verdict.NameOnly => "≈ Right card, wrong printing",
         Verdict.NotListed => "✗ Wrong card",
@@ -347,10 +358,11 @@ public partial class ResultItemViewModel : ObservableObject
     partial void OnConditionChanged(string value) { RecordIfVerified(); OnPropertyChanged(nameof(HasWearSuggestion)); }
     partial void OnAlteredChanged(bool value) => RecordIfVerified();
     partial void OnMisprintChanged(bool value) => RecordIfVerified();
-    partial void OnSignedChanged(bool value) { _owner.SessionCardsChanged(); OnPropertyChanged(nameof(AskSigned)); }
-    partial void OnSignedByChanged(string value) => _owner.SessionCardsChanged();
+    partial void OnSignedChanged(bool value) { if (_opening) return; _owner.SessionCardsChanged(); OnPropertyChanged(nameof(AskSigned)); }
+    partial void OnSignedByChanged(string value) { if (!_opening) _owner.SessionCardsChanged(); }
     private void RecordIfVerified()
     {
+        if (_opening) return;
         _owner.SessionCardsChanged();
         if (Verdict != Verdict.None) _owner.Record(this, _lastRank);
     }
@@ -397,6 +409,41 @@ public partial class ResultItemViewModel : ObservableObject
         Error = error;
     }
 
+    /// <summary>Being filled in from a saved session: nothing to save or log yet.</summary>
+    private bool _opening;
+    /// <summary>Opened again from a saved session: what was settled then isn't worked out anew.</summary>
+    private bool _saved;
+
+    /// <summary>A card of a saved session, as it was left: its picture, printing, finish, answer and the rest.</summary>
+    internal static ResultItemViewModel FromSession(SessionCard c, byte[] picture, string? cropFile, string? photo, IEnumerable<CardInfo> others, IdentifyViewModel owner)
+    {
+        ResultItemViewModel item;
+        if (c.Card is not { } card)
+            item = new ResultItemViewModel($"Scan {c.Scan:0000}", "This card couldn't be read.", owner) { _cardJpeg = picture, CardImage = Images.Small(picture, 420), PhotoFile = photo };
+        else
+        {
+            bool finishOnly = c.Why == IdentifyViewModel.FoilOrNot;
+            item = new ResultItemViewModel(new RecognitionResult
+            {
+                Source = Path.GetFileName(photo ?? cropFile ?? ""), FilePath = photo, CardImageJpeg = picture, CardOutlineFound = true, UpsideDown = false, Elapsed = TimeSpan.Zero,
+                Pinned = !c.Flagged || finishOnly, PinReason = !c.Flagged || finishOnly ? "name + set + number, when it was scanned" : null,
+                FlagReason = c.Flagged && !finishOnly ? c.Why.Length > 0 ? c.Why : "not sure of the printing" : null,
+                Candidates = [.. others.Prepend(card).Select(k => new Candidate(k, 0, 0, true, false, false))],
+            }, owner);
+        }
+        item._opening = item._saved = true;
+        item.ScanNumber = c.Scan;
+        (item.CropFile, item.Committed, item.NeedsLook) = (cropFile, c.Committed, c.Flagged);
+        (item.Condition, item.Altered, item.Misprint, item.Signed, item.SignedBy) = (c.Condition, c.Altered, c.Misprint, c.Signed, c.SignedBy);
+        if (item.Result is not null)
+        {
+            var (verdict, rank) = c.Verdict switch { "ok" => (Verdict.TopCorrect, 1), "picked" => (Verdict.LowerCorrect, 1), "notlisted" => (Verdict.NameOnly, -1), "wrong" => (Verdict.NotListed, 0), _ => (Verdict.None, 0) };
+            item.Restore(new Answer(verdict, rank == 1 ? item.Top : null, rank, null, c.Finish, c.Why != IdentifyViewModel.FoilOrNot));
+        }
+        item._opening = false;
+        return item;
+    }
+
     public static ResultItemViewModel Failed(string photo, string error, IdentifyViewModel owner) => new(photo, error, owner);
 
     /// <summary>Downloads the candidates' pictures, then straightens the crop and runs the ★/• and card-detail
@@ -412,6 +459,7 @@ public partial class ResultItemViewModel : ObservableObject
             c.ImagePath = await cache.GetPathAsync(c.Card);
             c.Thumbnail = Images.SmallFromFile(c.ImagePath, 360);
         }
+        if (_saved) return;
         try { await StraightenAsync(); }
         catch (Exception ex) { Log.Error($"Straighten {Photo}", ex); }
         try { await CheckStarAsync(); }

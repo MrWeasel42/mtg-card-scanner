@@ -139,7 +139,7 @@
         <Button Name="AddButton" Content="＋ Add photos" />
         <Button Content="Clear" Command="{Binding ClearCommand}" />
         <Button Content="⇩ Export CSV" Command="{Binding ExportCsvCommand}" ToolTip.Tip="Pick the formats: ManaBox, Moxfield, Deckbox, TCGplayer list, General. Saved in the data folder (Home → Folders)." />
-        <Button Content="📁 Sessions" Command="{Binding OpenSessionsFolderCommand}" ToolTip.Tip="Past sessions: each has its CSVs and a summary (Home → Folders → Sessions)" />
+        <Button Content="🕘 Past sessions" Command="{Binding OpenHistoryCommand}" ToolTip.Tip="Open a past session again to check, fix or remove its cards, or add it to your collection" />
         <Button Content="📄 Results log" Command="{Binding OpenLogFolderCommand}" />
         <Button Content="⚙ Settings" Command="{Binding OpenSettingsCommand}" ToolTip.Tip="All settings: theme, compare view, finish, phone link, default bins" />
       </StackPanel>
@@ -184,6 +184,9 @@
         <Button Classes="tab" Classes.on="{Binding IsFinish}" Content="{Binding FinishLabel}" Margin="0,0,8,6"
                 Command="{Binding SetFilterCommand}" CommandParameter="Finish"
                 ToolTip.Tip="Printing is pinned, but foil / non-foil couldn't be read from the photo. Set the Finish, or confirm Non-foil." />
+        <Button Classes="tab" Classes.on="{Binding IsTwice}" Content="{Binding TwiceLabel}" Margin="0,0,8,6" IsVisible="{Binding HasTwice}"
+                Command="{Binding SetFilterCommand}" CommandParameter="Twice"
+                ToolTip.Tip="The same card scanned twice in a row. Remove the extra one, or mark both if you have two copies." />
         <Button Classes="tab" Classes.on="{Binding IsDone}" Content="{Binding DoneLabel}" Margin="0,0,8,6"
                 Command="{Binding SetFilterCommand}" CommandParameter="Done"
                 ToolTip.Tip="Cards you've already marked. Change your answer here if you need to." />
@@ -261,10 +264,20 @@
                   <Button Content="{Binding FlipLabel}" FontSize="12" Padding="10,4" IsVisible="{Binding CanFlip}"
                           Command="{Binding FlipCommand}"
                           ToolTip.Tip="Card upside down? Turn it around and identify it again" />
+                  <Button Content="🗑 Remove" FontSize="12" Padding="10,4" IsVisible="{Binding CanRemove}" Command="{Binding RemoveCommand}"
+                          ToolTip.Tip="Scanned by accident? Takes this card out of the scan. Undo puts it back." />
+                  <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" MaxWidth="176" IsVisible="{Binding Committed}"
+                             Text="✓ In your collection. Changes here don't change it there." />
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Spacing="12" Margin="18,0,0,0">
                   <TextBlock Text="{Binding Error}" IsVisible="{Binding HasError}" Foreground="#F87171" TextWrapping="Wrap" />
+
+                  <Border Classes="pill" HorizontalAlignment="Left" Background="#1AF59E0B" BorderBrush="#F59E0B"
+                          IsVisible="{Binding TwinText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                          ToolTip.Tip="Only one copy? Remove one of the two. Two copies? Leave both.">
+                    <TextBlock Text="{Binding TwinText, StringFormat='👯 {0}'}" FontSize="12" Foreground="{DynamicResource WarnTextBrush}" TextWrapping="Wrap" />
+                  </Border>
 
                   <!-- Best match -->
                   <Panel IsVisible="{Binding HasResult}">
@@ -491,6 +504,8 @@
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             <Button Content="✗ Wrong card" Command="{Binding WrongCardCommand}" FontSize="12"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+            <Button Content="🗑 Remove from scan" Command="{Binding Item.RemoveCommand}" IsEnabled="{Binding Item.CanRemove}" FontSize="12"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Scanned by accident? Takes this card out of the scan. Undo puts it back (Delete)" />
           </StackPanel>
           <ScrollViewer>
             <StackPanel Spacing="10">
@@ -678,6 +693,8 @@
                   ToolTip.Tip="Takes back your last answer and shows that card again (U)" />
           <Button Content="≈ Right card, printing not listed" Command="{Binding NameOnlyCommand}" FontSize="12" />
           <Button Content="✗ Wrong card" Command="{Binding WrongCardCommand}" FontSize="12" />
+          <Button Content="🗑 Remove from scan" Command="{Binding Item.RemoveCommand}" IsEnabled="{Binding Item.CanRemove}" FontSize="12"
+                  ToolTip.Tip="Scanned by accident? Takes this card out of the scan. Undo puts it back (Delete)" />
           <Button Content="{Binding FlipLabel}" Command="{Binding FlipCommand}" FontSize="12" IsVisible="{Binding CanFlip}"
                   ToolTip.Tip="Card upside down? Identify it again turned around (F)" />
           <Button Content="Skip card ⏭" Command="{Binding SkipCommand}" FontSize="12"

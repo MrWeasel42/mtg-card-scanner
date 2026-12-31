@@ -161,6 +161,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand] private void Back() => GoBack();
 
     public void ShowHistory() => Open(HistoryPage);
+    /// <summary>A past session's cards, back on the Scan page. Null when it worked, else what to tell the user.</summary>
+    internal async Task<string?> OpenSession(PastSession s)
+    {
+        if (Scan is null) return null;
+        var said = await Scan.ReopenAsync(s);
+        if (said is null) ShowScan();
+        return said;
+    }
     /// <summary>The Collection page, or the Library (the same cards) while that page is switched off in Settings.</summary>
     public void ShowCollection() { if (CollectionShown) Open(CollectionPage); else ShowWeb("collection", "Library"); }
     public bool CollectionShown => Scan?.Settings.ShowCollection == true;
@@ -256,7 +264,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CatalogText = $"App v{AppVersion} · Database {_recognizer.Manifest.CatalogVersion} · {_recognizer.Manifest.Cards:N0} printings";
             bool wasHome = Scan is null || CurrentPage is HomeViewModel || CurrentPage is SetupViewModel;
             Scan?.FlushSessionCards();
-            Scan = new IdentifyViewModel(_recognizer, Paths) { RequestSettings = ShowSettings, RequestWeb = ShowWeb };
+            Scan = new IdentifyViewModel(_recognizer, Paths) { RequestSettings = ShowSettings, RequestHistory = ShowHistory, RequestWeb = ShowWeb };
             Home = new HomeViewModel(this, Scan);
             SettingsPage = new SettingsViewModel(this, Scan);
             MachinePage = new MachineViewModel(this, Scan);

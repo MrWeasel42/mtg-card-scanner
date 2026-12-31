@@ -10,7 +10,7 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace CardScanner.App.ViewModels;
 
-public enum ReviewFilter { Queue, Good, Finish, Done, All }
+public enum ReviewFilter { Queue, Good, Finish, Twice, Done, All }
 
 /// <summary>
 /// "Identify photos" page: drop in photos, see the top matches, mark each one right or wrong.
@@ -58,12 +58,13 @@ public partial class IdentifyViewModel : ObservableObject
     // ---- Review queue: unsure cards show up, and drop off once verified ----
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsQueue), nameof(IsGood), nameof(IsFinish), nameof(IsDone), nameof(IsAll))]
+    [NotifyPropertyChangedFor(nameof(IsQueue), nameof(IsGood), nameof(IsFinish), nameof(IsTwice), nameof(IsDone), nameof(IsAll))]
     private ReviewFilter _filter = ReviewFilter.Queue;
 
     public bool IsQueue => Filter == ReviewFilter.Queue;
     public bool IsGood => Filter == ReviewFilter.Good;
     public bool IsFinish => Filter == ReviewFilter.Finish;
+    public bool IsTwice => Filter == ReviewFilter.Twice;
     public bool IsDone => Filter == ReviewFilter.Done;
     public bool IsAll => Filter == ReviewFilter.All;
 
@@ -72,6 +73,8 @@ public partial class IdentifyViewModel : ObservableObject
     [ObservableProperty] private string _doneLabel = "✓ Done";
     [ObservableProperty] private string _finishLabel = "✨ Check finish";
     [ObservableProperty] private string _allLabel = "All";
+    [ObservableProperty] private string _twiceLabel = "";
+    [ObservableProperty] private bool _hasTwice;
     [ObservableProperty] private string _emptyFilterText = "";
     [ObservableProperty] private bool _canAcceptGood;
 
@@ -162,6 +165,8 @@ public partial class IdentifyViewModel : ObservableObject
         ReviewFilter.Good => r.Verdict == Verdict.None && r.IsPinned && !r.FinishUnsure && !r.LooksSigned,
         // Printing pinned, but foil / non-foil couldn't be read: just check the finish.
         ReviewFilter.Finish => r.Verdict == Verdict.None && r.IsPinned && r.FinishUnsure,
+        // The same card back to back: scanned twice by accident, or two copies.
+        ReviewFilter.Twice => r.Verdict == Verdict.None && r.TwinText.Length > 0,
         ReviewFilter.Done => r.Verdict != Verdict.None,
         _ => true,
     };
@@ -173,6 +178,7 @@ public partial class IdentifyViewModel : ObservableObject
         if (_bulk) return;
         SessionCardsChanged();
         if (SessionActive) UpdateSessionText();
+        FindTwins();
         var close = SearchText.Trim().Length == 0 || Results.Any(r => r.MatchesSearch(SearchText)) ? []      // a misspelled name: show the closest ones
             : NameSearch.Close(SearchText, [.. Results.SelectMany(r => r.Candidates).SelectMany(c => new[] { c.Card.Name, NameSearch.AltOf(c.Card.SetCode, c.Card.CollectorNumber) }).Where(n => n.Length > 0).Distinct()]);
         foreach (var r in Results) r.IsShown = Matches(r, Filter) && r.MatchesSearch(SearchText, close) && MatchesRarity(r) && MatchesPrice(r);
@@ -185,6 +191,9 @@ public partial class IdentifyViewModel : ObservableObject
         DoneLabel = $"✓ Done ({Count(ReviewFilter.Done)})";
         FinishLabel = $"✨ Check finish ({Count(ReviewFilter.Finish)})";
         AllLabel = $"All ({Results.Count})";
+        int twice = Count(ReviewFilter.Twice);
+        TwiceLabel = $"👯 Twice in a row ({twice})";
+        HasTwice = twice > 0 || Filter == ReviewFilter.Twice;
         CanAcceptGood = Count(ReviewFilter.Good) > 0;
         EmptyFilterText = !HasResults ? "" : Count(Filter) > 0 ? (Shown.Count == 0 ? "Nothing in this tab matches the search / filters." : "") : Filter switch
         {
@@ -192,6 +201,7 @@ public partial class IdentifyViewModel : ObservableObject
             ReviewFilter.Good => "No unmarked pinned cards left.",
             ReviewFilter.Done => "Nothing marked yet.",
             ReviewFilter.Finish => "No finishes left to check.",
+            ReviewFilter.Twice => "No card is left that was scanned twice in a row.",
             _ => "",
         };
     }
@@ -309,13 +319,13 @@ public partial class IdentifyViewModel : ObservableObject
         try
         {
             var result = await Task.Run(() => _recognizer.IdentifyFile(file, forceUpsideDown: forceUpsideDown));
-            item = new ResultItemViewModel(result, this);
-            SaveCropDiagnostics(result);
+            item = new ResultItemViewModel(result, this) { CropFile = SaveCropDiagnostics(result) };
         }
         catch (Exception ex)
         {
             Log.Error($"Identify {file}", ex);
             item = ResultItemViewModel.Failed(Path.GetFileName(file), ex.Message, this);
+            item.PhotoFile = file;
         }
         await LookUpPricesAsync(item);
         if (insert) Insert(item);
@@ -389,14 +399,15 @@ public partial class IdentifyViewModel : ObservableObject
     /// Keeps a copy of each straightened card (what the scanner actually looked at) in logs/crops, plus how
     /// its outline was found, so crop problems can be investigated from the files alone.
     /// </summary>
-    private void SaveCropDiagnostics(RecognitionResult result)
+    private string? SaveCropDiagnostics(RecognitionResult result)
     {
         try
         {
             var dir = CropsDir();
             Directory.CreateDirectory(dir);
             var safe = string.Concat($"{result.Folder}_{Path.GetFileNameWithoutExtension(result.Source)}".Split(Path.GetInvalidFileNameChars()));
-            File.WriteAllBytes(Path.Combine(dir, safe + ".jpg"), result.CardImageJpeg);
+            var crop = Path.Combine(dir, safe + ".jpg");
+            File.WriteAllBytes(crop, result.CardImageJpeg);
             var index = Path.Combine(dir, "crops.csv");
             bool newFile = !File.Exists(index);
             using var w = new StreamWriter(index, append: true);
@@ -407,8 +418,9 @@ public partial class IdentifyViewModel : ObservableObject
                 result.OutlineCorners, result.UpsideDown.ToString(),
                 typeof(IdentifyViewModel).Assembly.GetName().Version?.ToString(3) ?? "",
             }.Select(Csv)));
+            return crop;
         }
-        catch (Exception ex) { Log.Error("Save crop diagnostics", ex); }
+        catch (Exception ex) { Log.Error("Save crop diagnostics", ex); return null; }
     }
 
     /// <summary>Overwrite the saved crop with the overlay-straightened one (diagnostics).</summary>
@@ -424,7 +436,10 @@ public partial class IdentifyViewModel : ObservableObject
             var dir = CropsDir();
             Directory.CreateDirectory(dir);
             var safe = string.Concat($"{r.Folder}_{Path.GetFileNameWithoutExtension(r.Source)}".Split(Path.GetInvalidFileNameChars()));
-            File.WriteAllBytes(Path.Combine(dir, safe + "_straightened.jpg"), jpeg);
+            var file = Path.Combine(dir, safe + "_straightened.jpg");
+            File.WriteAllBytes(file, jpeg);
+            item.CropFile = file;
+            SessionCardsChanged();
         }
         catch (Exception ex) { Log.Error("Save straightened crop", ex); }
     }
@@ -440,7 +455,7 @@ public partial class IdentifyViewModel : ObservableObject
         try
         {
             var result = await Task.Run(() => _recognizer.IdentifyFile(file, forceUpsideDown: nowUpsideDown));
-            var replacement = new ResultItemViewModel(result, this) { WasFlipped = true, ScanNumber = item.ScanNumber };
+            var replacement = new ResultItemViewModel(result, this) { WasFlipped = true, ScanNumber = item.ScanNumber, CropFile = SaveCropDiagnostics(result) };
             int index = Results.IndexOf(item);        // looked up now: cards may have come in (or gone) meanwhile
             if (index < 0) return null;
             ReplaceInSession(item, replacement);
@@ -528,9 +543,10 @@ public partial class IdentifyViewModel : ObservableObject
     }
 
     // ---- Undo: takes back the last answer (or the last "mark all correct"), step by step ----
-    private readonly Stack<List<(ResultItemViewModel Item, ResultItemViewModel.Answer Before)>> _answers = new();
+    private sealed record UndoStep(List<(ResultItemViewModel Item, ResultItemViewModel.Answer Before)> Answers, RemovedCard? Removed = null);
+    private readonly Stack<UndoStep> _answers = new();
     public bool CanUndo => _answers.Count > 0;
-    public string UndoText => !CanUndo ? "↶ Undo" : _answers.Peek() is [var one] ? $"↶ Undo ({one.Item.ShownCard?.Name ?? one.Item.ScanLabel})" : $"↶ Undo ({_answers.Peek().Count} cards)";
+    public string UndoText => !CanUndo ? "↶ Undo" : _answers.Peek().Removed is { } gone ? $"↶ Put back ({gone.Item.ShownCard?.Name ?? gone.Item.ScanLabel})" : _answers.Peek().Answers is [var one] ? $"↶ Undo ({one.Item.ShownCard?.Name ?? one.Item.ScanLabel})" : $"↶ Undo ({_answers.Peek().Answers.Count} cards)";
 
     /// <summary>Called just before a card gets its answer.</summary>
     internal void RememberAnswer(ResultItemViewModel item) { if (!_bulk) RememberAnswers([item]); }
@@ -538,7 +554,7 @@ public partial class IdentifyViewModel : ObservableObject
     private void RememberAnswers(IReadOnlyList<ResultItemViewModel> items)
     {
         if (items.Count == 0) return;
-        _answers.Push([.. items.Select(i => (i, i.CurrentAnswer))]);
+        _answers.Push(new UndoStep([.. items.Select(i => (i, i.CurrentAnswer))]));
         UndoChanged();
     }
 
@@ -551,8 +567,10 @@ public partial class IdentifyViewModel : ObservableObject
     [RelayCommand]
     private void Undo()
     {
-        while (_answers.TryPop(out var step))
+        while (_answers.TryPop(out var last))
         {
+            if (last.Removed is { } gone) { PutBack(gone); break; }
+            var step = last.Answers;
             step.RemoveAll(s => !Results.Contains(s.Item));            // cleared, or identified again since
             if (step.Count == 0) continue;
             foreach (var (item, before) in step) item.Restore(before);

@@ -96,7 +96,7 @@ public partial class CompareViewModel : ObservableObject
     public static IReadOnlyList<Shortcut> Shortcuts { get; } =
     [
         new("Enter", "✓ This is the one"), new("← →", "Previous / next option"), new("Backspace", "Last card"), new("S", "Skip card"),
-        new("U", "Undo the last answer"), new("F", "Card was upside down: identify it again turned"), new("Z", "Zoom on the bottom of both cards"),
+        new("U", "Undo the last answer"), new("Delete", "Remove the card from this scan (U puts it back)"), new("F", "Card was upside down: identify it again turned"), new("Z", "Zoom on the bottom of both cards"),
         new("M", "Magnifier on / off"), new("R", "Rules text and rulings"), new("?", "This list"), new("Esc", "Close"),
     ];
 

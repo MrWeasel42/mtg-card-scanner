@@ -94,6 +94,7 @@ class PictureTaker {
     private var moved = true                        // or at least somewhere else or looking different
     private var settled = false                     // the card lying there is the last one: glare may change its looks, but it's still that one
     private var told = false
+    private var lying = false                       // the last one taken lay on its side
     private var asked = 0L                          // when another copy was asked for
     val last get() = synchronized(this) { cards.lastOrNull() }
 
@@ -101,7 +102,7 @@ class PictureTaker {
     @Synchronized fun ask(now: Long) { asked = now }
     val asking get() = synchronized(this) { asked != 0L }
 
-    @Synchronized fun reset() { cards.clear(); skip = null; before = null; look = null; still = 0; moved = true; told = false; left = true; settled = false; asked = 0 }
+    @Synchronized fun reset() { cards.clear(); skip = null; before = null; look = null; still = 0; moved = true; told = false; left = true; settled = false; asked = 0; lying = false }
 
     /** The person took it back, or the PC could make nothing of it: showing it again (after it's been away) counts as new. */
     @Synchronized fun forget(c: Card) { if (c === cards.lastOrNull()) skip = c; cards.remove(c); told = false; settled = false }
@@ -131,21 +132,26 @@ class PictureTaker {
         val hold = if (better) Do.KEEP else Do.NOTHING
         val focusing = sharpness > had * 1.08f || sharpness < best * 0.8f
         if (still < 3 || focusing && still < 7) return hold
+        // half a card (its picture with the name) has the shape of a whole one on its side: give the whole one time to show up
+        if (onItsSide(at) && !lying && still < 15) return hold
         skip?.let { if (it.looks.any(seen::same)) return hold; skip = null; left = true }
         val same = cards.isNotEmpty() && (settled || cards.last().looks.any(seen::same))
         if (same) settled = true
         if (asked != 0L) {
             // asked before the next copy was laid down: give it a moment to arrive
             if (!moved && now - asked < 2500) return hold
-            return took(seen, if (same) Do.TAKE_COPY else Do.TAKE)
+            return took(at, seen, if (same) Do.TAKE_COPY else Do.TAKE)
         }
         if (same) { if (left && !told) { told = true; return Do.SAME_AGAIN }; return hold }
         // it never left the picture, but looks different: another card on top of it, or just a hand in the way
         if (!left && still < 5) return hold
-        return took(seen, Do.TAKE)
+        return took(at, seen, Do.TAKE)
     }
 
-    private fun took(seen: CardLook, what: Do): Do {
+    private fun onItsSide(q: Quad) = kotlin.math.abs(q.x[1] - q.x[0]) < kotlin.math.abs(q.y[1] - q.y[0])
+
+    private fun took(at: Quad, seen: CardLook, what: Do): Do {
+        lying = onItsSide(at)
         cards += Card(((if (what == Do.TAKE_COPY) cards.last().looks.takeLast(7) else emptyList()) + seen).toMutableList())
         if (cards.size > 30) cards.removeAt(0)
         asked = 0; left = false; moved = false; told = false; still = 1; settled = true
