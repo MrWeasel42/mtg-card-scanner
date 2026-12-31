@@ -327,6 +327,7 @@ public sealed partial class Recognizer : IDisposable
                 Numbers = [.. collector.Numbers, .. again.Numbers],
                 SetCodes = [.. collector.SetCodes, .. again.SetCodes],
                 Foil = collector.Foil ?? again.Foil,
+                MaybeDot = collector.MaybeDot || again.MaybeDot,
             };
         }
         // Older frames (1997, 2003-2014) and retro reprints have no set code: their number follows the

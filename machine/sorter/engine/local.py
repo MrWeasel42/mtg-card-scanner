@@ -200,7 +200,8 @@ class Item:
     def check_star(self):
         if self.r.collector.foil is not None or self.mark_foil is not None or not self.photo_unsure:
             return
-        foil = vision.star_mark_read(vision.star_mark_score(self.jpeg))
+        foil = vision.star_mark_read(vision.star_mark_score(self.jpeg),
+                                     self.r.collector.maybe_dot or (self.look is not None and self.look.collector.maybe_dot))
         if foil is None:
             return
         self.mark_foil = foil

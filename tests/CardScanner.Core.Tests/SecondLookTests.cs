@@ -171,12 +171,27 @@ public class SecondLookTests
     [InlineData("R 0001 EOE+EN CHASE STONE", "eoe", true)]
     [InlineData("R 0001 EOE•EN CHASE STONE", "eoe", false)]
     [InlineData("Draw a card. R0355 FRAEN ARIEWIYA", "fra", null)]
+    [InlineData("R 0016 SLC.EN", "slc", null)]                                             // a smeared ★ on a foil Phyrexian Altar
+    [InlineData("napihen unnlendoturm R0344 ECLEN YASIMAIRRA", "ecl", null)]               // "until end of turn" on a foil Trystan's Command
     public void A_plus_before_the_language_is_the_foil_star(string read, string set, bool? foil)
     {
         var line = CollectorLine.Parse(read);
         Assert.Contains(set, line.SetCodes);
         Assert.Equal(foil, line.Foil);
     }
+
+    [Theory]
+    [InlineData("R 0016 SLC.EN", true)]
+    [InlineData("R 0016 SLC•EN", false)]
+    [InlineData("R 0016 SLC★EN", false)]
+    public void A_full_stop_is_only_maybe_the_dot(string read, bool maybe) => Assert.Equal(maybe, CollectorLine.Parse(read).MaybeDot);
+
+    [Theory]
+    [InlineData(.924, .881, true)]                                            // Phyrexian Altar: the picture wins
+    [InlineData(.90, .925, false)]                                            // the dot a little ahead: enough together with the text
+    [InlineData(.91, .92, null)]
+    [InlineData(.547, .711, null)]                                            // Nulldrifter, a retro foil: no mark there at all
+    public void Text_and_picture_of_the_dot_have_to_agree(double star, double dot, bool? foil) => Assert.Equal(foil, CardScanner.Core.Vision.StarMark.Read((star, dot), true));
 
     [Theory]                                                                  // scores of real cards: High Perfect Morcant, Retrofitter Foundry, Solitary Cell twice
     [InlineData(.934, .881, true)]

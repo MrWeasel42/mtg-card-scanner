@@ -198,13 +198,14 @@ def star_mark_score(card_jpeg: bytes):
     return max(_best(e, t) for t in _STARS), max(_best(e, t) for t in _DOTS)
 
 
-def star_mark_read(s):
+def star_mark_read(s, maybe_dot=False):
+    """maybe_dot: the text reader thought it saw a dot, so a small lead of the dot is enough."""
     star, dot = s
     if star >= STAR_FOIL_AT and star - dot >= STAR_FOIL_LEAD:
         return True
     if dot >= STAR_NONFOIL_AT and dot - star >= STAR_NONFOIL_LEAD:
         return False
-    return None
+    return False if maybe_dot and dot >= STAR_NONFOIL_AT and dot - star >= 0.02 else None
 
 
 # ------------------------------------------------------------------------------------------------ DetailCompare

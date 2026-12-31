@@ -28,11 +28,15 @@ assert look([eld], LINE, pin="name + set + number agree") is None
 assert look([eld], LINE, flag="Not from the locked sets: the set code reads ELD.") is None
 assert look([eld], LINE, pin="name + number (no set code printed)") is not None
 for read, code, foil in (("Draw a card. R0355 FRA+EN ARIIWITA", "fra", True), ("R 0001 EOE+EN CHASE STONE", "eoe", True),    # a small ★ is read as "+"
-                         ("R 0001 EOE•EN CHASE STONE", "eoe", False), ("Draw a card. R0355 FRAEN ARIEWIYA", "fra", None)):
+                         ("R 0001 EOE•EN CHASE STONE", "eoe", False), ("Draw a card. R0355 FRAEN ARIEWIYA", "fra", None),
+                         ("R 0016 SLC.EN", "slc", None), ("napihen unnlendoturm R0344 ECLEN YASIMAIRRA", "ecl", None)):      # both were foils
     line = CollectorLine.parse(read)
     assert code in line.set_codes and line.foil is foil, read
 for star, dot, foil in ((.934, .881, True), (.919, .888, True), (.919, .903, None), (.89, .99, False)):
     assert vision.star_mark_read((star, dot)) is foil
+assert CollectorLine.parse("R 0016 SLC.EN").maybe_dot and not CollectorLine.parse("R 0016 SLC•EN").maybe_dot
+for star, dot, foil in ((.924, .881, True), (.90, .925, False), (.91, .92, None), (.547, .711, None)):
+    assert vision.star_mark_read((star, dot), True) is foil
 both = [eld, card("plst", "ELD-157")]
 assert look(both, LINE, list_score=0.68) is None and look(both, LINE, list_score=0.5).card.id == "eld-157"
 assert look([card("eld", "157", name=False, picture=0.5)], LINE) is None

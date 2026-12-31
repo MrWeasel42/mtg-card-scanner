@@ -608,7 +608,7 @@ public partial class ResultItemViewModel : ObservableObject
         var jpeg = _cardJpeg ?? Result.CardImageJpeg;
         if (jpeg.Length == 0) return;
         var score = await Task.Run(() => StarMark.Score(jpeg));
-        if (StarMark.Read(score) is not { } foil) return;
+        if (StarMark.Read(score, Result.Collector.MaybeDot || _secondLook?.Collector.MaybeDot == true) is not { } foil) return;
         _markFoil = foil;
         RefreshFinish();
         _owner.ApplyFilter();
