@@ -833,6 +833,12 @@ body:has(#sheet.tray) .pk.aim { box-shadow: 0 0 0 3px var(--teal), 0 0 16px var(
 .cfn { font-size: 26px; min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; } .ib[data-q]:disabled { opacity: .3; }
 .seg.fins button b { display: inline-block; min-width: 22px; margin-left: 6px; padding: 1px 6px; border-radius: 9px; background: rgba(128, 128, 128, .22); font-variant-numeric: tabular-nums; }
 .cfnote { text-align: center; min-height: 20px; }
+/* titles and badges on the Friends page */
+.ftitle { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 6px; margin: 4px 0; font-size: 14px; font-weight: 700; line-height: 1.25; color: var(--gold); } .ftitle .i { width: 16px; height: 16px; fill: currentColor; flex: none; }
+.ftitle.rank { color: var(--teal); }
+.frank { gap: 12px; margin-top: 14px; align-items: flex-start; cursor: pointer; } .frank input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; }
+.flair { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--soft); font: inherit; font-size: 14px; cursor: pointer; text-align: left; } .flair .medal { width: 34px; height: 34px; font-size: 16px; } .flair > span:last-child { margin-left: 4px; }
+.fname { font-size: 22px; font-weight: 700; overflow-wrap: anywhere; } .fme { margin-bottom: 12px; } .fme .flair .medal { width: 44px; height: 44px; font-size: 21px; }
 /* a friend's cards: the filter boxes share a line or two */
 .flsel { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin-bottom: 10px; } .flsel > * { padding: 10px 8px; font-size: 15px; min-width: 0; }
 

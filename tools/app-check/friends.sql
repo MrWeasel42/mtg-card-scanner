@@ -9,6 +9,8 @@ create table items (id uuid primary key, user_id uuid, folder_id uuid, card_id t
   finish text, condition text, lang text, qty int default 1, price numeric, purchase_price numeric, tags text[], note text, location text, altered boolean default false, misprint boolean default false,
   signed boolean default false, grade jsonb, deleted boolean default false);
 \i supabase/migrations/20261231050000_friends.sql
+\i supabase/migrations/20261231153000_friend_titles_badges.sql
+\i supabase/migrations/20261231160000_friend_rank_titles.sql
 insert into auth.users values ('00000000-0000-4000-8000-00000000000a'), ('00000000-0000-4000-8000-00000000000b'), ('00000000-0000-4000-8000-00000000000c');
 insert into folders values ('00000000-0000-4000-8000-0000000000f1', 'wishlist', false), ('00000000-0000-4000-8000-0000000000f2', 'trade', false), ('00000000-0000-4000-8000-0000000000f3', 'deckbox', false), ('00000000-0000-4000-8000-0000000000f4', 'list', true);
 insert into items (id, user_id, folder_id, name, price, purchase_price, note, location, tags, grade, deleted) values
@@ -62,6 +64,17 @@ select ok('want works, not on wished or deleted cards', friend_want(:A, :ring, t
 select be('a'); select ok('the owner sees what they want', friend_wants_of(:B) @> to_jsonb(array[:ring, :listed]) and friend_list() -> 'friends' @> '[{"name":"Cooper","wants":2}]');
 select friend_share('trades', 'off'); select be('b'); select ok('library only: nothing says what''s up for trade', friend_library(:A) ->> 'open' = 'library' and friend_library(:A)::text !~ '"tr"');
 \echo off
+reset role; insert into friend_flair (user_id, title) values (:A, 'Founder'); set role authenticated;
+select be('a'); select friend_badges_set('{LTR~serial,LTR~main}'); select ok('sending badges leaves the title alone', friend_list() ->> 'title' = 'Founder');
+select ok('made-up badges refused', fails($$select friend_badges_set('{"<b>~main"}')$$) and fails($$select friend_badges_set(array[null]::text[])$$) and fails('select friend_badges_set(null)'));
+select ok('nobody can give themselves a title', fails($$update friend_flair set title = 'King'$$) and fails($$insert into friend_flair (user_id, title) values (auth.uid(), 'King')$$) and fails('select * from friend_flair'));
+select be('b'); select ok('a friend sees title and badges, and has no title', friend_list() -> 'friends' @> '[{"name":"Eric","title":"Founder","badges":["LTR~serial","LTR~main"]}]' and friend_list() ->> 'title' is null);
+select ok('no value title until turned on', friend_list() ->> 'ranked' is null); select friend_rank_set(); select ok('working it out again doesn''t turn it on', friend_list() ->> 'ranked' is null);
+reset role; update items set price = 600 where name = 'Bulk 1' and user_id = :B; set role authenticated; select friend_rank_set(true); select ok('on: from the value', friend_list() ->> 'title' = 'Peasant' and friend_list() ->> 'given' = 'false');
+select be('a'); select ok('friends see it', friend_list() -> 'friends' @> '[{"name":"Cooper","title":"Peasant","given":false}]'); select friend_rank_set(true); select ok('a given title wins', friend_list() ->> 'title' = 'Founder' and friend_list() ->> 'given' = 'true');
+select friend_rank_set(false); select be('b'); select friend_rank_set(false); select ok('off: gone', friend_list() ->> 'title' is null);
+reset role; select ok('steps', (select string_agg(friend_rank(v), ',' order by v) from unnest('{0,499.99,500,999.99,1000,999999.99,1000000}'::numeric[]) v) = 'Filthy Peasant,Filthy Peasant,Peasant,Peasant,Squire,Eldrazi Titan,God-Pharaoh of Cardboard'); set role authenticated;
+select be(''); select ok('signed out: no title switch', fails('select friend_rank_set(true)')); select ok('signed out: no badges set', fails($$select friend_badges_set('{}')$$));
 select be('a'); select friend_share('library', 'off'); select be('b'); select ok('off means off at once, chosen or not', friend_library(:A) is null and friend_library(:A, :ring) is null and friend_want(:A, :listed, true) is null);
 select be('a'); select friend_share('library', 'all'); select friend_remove(:B); select ok('removed', friend_list() -> 'friends' @> '[{"name":"Eve"}]' and jsonb_array_length(friend_list() -> 'friends') = 1 and friend_library(:B) is null and friend_wants_of(:B) = '[]');
 select be('b'); select ok('removed for the other too, even with all friends on', friend_list() -> 'friends' = '[]' and friend_library(:A) is null);

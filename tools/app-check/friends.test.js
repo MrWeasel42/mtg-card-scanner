@@ -8,7 +8,7 @@ function app() {
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: k => mem[k] ?? null, setItem(k, v) { mem[k] = String(v); }, removeItem(k) { delete mem[k]; } }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "own_mark", "graded", "binder", "views_decks", "deck_share", "cardpop", "views_search", "views_game", "views_extra", "opened", "friends"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "own_mark", "graded", "binder", "views_decks", "deck_share", "cardpop", "views_search", "views_game", "views_extra", "opened", "badges", "friends"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx); run("Sync.soon = () => {}; Store._put = () => {}; redraw = () => {}; go = () => {}; toast = toastAct = () => {};"); return run;
 }
 const A = "11111111-1111-4111-8111-111111111111", T = "a".repeat(32);
@@ -46,4 +46,22 @@ test("only this app's friend links are read as one, and signing in comes back to
   const run = app(), id = s => run(`friendCode(${JSON.stringify(s)})`); assert.equal(id(run(`friendUrl("${T}")`)), T);
   for (const s of ["", `https://evil.com/#friend/${T}`, `https://schmidt-tcg.vercel.app/#shared/${T}`, "https://schmidt-tcg.vercel.app/#friend/abc"]) assert.equal(id(s), null);
   run(`FI.id = "${T}"; friendSignIn()`); assert.equal(run("friendWaiting()"), T); assert.equal(run("friendWaiting()"), null);
+});
+test("a friend's title and badges are checked, and shown as text", () => {
+  const run = app(); run(`Sync.user = { id: "me" }; FR = { user: "me", at: Date.now(), busy: false, err: "", d: { friends: [{ id: "f", name: "Al", title: "<b>King", badges: ["LTR~serial", "LTR~nope", "<b>~main", "LTR~constructor", 7] }] } }`);
+  assert.deepEqual(plain(run(`flairBadges(friendOf("f")).map(b => b.code + b.key)`)), ["LTRserial"]); const h = run(`V.friends()`) + run(`V.fbadges("f")`); assert.match(h, /&lt;b&gt;King/); assert.match(h, /1 badge</); assert.doesNotMatch(h, /<b>King/);
+});
+test("badges go up only when they changed, and never from half a library", async () => {
+  const run = app(); run(`SENT = []; RANKED = 0; friendRpc = async (f, a) => { a.list ? SENT.push(a.list.join()) : RANKED++; }; Store.setMeta = (k, v) => { Store.meta[k] = v; }; Badges.use({ TST: ["2020-01-01", { main: ["1-2", "", false] }] }); Sync.user = { id: "me" }; Store.meta.lastSync = "2026-01-01";
+    for (const n of ["1", "2"]) Store.save("items", { id: "x" + n, name: "A", set_code: "TST", number: n, qty: 1, finish: "nonfoil" });`);
+  await run("flairSend()"); assert.equal(run("SENT.length"), 0); run(`Store.meta.since_items = "x"`); await run("flairSend()"); await run("flairSend()"); assert.deepEqual(plain(run("SENT")), ["TST~main"]);
+  run(`Store.del?.("items", "x2") ?? Store.remove("items", "x2")`); await run("flairSend()"); assert.deepEqual(plain(run("SENT")), ["TST~main", ""]); assert.equal(run("RANKED"), 1);
+  run(`itemSet(Store.get("items", "x1"), { price: 700 }, 1)`); await run("flairSend()"); assert.equal(run("RANKED"), 2);      // now a Peasant
+});
+test("the value titles are the ones the cloud gives out, and the switch is only there without a title of your own", () => {
+  const run = app(), sql = fs.readFileSync(path.join(__dirname, "../../supabase/migrations/20261231160000_friend_rank_titles.sql"), "utf8");
+  assert.deepEqual([...sql.matchAll(/when v >= (\d+) then '([^']+)'/g)].map(m => [+m[1], m[2]]), plain(run("RANKS.slice(0, -1)"))); assert.ok(sql.includes(`else '${run("RANKS.at(-1)[1]")}'`));
+  assert.deepEqual(plain(run("[0, 499.99, 500, 1000, 2e6].map(rankOf)")), ["Filthy Peasant", "Filthy Peasant", "Peasant", "Squire", "God-Pharaoh of Cardboard"]);
+  const page = d => run(`Sync.user = { id: "me" }; FR = { user: "me", at: Date.now(), busy: false, err: "", d: { friends: [], ...${JSON.stringify(d)} } }; V.friends()`);
+  assert.match(page({}), /type="checkbox"  onchange="rankTurn/); assert.match(page({ ranked: true, title: "Squire" }), /checked onchange="rankTurn/); assert.doesNotMatch(page({ given: true, title: "Founder" }), /rankTurn/);
 });

@@ -26,7 +26,7 @@ V.home = () => {
   const decks = Store.rows("decks").sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || "")).slice(0, 8);
   const tiles = (CANSCAN ? [["scan", "camera", "Scan"], ["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"]]
     : [["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"], ["search", "search", "Search"]]).filter(t => !(WINAPP && t[0] === "life"));   // no life counter in the Windows app
-  return `<div class="row" style="padding:14px 4px 6px"><img src="icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px"><div class="grow" style="font-size:22px;font-weight:700">Schmidt TCG</div>
+  return `<div class="row" style="padding:14px 4px 6px"><img src="icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px"><div class="grow" style="font-size:22px;font-weight:700">Schmidt TCG${myTitle()}</div>
       <span class="sync" onclick="Sync.run()" style="color:var(--muted)">${Sync.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span>` : Sync.error ? syncBad() : ""}</span>
       <button class="ib" onclick="go('settings')" title="Settings">${icon("settings")}</button></div>
     <div class="card-s" onclick="go('collection')" style="cursor:pointer;display:flex;align-items:center;gap:16px"><div class="ico-c" style="background:var(--teal2);color:#cdeee8">${icon("inbox")}</div>
@@ -696,7 +696,7 @@ function importReport({ added, cards, skipped, fatal }) {
 V.settings = () => {
   const cat = PHONE ? JSON.parse(NativeBridge.catalogStatus?.() || "{}") : null;
   const rules = PHONE ? JSON.parse(NativeBridge.rulesStatus?.() || "{}") : null;
-  return `<div class="panel"><h2 style="margin-top:0">Account</h2><div>${esc(Sync.user?.email || "")}</div>
+  return `<div class="panel"><h2 style="margin-top:0">Account</h2><div>${esc(Sync.user?.email || "")}</div>${myTitle()}
       <div class="muted small">Last synced: ${Store.meta.lastSync ? new Date(Store.meta.lastSync).toLocaleString() : "never"}${Sync.error ? ` · <span class="bad">${esc(Sync.error)}</span>` : ""}</div>
       <div class="row" style="margin-top:10px"><button class="btn" onclick="Sync.run()">↻ Sync now</button>${WINAPP ? "" : `<button class="btn danger" onclick="signOutNow()">Sign out</button>`}</div>
       <p class="muted small">${WINAPP ? "Your library syncs between this PC, the phone app, the web app and the card sorter. To sign out, use the Windows app's own Settings." : `Your library syncs between this ${PHONE ? "phone" : "browser"}, the web app, the Windows app and the card sorter (Settings → Account there).`}</p></div>

@@ -79,7 +79,7 @@ const Badges = {
 /** Data here yet? Asks for it if not, then draws the page again. */
 function badgesReady() {
   if (Badges.data) return true;
-  if (!Badges._busy) Badges.load().then(d => { if (d && ["home", "collection", "badges", "set", "search", "settings"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet")) redraw(); });
+  if (!Badges._busy) Badges.load().then(d => { if (d && ["home", "collection", "badges", "set", "search", "settings", "friends"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet")) redraw(); });
   return false;
 }
 
