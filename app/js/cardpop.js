@@ -301,7 +301,7 @@ function dselAt(x, y, el = null) {
 }
 function dselScroll() {
   cancelAnimationFrame(DSEL.raf); if (!DSEL.active) return;
-  const edge = 90, bottom = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav")) || 76) - 20;
+  const edge = 90, bottom = innerHeight - (innerWidth >= 900 ? 0 : $("nav.tabs")?.offsetHeight || 0) - 20;
   const v = DSEL.y < edge + 60 ? -Math.ceil((edge + 60 - DSEL.y) / 6) : DSEL.y > bottom - edge ? Math.ceil((DSEL.y - (bottom - edge)) / 6) : 0;
   if (v) { window.scrollBy(0, v); dselAt(DSEL.x, DSEL.y); }
   DSEL.raf = requestAnimationFrame(dselScroll);

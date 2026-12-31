@@ -123,13 +123,14 @@ function drawShell(body, v) {
     <div id="toast" hidden></div>`;
   if (said) $("#toast").replaceWith(said);
 }
-// phone status bar / gesture bar sizes from the Android app (edge to edge, like ManaBox)
+// phone status bar / gesture bar sizes from the Android app (edge to edge, like ManaBox); an iPhone gets them from env() in app.css
 function setInsets(j) {
   try { const o = typeof j === "string" ? JSON.parse(j) : j; const r = document.documentElement.style;
     const k = window.UI_SCALE || 1;                                    // insets come in screen px; the page is scaled
-    r.setProperty("--sat", (o.top || 0) / k + "px"); r.setProperty("--sab", (o.bottom || 0) / k + "px"); } catch { /* not on the phone */ }
+    r.setProperty("--sat", (o.top || 0) / k + "px"); r.setProperty("--sab", (o.bottom || 0) / k + "px"); r.setProperty("--sal", "0px"); r.setProperty("--sar", "0px"); } catch { /* not on the phone */ }
 }
 if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(NativeBridge.insets());
+if (!PHONE && !WINAPP) document.documentElement?.classList?.add("web");      // sizes for the site on a phone: see the end of app.css
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
   const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? syncBad() : "";
