@@ -8,11 +8,11 @@ function app() {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
     crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "cardpop", "views_library", "graded", "binder", "views_search", "own_mark", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "cardpop", "views_library", "import", "views_extra", "graded", "binder", "views_search", "own_mark", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
-  run(`redraw = draw = () => {}; Sync.soon = Sync.run = () => {}; Store._put = () => {}; closeSheet = () => {}; marksRead = () => {}; snapValue = () => {}; importReport = () => {};
+  run(`redraw = draw = () => {}; Sync.soon = Sync.run = () => {}; Store._put = () => {}; closeSheet = () => {}; marksRead = () => {}; snapValue = () => {};
     var TAIGA = { id: "taiga", name: "Taiga", set: "3ed", setCode: "3ed", number: "287", finishes: ["nonfoil"], prices: { usd: 456.6 } };
-    Cards.getMany = async () => new Map([["taiga", TAIGA]]); var msg = {}, got = "";
+    Cards.getMany = async () => new Map([["taiga", TAIGA]]); imBatch = async () => [TAIGA]; Cards.standards = async () => {}; var msg = {}, got = "";
     document.querySelector = s => s === "#im_msg" ? msg : ["#ei_f", "#ei_t", "#ei_n", "#ei_l", "#ei_pp"].includes(s) ? { value: "" } : s === "#ei_got" ? { value: got } : null; document.body = { contains: () => true };
     var tap; sheet = (html, on) => { tap = d => on({ target: { closest: () => ({ dataset: d }) } }); return { querySelector: () => ({}) }; };`);
   return { run, rows: () => JSON.parse(JSON.stringify(run(`Store.rows("items")`))) };
@@ -24,7 +24,7 @@ test("dates are read in the usual ways, and nonsense isn't a date", () => {
 });
 test("a CSV brings the date in, and copies from another day stay on their own line", async () => {
   const { run, rows } = app();
-  await run(`importCsv("Name,Scryfall ID,Quantity,Purchase price,Date Acquired\\nTaiga,taiga,1,233.79,2025-12-22\\nTaiga,taiga,1,400,1/5/2026\\nTaiga,taiga,1,,\\n", null)`);
+  await run(`(async t => { const r = importRead(t); await importFind(r); await importAdd(r); })("Name,Scryfall ID,Quantity,Purchase price,Date Acquired\\nTaiga,taiga,1,233.79,2025-12-22\\nTaiga,taiga,1,400,1/5/2026\\nTaiga,taiga,1,,\\n")`);
   assert.deepEqual(rows().map(r => [r.qty, r.purchase_price ?? null, r.acquired_at ?? null]), [[1, 233.79, "2025-12-22"], [1, 400, "2026-01-05"], [1, null, null]]);
 });
 test("the edit sheet saves the date and can clear it", async () => {

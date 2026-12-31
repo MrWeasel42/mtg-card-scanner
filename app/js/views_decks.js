@@ -430,6 +430,14 @@ const DECK_HEADS = { commander: "commander", commanders: "commander", "command z
   companion: "side", sideboard: "side", side: "side", maybeboard: "maybe", maybe: "maybe", considering: "maybe", tokens: "tokens", token: "tokens" };
 const TYPE_HEADS = /^(creatures?|planeswalkers?|artifacts?|enchantments?|instants?|sorcer(y|ies)|lands?|battles?|other|spells?|nonland|kindred|tribal)$/;
 const importCanLead = c => !!c && ((/Legendary/.test(c.typeLine || "") && /Creature/.test(c.typeLine || "")) || /can be your commander/i.test(c.oracleText || "") || /Background/.test(c.typeLine || ""));
+/** One line of a list: "4 Lightning Bolt (2X2) 117 *F* #Burn". */
+function listLine(s) {
+  const foil = /\*F\*/i.test(s) ? "foil" : /\*E\*/i.test(s) ? "etched" : null;
+  const tags = [...s.matchAll(/#!?([^#]+?)(?=\s+#|\s*$)/g)].map(m => m[1].trim()).filter(Boolean);
+  s = s.replace(/\s#.*$/, "").replace(/\*[A-Z]+\*/gi, "").replace(/\s\^[^^]*\^/g, "").trim();
+  const m = s.match(/^(\d+)x?\s+(.+?)(?:\s+[(\[]([A-Za-z0-9]{2,6})[)\]]\s*([\w★\-]+)?)?\s*$/) || ["", "1", s];
+  return { qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], tags, foil };
+}
 async function importDeckList(deckId, text, opts = {}) {
   const o = { side: true, maybe: true, tags: true, prints: true, ...opts };
   let board = "main", block = 0, marked = false; const lines = [];
@@ -442,11 +450,8 @@ async function importDeckList(deckId, text, opts = {}) {
     if (/^(name|about|description)\b/i.test(s) && !/^\d/.test(s)) continue;
     let b = board; if (/^SB:\s*/i.test(s)) { b = "side"; s = s.replace(/^SB:\s*/i, ""); }
     if (/\*CMDR\*/i.test(s)) { b = "commander"; marked = true; s = s.replace(/\*CMDR\*/i, ""); }
-    const foil = /\*F\*/i.test(s) ? "foil" : /\*E\*/i.test(s) ? "etched" : null;
-    const tags = [...s.matchAll(/#!?([^#]+?)(?=\s+#|\s*$)/g)].map(m => m[1].trim()).filter(Boolean);
-    s = s.replace(/\s#.*$/, "").replace(/\*[A-Z]+\*/gi, "").replace(/\s\^[^^]*\^/g, "").trim();
-    const m = s.match(/^(\d+)x?\s+(.+?)(?:\s+[(\[]([A-Za-z0-9]{2,6})[)\]]\s*([\w★\-]+)?)?\s*$/) || ["", "1", s];
-    lines.push({ qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], board: b, block, tags, foil });
+    const l = listLine(s);
+    lines.push({ ...l, board: b, block });
   }
   for (const l of lines) { if (l.board === "tokens") l.board = "maybe"; if (!o.prints) l.set = l.num = undefined; if (!o.tags) l.tags = []; }
   const missed = await importResolve(lines);
