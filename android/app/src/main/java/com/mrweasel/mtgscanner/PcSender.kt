@@ -151,13 +151,13 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
         if (jpeg.isEmpty()) { queue.remove(p); tell(); return true }
         val options = listOf("same=" + if (p.hold) "hold" else "add", "id=" + p.id, p.options).filter { it.isNotEmpty() }.joinToString("&")
         scope.launch {
-            var r = io { link.send(target, jpeg, options) { scope.launch { if (p.onIt && p in queue) { p.gone = true; if (!p.told) { p.told = true; ui.pcSent(p.about) }; tell() } } } }.getOrNull()
+            var r = io { link.send(target, jpeg, options) { scope.launch { if (p.onIt && p in queue) { p.gone = true; told(p); tell() } } } }.getOrNull()
             if (r == null) { p.onIt = false; p.gone = false; if (pc === target) lose(); return@launch }
             if (r.stop || r.paused && !r.ok && !r.noCard && !r.held) { p.onIt = false; p.gone = false; status = status?.copy(paused = r.paused, stop = r.stop); tell(); return@launch }
             val scan = r.scan
             if (p.hold && r.ok && r.sameAsLast && io { link.undo(target, scan) }.let { it.isSuccess && it.getOrNull() == null })
                 r = r.copy(ok = false, held = true, count = r.count - 1)              // a PC app from before "hold" had added it
-            p.reply = r
+            p.gone = true; told(p); p.reply = r             // an answer is proof enough, should it get here first
             while (true) {                      // answers in the order the pictures were taken
                 val first = queue.firstOrNull() ?: break; val answer = first.reply ?: break
                 queue.removeFirst(); answered(target, first, answer)
@@ -165,6 +165,8 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
         }
         return true
     }
+
+    private fun told(p: Picture) { if (!p.told) { p.told = true; ui.pcSent(p.about) } }
 
     private suspend fun answered(target: PcLink.Pc, p: Picture, r: PcLink.ScanReply) {
         if (r.ok && p.unwanted && io { link.undo(target, r.scan) }.let { it.isSuccess && it.getOrNull() == null }) {
