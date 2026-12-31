@@ -159,6 +159,7 @@ public sealed partial class Inventory : IDisposable
                 AddOne(c, store, bins?.TargetOf(c.Bin)?.Name.Trim() ?? location, tagList, sessionId, sessionName, from, tx);
                 added.Add(c);
             }
+            QueueWished(added, tx, c => bins?.TargetOf(c.Bin)?.Name.Trim() ?? location);
             tx.Commit();
         }
         foreach (var c in added) c.Committed = true;             // only once they're really stored

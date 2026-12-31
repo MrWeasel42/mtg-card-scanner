@@ -53,6 +53,7 @@ public sealed partial class Inventory
             CREATE TABLE IF NOT EXISTS cloud_deck_cards (id TEXT PRIMARY KEY, deck_id TEXT, card_id TEXT, name TEXT, qty INTEGER, board TEXT);
             CREATE INDEX IF NOT EXISTS idx_deck_cards ON cloud_deck_cards(deck_id);
             CREATE TABLE IF NOT EXISTS cloud_opened (id TEXT PRIMARY KEY, name TEXT, day TEXT, price REAL, done INTEGER);
+            CREATE TABLE IF NOT EXISTS wish_queue (id TEXT PRIMARY KEY, cards TEXT);
             CREATE TABLE IF NOT EXISTS cloud_state (key TEXT PRIMARY KEY, value TEXT);
             CREATE TRIGGER IF NOT EXISTS items_cloud_deleted AFTER DELETE ON items WHEN OLD.cloud_id IS NOT NULL
                 BEGIN INSERT OR IGNORE INTO cloud_deleted VALUES (OLD.cloud_id); END;
@@ -82,7 +83,7 @@ public sealed partial class Inventory
         using var tx = _con.BeginTransaction();
         Run("UPDATE items SET cloud_id = NULL, cloud_at = NULL, dirty = -1", [], tx);
         Run("UPDATE items SET dirty = 1", [], tx);
-        Run("DELETE FROM cloud_deleted; DELETE FROM cloud_folders; DELETE FROM cloud_decks; DELETE FROM cloud_deck_cards; DELETE FROM cloud_opened; DELETE FROM cloud_state", [], tx);
+        Run("DELETE FROM cloud_deleted; DELETE FROM cloud_folders; DELETE FROM cloud_decks; DELETE FROM cloud_deck_cards; DELETE FROM cloud_opened; DELETE FROM cloud_state; DELETE FROM wish_queue", [], tx);
         Run("INSERT INTO cloud_state VALUES ('user', $1)", [user], tx);
         tx.Commit();
     }
@@ -178,6 +179,34 @@ public sealed partial class Inventory
         }
         tx.Commit();
     }
+
+    /// <summary>Cards just added go off the wishlist, which only the cloud has: what was added waits here for the next sync. Only cards a session
+    /// adds, never lines that are edited, moved or synced. Cards put in a list (a cube, gifts) aren't owned, so they don't count.</summary>
+    private void QueueWished(IReadOnlyList<SessionCard> added, SqliteTransaction tx, Func<SessionCard, string> place)
+    {
+        var lists = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var c = Command("SELECT name FROM cloud_folders WHERE kind = 'list' AND deleted = 0", [], tx))
+        using (var r = c.ExecuteReader())
+            while (r.Read()) lists.Add(Str(r, 0).Trim());
+        var cards = new JsonArray([.. added.Where(c => !lists.Contains(place(c))).GroupBy(c => (c.Card!.Name, Set: c.Card.SetCode.ToUpperInvariant(), c.Card.CollectorNumber, c.Finish, c.Card.Lang)).Select(g => (JsonNode)new JsonObject
+        {
+            ["name"] = g.Key.Name, ["card_id"] = g.First().Card!.Id, ["set_code"] = g.Key.Set, ["set_name"] = g.First().Card!.SetName, ["number"] = g.Key.CollectorNumber,
+            ["finish"] = g.Key.Finish, ["lang"] = g.Key.Lang, ["qty"] = g.Count(),
+        })]);
+        if (cards.Count > 0) Run("INSERT INTO wish_queue VALUES ($1, $2)", [Guid.NewGuid().ToString(), cards.ToJsonString()], tx);
+    }
+
+    /// <summary>What was added and hasn't been checked against the wishlist yet.</summary>
+    internal List<(string Id, string Cards)> WishQueue()
+    {
+        using var c = Command("SELECT id, cards FROM wish_queue ORDER BY rowid", []);
+        using var r = c.ExecuteReader();
+        var list = new List<(string, string)>();
+        while (r.Read()) list.Add((r.GetString(0), r.GetString(1)));
+        return list;
+    }
+
+    internal void WishChecked(string id) => Run("DELETE FROM wish_queue WHERE id = $1", [id]);
 
     internal List<string> DeletedHere()
     {

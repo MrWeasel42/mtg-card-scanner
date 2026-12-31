@@ -13,6 +13,7 @@ import json
 import re
 import sqlite3
 import threading
+import uuid
 
 import exports
 import rules
@@ -86,6 +87,7 @@ class Inventory:
         to the collection. Cards already added by an earlier commit are skipped, so it is safe to run twice."""
         tags = _tags(tags)
         added = skipped = 0
+        wished: dict = {}
         box = next((b for b in self.opened() if b["id"] == opened), None) if opened else None
         if opened and not box:
             raise ValueError("That pack or box is finished or gone. Pick another one.")
@@ -98,9 +100,18 @@ class Inventory:
                     skipped += 1
                     continue
                 tgt = rules.bin_target(getattr(session, "setup", None), c)       # the bin's binder/box, if it has one
-                self._add(card, c, store, tgt["name"] if tgt else location, tags, session, box)
+                place = tgt["name"] if tgt else location
+                self._add(card, c, store, place, tags, session, box)
+                w = {"name": card.get("name", ""), "set_code": (card.get("setCode") or "").upper(), "number": card.get("number", ""),
+                     "finish": c.get("finish") or "nonfoil", "lang": card.get("lang") or "en"}
+                at = wished.setdefault((*w.values(), place.lower()), {**w, "card_id": card["id"], "set_name": card.get("setName", ""), "qty": 0})
+                at["qty"] += 1
                 c["committed"] = True
                 added += 1
+            # cards you wanted go off the wishlist, which only the cloud has: they wait here for the next sync (cloud._wishes)
+            if added:
+                self.con.execute("CREATE TABLE IF NOT EXISTS wish_queue (id TEXT PRIMARY KEY, cards TEXT)")
+                self.con.execute("INSERT INTO wish_queue VALUES (?, ?)", (str(uuid.uuid4()), json.dumps([{**v, "place": k[-1]} for k, v in wished.items()])))
             self.con.commit()
             if added:
                 session.d["committedAt"] = _now()
