@@ -25,9 +25,9 @@ public class ReopenSessionTests
     private static CardInfo Card(string name, string number = "1", string type = "Instant", string finishes = "nonfoil,foil") =>
         new($"{name}-{number}", name, "m10", "Magic 2010", number, "2009-07-17", "2003", finishes, "", "", 2, 3, null, "", "common", "R", type);
 
-    private static ResultItemViewModel Scanned(IdentifyViewModel owner, string name, bool pinned = true, string number = "1", string type = "Instant") => new(new RecognitionResult
+    private static ResultItemViewModel Scanned(IdentifyViewModel owner, string name, bool pinned = true, string number = "1", string type = "Instant", string photo = "") => new(new RecognitionResult
     {
-        Source = name + ".jpg", CardImageJpeg = [], CardOutlineFound = true, UpsideDown = false, Elapsed = TimeSpan.FromSeconds(1), Pinned = pinned,
+        Source = name + ".jpg", CardImageJpeg = System.Text.Encoding.UTF8.GetBytes(photo), CardOutlineFound = true, UpsideDown = false, Elapsed = TimeSpan.FromSeconds(1), Pinned = pinned,
         PinReason = pinned ? "name + set + number agree" : null, NameRead = name,
         Candidates = [new Candidate(Card(name, number, type), 1, 1, true, true, true)],
     }, owner);
@@ -39,7 +39,9 @@ public class ReopenSessionTests
     {
         var scan = NewScan();
         await scan.HandlePhoneRequestAsync(new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone"));
-        foreach (var c in cards) await Send(scan, Scanned(scan, c), "same=add&finish=nonfoil");
+        // a card named twice in a row is an accident here: it gets in because the finish was changed, without asking for a copy
+        string? last = null;
+        foreach (var c in cards) { await Send(scan, Scanned(scan, c), "same=hold&finish=" + (c == last ? "foil" : "nonfoil")); last = c; }
         return scan;
     }
 
@@ -240,6 +242,7 @@ public class ReopenSessionTests
     public async Task Half_a_card_then_the_whole_card_is_one_card()
     {
         var scan = await PhoneSession("Opt");
+        scan.SamePhoto = (_, _) => true;
         Assert.True((await Send(scan, Scanned(scan, "Shock", pinned: false, number: "9"))).GetProperty("ok").GetBoolean());
         var whole = await Send(scan, Scanned(scan, "Shock"));
         Assert.True(whole.GetProperty("held").GetBoolean());               // the phone offers "another copy"
@@ -254,6 +257,74 @@ public class ReopenSessionTests
         Assert.Equal(6, scan.Results.Count);
         scan.FlushSessionCards();
         Assert.Equal(6, SessionCards.Load(Only(scan).Folder)!.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Different_printings_are_different_cards()
+    {
+        var scan = await PhoneSession("Opt");
+        scan.SamePhoto = (a, b) => a.SequenceEqual(b);
+        async Task<bool> Taken(ResultItemViewModel i) => (await Send(scan, i)).GetProperty("ok").GetBoolean();
+        async Task<string> Twins()
+        {
+            for (int i = 0; i < 20; i++) { scan.ApplyFilter(); Dispatcher.UIThread.RunJobs(); await Task.Delay(5); }
+            return string.Join(" ", scan.Results.Reverse().Where(x => x.TwinText.Length > 0).Select(x => x.ShownCard!.Id));
+        }
+        // both read for sure: two cards, whatever the pictures say
+        Assert.True(await Taken(Scanned(scan, "Shock", number: "1", photo: "a")));
+        Assert.True(await Taken(Scanned(scan, "Shock", number: "2", photo: "a")));
+        Assert.Equal("", await Twins());
+        // one isn't sure, and the pictures differ: both stay, and neither takes the other's place
+        Assert.True(await Taken(Scanned(scan, "Duress", pinned: false, number: "1", photo: "a")));
+        Assert.True(await Taken(Scanned(scan, "Duress", number: "2", photo: "b")));
+        Assert.Equal("", await Twins());
+        Assert.Equal(5, scan.Results.Count);
+        // the same picture, read as another printing: the phone asks, and "another copy" is no double
+        var again = Scanned(scan, "Duress", pinned: false, number: "3", photo: "b");
+        Assert.False(await Taken(again));
+        await Send(scan, again, "same=add&finish=nonfoil");
+        Assert.Equal("", await Twins());
+        scan.Results[0].Copy = false;                                   // not asked for: a double, until both are picked by hand
+        Assert.Equal("Duress-2 Duress-3", await Twins());
+        foreach (var x in scan.Results.Take(2)) x.MarkTopCorrectCommand.Execute(null);
+        Assert.Equal("", await Twins());
+        // so are a regular card and its promo pack version with the same number: the stamp was looked for
+        Assert.True(await Taken(Scanned(scan, "Ponder", number: "7", photo: "c")));
+        Assert.True(await Taken(Scanned(scan, "Ponder", number: "7p", photo: "c")));
+        Assert.Equal("", await Twins());
+    }
+
+    [AvaloniaFact]
+    public async Task A_copy_asked_for_on_the_phone_is_no_double()
+    {
+        var first = await PhoneSession("Opt");
+        Assert.True((await Send(first, Scanned(first, "Opt"))).GetProperty("held").GetBoolean());
+        await Send(first, Scanned(first, "Opt"), "same=add&finish=nonfoil");
+        await Send(first, Scanned(first, "Opt"), "same=add&finish=foil");
+        Assert.False(first.HasTwice);
+        Finish(first);
+        var s = Only(first);
+        Assert.Equal([false, true, true], SessionCards.Load(s.Folder)!.Select(c => c.Copy));
+
+        var scan = NewScan(first.AppPaths.Root);                           // kept with the session
+        Assert.Null(await scan.ReopenAsync(s));
+        Assert.False(scan.HasTwice);
+        scan.FinishSessionCommand.Execute(null);
+
+        // from before it was kept: the same printing and finish can only be there because it was asked for
+        var cards = SessionCards.Load(s.Folder)!;
+        foreach (var c in cards) c.Copy = null;
+        SessionCards.Save(s.Folder, cards);
+        scan = NewScan(first.AppPaths.Root);
+        Assert.Null(await scan.ReopenAsync(s));
+        Assert.Equal("👯 Twice in a row (2)", scan.TwiceLabel);             // only the foil after the nonfoil isn't known
+        scan.FinishSessionCommand.Execute(null);
+
+        cards = SessionCards.Load(s.Folder)!;
+        foreach (var c in cards) c.Copy = null;
+        cards[1].Verdict = "picked";                                       // it was read as something else, so it was never held
+        SessionCards.FindCopies(cards);
+        Assert.All(cards, c => Assert.Null(c.Copy));
     }
 
     [AvaloniaFact]
@@ -272,5 +343,57 @@ public class ReopenSessionTests
         Assert.Contains("👯 Twice in a row (2)", texts);
         Assert.Contains("🕘 Past sessions", texts);
         w.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Cards_without_an_answer_are_looked_at_again_when_a_saved_session_is_opened()
+    {
+        var first = NewScan();
+        await first.HandlePhoneRequestAsync(new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone"));
+        foreach (var (name, pinned) in new[] { ("Opt", true), ("Shock", false), ("Duress", true), ("Ponder", false), ("Brainstorm", true) })
+            await Send(first, Scanned(first, name, pinned), "same=add&finish=nonfoil");
+        first.Results.Single(r => r.ShownCard!.Name == "Ponder").MarkTopCorrectCommand.Execute(null);
+        Finish(first);
+        var s = Only(first);
+        var cards = SessionCards.Load(s.Folder)!;
+        foreach (var c in cards)                                           // as saved by an older version
+        {
+            c.File = Path.Combine(s.Folder, c.Card!.Name + ".jpg");
+            File.WriteAllText(c.File, "");
+            (c.Looked, c.Others) = (0, []);
+        }
+        SessionCards.Save(s.Folder, cards);
+
+        var scan = NewScan(first.AppPaths.Root);
+        var looked = new List<string>();
+        scan.LookAt = file =>
+        {
+            var name = Path.GetFileNameWithoutExtension(file);
+            looked.Add(name);
+            return Task.FromResult<ResultItemViewModel?>(Scanned(scan, name, true, name is "Shock" or "Duress" ? "7" : "1"));
+        };
+        Assert.Null(await scan.ReopenAsync(s));
+        for (int i = 0; i < 100 && !scan.LookAgainText.StartsWith("Looked again"); i++) { Dispatcher.UIThread.RunJobs(); await Task.Delay(10); }
+        Assert.Equal(["Shock", "Opt", "Duress", "Brainstorm"], looked.OrderBy(n => n != "Shock").ThenBy(n => Array.IndexOf(["Opt", "Duress", "Brainstorm"], n)));
+        Assert.Equal("Shock", looked[0]);                                   // flagged ones first, answered ones not at all
+        ResultItemViewModel Of(string name) => scan.Results.Single(r => r.ShownCard!.Name == name);
+        Assert.Equal(("Shock-7", true), (Of("Shock").ShownCard!.Id, Of("Shock").IsPinned));
+        Assert.Equal(("Duress-7", false), (Of("Duress").ShownCard!.Id, Of("Duress").IsPinned));             // it was pinned: you decide
+        Assert.Equal("Duress-1", Of("Duress").Candidates[1].Card.Id);
+        Assert.Contains("M10 #1", Of("Duress").FlagReason);
+        Assert.True(Of("Opt").IsPinned && Of("Brainstorm").IsPinned);
+        Assert.Equal(Verdict.TopCorrect, Of("Ponder").Verdict);
+        scan.FinishSessionCommand.Execute(null);
+        var saved = SessionCards.Load(s.Folder)!;
+        Assert.Equal([1, 2, 3, 4, 5], saved.Select(c => c.Scan));
+        Assert.Equal((true, true), (saved[2].Flagged, saved[2].Why.Contains("pinned as")));
+
+        looked.Clear();                                                    // once is enough
+        var later = NewScan(first.AppPaths.Root);
+        later.LookAt = file => { looked.Add(file); return Task.FromResult<ResultItemViewModel?>(null); };
+        Assert.Null(await later.ReopenAsync(Only(later)));
+        await Task.Delay(50);
+        Assert.Empty(looked);
+        Assert.Contains("pinned as", later.Results.Single(r => r.ShownCard!.Name == "Duress").FlagReason);
     }
 }

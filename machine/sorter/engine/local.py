@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 
 from . import catalog as catalog_mod
-from . import vision
+from . import promo, vision
 from .recognizer import Recognizer, RecognitionResult
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
@@ -29,6 +29,11 @@ ASSETS_DIR = os.path.join(REPO, "src", "CardScanner.Core", "Assets")
 CHECKS_CAP_S = 12.0
 RARE_REPRINTS = {"sum", "ath", "brb", "btd", "dkm", "ced", "cei"}
 DETAIL_PIN_REASON = "card details (set symbol, text box, artist line)"
+
+
+def is_rare(card) -> bool:
+    """Collector-only reprints and serialized cards: look like the common printing, and are hardly ever the one on the table."""
+    return card.is_serialized or card.set_type == "memorabilia" or card.set_code in RARE_REPRINTS
 
 
 def finish_options(card) -> list[dict]:
@@ -125,6 +130,11 @@ class Item:
         self.detail_pinned = False
         self.look = None                         # second look at the small print, when it settled the printing
         self.detail_note = None
+        self.stamp = None                        # the promo pack stamp, judged again on the lined-up card
+        self.star = 0.0                          # the foil shooting star there
+        self.printings = None                    # name -> every printing of it (the catalog's)
+        self.marks = None
+        self.closest = None                      # (name, jpeg, known ids) -> [(card, picture)] of the printings that look closest
         self.refresh_finish()
 
     @property
@@ -151,7 +161,7 @@ class Item:
             self.finish, self.finish_unsure, self.options, self.photo_unsure = "nonfoil", False, [], False
             return
         foil_mark = self.r.collector.foil if self.r.collector.foil is not None else self.mark_foil
-        key, _, sure = detect_finish(card, foil_mark, self.r.shooting_star)
+        key, _, sure = detect_finish(card, foil_mark, max(self.r.shooting_star, self.star))
         self.options = finish_options(card)
         self.photo_unsure = not sure and len(self.options) > 1
         self.finish = next((o["key"] for o in self.options if o["key"] == key), self.options[0]["key"] if self.options else key)
@@ -169,7 +179,11 @@ class Item:
         done = rec.straighten(self.photo, self.r, img)
         if not done:
             return
-        self.jpeg, look = done
+        self.jpeg, look, self.stamp = done
+        self.printings, self.marks = rec.catalog.printings_of, rec.marks
+        if shooting_star_era(top.card):
+            self.star = self.marks.shooting.score(self._card())
+            self.refresh_finish()
         pick = next((c for c in self.order if look is not None and c.card.id == look.card.id), None)
         if pick is None:
             return
@@ -178,6 +192,10 @@ class Item:
         if self.mark_foil is None:
             self.mark_foil = look.collector.foil
         self.refresh_finish()
+
+    def _card(self):
+        img = cv2.imdecode(np.frombuffer(self.jpeg, np.uint8), cv2.IMREAD_COLOR)
+        return cv2.resize(img, (976, 1360))
 
     def check_star(self):
         if self.r.collector.foil is not None or self.mark_foil is not None or not self.photo_unsure:
@@ -193,6 +211,34 @@ class Item:
         if top is None or self.look is not None:
             return
         group = [c for c in self.order if c.card.name == top.card.name and self.paths.get(c.card.id)]
+        # Versions that print the same (promo pack, prerelease) look the same up close: the stamp decides, so only one takes part.
+        cards = [c.card for c in self.order]
+        stamp = self.r.stamp if self.stamp is None else self.stamp
+
+        def stands_for(c):
+            plain = promo.version(c.card, False, cards)
+            right = (promo.version(c.card, True, cards) if stamp is True else None) or plain
+            return plain is None or c.card.id == right.id
+        group = [c for c in group if stands_for(c)]
+        if len(group) == 1 and group[0] is not top and promo.same(group[0].card, top.card):
+            self.order = [group[0]] + [c for c in self.order if c is not group[0]]
+            self.refresh_finish()
+        if self.marks is not None and any(c.card.is_list_reprint for c in group):
+            score = self.marks.list.score(self._card())
+            if score < vision.LIST_ABSENT_BELOW or score >= vision.LIST_SEEN_AT:
+                group = [c for c in group if c.card.is_list_reprint == (score >= vision.LIST_SEEN_AT)] or group
+        version_known = lambda c: stamp is not None or not promo.matters(c.card, cards)
+        if len(group) == 1 and not self.r.pinned and self.printings is not None and version_known(group[0]):
+            # everything else is ruled out: enough when it also looks right up close
+            only, known = group[0], {c.id for c in cards}
+            if any(c.id not in known and not is_rare(c) for c in self.printings(only.card.name)):
+                return
+            close = vision.detail_scores(self.jpeg, [(only.card.id, self.paths[only.card.id])])
+            if close and close[0][1] >= vision.DETAIL_ONLY_ONE_AT:
+                self.order = [only] + [c for c in self.order if c is not only]
+                self.detail_pinned = True
+                self.refresh_finish()
+            return
         if len(group) < 2:
             return
         scores = vision.detail_scores(self.jpeg, [(c.card.id, self.paths[c.card.id]) for c in group])
@@ -200,7 +246,7 @@ class Item:
             return
         ranked = sorted(scores, key=lambda x: -x[1])
         by_id = {c.card.id: c for c in group}
-        rare = lambda cid: by_id[cid].card.set_code in RARE_REPRINTS
+        rare = lambda cid: is_rare(by_id[cid].card)
         if rare(ranked[0][0]):
             nxt = next((x for x in ranked[1:] if not rare(x[0])), ("", 0.0))
             if ranked[0][1] - nxt[1] < vision.DETAIL_PIN_MARGIN:
@@ -209,7 +255,10 @@ class Item:
                     ranked.remove(common)
                     ranked.insert(0, common)
         pick = by_id[ranked[0][0]]
-        margin = ranked[0][1] - ranked[1][1]
+        # the lead over the printings it could really be; a rare look-alike only has to be behind by a little
+        margin = ranked[0][1] - max((x[1] for x in ranked[1:] if not rare(x[0])), default=0.0)
+        ahead = ranked[0][1] - max((x[1] for x in ranked[1:] if rare(x[0]) and not by_id[x[0]].card.is_serialized), default=0.0)
+        clear = margin >= vision.DETAIL_PIN_MARGIN and ahead >= vision.DETAIL_REORDER_MARGIN and ranked[0][1] >= vision.DETAIL_PIN_AT_LEAST
         printed_pin = self.r.pinned and (self.r.pin_reason or "").startswith("name + set + number")
         if printed_pin or margin < vision.DETAIL_REORDER_MARGIN:
             return
@@ -217,7 +266,11 @@ class Item:
             self.order = [pick] + [c for c in self.order if c is not pick]
             self.detail_note = (f"Close-up check preferred {pick.card.set_code.upper()} #{pick.card.collector_number} "
                                 "over the picture match.")
-        if margin >= vision.DETAIL_PIN_MARGIN and not self.r.pinned:
+        if clear and not self.r.pinned and self.closest is not None:
+            # only the best few printings were compared: is there another one that looks (almost) as close?
+            near = [(c.id, p) for c, p in self.closest(pick.card.name, self.jpeg, {c.id for c in cards}) if p]
+            clear = all(s <= ranked[0][1] - vision.DETAIL_PIN_MARGIN for _, s in vision.detail_scores(self.jpeg, near))
+        if clear and not self.r.pinned and version_known(pick):
             self.detail_pinned = True
         self.refresh_finish()
 
@@ -348,6 +401,7 @@ class LocalIdentifier:
                 cands = [c.card for c in item.order]
                 for c, p in zip(cands, self.pictures.paths(cands)):
                     item.paths[c.id] = p
+                item.closest = lambda name, crop, known: self._closest(rec, name, crop, known)
                 for step in (lambda: item.straighten(rec), item.check_star, item.detail_check):
                     if time.monotonic() > deadline:
                         break
@@ -369,6 +423,11 @@ class LocalIdentifier:
                 "flagReason": item.flag_reason, "finish": item.finish, "finishUnsure": item.finish_unsure,
                 "finishes": item.options, "card": top.json(), "candidates": [c.card.json() for c in item.order[:8]],
                 "ms": ms, "source": self.label}
+
+    def _closest(self, rec, name, crop, known, n=6):
+        cards = [c for c in rec.catalog.printings_of(name) if c.id not in known and not is_rare(c) and not c.is_list_reprint]
+        cards = [c for c, _ in rec.by_look(crop, cards)[:n]]
+        return list(zip(cards, self.pictures.paths(cards)))
 
     # -- review helpers (the PC's /api/printings, /api/search, /api/card-image)
     def printings(self, name: str) -> list[dict]:

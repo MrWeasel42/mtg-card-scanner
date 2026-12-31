@@ -1,6 +1,7 @@
 using CardScanner.Core.Catalog;
 using CardScanner.Core.Collection;
 using CardScanner.Core.Sorting;
+using CardScanner.Core.Vision;
 using CommunityToolkit.Mvvm.Input;
 
 namespace CardScanner.App.ViewModels;
@@ -117,11 +118,60 @@ public partial class IdentifyViewModel
         for (int i = 1; i < _sessionItems.Count; i++)
         {
             var (a, b) = (_sessionItems[i - 1], _sessionItems[i]);
-            if (a.ShownCard is not { } x || b.ShownCard is not { } y || x.Name != y.Name || IsBasic(x)) continue;
+            if (!AreTwins(a, b)) continue;
             text[b] = $"Same card as {a.ScanLabel}, right before it";
             text.TryAdd(a, $"Same card as {b.ScanLabel}, right after it");
         }
         foreach (var r in _sessionItems) r.TwinText = text.GetValueOrDefault(r, "");
+        if (_toCompare.Count > 0 && !_comparing) _ = ComparePhotosAsync();
+    }
+
+    /// <summary>What comparing two cards' photos said, and the pairs still to compare.</summary>
+    private readonly Dictionary<(ResultItemViewModel, ResultItemViewModel), bool> _photosSame = [];
+    private readonly HashSet<(ResultItemViewModel, ResultItemViewModel)> _toCompare = [];
+    private bool _comparing;
+    /// <summary>Do two photos show the same print? Null when they can't tell. (Tests put their own here.)</summary>
+    internal Func<byte[], byte[], bool?> SamePhoto { get; set; } = SameCard.Of;
+
+    private static bool IsSure(ResultItemViewModel i) => i.Verdict is Verdict.TopCorrect or Verdict.LowerCorrect || (i.Verdict == Verdict.None && i.IsPinned);
+
+    /// <summary>Two printings that were both read for sure are two cards, also a promo pack version next to its regular one: the stamp tells them apart.</summary>
+    private static bool ClearlyDifferent(ResultItemViewModel a, ResultItemViewModel b) =>
+        a.ShownCard is { } x && b.ShownCard is { } y && x.Id != y.Id && IsSure(a) && IsSure(b);
+
+    private bool AreTwins(ResultItemViewModel a, ResultItemViewModel b)
+    {
+        if (b.Copy == true) return false;                              // you asked for it on the phone
+        if (a.ShownCard is not { } x || b.ShownCard is not { } y || x.Name != y.Name || IsBasic(x) || ClearlyDifferent(a, b)) return false;
+        if (x.Id == y.Id || a.Picture.Length == 0 || b.Picture.Length == 0) return true;
+        if (_photosSame.TryGetValue((a, b), out var same)) return same;
+        _toCompare.Add((a, b));                                        // not sure of a printing: the photos say
+        return false;
+    }
+
+    private async Task ComparePhotosAsync()
+    {
+        _comparing = true;
+        try
+        {
+            while (_toCompare.Count > 0)
+            {
+                foreach (var (a, b) in _toCompare.ToList())
+                {
+                    _photosSame[(a, b)] = await PhotosMatchAsync(a, b) ?? true;
+                    _toCompare.Remove((a, b));
+                }
+                ApplyFilter();                                         // may find new neighbors
+            }
+        }
+        finally { _comparing = false; }
+    }
+
+    private async Task<bool?> PhotosMatchAsync(ResultItemViewModel a, ResultItemViewModel b)
+    {
+        var (x, y) = (a.Picture, b.Picture);
+        try { return await Task.Run(() => SamePhoto(x, y)); }
+        catch (Exception ex) { Log.Error("Compare two photos", ex); return null; }
     }
 
     // ---- opening a saved session again ----
@@ -132,6 +182,8 @@ public partial class IdentifyViewModel
         Compare = null;
         _history.Clear();
         _answers.Clear();
+        _photosSame.Clear();
+        _toCompare.Clear();
         UndoChanged();
         _bulk = true;
         try { foreach (var r in Results.Where(r => r.SessionId is not null).ToList()) Results.Remove(r); }
@@ -153,19 +205,36 @@ public partial class IdentifyViewModel
         catch (Exception ex) { Log.Error("Open session", ex); return "Couldn't open it: " + ex.Message; }
         if (cards is null) return "This session is from before the app kept each card, so its cards can't be opened. Its CSVs are in its folder.";
         if (cards.Count == 0) return "This session has no cards.";
+        if (s.Record.Phone) SessionCards.FindCopies(cards);
 
         List<ResultItemViewModel> items;
+        var stamps = new List<(SessionCard Card, SessionCards.StampCheck Result)>();
         IsBusy = true;
         BusyText = $"Opening “{s.Name}” ({cards.Count} cards)";
         try
         {
             var known = new Dictionary<string, CardInfo>();
+            var versions = new Dictionary<string, List<string>>();
             if (_recognizer is { } reader)
-                foreach (var ids in cards.SelectMany(c => c.Others ?? []).Distinct().Chunk(400))
+            {
+                foreach (var c in cards.Select(c => c.Card).OfType<CardInfo>()) versions.TryAdd(c.Id, reader.VersionsOf(c));
+                foreach (var ids in cards.SelectMany(c => c.Others ?? []).Concat(versions.Values.SelectMany(v => v)).Distinct().Chunk(400))
                     foreach (var (id, card) in reader.Catalog.GetMany(ids)) known[id] = card;
+            }
             items = await Task.Run(() =>
             {
                 var photos = PhotosOf(s.Folder, cards);
+                // The version scanned with may not have looked for the promo pack stamp, nor kept the other choices.
+                foreach (var (c, (crop, _)) in cards.Zip(photos))
+                {
+                    if (c.Card is not { } card || versions.GetValueOrDefault(card.Id) is not { Count: > 0 } ids) continue;
+                    var same = ids.Select(id => known.GetValueOrDefault(id)).OfType<CardInfo>().ToList();
+                    if (crop is null) { c.Others = [.. same.Select(v => v.Id).Union(c.Others ?? [])]; continue; }
+                    bool? stamp = !c.Committed && PromoTwin.Matters(card, same) ? PromoStamp.Read(File.ReadAllBytes(crop), PromoStamp.IsOddLayout(card.Layout)) : null;
+                    var was = SessionCards.CheckStamp(c, stamp, same, FoilOrNot);
+                    known.TryAdd(card.Id, card);
+                    if (was != SessionCards.StampCheck.Fine) stamps.Add((c, was));
+                }
                 return cards.Select((c, i) =>
                 {
                     var (crop, photo) = photos[i];
@@ -183,6 +252,7 @@ public partial class IdentifyViewModel
         }
 
         LeaveList();
+        LookAgainText = "";
         var labels = BinSorter.BinLabels(s.Record.Bins);
         foreach (var (item, c) in items.Zip(cards))
         {
@@ -220,8 +290,22 @@ public partial class IdentifyViewModel
         Recount();
         UpdateScore();
         ApplyFilter();
+        ExportText = StampText(stamps);
+        if (stamps.Any(x => x.Result != SessionCards.StampCheck.AnswerDiffers)) SessionCardsChanged();
         _ = LoadPicturesAsync(items);
+        _ = LookAgainAsync(items);
         return null;
+    }
+
+    /// <summary>What looking for the promo pack stamp again changed, with the scan numbers.</summary>
+    internal static string StampText(IReadOnlyList<(SessionCard Card, SessionCards.StampCheck Result)> found)
+    {
+        string List(SessionCards.StampCheck which) => string.Join(", ", found.Where(f => f.Result == which).Select(f => $"{f.Card.Scan:0000} {f.Card.Card?.Name}"));
+        var lines = new List<string>();
+        if (List(SessionCards.StampCheck.Changed) is { Length: > 0 } a) lines.Add("Promo pack stamp checked again, now the other version: " + a + ".");
+        if (List(SessionCards.StampCheck.Unsure) is { Length: > 0 } b) lines.Add("Can't tell if the promo pack stamp is there, please look: " + b + ".");
+        if (List(SessionCards.StampCheck.AnswerDiffers) is { Length: > 0 } c) lines.Add("You already answered these, but the photo's stamp says otherwise (not changed): " + c + ".");
+        return string.Join("\n", lines);
     }
 
     /// <summary>When scanning went on again, and with how many cards (for the cards per minute).</summary>

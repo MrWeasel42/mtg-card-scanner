@@ -16,6 +16,7 @@ def _digits(s: str) -> str:
 
 
 _COPYRIGHT_TEXT = re.compile(r"WIZARD|RIGHTS\s?RESERV|ALL\s?RIGHTS")
+_ILLUS = re.compile(r"(?<![A-Za-z])[Il1|]{1,3}us(?:[.,]|\s(?=[A-Z]))")
 _FUZZY_YEAR = re.compile(r"(?<![A-Z0-9])[A-Z1|©]?[9GQ][9GQ]([0-9])(?![0-9])")
 _AFTER_COAST_ANCHOR = re.compile(r"C[O0][A-Z]{1,3}[TRS](?![A-Z])|INC\b|LLC|L1C|LT[O0]")
 _AFTER_COAST = re.compile(r"C[O0][A-Z]{1,3}T[^0-9]{0,12}?([0-9O]{1,4})(?:\s*/\s*[0-9O]{1,4})?")
@@ -58,6 +59,11 @@ class CollectorLine:
     @property
     def has_copyright_text(self) -> bool:
         return bool(_COPYRIGHT_TEXT.search(upper_invariant(self.raw)))
+
+    @property
+    def old_frame_artist(self) -> bool:
+        """"Illus. Rob Alexander": only the old frames (and today's retro-frame reprints) put that word before the artist's name."""
+        return bool(_ILLUS.search(self.raw))
 
     @staticmethod
     def _copyright_digits_one(raw: str) -> str:

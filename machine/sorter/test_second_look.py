@@ -1,18 +1,22 @@
 """The second look at the small print once the card is lined up. Same cases as SecondLookTests.cs on the PC."""
 from types import SimpleNamespace as NS
 
+from engine import promo
 from engine.collector import CollectorLine
-from engine.recognizer import second_look
+from engine.recognizer import second_look, second_look_again, second_look_by_stamp
 
 
-def card(set_code, number, name=True, picture=0.8):
-    return NS(card=NS(id=f"{set_code}-{number}", name="Garenbrig Paladin", set_code=set_code, collector_number=number),
+def card(set_code, number, name=True, picture=0.8, promo=""):
+    return NS(card=NS(id=f"{set_code}-{number}", name="Garenbrig Paladin", set_code=set_code, collector_number=number, promo_types=promo),
               name_matched=name, image_similarity=picture)
 
 
-def look(cands, read, pin=None, flag=None, list_score=0.4):
-    r = NS(best=cands[0], candidates=cands, pinned=pin is not None, pin_reason=pin, flag_reason=flag)
-    return second_look(r, CollectorLine.parse(read), list_score)
+def result(cands, pin=None, flag=None, doubt=False):
+    return NS(best=cands[0], candidates=cands, pinned=pin is not None, pin_reason=pin, flag_reason=flag, stamp_doubt=doubt, collector=CollectorLine())
+
+
+def look(cands, read, pin=None, flag=None, list_score=0.4, stamp=None):
+    return second_look(result(cands, pin, flag), CollectorLine.parse(read), list_score, stamp)
 
 
 LINE = "157/269 C ELD·EN"
@@ -27,4 +31,18 @@ both = [eld, card("plst", "ELD-157")]
 assert look(both, LINE, list_score=0.68) is None and look(both, LINE, list_score=0.5).card.id == "eld-157"
 assert look([card("eld", "157", name=False, picture=0.5)], LINE) is None
 assert look([card("eld", "157", name=False)], LINE).reason == "set + number + picture (second look)"
+# the promo pack version prints the same line: its stamp has to be known
+stamped = card("peld", "157p", promo="promopack,stamped")
+assert look([eld, stamped], LINE) is None
+assert look([eld, stamped], LINE, stamp=True).card.id == "peld-157p" and look([eld, stamped], LINE, stamp=False).card.id == "eld-157"
+assert second_look_by_stamp(result([eld, stamped], doubt=True), True).card.id == "peld-157p"
+assert second_look_by_stamp(result([eld, stamped], pin="name + set + number agree"), False) is None
+assert second_look_by_stamp(result([eld, stamped]), True) is None
+again = result([eld], pin="name + number (no set code printed)")
+assert second_look_again(result([card("m20", "174"), eld]), again).reason == "name + number (no set code printed) (second look)"
+assert second_look_again(result([card("m20", "174")]), again) is None
+assert promo.printed("ptdm", "118p") == ("tdm", "118") and promo.printed("pr23", "3") == ("pr23", "3") and promo.printed("plst", "ELD-157") == ("plst", "ELD-157")
+# "Illus." before the artist: an old frame
+old = lambda t: CollectorLine.parse(t).old_frame_artist
+assert old("Illus.Rob Alexander vu&c2024WizardsoftheCoal") and old("lus. Kaja Foglio") and old("Illus RobAlexander") and not old("R 0118 TDM•EN BILLY CHRISTIAN") and not old("illusion")
 print("second look: all pass")

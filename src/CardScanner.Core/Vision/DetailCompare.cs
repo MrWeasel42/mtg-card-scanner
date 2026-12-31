@@ -16,6 +16,10 @@ namespace CardScanner.Core.Vision;
 public static class DetailCompare
 {
     public const double ReorderMargin = 0.03, PinMargin = 0.08;
+    /// <summary>A picture that never lined up scores 0.20 or less for every printing: a lead there means nothing.</summary>
+    public const double PinAtLeast = 0.40;
+    /// <summary>When every other printing is ruled out some other way, looking this close is enough.</summary>
+    public const double OnlyOneAt = 0.70;
     private const int W = 976, H = 1360;
 
     private static readonly (string Name, Rect2d Patch, double Margin)[] Regions =

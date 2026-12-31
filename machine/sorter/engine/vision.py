@@ -76,7 +76,7 @@ class PrintedMark:
         return best
 
 
-SHOOTING_FOIL_AT, SHOOTING_NONFOIL_BELOW = 0.70, 0.50
+SHOOTING_FOIL_AT, SHOOTING_NONFOIL_BELOW = 0.58, 0.50
 LIST_SEEN_AT, LIST_ABSENT_BELOW = 0.72, 0.68
 
 
@@ -84,6 +84,64 @@ class Marks:
     def __init__(self, assets_dir):
         self.shooting = PrintedMark(os.path.join(assets_dir, "shooting_star.png"), (0, 0.80, 0.45, 0.17), 25, 0.85, 0.95, 1.05, 1.15)
         self.list = PrintedMark(os.path.join(assets_dir, "list_symbol.png"), (0, 0.88, 0.14, 0.12), 31, 0.8, 0.9, 1.0, 1.1, 1.25)
+        self.promo = PromoStamp(os.path.join(assets_dir, "promo_stamp.png"))
+
+
+# ------------------------------------------------------------------------------------------------ PromoStamp
+STAMP_SEEN_AT, STAMP_ABSENT_BELOW, STAMP_SEEN_ANYWHERE_AT, STAMP_ABSENT_ANYWHERE_BELOW = 0.58, 0.40, 0.68, 0.48
+
+
+def _directions(gray, faint, weighted=False):
+    """Each edge's direction (angle doubled, so light on dark and dark on light are the same), faint ones counting less."""
+    soft = cv2.GaussianBlur(gray, (0, 0), 1.2)
+    gx, gy = cv2.Sobel(soft, cv2.CV_32F, 1, 0), cv2.Sobel(soft, cv2.CV_32F, 0, 1)
+    xx, yy = gx * gx, gy * gy
+    strength = xx + yy
+    div = strength + F32(faint * faint)
+    cos, sin = (xx - yy) / div, 2 * gx * gy / div
+    if not weighted:
+        return cos, sin
+    w = np.sqrt(strength)
+    w = w / w.max()
+    return cos * w, sin * w, w
+
+
+class PromoStamp:
+    """The foil planeswalker symbol stamped on promo pack cards (PromoStamp.cs, with the measurements)."""
+    USUAL, RIGHT_SIDE, WHOLE = (765, 555, 140, 195), (765, 250, 140, 860), (280, 60, 625, 1050)
+
+    def __init__(self, png_path):
+        t = cv2.imread(png_path, cv2.IMREAD_GRAYSCALE)
+        if t is None:
+            raise FileNotFoundError(png_path)
+        self.templates = [_directions(cv2.resize(t.astype(F32), None, fx=s, fy=s), 0.001, True) for s in (0.94, 1.0, 1.06)]
+
+    def score(self, card, odd_layout=False):
+        gray = cv2.cvtColor(card, cv2.COLOR_BGR2GRAY)
+        sized = cv2.resize(gray, (976, 1360), interpolation=cv2.INTER_AREA if gray.shape[1] > 976 else cv2.INTER_CUBIC)
+
+        def best(area):
+            x, y, w, h = area
+            a, b = _directions(sized[y:y + h, x:x + w].astype(F32), 5)
+            return max(float((cv2.matchTemplate(a, c, cv2.TM_CCORR) + cv2.matchTemplate(b, d, cv2.TM_CCORR)).max() / weight.sum())
+                       for c, d, weight in self.templates)
+        return best(self.USUAL), best(self.WHOLE if odd_layout else self.RIGHT_SIDE)
+
+    @staticmethod
+    def decide(s) -> bool | None:
+        usual, anywhere = s
+        if usual >= STAMP_SEEN_AT or anywhere >= STAMP_SEEN_ANYWHERE_AT:
+            return True
+        return False if usual < STAMP_ABSENT_BELOW and anywhere < STAMP_ABSENT_ANYWHERE_BELOW else None
+
+    def read(self, card, odd_layout=False) -> bool | None:
+        """True = stamped, False = not, None = can't tell."""
+        return self.decide(self.score(card, odd_layout))
+
+
+def odd_layout(layout) -> bool:
+    """Layouts whose picture ends somewhere else on the card."""
+    return layout in ("split", "class", "case")
 
 
 # ------------------------------------------------------------------------------------------------ StarMark (★ / •)
@@ -151,6 +209,7 @@ def star_mark_read(s):
 
 # ------------------------------------------------------------------------------------------------ DetailCompare
 DETAIL_REORDER_MARGIN, DETAIL_PIN_MARGIN = 0.03, 0.08
+DETAIL_PIN_AT_LEAST, DETAIL_ONLY_ONE_AT = 0.40, 0.70       # (DetailCompare.PinAtLeast, OnlyOneAt)
 _REGIONS = [((0.78, 0.53, 0.17, 0.09), 0.04), ((0.04, 0.86, 0.76, 0.125), 0.035), ((0.06, 0.62, 0.88, 0.12), 0.035)]
 
 
