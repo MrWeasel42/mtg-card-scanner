@@ -1,0 +1,206 @@
+{
+ "note": "Set badges: run by badges.test.js (web app) and SetBadgeTests.cs (Windows app).",
+ "data": {
+  "NEW": [
+   "2999-01-01",
+   {
+    "main": [
+     "1-2",
+     "",
+     0
+    ]
+   }
+  ],
+  "AAA": [
+   "2020-01-01",
+   {
+    "main": [
+     "1-4",
+     "2",
+     1
+    ],
+    "art": [
+     "5-6,7a",
+     "",
+     1
+    ],
+    "special": [
+     "8",
+     "",
+     0
+    ],
+    "serial": [
+     "9z",
+     "",
+     0
+    ]
+   }
+  ],
+  "STAR": [
+   "2001-01-01",
+   {
+    "main": [
+     "1-3",
+     "",
+     1
+    ]
+   }
+  ],
+  "WAR": [
+   "2019-01-01",
+   {
+    "main": [
+     "1-2",
+     "",
+     1
+    ],
+    "art": [
+     "1★",
+     "",
+     0
+    ]
+   }
+  ],
+  "PUNK": [
+   "2020-01-01",
+   {
+    "main": [
+     "2027-01,2027-10",
+     "",
+     0
+    ]
+   }
+  ],
+  "BBB": [
+   "2020-01-01",
+   {
+    "main": [
+     "1-4",
+     "",
+     0
+    ]
+   }
+  ]
+ },
+ "own": [
+  [
+   "aaa",
+   "1",
+   "foil"
+  ],
+  [
+   "AAA",
+   "1",
+   "nonfoil"
+  ],
+  [
+   "AAA",
+   "2",
+   "nonfoil"
+  ],
+  [
+   "AAA",
+   "3",
+   "etched"
+  ],
+  [
+   "AAA",
+   "4",
+   "foil"
+  ],
+  [
+   "AAA",
+   "5",
+   "nonfoil"
+  ],
+  [
+   "AAA",
+   "7A",
+   "foil"
+  ],
+  [
+   "AAA",
+   "9z",
+   "foil"
+  ],
+  [
+   "NEW",
+   "1",
+   "foil"
+  ],
+  [
+   "NEW",
+   "2",
+   "foil"
+  ],
+  [
+   "STAR",
+   "1★",
+   "foil"
+  ],
+  [
+   "STAR",
+   "2★",
+   "foil"
+  ],
+  [
+   "STAR",
+   "3",
+   "nonfoil"
+  ],
+  [
+   "WAR",
+   "1★",
+   "foil"
+  ],
+  [
+   "PUNK",
+   "2027-01",
+   "nonfoil"
+  ],
+  [
+   "BBB",
+   "1",
+   "nonfoil"
+  ],
+  [
+   "BBB",
+   "2",
+   "nonfoil"
+  ],
+  [
+   "ZZZ",
+   "1",
+   "nonfoil"
+  ]
+ ],
+ "want": [
+  "AAA main 4/4 done",
+  "AAA mainf 4/4 done",
+  "AAA art 2/3",
+  "AAA artf 1/3",
+  "AAA special 0/1",
+  "AAA serial 1/1 done",
+  "NEW main 2/2",
+  "STAR main 3/3 done",
+  "STAR mainf 2/3",
+  "WAR main 0/2",
+  "WAR mainf 0/2",
+  "WAR art 1/1 done",
+  "PUNK main 1/2",
+  "BBB main 2/4"
+ ],
+ "earned": [
+  "AAA serial",
+  "AAA mainf",
+  "WAR art",
+  "AAA main",
+  "STAR main"
+ ],
+ "next": [
+  "AAA art",
+  "STAR mainf",
+  "PUNK main",
+  "BBB main"
+ ]
+}

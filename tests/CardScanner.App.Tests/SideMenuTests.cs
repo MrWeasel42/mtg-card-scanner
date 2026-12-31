@@ -79,4 +79,26 @@ public class SideMenuTests
         Assert.Equal("2 cards · 1 line", home.CollectionCount);
         Assert.Equal("Sol Ring", Assert.Single(home.NewCards).Item.Name);
     }
+
+    [AvaloniaFact]
+    public void Home_shows_set_badges_and_a_click_opens_that_badge()
+    {
+        var scan = new IdentifyViewModel(null!, NewPaths());
+        SessionCard Card(int n, string finish = "nonfoil") => new() { Card = new CardInfo("x" + n, "Card " + n, "ltr", "The Lord of the Rings", n.ToString(), "2023-06-23", "2015", "nonfoil,foil", "", "", 1m, null, null, "", "common", "", "Creature"), Finish = finish, Price = 1m };
+        using (var inv = new Inventory(scan.AppPaths.Inventory)) inv.Commit([.. Enumerable.Range(1, 281).Select(n => Card(n)), Card(5, "foil")], "s", "S", "", "", "");
+        var main = new MainViewModel();
+        var home = new HomeViewModel(main, scan);
+        home.Refresh();
+        Assert.Equal("1 earned", home.BadgeNote);
+        Assert.Equal(["LTR~main", "LTR~mainf"], home.Badges.Select(b => b.Id));
+        Assert.Equal(("Complete", "1 of 281"), (home.Badges[0].Count, home.Badges[1].Count));
+        Assert.NotEqual(SetSymbols.Of("no such set"), home.Badges[0].Glyph);
+        var w = new Window { Width = 1200, Height = 900, Content = new HomeView { DataContext = home } };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        w.UpdateLayout();
+        home.OpenBadgeCommand.Execute(home.Badges[1]);
+        Assert.Equal(("badge/LTR~mainf", "home"), (main.Web.Route, main.NavKey));
+        w.Close();
+    }
 }
