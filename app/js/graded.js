@@ -86,9 +86,10 @@ function gradeSales(i) {
 }
 
 // ------------------------------------------------------------------------------------------------ the section
-function slabButton() {
+/** "2 · $1.7K" for the menu in the collection; blank without any. */
+function slabCount() {
   const xs = Store.rows("items").filter(isGraded), v = xs.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
-  return `<button class="allbtn" onclick="go('folder','graded')">${icon("star")} Graded cards${xs.length ? ` <span class="muted small" style="font-weight:400">${xs.reduce((t, i) => t + i.qty, 0)} · ${moneyK(v)}</span>` : ""}</button>`;
+  return xs.length ? `${xs.reduce((t, i) => t + i.qty, 0).toLocaleString()} · ${moneyK(v)}` : "";
 }
 /** Settings: the CardSight key. It's sent once and kept on the server; nothing here can read it back. */
 const gradedPanel = () => `<div class="panel"><h2 style="margin-top:0">Graded cards</h2>

@@ -48,7 +48,7 @@ public sealed class WebPages(WebAppViewModel vm) : NativeControlHost
             web.Settings.IsStatusBarEnabled = false;
             web.Settings.AreDevToolsEnabled = false;
             // the web app checks this: no life counter, and signing in and out is this app's job
-            await web.AddScriptToExecuteOnDocumentCreatedAsync("window.WINAPP = true;" + CatalogScript);
+            await web.AddScriptToExecuteOnDocumentCreatedAsync("window.WINAPP = true;window.WINFRIENDS = true;" + CatalogScript);
             web.AddWebResourceRequestedFilter(CatalogAddress, CoreWebView2WebResourceContext.All);
             web.WebResourceRequested += (_, e) => _ = AnswerAsync(env, e);
             if (vm.SkipSignIn) web.NavigationCompleted += (_, _) => _ = CheckAsync();

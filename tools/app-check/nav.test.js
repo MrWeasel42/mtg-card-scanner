@@ -6,15 +6,15 @@ const cut = (a, b) => { const i = ui.indexOf(a), j = ui.indexOf(b, i); assert(i 
 function load(phone = false) {
   const body = { innerHTML: "" }, ctx = { console: { error() {}, warn() {} }, document: { body, activeElement: null }, window: { scrollTo() {} }, location: { hash: "", reload() { ctx.reloads++; } },
     sessionStorage: { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); } }, fetch: async () => ({ ok: true }),
-    Sync: { user: { id: "u" } }, PHONE: phone, WEBCAM: false, WINAPP: false, icon: () => "", esc: s => s, $: () => null, closeViewer() {}, reloads: 0 };
+    Sync: { user: { id: "u" } }, PHONE: phone, WEBCAM: false, CANSCAN: phone, WINAPP: false, icon: () => "", esc: s => s, $: () => null, closeViewer() {}, reloads: 0 };
   vm.createContext(ctx);
   vm.runInContext(cut("const V = {};", "// phone status bar") + ";globalThis.V=V;globalThis.lit=()=>/class=\"on\" onclick=\"go\\('(\\w+)'/.exec(document.body.innerHTML)?.[1];", ctx);
-  for (const v of ["home", "search", "collection", "decks", "import", "settings", "scan", "extras"]) ctx.V[v] = () => "page " + v;
+  for (const v of ["home", "search", "collection", "decks", "import", "settings", "scan", "extras", "friends", "flib"]) ctx.V[v] = () => "page " + v;
   return ctx;
 }
 test("each bottom button lights up its own page", () => {
-  const w = load(); for (const v of ["home", "search", "collection", "decks", "import", "settings"]) { w.go(v); assert.strictEqual(w.lit(), v); }
-  w.go("extras"); assert.strictEqual(w.lit(), "collection");
+  const w = load(); for (const v of ["home", "search", "collection", "decks", "import", "friends", "settings"]) { w.go(v); assert.strictEqual(w.lit(), v); }
+  w.go("extras"); assert.strictEqual(w.lit(), "collection"); w.go("flib", "x"); assert.strictEqual(w.lit(), "friends");
   const p = load(true); p.go("settings"); assert.strictEqual(p.lit(), "home"); p.go("import"); assert.strictEqual(p.lit(), "collection");   // no buttons of their own in the phone app
 });
 test("a page missing a script says so and restarts once, instead of ignoring the tap", async () => {

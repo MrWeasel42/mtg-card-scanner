@@ -144,6 +144,12 @@
               <TextBlock Text="Trade" />
             </StackPanel>
           </Button>
+          <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=friends}" Command="{Binding NavCommand}" CommandParameter="friends">
+            <StackPanel Spacing="3">
+              <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.people}" /></Border>
+              <TextBlock Text="Friends" />
+            </StackPanel>
+          </Button>
           <Button Classes="rail" Classes.on="{Binding NavKey, Converter={x:Static views:Is.Same}, ConverterParameter=rules}" Command="{Binding NavCommand}" CommandParameter="rules">
             <StackPanel Spacing="3">
               <Border Classes="lamp"><PathIcon Data="{StaticResource Icon.gavel}" /></Border>

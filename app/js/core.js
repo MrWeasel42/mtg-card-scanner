@@ -22,6 +22,7 @@ const WEBCAM = !PHONE && !window.WINAPP && (/iPhone|iPad|iPod|Android/.test(navi
 const CANSCAN = PHONE || WEBCAM;                 // this device can scan cards
 const PCCAT = window.PcCatalog || null;          // the card database on this PC, handed to these pages by the Windows app (0.12 on)
 const WINAPP = !!window.WINAPP;               // these pages inside the Windows app (src/CardScanner.App/Views/WebPages.cs)
+const WINFRIENDS = !!window.WINFRIENDS;       // its side menu has Friends (after 0.15.0); without it, Friends is under More in the collection
 if (WINAPP) document.documentElement.classList.add("winapp");
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];

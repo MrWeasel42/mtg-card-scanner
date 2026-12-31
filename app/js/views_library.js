@@ -112,6 +112,20 @@ function wheelParts(coll) {
     const top = [...by.entries()].sort((a, b) => b[1] - a[1]); top.slice(0, 8).forEach(([k, v], n) => add(m, k, v, PALETTE[n % PALETTE.length], (k || "?").toUpperCase())); const rest = top.slice(8).reduce((t, x) => t + x[1], 0); if (rest) add(m, "_o", rest, "#555", "Other sets"); }
   return [...m.values()].sort((a, b) => b.v - a.v);
 }
+const CH_TABS = [["collection", "inbox", "Collection"], ["tokens", "copy", "Tokens"], ["lists", "wish", "Lists"]];
+/** The Tokens tab: every token you have. Sorting, filters and selecting are on the full page. */
+function tokensTab() {
+  const q = CH.q.toLowerCase(), all = Store.rows("items").filter(i => isToken(i) && !isWish(i)), n = CH.toks || 60;
+  if (!all.length) return `<div class="empty">${icon("copy")}No tokens yet. Scan some and they show up here, out of your card count and value.</div>`;
+  const xs = all.filter(i => !q || nameHas(i.name, q) || i.name.toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name) || (a.set_code || "").localeCompare(b.set_code || ""));
+  return `<div class="sbar" style="margin:14px 0"><div class="searchbar">${icon("search")}<input id="chq" placeholder="Search tokens" value="${esc(CH.q)}" autocomplete="off"></div><button class="ib sq" onclick="go('folder','tokens')" title="Sort, filter or select tokens">${icon("filter")}</button></div>
+    <div class="count" style="margin-bottom:10px">${xs.reduce((t, i) => t + i.qty, 0).toLocaleString()} tokens · ${moneyK(xs.reduce((t, i) => t + (i.price || 0) * i.qty, 0))}</div>
+    ${xs.length ? `<div class="grid">${xs.slice(0, n).map(i => itemTile(i, true)).join("")}</div>` : `<div class="empty">No tokens match.</div>`}
+    ${xs.length > n ? `<div class="row center" style="margin:16px 0"><button class="btn tonal" onclick="CH.toks=${n + 120};redraw()">Show more (${(xs.length - n).toLocaleString()} more)</button></div>` : ""}`;
+}
+/** The less used parts of the collection. */
+const collMore = btn => dropDown(btn, [["star", "Graded cards", () => go("folder", "graded"), slabCount()], ["swap", "Up for trade", () => go("folder", "uptrade"), upTradeCount().toLocaleString()],
+  ["box", "Opened packs and boxes", () => go("opened")], ...(WINAPP && !WINFRIENDS ? [["people", "Friends", () => go("friends")]] : [])]);
 V.collection = () => {
   const by = folderStats(), lists = CH.tab === "lists";
   const kinds = lists ? ["wishlist", "list"] : ["binder", "box", "trade", "deckbox"];
@@ -135,14 +149,15 @@ V.collection = () => {
     : CH.center === "mover" ? (top ? `<span style="font-size:13px;max-width:150px;text-align:center;line-height:1.2">${esc(top.i.name)}</span><b class="${top.move > 0 ? "good" : "bad"}" style="font-size:24px">${sign(top.move)}</b><span class="muted" style="font-size:13px">${moverWas(top)}</span>` : `<span class="muted">No price moves yet</span>`)
     : `${moveTxt}<b>${moneyK(value)}</b><span>${cards.toLocaleString()} cards</span>`;
   if (Sync.partial()) return `<div class="empty">${partialNote().replace('class="row"', 'class="row center"')}<p class="small">Your binders and totals show up here once every card has arrived.</p></div>`;
-  return `<div style="position:relative">${donut(parts, mid)}<button class="ib" onclick="collCenter()" title="What's in the middle" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:150px;height:150px;border-radius:75px;opacity:0"></button></div>
+  const tabs = `<div class="tabbar chtabs" style="margin:0 -12px 14px">${CH_TABS.map(([k, i, l]) => `<button class="${CH.tab === k ? "on" : ""}" onclick="CH.tab='${k}';CH.q='';redraw()">${icon(i)} ${l}</button>`).join("")}</div>`;
+  if (CH.tab === "tokens") return tabs + tokensTab();
+  return `${tabs}${lists ? "" : `<div style="position:relative">${donut(parts, mid)}<button class="ib" onclick="collCenter()" title="What's in the middle" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:150px;height:150px;border-radius:75px;opacity:0"></button></div>
     <div class="row center" style="justify-content:center;margin:-4px 0 6px;gap:8px"><button class="chip" onclick="collWheel()" title="What the ring shows">${icon("chart", "s")} ${esc(WHEELS.find(w => w[0] === CH.wheel)[1])}</button><button class="chip" onclick="collCenter()" title="What the middle of the ring shows">${icon("info", "s")} ${esc(CENTERS.find(w => w[0] === CH.center)[1])}</button></div>
     ${legend(parts.slice(0, 10).map(p => ({ ...p, v: CH.wheel === "color" || CH.wheel === "rarity" || CH.wheel === "type" ? p.v.toLocaleString() : moneyK(p.v) })))}
     ${wantMovers ? moverLists(movers) : ""}
-    ${!lists && coll.length ? valueChart() : ""}
-    ${WINAPP && !lists ? badgeHome() : ""}
-    <div class="tabbar"><button class="${!lists ? "on" : ""}" onclick="CH.tab='collection';redraw()">${icon("inbox")} Collection</button><button class="${lists ? "on" : ""}" onclick="CH.tab='lists';redraw()">${icon("wish")} Lists</button></div>
-    ${!lists ? `<button class="allbtn" onclick="go('folder','all')">${icon("inbox")} View entire collection</button>${slabButton()}${tradeButton()}<button class="allbtn" onclick="go('opened')">${icon("box")} Opened packs and boxes</button>${(() => { const tk = Store.rows("items").filter(i => isToken(i) && !isWish(i)); return tk.length || !tokensWithCards() ? `<button class="allbtn" onclick="go('folder','tokens')">${icon("copy")} Tokens <span class="muted" style="margin-left:6px">${tk.reduce((t, i) => t + i.qty, 0).toLocaleString()}</span></button>` : ""; })()}` : `<button class="allbtn" onclick="go('folder',wishFolder())">${icon("wish")} Wishlist</button>`}
+    ${coll.length ? valueChart() : ""}
+    ${WINAPP ? badgeHome() : ""}`}
+    ${!lists ? `<div class="row" style="margin:14px 0;gap:10px"><button class="allbtn" onclick="go('folder','all')">${icon("inbox")} View entire collection</button><div class="drop"><button class="allbtn" onclick="collMore(this)" aria-haspopup="true" aria-expanded="false" title="Graded cards, up for trade, opened packs and boxes">More ${icon("caret")}</button></div></div>` : `<button class="allbtn" onclick="go('folder',wishFolder())">${icon("wish")} Wishlist</button>`}
     <div class="searchbar" style="margin-bottom:14px">${icon("search")}<input id="chq" placeholder="Search ${lists ? "lists" : "binders"}" value="${esc(CH.q)}" autocomplete="off"></div>
     ${fs.map(f => card(f, f.id, f.name, f.kind)).join("")}${!lists && by[""] && !q ? card(null, "", "Not in a binder", "") : ""}
     ${!fs.length && !(by[""] && !lists) ? `<div class="empty">${icon(lists ? "wish" : "inbox")}${lists ? "Your wishlist is above. Make other lists (want lists, cube, gifts…) with the button below." : "No binders yet. Scan, search or import cards, or make a binder below."}</div>` : ""}

@@ -226,6 +226,11 @@ label.f { display: block; margin-bottom: 12px; } label.f > span { display: block
 .donut .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .donut .mid b { font-size: 30px; font-weight: 700; } .donut .mid span { font-size: 15px; }
 .allbtn { width: 100%; height: 66px; border-radius: 16px; border: 0; background: var(--s2); color: var(--text); font-size: 19px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 14px; margin: 14px 0; cursor: pointer; }
+.row > .allbtn, .drop > .allbtn { margin: 0; height: 56px; font-size: 17px; } .row > .allbtn { flex: 1; min-width: 0; } .drop > .allbtn { width: auto; padding: 0 14px 0 20px; gap: 4px; }
+.drop { position: relative; }
+@media (max-width: 640px) { .chtabs button { font-size: 16.5px; gap: 7px; } .chtabs button svg { width: 24px; height: 24px; } }
+.dropbox { position: absolute; right: 0; top: calc(100% + 6px); z-index: 36; scroll-margin-bottom: calc(var(--nav) + var(--sab) + 12px); width: 290px; max-width: calc(100vw - 32px); background: var(--sheet); border: 1px solid var(--line2); border-radius: 16px; padding: 6px; box-shadow: 0 12px 32px #000a; }
+.dropbox .mi { width: 100%; background: none; border: 0; color: var(--text); text-align: left; font-family: inherit; }
 .binder { position: relative; display: flex; align-items: center; background: var(--s1); border-radius: 18px; padding: 26px 18px 26px 26px; margin-bottom: 14px; overflow: hidden; cursor: pointer; min-height: 116px; }
 .binder::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 8px; background: var(--c, #666); }
 .binder .n { font-size: 20px; font-weight: 700; } .binder .c { font-size: 16px; margin-top: 6px; } .binder .v { margin-left: auto; text-align: right; font-size: 20px; font-weight: 700; }

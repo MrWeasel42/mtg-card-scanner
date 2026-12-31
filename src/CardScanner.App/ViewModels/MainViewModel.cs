@@ -169,6 +169,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             case "decks": ShowWeb("decks", "Decks"); break;
             case "search": ShowWeb("search", "Card search"); break;
             case "trade": ShowWeb("trade", "Trade"); break;
+            case "friends": ShowWeb("friends", "Friends"); break;
             case "rules": ShowWeb("rules", "Rules"); break;
         }
     }

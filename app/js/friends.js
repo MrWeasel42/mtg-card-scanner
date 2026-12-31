@@ -16,8 +16,7 @@ const friendSay = p => p.catch(e => { toast(e.message); return undefined; });
 
 // ------------------------------------------------------------------------------------------------ up for trade: the list
 const upTradeRows = () => Store.rows("items").filter(isUpTrade);
-const tradeButton = () => { const n = upTradeRows().reduce((t, i) => t + i.qty, 0);
-  return `<button class="allbtn" onclick="go('folder','uptrade')">${icon("swap")} Up for trade <span class="muted" style="margin-left:6px">${n.toLocaleString()}</span></button><button class="allbtn" onclick="go('friends')">${icon("people")} Friends</button>`; };
+const upTradeCount = () => upTradeRows().reduce((t, i) => t + i.qty, 0);
 /** Pick them right in the collection, with its search and filters. */
 function tradePickCards() { go("folder", "all"); IB.sel = new Set(); redraw(); toast(`Tap the cards you'd trade, then the ⇄ button at the top.`, 8000); }
 /** The selected cards go on the list, or off it when they're all on it. They stay where they are. */
@@ -46,7 +45,7 @@ const WHO = [["off", "Off"], ["all", "All friends"], ["some", "Chosen friends"]]
 V.friends = () => {
   friendsLoad(); const d = FR.user === Sync.user?.id ? FR.d : null;
   if (!d) return FR.err ? `<div class="empty">${icon("sync")}${esc(FR.err)}<div style="margin-top:14px"><button class="btn primary" onclick="friendsLoad(true);redraw()">Try again</button></div></div>` : `<div class="empty"><span class="spinner"></span></div>`;
-  const n = upTradeRows().reduce((t, i) => t + i.qty, 0);
+  const n = upTradeCount();
   const share = ([k, l, tip]) => { const now = d[k] || "off";
     return `<div class="card-s"><div style="font-size:18px;font-weight:600">${l}</div><p class="muted small" style="margin:4px 0 12px">${tip}${k === "trades" ? ` <a href="#folder/uptrade">${n ? `${n.toLocaleString()} card${n === 1 ? "" : "s"} now` : "Nothing on it yet: pick some cards"}</a>.` : ""}</p>
       <div class="seg">${WHO.map(([v, t]) => `<button class="${now === v ? "on" : ""}" onclick="friendShare('${k}','${v}')">${t}</button>`).join("")}</div>

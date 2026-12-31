@@ -62,7 +62,7 @@ const icon = (k, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24"><path d
 // ------------------------------------------------------------------------------------------------ router
 const V = {};
 let route = { v: "home", arg: null }, history_ = [];
-const TABS = ["home", "search", "collection", "decks", "scan"];
+const TABS = ["home", "search", "collection", "decks", "scan", "friends"];
 function go(v, arg = null, push = true) {
   if (WINAPP && v === "life") v = "home";
   if (TABS.includes(v) && !arg) history_ = [];
@@ -100,12 +100,13 @@ function redrawBehind(top = false) {
   const m = $("main"), y = window.scrollY; if (!m || !V[route.v]) return;
   m.innerHTML = V[route.v](route.arg); V[route.v].after?.(route.arg); window.scrollTo(0, top ? 0 : y);
 }
-const NAV = () => PHONE
-  ? [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["scan", "camera", "Scan"]]
-  : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], WEBCAM ? ["scan", "camera", "Scan"] : ["import", "upload", "Import"], ["settings", "settings", "Account"]];
+// six at most on a phone: settings are behind the gear on Home there
+const NAV = () => CANSCAN
+  ? [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["scan", "camera", "Scan"], ["friends", "people", "Friends"]]
+  : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["friends", "people", "Friends"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export" };
-const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home", friends: "collection", friend: "collection", flib: "collection" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home", friend: "friends", flib: "friends" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 const OPEN_VIEWS = ["login", "shared", "friend"];                      // pages that work without signing in
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
@@ -160,6 +161,18 @@ const backBtn = () => `<span class="l"><button class="ib" data-back="1" aria-lab
 function menu(title, items) {
   return new Promise(ok => sheet(`${title ? `<div class="shead" style="margin:-14px -18px 8px">${esc(title)}</div>` : ""}<div class="menu">${items.map(([k, i, l, c]) => `<div class="mi ${c || ""}" data-k="${k}">${icon(i)}<span>${l}</span></div>`).join("")}</div>`,
     e => { const m = e.target.closest("[data-k]"); if (m) { closeSheet(); ok(m.dataset.k); } }));
+}
+/** A menu that drops down from its button. The button sits in a .drop; items [[icon, label (html), onclick, small text (html)]]. */
+function dropDown(btn, items) {
+  const shut = () => { box.remove(); btn.setAttribute("aria-expanded", "false"); document.removeEventListener("click", out, true); document.removeEventListener("keydown", key, true); };
+  const out = e => { if (!box.contains(e.target) && !btn.contains(e.target)) shut(); };
+  const key = e => { if (e.key === "Escape") { shut(); btn.focus(); } };
+  const old = btn.parentElement.querySelector(".dropbox"); if (old) return old.shut();
+  const box = document.createElement("div"); box.className = "dropbox menu"; box.shut = shut;
+  box.innerHTML = items.map(([i, l, , s]) => `<button class="mi">${icon(i)}<span class="grow">${l}</span>${s ? `<span class="muted small">${s}</span>` : ""}</button>`).join("");
+  box.onclick = e => { const b = e.target.closest(".mi"); if (b) { const fn = items[[...box.children].indexOf(b)][2]; shut(); fn(); } };
+  btn.parentElement.append(box); box.scrollIntoView({ block: "nearest" }); btn.setAttribute("aria-expanded", "true");
+  document.addEventListener("click", out, true); document.addEventListener("keydown", key, true);
 }
 /** ManaBox-style picker: a titled list with the current choice highlighted. items [[value, label, iconHtml]].
     back: show a back arrow; going back resolves with null. */
@@ -706,7 +719,7 @@ function parseCsv(text) {
 }
 
 /* ------------------------------------------------------------------------------------------------ swipe between tabs
-   Swipe left/right on any screen with tabs (deck list / stats / info, Cards / Sets, Collection / Lists, Built / Ideas /
+   Swipe left/right on any screen with tabs (deck list / stats / info, Cards / Sets, Collection / Tokens / Lists, Built / Ideas /
    All, a card's Versions / Rulings, the tabs inside the add sheets) to go to the next tab, like flipping through photos.
    Binder pages flip the same way. Sliders, text boxes, things that scroll sideways and the life counter keep their own
    gestures. */

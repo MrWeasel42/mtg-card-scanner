@@ -47,7 +47,7 @@ public class SideMenuTests
         var w = new MainWindow { DataContext = new MainViewModel(), Width = 1200, Height = 840 };
         w.Show();
         var rail = w.GetLogicalDescendants().OfType<Button>().Where(b => b.Classes.Contains("rail"));
-        Assert.Equal(["home", "search", "library", "collection", "decks", "scan", "sorter", "trade", "rules", "settings"],
+        Assert.Equal(["home", "search", "library", "collection", "decks", "scan", "sorter", "trade", "friends", "rules", "settings"],
             rail.Select(b => (string)b.CommandParameter!));
         w.Close();
     }
