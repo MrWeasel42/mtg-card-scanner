@@ -71,6 +71,6 @@ wait("the banner's Continue button", lambda: "Allow from this source" in js("doc
 wait("Android's installer asks", lambda: tap(r"^(Update|Install) "), 180)
 shot("4-installing")
 wait(f"build {NEW} is installed", lambda: build() == NEW, 120)
-sh(f"am start -n {PKG}/.AppActivity")
+wait("the installer's Open button", lambda: tap(r"^Open "))
 wait("the updated app opens and says it's up to date", lambda: js("checkAppUpdate(true).then(() => NativeBridge.versionCode() + ' ' + UPD.info)") == f"{NEW} null", 120)
 shot("5-updated"); print("UPDATED", OLD, "->", build())
