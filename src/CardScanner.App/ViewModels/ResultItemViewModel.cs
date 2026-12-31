@@ -588,7 +588,13 @@ public partial class ResultItemViewModel : ObservableObject
             c.ImagePath = await cache.GetPathAsync(c.Card);
             c.Thumbnail = Images.SmallFromFile(c.ImagePath, 360);
         }
-        if (_saved) { if (!IsPinned) _ = OfferPrintingsAsync(); return; }
+        if (_saved)
+        {
+            try { await StraightenSavedAsync(); }
+            catch (Exception ex) { Log.Error($"Straighten {Photo}", ex); }
+            if (!IsPinned) _ = OfferPrintingsAsync();
+            return;
+        }
         try { await StraightenAsync(); }
         catch (Exception ex) { Log.Error($"Straighten {Photo}", ex); }
         try { await CheckStarAsync(); }
@@ -613,6 +619,25 @@ public partial class ResultItemViewModel : ObservableObject
         _owner.ApplyFilter();
     }
 
+    /// <summary>A saved card whose crop was never straightened (it was too far off for the version it was scanned with). Only the
+    /// picture changes. Not when the answer was that none of the printings is right: there's nothing to line it up with.</summary>
+    private async Task StraightenSavedAsync()
+    {
+        if (CropFile is not { } crop || crop.EndsWith("_straightened.jpg", StringComparison.OrdinalIgnoreCase) || Verdict is Verdict.NotListed or Verdict.NameOnly) return;
+        if (PhotoPath is not { } photo || !File.Exists(photo) || (Chosen ?? Top)?.ImagePath is not { } print) return;
+        if (await Task.Run(() => CardScanner.Core.Recognition.Recognizer.StraightenPicture(photo, print)) is { } jpeg && _owner.Results.Contains(this)) ShowStraightened(jpeg);
+    }
+
+    private void ShowStraightened(byte[] jpeg)
+    {
+        _cardJpeg = jpeg;
+        _fullImage = null;
+        CardImage = Images.Small(jpeg, 420);
+        Straightened = true;
+        OnPropertyChanged(nameof(FullImage));
+        _owner.SaveStraightenedCrop(this, jpeg);
+    }
+
     /// <summary>Line the photo up with the top match's catalog image to get a properly square crop.</summary>
     private async Task StraightenAsync()
     {
@@ -621,12 +646,7 @@ public partial class ResultItemViewModel : ObservableObject
         var done = await Task.Run(() => _owner.Straighten(r, refPath));
         if (done is not var (jpeg, look, stamp)) return;
         _stamp = stamp;
-        _cardJpeg = jpeg;
-        _fullImage = null;
-        CardImage = Images.Small(jpeg, 420);
-        Straightened = true;
-        OnPropertyChanged(nameof(FullImage));
-        _owner.SaveStraightenedCrop(this, jpeg);
+        ShowStraightened(jpeg);
         if (Top is { } t && Finish.HasShootingStarEra(t.Card))
         {
             _starScore = await Task.Run(() => ShootingStar.Score(jpeg));

@@ -277,6 +277,53 @@ def _pass(photo, corners, ref_gray, max_move):
     return cv2.perspectiveTransform(in_card.reshape(-1, 1, 2).astype(F32), to_photo).reshape(-1, 2)
 
 
+def crop_find(photo, corners, reference, upside_down):
+    """The crop is too far off to be nudged into place: find the print anywhere in the photo by its details. Only when many
+    of them, spread over the card, agree on one place that has a card's shape. (CropRefine.Find)"""
+    w, h, side, min_matches = 488, 680, 1600, 80
+    ph, pw = photo.shape[:2]
+    scale = min(1.0, side / max(pw, ph))
+    small = cv2.resize(photo, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    printed = cv2.resize(reference, (w, h), interpolation=cv2.INTER_AREA)
+    if upside_down:
+        printed = cv2.rotate(printed, cv2.ROTATE_180)
+    clahe, sift = cv2.createCLAHE(2, (8, 8)), cv2.SIFT_create(3000)
+    ka, da = sift.detectAndCompute(clahe.apply(cv2.cvtColor(printed, cv2.COLOR_BGR2GRAY)), None)
+    kb, db = sift.detectAndCompute(clahe.apply(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)), None)
+    if len(ka) < min_matches or len(kb) < min_matches:
+        return None
+    good = [p[0] for p in cv2.BFMatcher(cv2.NORM_L2).knnMatch(da, db, k=2) if len(p) == 2 and p[0].distance < .75 * p[1].distance]
+    if len(good) < min_matches:
+        return None
+    at = np.array([ka[g.queryIdx].pt for g in good], F32)
+    m, inliers = cv2.findHomography(at, np.array([kb[g.trainIdx].pt for g in good], F32), cv2.RANSAC, 4)
+    if m is None or int(np.count_nonzero(inliers)) < min_matches:
+        return None
+    on = np.sort(at[inliers.ravel() != 0], axis=0)
+    n = len(on)
+    # the same art in another frame only agrees on the art, and says nothing about where the card's edges are
+    reach = on[int(n * .95)] - on[int(n * .05)]
+    if reach[0] < .45 * w or reach[1] < .6 * h:
+        return None
+    found = cv2.perspectiveTransform(np.array([[[0, 0], [w, 0], [w, h], [0, h]]], F32), m)[0] / scale
+    return found.astype(F32) if _is_card(found, np.asarray(corners, F32), pw, ph) else None
+
+
+def _is_card(c, first, pw, ph) -> bool:
+    """A card's shape (seen nearly from above), the same way up as the first crop, and mostly in the photo."""
+    if not cv2.isContourConvex(c.astype(F32)):
+        return False
+    top, right, bottom, left = (float(np.linalg.norm(c[(i + 1) % 4] - c[i])) for i in range(4))
+    if min(top, bottom) < .85 * max(top, bottom) or min(left, right) < .85 * max(left, right):
+        return False
+    if abs((top + bottom) / (left + right) * 88 / 63 - 1) > .12:
+        return False
+    if float(np.dot(c[1] - c[0], first[1] - first[0])) <= 0:
+        return False
+    edge = .12 * (left + right) / 2
+    return bool((c > -edge).all() and (c[:, 0] < pw + edge).all() and (c[:, 1] < ph + edge).all())
+
+
 def crop_refine(photo, corners, reference, upside_down):
     if corners is None or len(corners) != 4:
         return None
@@ -285,6 +332,8 @@ def crop_refine(photo, corners, reference, upside_down):
         ref_small = cv2.rotate(ref_small, cv2.ROTATE_180)
     b = _gray(ref_small)
     first = _pass(photo, corners, b, _MAX_MOVE)
+    if first is None:
+        first = crop_find(photo, corners, reference, upside_down)
     if first is None:
         return None
     second = _pass(photo, first, b, _POLISH_MOVE)

@@ -181,6 +181,25 @@ public sealed partial class Recognizer : IDisposable
         return (jpeg, look, stamp);
     }
 
+    /// <summary>A saved card whose crop couldn't be straightened when it was scanned: only its picture, tried again with the card it
+    /// turned out to be. Null when the card isn't found in the photo.</summary>
+    public static byte[]? StraightenPicture(string photoPath, string referenceImagePath)
+    {
+        using var photo = Cv2.ImRead(photoPath, ImreadModes.Color);
+        using var reference = Cv2.ImRead(referenceImagePath, ImreadModes.Color);
+        if (photo.Empty() || reference.Empty()) return null;
+        var corners = PhoneCorners(photo, Path.GetFileName(photoPath)) ?? [new(0, 0), new(photo.Width - 1, 0), new(photo.Width - 1, photo.Height - 1), new(0, photo.Height - 1)];
+        foreach (bool upsideDown in new[] { false, true })
+        {
+            if (CropRefine.Refine(photo, corners, reference, upsideDown) is not { } better) continue;
+            using var card = CardDetector.Warp(photo, better, HiW, HiH);
+            if (upsideDown) Cv2.Rotate(card, card, RotateFlags.Rotate180);
+            Cv2.ImEncode(".jpg", card, out var jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, 92));
+            return jpeg;
+        }
+        return null;
+    }
+
     /// <summary>
     /// Set lock (e.g. HOB, HOC while opening Hobbit boxes): only printings from these sets are considered, which is
     /// faster and can't drift to a look-alike reprint. A card that clearly isn't from them (its name or its set code
