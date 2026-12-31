@@ -107,6 +107,8 @@ public partial class ResultItemViewModel : ObservableObject
     // ---- Scan session: where the machine sends this card (decided when it was scanned) ----
     public CardScanner.Core.Sorting.BinChoice? Bin { get; set; }
     public string? SessionId { get; set; }
+    /// <summary>In a combined session: where the card came from.</summary>
+    internal (string Session, int Scan) From { get; set; } = ("", 0);
     /// <summary>Already added to the collection.</summary>
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(CanRemove))] private bool _committed;
     public bool CanRemove => !Committed;
@@ -433,6 +435,7 @@ public partial class ResultItemViewModel : ObservableObject
         }
         item._opening = item._saved = true;
         item.ScanNumber = c.Scan;
+        item.From = (c.FromSession, c.FromScan);
         (item.CropFile, item.Committed, item.NeedsLook) = (cropFile, c.Committed, c.Flagged);
         (item.Condition, item.Altered, item.Misprint, item.Signed, item.SignedBy) = (c.Condition, c.Altered, c.Misprint, c.Signed, c.SignedBy);
         if (item.Result is not null)

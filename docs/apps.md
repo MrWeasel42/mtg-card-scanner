@@ -48,6 +48,7 @@ fingers on the 7″ touchscreen.
 | Box labels with a QR code | Session history → a session | A session |
 | Packs & lots (random packs as a pick list CSV) | Collection → 🎁 Packs & lots | 🎁 Packs & lots |
 | Remove a scanned card (undo, "Twice in a row" tab), open a saved session's cards again (`IdentifyViewModel.Reopen.cs`) | Identify page → 🗑 Remove; 🕘 Past sessions → 🔍 Open its cards | |
+| Combine sessions, take them apart again (`IdentifyViewModel.Combine.cs`) | Session history → tick two or more → 🔗 Combine | |
 | Keep scanning into a stopped or saved session | Scan page → ▶ Keep scanning; Session history → ▶ Keep scanning into it; Home → Continue session (newest one, not finished) | see Continue |
 | History: filters, run again, mark pinned up to a price, add to collection | Session history | Sessions |
 | Systems check | Systems check (this PC, plus the machine's own check) | Systems check |

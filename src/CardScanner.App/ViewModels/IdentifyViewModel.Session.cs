@@ -34,6 +34,8 @@ public sealed class SessionRecord
     public FriendRecord? Friend { get; set; }
     /// <summary>Started from the phone's camera: no sorter, so no bins either.</summary>
     public bool Phone { get; set; }
+    /// <summary>Made of these sessions (their folders' names); they are out of the lists while this one is there.</summary>
+    public List<string> CombinedFrom { get; set; } = [];
 }
 
 /// <summary>One bin's tile in the session panel.</summary>
