@@ -12,6 +12,7 @@ public sealed record SecondLook(CardInfo Card, CollectorLine Collector)
     public const string PinReason = "name + set + number agree (second look)";
     public const string PinReasonNoName = "set + number + picture (second look)";
     public const string PinReasonStamp = "name + set + number agree, planeswalker stamp checked (second look)";
+    public const string PinReasonDate = "name + set + number agree, date stamp found (second look)";
     /// <summary>Why it's pinned: the name was read too, or the picture stands in for it.</summary>
     public string Reason { get; init; } = PinReason;
 

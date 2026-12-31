@@ -30,6 +30,10 @@ public static class PromoTwin
     public static CardInfo? Version(CardInfo card, bool stamped, IEnumerable<CardInfo> among) =>
         among.Prepend(card).FirstOrDefault(c => Same(c, card) && IsStamped(c) == stamped && !IsDated(c));
 
+    /// <summary>Of these, the prerelease version of a regular card. Null for the promo pack and prerelease versions themselves.</summary>
+    public static CardInfo? Dated(CardInfo card, IEnumerable<CardInfo> among) =>
+        IsStamped(card) || IsDated(card) ? null : among.FirstOrDefault(c => IsDated(c) && Same(c, card));
+
     /// <summary>There is a stamped and a plain version among these, so the stamp decides.</summary>
     public static bool Matters(CardInfo card, IReadOnlyCollection<CardInfo> among) =>
         Version(card, true, among) is not null && Version(card, false, among) is not null;

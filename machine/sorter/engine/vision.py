@@ -270,6 +270,46 @@ class PromoStamp:
         return self.decide(self.score(card, odd_layout), None if unstamped is None else self.score(unstamped, odd_layout))
 
 
+# DateStamp.cs, with the measurements: the gold date on prerelease cards.
+DATE_SEEN_AT, DATE_LEAD, _DATE_SLACK = 0.60, 0.30, 36
+
+
+def _date_edges(bgr, faint, area):
+    gray = cv2.cvtColor(cv2.resize(bgr, (976, 1360), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(F32)
+    soft = cv2.GaussianBlur(gray, (0, 0), 1.6)
+    x, y, w, h = area
+    part = np.s_[y - _DATE_SLACK:y + h + _DATE_SLACK, x - _DATE_SLACK:x + w + _DATE_SLACK]
+    gx, gy = cv2.Sobel(soft, cv2.CV_32F, 1, 0)[part], cv2.Sobel(soft, cv2.CV_32F, 0, 1)[part]
+    xx, yy = gx * gx, gy * gy
+    div = xx + yy + F32(faint * faint)
+    return (xx - yy) / div, 2 * gx * gy / div, np.sqrt(xx + yy)
+
+
+def date_stamp_score(card, regular, dated, year):
+    """(on the photo, on the regular card's clean picture), or None when the two clean pictures don't show a stamp there."""
+    area = (90, 630, 104, 94) if year >= 2021 else (480, 680, 404, 58)
+    near = cv2.dilate(_date_edges(regular, 5, area)[2], np.ones((11, 11), np.uint8))
+    cos, sin, strength = _date_edges(dated, 1, area)
+    inner = np.s_[_DATE_SLACK:-_DATE_SLACK, _DATE_SLACK:-_DATE_SLACK]
+    weight = np.clip(strength - F32(1.3) * near - 25, 0, 150)[inner]
+    total = float(weight.sum())
+    if total < (4000 if year >= 2021 else 8000):
+        return None
+    c, s = (cos[inner] * weight).astype(F32), (sin[inner] * weight).astype(F32)
+
+    def find(picture):
+        a, b, _ = _date_edges(picture, 6, area)
+        return float((cv2.matchTemplate(a, c, cv2.TM_CCORR) + cv2.matchTemplate(b, s, cv2.TM_CCORR)).max()) / total
+    return find(card), find(regular)
+
+
+def date_stamp_seen(card, regular, dated, year) -> bool:
+    if card is None or regular is None or dated is None:
+        return False
+    s = date_stamp_score(card, regular, dated, year)
+    return s is not None and s[0] >= DATE_SEEN_AT and s[0] - s[1] >= DATE_LEAD
+
+
 def odd_layout(layout) -> bool:
     """Layouts whose picture ends somewhere else on the card."""
     return layout in ("split", "class", "case")
@@ -387,6 +427,7 @@ def detail_scores(photo_jpeg: bytes, candidates) -> list[tuple[str, float]]:
 # ------------------------------------------------------------------------------------------------ CropRefine
 _WD, _HD = 244, 340
 _MAX_MOVE, _POLISH_MOVE, _BIG_MOVE, _BIG_MOVE_MIN_FIT = 0.15, 0.05, 0.08, 0.5
+_GOOD_FIT, _BETTER_BY = 0.80, 0.03         # (measured: CropRefine.cs)
 
 
 def _gray(bgr):
@@ -472,4 +513,23 @@ def crop_refine(photo, corners, reference, upside_down):
     if first is None:
         return None
     second = _pass(photo, first, b, _POLISH_MOVE)
-    return first if second is None else second
+    nudged = first if second is None else second
+    fit = _crop_fit(photo, nudged, b)                  # a crop can settle a little crooked: then look for the whole card
+    found = crop_find(photo, corners, reference, upside_down) if fit < _GOOD_FIT else None
+    if found is None:
+        return nudged
+    polished = _pass(photo, found, b, _POLISH_MOVE)
+    found = found if polished is None else polished
+    return found if _crop_fit(photo, found, b) >= fit + _BETTER_BY else nudged
+
+
+def whole_photo(photo):
+    """To start from when no card outline was found."""
+    h, w = photo.shape[:2]
+    return np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], F32)
+
+
+def _crop_fit(photo, corners, ref_gray) -> float:
+    """How well the crop matches the clean picture, 1 at best."""
+    a = _gray(detector.warp(photo, np.asarray(corners, F32), _WD, _HD))
+    return float(cv2.matchTemplate(a, ref_gray, cv2.TM_CCOEFF_NORMED)[0, 0])

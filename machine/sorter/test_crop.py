@@ -21,4 +21,7 @@ found = vision.crop_refine(photo, corners, card, False)
 assert found is not None and np.linalg.norm(found - at, axis=1).max() < 12, found
 assert vision.crop_refine(photo, corners, other, False) is None              # another card: the crop stays
 assert vision.crop_find(photo, corners, card, True) is None                  # the wrong way up
+assert np.linalg.norm(vision.crop_refine(photo, vision.whole_photo(photo), card, False) - at, axis=1).max() < 12      # no outline was found
+crooked = at + np.float32([[60, 90], [-20, 60], [40, -70], [90, -100]])
+assert np.linalg.norm(vision.crop_refine(photo, crooked, card, False) - at, axis=1).max() < 12
 print("crop: all good")

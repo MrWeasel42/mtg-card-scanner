@@ -152,13 +152,14 @@ public sealed partial class Recognizer : IDisposable
 
     private static (byte[] Jpeg, SecondLook? Look, bool? Stamp)? RefineCrop(RecognitionResult result, string referenceImagePath, Recognizer? reader)
     {
-        if (result.FilePath is null || string.IsNullOrEmpty(result.OutlineCorners)) return null;
+        if (result.FilePath is null) return null;
         var corners = result.OutlineCorners.Split(' ', StringSplitOptions.RemoveEmptyEntries)
             .Select(p => p.Split(',')).Select(xy => new Point2f(float.Parse(xy[0], System.Globalization.CultureInfo.InvariantCulture),
                 float.Parse(xy[1], System.Globalization.CultureInfo.InvariantCulture))).ToArray();
         using var photo = Cv2.ImRead(result.FilePath, ImreadModes.Color);
         using var reference = Cv2.ImRead(referenceImagePath, ImreadModes.Color);
         if (photo.Empty() || reference.Empty()) return null;
+        if (corners.Length == 0) corners = CropRefine.Whole(photo);
         var better = CropRefine.Refine(photo, corners, reference, result.UpsideDown);
         if (better is null) return null;
         using var card = CardDetector.Warp(photo, better, HiW, HiH);
@@ -189,7 +190,7 @@ public sealed partial class Recognizer : IDisposable
         using var photo = Cv2.ImRead(photoPath, ImreadModes.Color);
         using var reference = Cv2.ImRead(referenceImagePath, ImreadModes.Color);
         if (photo.Empty() || reference.Empty()) return null;
-        var corners = PhoneCorners(photo, Path.GetFileName(photoPath)) ?? [new(0, 0), new(photo.Width - 1, 0), new(photo.Width - 1, photo.Height - 1), new(0, photo.Height - 1)];
+        var corners = PhoneCorners(photo, Path.GetFileName(photoPath)) ?? CropRefine.Whole(photo);
         foreach (bool upsideDown in new[] { false, true })
         {
             if (CropRefine.Refine(photo, corners, reference, upsideDown) is not { } better) continue;

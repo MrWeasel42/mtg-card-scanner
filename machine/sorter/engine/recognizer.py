@@ -213,9 +213,7 @@ class Recognizer:
 
     @staticmethod
     def _refine(photo, result: RecognitionResult, reference, reader):
-        if not result.corners_text:
-            return None
-        corners = np.array([[float(v) for v in xy.split(",")] for xy in result.corners_text.split()], F32)
+        corners = np.array([[float(v) for v in xy.split(",")] for xy in result.corners_text.split()], F32) if result.corners_text else vision.whole_photo(photo)
         better = vision.crop_refine(photo, corners, reference, result.upside_down)
         if better is None:
             return None

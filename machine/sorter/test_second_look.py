@@ -1,4 +1,5 @@
 """The second look at the small print once the card is lined up. Same cases as SecondLookTests.cs on the PC."""
+import cv2
 import numpy as np
 
 from types import SimpleNamespace as NS
@@ -67,4 +68,17 @@ assert promo.printed("ptdm", "118p") == ("tdm", "118") and promo.printed("pr23",
 # "Illus." before the artist: an old frame
 old = lambda t: CollectorLine.parse(t).old_frame_artist
 assert old("Illus.Rob Alexander vu&c2024WizardsoftheCoal") and old("lus. Kaja Foglio") and old("Illus RobAlexander") and not old("R 0118 TDM•EN BILLY CHRISTIAN") and not old("illusion")
+# prerelease cards: the gold date on the picture is all that tells them from the regular card
+for year, place, text, size in ((2024, (98, 690), "2024", 1.0), (2018, (500, 722), "21-22 April 2018", 1.3)):
+    rng = np.random.default_rng(5)
+    regular = cv2.GaussianBlur(cv2.resize(rng.integers(20, 160, (34, 25, 3), np.uint8), (976, 1360)), (0, 0), 3)
+    dated = cv2.putText(regular.copy(), text, place, cv2.FONT_HERSHEY_SIMPLEX, size, (90, 200, 240), 4, cv2.LINE_AA)
+    photo = lambda clean: cv2.convertScaleAbs(cv2.GaussianBlur(np.roll(clean, (12, -20), (0, 1)), (0, 0), 1.6), alpha=0.7, beta=25)
+    assert vision.date_stamp_seen(photo(dated), regular, dated, year), vision.date_stamp_score(photo(dated), regular, dated, year)
+    assert not vision.date_stamp_seen(photo(regular), regular, dated, year), vision.date_stamp_score(photo(regular), regular, dated, year)
+    assert vision.date_stamp_score(photo(dated), regular, regular, year) is None
+of = lambda s, n, name="Hell to Pay": NS(set_code=s, collector_number=n, name=name, promo_types="")
+regular, dated = of("otj", "126"), of("potj", "126s")
+assert promo.dated(regular, [regular, of("potj", "125s"), dated]) is dated
+assert promo.dated(dated, [dated]) is None and promo.dated(regular, [of("potj", "126s", "Other")]) is None
 print("second look: all pass")
