@@ -16,6 +16,10 @@ const KEEP_DAYS = 30;                        // the cloud purges deleted rows th
 const STALE_MS = (KEEP_DAYS - 1) * 864e5;    // away longer than this (1 day spare for clock drift): full re-sync
 const LOOK_MS = 120e3, EPOCH = "1970-01-01T00:00:00Z";
 const PHONE = !!window.NativeBridge;          // the Android app injects NativeBridge; the web app has none
+/** A phone or tablet using the web app in its browser: scanning uses the browser's camera (scan_cam.js). iPads say they are Macs, but Macs have no touch screen.
+    Computers get no scan buttons. */
+const WEBCAM = !PHONE && !window.WINAPP && (/iPhone|iPad|iPod|Android/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+const CANSCAN = PHONE || WEBCAM;                 // this device can scan cards
 const PCCAT = window.PcCatalog || null;          // the card database on this PC, handed to these pages by the Windows app (0.12 on)
 const WINAPP = !!window.WINAPP;               // these pages inside the Windows app (src/CardScanner.App/Views/WebPages.cs)
 if (WINAPP) document.documentElement.classList.add("winapp");

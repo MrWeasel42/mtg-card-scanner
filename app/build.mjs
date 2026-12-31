@@ -17,6 +17,9 @@ if (files.length < 20 || files.at(-1) !== "js/main.js") throw new Error("index.h
 // One script would stop at the first error, so each file has to be fine on its own first (transform checks its syntax)
 const parts = await Promise.all(files.map(async f => (await transform(await read(f), { loader: "js", minify: true, target: "es2022", sourcefile: f, legalComments: "inline" })).code));
 await writeFile(join(OUT, "js/app.js"), parts.join(";\n"));
+// Loaded only when someone opens the camera, by these paths (scan_cam.js and scan/worker.js)
+await mkdir(join(OUT, "js/scan"));
+for (const f of await readdir(join(SRC, "js/scan"))) await writeFile(join(OUT, "js/scan", f), (await transform(await read(join("js/scan", f)), { loader: "js", minify: true, target: "es2022", sourcefile: f, legalComments: "inline" })).code);
 let first = true; html = html.replace(tag, () => first ? (first = false, '<script src="js/app.js"></script>\n') : "");
 await writeFile(join(OUT, "index.html"), html);
 for (const f of [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => m[1])) await writeFile(join(OUT, f), (await transform(await read(f), { loader: "css", minify: true, legalComments: "inline" })).code);

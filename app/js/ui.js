@@ -102,7 +102,7 @@ function redrawBehind(top = false) {
 }
 const NAV = () => PHONE
   ? [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["scan", "camera", "Scan"]]
-  : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];
+  : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], WEBCAM ? ["scan", "camera", "Scan"] : ["import", "upload", "Import"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export" };
 const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home", friends: "collection", friend: "collection", flib: "collection" };
