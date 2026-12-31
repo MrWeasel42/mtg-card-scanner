@@ -28,14 +28,27 @@ function deckAdd(deckId, c, qty = 1, board = "main", finish = null) {
 /** Change n copies of a deck line (to: { card_id, finish, board }). The rest stay as they are, and copies that end up the
     same printing, finish and board share one line. Returns the line the changed copies are on. */
 function deckSet(row, to, n = row.qty) {
+  const px = Math.min(row.proxies || 0, row.qty), stay = Math.min(px, Math.max(0, row.qty - n)), go_ = px - stay;       // real copies change first, proxies stay
   const next = { ...row, ...to }, cd = DV.cards?.get(next.card_id), fin = rowFin(next, cd);
   if (n <= 0) return row;
   const twin = deckCards(row.deck_id).find(x => x.id !== row.id && x.name === row.name && x.board === next.board && x.card_id === next.card_id && rowFin(x, cd) === fin);
-  if (n < row.qty) Store.save("deck_cards", { ...row, qty: row.qty - n });
+  if (n < row.qty) Store.save("deck_cards", { ...row, qty: row.qty - n, ...(px ? { proxies: stay } : {}) });
   else if (!twin) return Store.save("deck_cards", next);
   else Store.remove("deck_cards", row.id);
-  if (twin) return Store.save("deck_cards", { ...twin, qty: twin.qty + n, category: [...new Set([twin.category, row.category].flatMap(x => (x || "").split(",")).filter(Boolean))].join(",") });
-  const { id, updated_at, _dirty, ...rest } = next; return Store.save("deck_cards", { ...rest, qty: n });
+  if (twin) return Store.save("deck_cards", { ...twin, qty: twin.qty + n, ...(go_ ? { proxies: (twin.proxies || 0) + go_ } : {}), category: [...new Set([twin.category, row.category].flatMap(x => (x || "").split(",")).filter(Boolean))].join(",") });
+  const { id, updated_at, _dirty, ...rest } = next; return Store.save("deck_cards", { ...rest, qty: n, ...(px ? { proxies: go_ } : {}) });
+}
+/** Proxies: a stand-in for the card is physically in the deck, so the deck is playable. They never touch the collection, and
+    never count as owned. How many copies of this deck line are proxies: */
+const proxOf = c => c.board === "maybe" ? 0 : Math.min(c.qty, c.proxies || 0);
+/** Copies of a deck line you still need: you don't own them and there's no proxy in their place. */
+const lineMiss = (d, c) => Math.max(0, c.qty - lineOwn(d, c) - proxOf(c));
+const proxChip = c => { const n = proxOf(c); return n ? `<span class="ownchip prox" title="${n === c.qty ? "A proxy is in the deck for this card" : `${n} of the ${c.qty} copies are proxies`}. Not in your collection.">${icon("copy", "s")} ${c.qty > 1 ? `${n} ${n === 1 ? "proxy" : "proxies"}` : "Proxy"}</span>` : ""; };
+/** Real copies went into the deck's box: they take the place of proxies. Returns the lines that changed, as they were. */
+function proxFit(id, names) {
+  const d = Store.get("decks", id), was = [];
+  for (const c of deckCards(id)) { const n = proxOf(c), left = n && names.has(c.name) ? Math.max(0, c.qty - cardStatus(d, c).mine) : n; if (left < n) { was.push(c); Store.save("deck_cards", { ...c, proxies: left }); } }
+  return was;
 }
 /** Change one copy of a deck line, and offer to change the others. Returns the line that copy is on. */
 function deckOne(row, to, said, after = redraw) { const line = deckSet(row, to, 1); oneDone("deck_cards", row, said, now => { deckSet(now, to); after(); }); return line; }
@@ -242,7 +255,7 @@ function deckRefresh() {
 function deckLine(c, cmdRow = false) {
   const cd = DV.cards.get(c.card_id), pr = rowPrice(c);
   return `<div class="dline ${DV.probs?.cards.has(c.id) ? "hasprob" : ""}"><div class="art ${cmdRow ? "cmd" : ""}" style="background-image:url('${cardImg(c.card_id, "art_crop")}')" onclick="deckEdit('${c.id}')">${probBadge(c.id)}${pr != null ? `<span class="badge p">${moneyK(pr * (c.qty || 1))}</span>` : ""}</div>
-    <div class="info" onclick="deckEdit('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${finBadge(rowFin(c, cd))}${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${cd && DV.split?.has(c.name) ? ` <span class="muted small">${esc(cd.setCode)} #${esc(cd.number)}</span>` : ""}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div><div class="omrow">${ownMark(cd || { id: c.card_id, name: c.name }, rowFin(c, cd))}${copyTag(c.name, cd)}</div>${probLine(c.id)}</div>
+    <div class="info" onclick="deckEdit('${c.id}')"><div class="n">${c.qty > 1 && DV.locked ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${finBadge(rowFin(c, cd))}${gcCategory(c.name) ? `<span class="tag gold" style="margin:0" title="${esc(gcCategory(c.name))}">GC</span>` : ""}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${cd && DV.split?.has(c.name) ? ` <span class="muted small">${esc(cd.setCode)} #${esc(cd.number)}</span>` : ""}${c.category && DV.group !== "tag" ? ` <span class="muted small">${esc(c.category.split(",").join(" · "))}</span>` : ""}</div><div class="omrow">${ownMark(cd || { id: c.card_id, name: c.name }, rowFin(c, cd))}${proxChip(c)}${copyTag(c.name, cd)}</div>${probLine(c.id)}</div>
     <div class="qc">${(cmdRow && c.qty < 2) || DV.locked ? "" : `<div class="q"><button class="ib" onclick="deckQty('${c.id}',-1)" title="One less">${icon("remove")}</button><b>${c.qty}</b><button class="ib" onclick="deckQty('${c.id}',1)" title="One more">${icon("add")}</button></div>`}
       ${whereChip(Store.get("decks", DV.id), c)}</div></div>`;
 }
@@ -305,7 +318,7 @@ async function deckMenu(id) {
   else if (k === "export") { const v = await pick("Export", [["mox", "Copy list (Moxfield / ManaBox)"], ["arena", "Copy list (Arena)"], ["file", "Download .txt"]], ""); if (v === "file") download(`${d.name}.txt`, deckText(d, false), "text/plain"); else if (v) { navigator.clipboard?.writeText(deckText(d, v === "arena")); toast("Copied."); } }
   else if (k === "import") { const l = await askLong("Paste a list or a deck link (Moxfield, Archidekt, ManaBox…)"); if (l && shareId(l)) { try { const s = await shareRead(shareId(l)); if (!s) return toast("That deck isn't shared anymore."); shareInto(id, s); redraw(); toast("Cards added."); } catch (e) { toast(e.message, 7000); } }
     else if (l) { const { text } = await listFromBox(l); if (text.trim()) { await importDeckList(id, text); redraw(); } } }
-  else if (k === "dup") { const n = Store.save("decks", { ...d, id: undefined, name: d.name + " (copy)" }); for (const c of cs) Store.save("deck_cards", { ...c, id: undefined, deck_id: n.id }); go("deck", n.id); }
+  else if (k === "dup") { const n = Store.save("decks", { ...d, id: undefined, name: d.name + " (copy)" }); for (const c of cs) Store.save("deck_cards", { ...c, id: undefined, deck_id: n.id, proxies: null }); go("deck", n.id); }
   else if (k === "buy") buyMissing(id);
   else if (k === "del") { if (await confirmBox(`Delete ${d.name}?`, d.box_id ? "The deck list is deleted. Cards tagged in its deck box go back where they came from." : "The deck list is deleted. Your collection isn't touched.", "Delete")) {
     for (const i of Store.rows("items").filter(i => d.box_id && i.folder_id === d.box_id)) moveQty(i, i.qty, i.prev_folder_id && Store.get("folders", i.prev_folder_id) ? i.prev_folder_id : null);
@@ -313,8 +326,8 @@ async function deckMenu(id) {
     if (d.box_id) Store.remove("folders", d.box_id); cs.forEach(c => Store.remove("deck_cards", c.id)); Store.remove("decks", id); back(); } }
 }
 function buyMissing(id) {
-  const rows = deckCards(id).filter(c => c.board !== "maybe").map(c => ({ qty: c.qty - lineOwn(Store.get("decks", id), c), name: c.name })).filter(r => r.qty);
-  if (!rows.length) return toast("You own everything!");
+  const rows = deckCards(id).filter(c => c.board !== "maybe").map(c => ({ qty: lineMiss(Store.get("decks", id), c), name: c.name })).filter(r => r.qty);
+  if (!rows.length) return toast("Nothing is missing.");
   buyCards(rows, `Buy ${rows.reduce((t, r) => t + r.qty, 0)} missing cards`);
 }
 /** Stores that take a whole card list. url(lines) opens the store with the list filled in where the store supports a
@@ -399,14 +412,15 @@ function deckInfoTab(d, cs) {
   const gc = main.filter(c => get(c)?.gameChanger);
   const sum = f => counted.reduce((t, c) => t + (f(get(c)) || 0) * c.qty, 0);
   const market = counted.reduce((t, c) => t + (rowPrice(c) || 0) * c.qty, 0), foil = sum(cd => cd?.prices?.usd_foil ?? Cards.price(cd)), eur = sum(cd => cd?.prices?.eur);
-  const rows = counted.map(c => ({ c, own: lineOwn(d, c) })), miss = rows.filter(r => r.own < r.c.qty), missCost = miss.reduce((t, r) => t + (rowPrice(r.c) || 0) * (r.c.qty - r.own), 0);
+  const rows = counted.map(c => ({ c, own: lineOwn(d, c) })), miss = rows.map(r => ({ ...r, n: lineMiss(d, r.c) })).filter(r => r.n), missCost = miss.reduce((t, r) => t + (rowPrice(r.c) || 0) * r.n, 0);
+  const prox = counted.filter(proxOf), nProx = prox.reduce((t, c) => t + proxOf(c), 0), proxCost = prox.reduce((t, c) => t + (rowPrice(c) || 0) * proxOf(c), 0);
   const isCmd = ["commander", "brawl", "oathbreaker"].includes(d.format);
   // cards, not lines, and basics too: a finished 100 card deck says 100 of 100
-  const short = c => c.qty - Math.min(c.qty, cardStatus(d, c).mine), need = counted.reduce((t, c) => t + c.qty, 0), inBox = need - counted.reduce((t, c) => t + short(c), 0);
+  const short = c => c.qty - Math.min(c.qty, cardStatus(d, c).mine + proxOf(c)), need = counted.reduce((t, c) => t + c.qty, 0), inBox = need - counted.reduce((t, c) => t + short(c), 0);
   const onlyBasics = d.built && inBox < need && counted.every(c => isBasic(c) || !short(c)), owned = rows.reduce((t, r) => t + r.own, 0);
   return `<div style="margin-top:12px">
     ${legalityCard(d)}
-    <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards tagged in its deck box${onlyBasics ? ". Only basic lands are left to tag." : ""}` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div>${d.built && inBox < need ? `<button class="btn tonal" style="margin-top:12px" onclick="deckBuild('${d.id}')" title="Say where the deck's other cards come from: your collection, or new">${icon("box")} Update the deck box (${need - inBox} to go)</button>` : ""}</div>
+    <div class="card-s"><div class="togrow" style="margin:0"><span>${d.built ? "Built" : "Not built (idea / list)"}<br><small>${d.built ? `${inBox} of ${need} cards ${nProx ? `are in the deck, ${nProx === 1 ? "1 of them a proxy" : `${nProx} of them proxies`}` : "tagged in its deck box"}${onlyBasics ? ". Only basic lands are left to tag." : ""}` : inBox ? `${inBox} of ${need} cards already set aside for it` : "Cards stay in your binders"}</small></span>${sw(d.built, `deckBuiltToggle('${d.id}')`)}</div>${d.built && inBox < need ? `<button class="btn tonal" style="margin-top:12px" onclick="deckBuild('${d.id}')" title="Say where the deck's other cards come from: your collection, or new">${icon("box")} Update the deck box (${need - inBox} to go)</button>` : ""}</div>
     ${(r => r ? `<div class="card-s" onclick="go('games')" style="cursor:pointer"><div class="row"><div class="grow"><div class="t" style="margin:0">Record</div><div class="muted small">from the life counter</div></div><b style="font-size:22px">${r.w}–${r.g - r.w}</b><span class="muted" style="margin-left:10px">${pct(r)}</span></div></div>` : "")(deckRecord(d.id))}
     ${isCmd ? bracketCard(d, cs) + powerCard(d, cs) + cpCard(d, cs) : ""}
     ${tokensCard(cs)}
@@ -416,7 +430,8 @@ function deckInfoTab(d, cs) {
       ${miss.length ? `<div class="row center" style="margin-top:14px;gap:10px"><button class="btn tonal" onclick="buyMissing('${d.id}')">${icon("cart")} Buy missing</button><button class="btn outline" onclick="wishAllMissing('${d.id}')">${icon("wish")} Wishlist missing</button></div>
       <div class="row center" style="margin-top:10px"><button class="btn outline" onclick="deckToCollection('${d.id}')">${icon("libadd")} I have these: add to my collection</button></div>` : ""}</div>
     <div class="card-s"><div class="t" style="position:relative">Notes <button class="ib" style="position:absolute;right:-6px;top:-8px" onclick="deckNotes('${d.id}')" title="Edit the notes">${icon("edit")}</button></div><div style="white-space:pre-wrap;font-size:16px">${d.description ? esc(d.description) : `<span class="muted">Strategy, win conditions, combos to remember…</span>`}</div></div>
-    ${miss.length ? `<div class="card-s"><div class="t">Missing</div><div class="divs">${miss.map(r => `<div class="row" style="padding:6px 0"><div class="grow">${r.c.qty - r.own}× ${esc(r.c.name)}</div><div class="muted">${money(rowPrice(r.c))}</div><button class="ib" onclick="wishMissing('${r.c.id}',${r.c.qty - r.own})" title="Add to my wishlist">${icon("wish", "s")}</button></div>`).join("")}</div></div>` : ""}
+    ${miss.length ? `<div class="card-s"><div class="t">Missing</div><div class="divs">${miss.map(r => `<div class="row" style="padding:6px 0"><div class="grow">${r.n}× ${esc(r.c.name)}</div><div class="muted">${money(rowPrice(r.c))}</div><button class="ib" onclick="wishMissing('${r.c.id}',${r.n})" title="Add to my wishlist">${icon("wish", "s")}</button></div>`).join("")}</div></div>` : ""}
+    ${nProx ? `<div class="card-s"><div class="t">Proxies <small>(${nProx})</small></div><p class="muted small" style="margin:0 0 6px">In the deck, but not in your collection. The real ones would cost ${moneyK(proxCost)}.</p><div class="divs">${prox.map(c => `<div class="row" style="padding:6px 0"><div class="grow" style="cursor:pointer" onclick="deckEdit('${c.id}')">${proxOf(c)}× ${esc(c.name)}</div><div class="muted">${money(rowPrice(c))}</div><button class="ib" onclick="wishMissing('${c.id}',${proxOf(c)})" title="Add the real card to my wishlist">${icon("wish", "s")}</button></div>`).join("")}</div></div>` : ""}
     </div>`;
 }
 async function deckNotes(id) { const d = Store.get("decks", id); const t = await askLong("Notes", d.description || ""); if (t != null) { Store.save("decks", { ...d, description: t }); redraw(); } }
@@ -523,7 +538,7 @@ function askLong(title, value = "") {
 async function wishMissing(dcId, n) { const dc = Store.get("deck_cards", dcId); const c = await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: n, finish: rowFin(dc, c), folder_id: wishFolder() }); toast(`Wishlisted ${c.name}`); } }
 async function wishAllMissing(deckId) {
   const f = wishFolder(); let n = 0;
-  for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = dc.qty - lineOwn(Store.get("decks", deckId), dc); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, finish: rowFin(dc, c), folder_id: f }); n += miss; } } }
+  for (const dc of deckCards(deckId).filter(c => c.board !== "maybe")) { const miss = lineMiss(Store.get("decks", deckId), dc); if (miss > 0) { const c = DV.cards.get(dc.card_id) || await Cards.get(dc.card_id); if (c) { addCopies(c, { qty: miss, finish: rowFin(dc, c), folder_id: f }); n += miss; } } }
   toast(`Added ${n} card${n === 1 ? "" : "s"} to your wishlist.`);
 }
 
@@ -622,7 +637,8 @@ function whereSaid(d, c, s) {
 }
 /** Short "where is it" text for a deck line, unless the marker says it. */
 function whereChip(d, c) {
-  if (isBasic(c)) return "";
+  c = { ...c, qty: c.qty - proxOf(c) };                            // proxies have their own marker: this is about the rest
+  if (isBasic(c) || !c.qty) return "";
   const s = cardStatus(d, c); if (whereSaid(d, c, s)) return "";
   if (s.mine >= c.qty) return `<span class="ownchip ok" title="These copies are in this deck's box">${icon("decks", "s")} in deck box</span>`;
   if (s.mine + s.freeN >= c.qty) return `<span class="ownchip ok" title="${esc(s.free.map(x => x.label).join(", "))}">${icon("inbox", "s")} ${esc(s.free[0]?.label || "")}${s.free.length > 1 ? " +" : ""}</span>`;

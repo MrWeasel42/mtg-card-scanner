@@ -14,7 +14,7 @@ function deckAddPlan(id, { mode = "missing", side = true, basics = true, others 
       const own = ownedCount(c.name), s = cardStatus(d, c);
       const share = ownShare(d, c, isWant);                             // on two lines: this line's part of what you own
       const used = Math.min(c.qty, mode === "all" ? s.mine : share ? share.mine + share.freeN + (others ? share.otherN : 0) : Math.max(0, own - (others ? 0 : s.otherN)));
-      return { c, own, other: s.other, add: c.qty - used };
+      return { c, own, other: s.other, add: Math.max(0, c.qty - used - proxOf(c)) };       // a proxy isn't yours to add
     });
 }
 /** Adds the lines [{ card, qty, finish }] and returns what's needed to take them back out. */
@@ -23,6 +23,7 @@ function deckAddRun(lines, { folder_id = null, condition = "Near Mint" } = {}) {
 }
 function deckAddUndo(u) {
   for (const { id, qty } of u.lines) { const i = Store.get("items", id); if (!i) continue; if (i.qty > qty) Store.save("items", { ...i, qty: i.qty - qty }); else Store.remove("items", id); }
+  for (const c of u.prox || []) if (Store.get("deck_cards", c.id)) Store.save("deck_cards", { ...Store.get("deck_cards", c.id), proxies: c.proxies });
   const d = Store.get("decks", u.deck);
   if (d && u.built) Store.save("decks", { ...d, built: false });
   if (u.newBox && !Store.rows("items").some(i => i.folder_id === u.newBox)) { Store.remove("folders", u.newBox); const x = Store.get("decks", u.deck); if (x) Store.save("decks", { ...x, box_id: null }); }
@@ -31,7 +32,7 @@ function deckAddUndo(u) {
 /** How many of the deck's cards are in your binders or other decks, not yet tagged in its box (what "Mark as built" would pull). */
 function deckLoose(id) {
   const d = Store.get("decks", id);
-  return deckCards(id).filter(c => !["maybe", "side"].includes(c.board) && !isBasic(c)).reduce((t, c) => { const s = cardStatus(d, c); return t + Math.min(Math.max(0, c.qty - s.mine), s.freeN + s.otherN); }, 0);
+  return deckCards(id).filter(c => !["maybe", "side"].includes(c.board) && !isBasic(c)).reduce((t, c) => { const s = cardStatus(d, c); return t + Math.min(Math.max(0, c.qty - s.mine - proxOf(c)), s.freeN + s.otherN); }, 0);
 }
 
 async function deckToCollection(id) {
@@ -48,7 +49,7 @@ async function deckToCollection(id) {
   const sum = xs => xs.reduce((t, p) => t + qtyOf(p), 0);
   const count = mode => deckAddPlan(id, { ...st, mode }).filter(p => cards.has(p.c.card_id)).reduce((t, p) => t + p.add, 0);
   const row = p => { const c = cards.get(p.c.card_id), f = finOf(p), n = qtyOf(p), many = (c.finishes || []).length > 1;
-    const own = p.own ? `own ${p.own}${p.other.length ? ` · in ${p.other.map(x => esc(x.deck.name)).join(", ")}` : ""}` : "";
+    const own = (proxOf(p.c) ? `${proxOf(p.c) === p.c.qty ? "" : `${proxOf(p.c)} `}proxy${p.own ? " · " : ""}` : "") + (p.own ? `own ${p.own}${p.other.length ? ` · in ${p.other.map(x => esc(x.deck.name)).join(", ")}` : ""}` : "");
     return `<div class="row" style="padding:6px 0;gap:8px;${n ? "" : "opacity:.55"}"><div class="grow" style="min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.c.name)}</div>
         <div class="muted small">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())} #${esc(c.number || "")} · ${money(Cards.price(c, f))}${own ? ` · ${own}` : ""}</div></div>
       ${many || f !== "nonfoil" ? `<button class="chip ${f === "nonfoil" ? "" : "on"}" data-fin="${p.c.id}" ${many ? "" : "disabled"}>${FINISHES.find(x => x[0] === f)?.[1] || "Normal"}</button>` : ""}
@@ -78,6 +79,7 @@ async function deckToCollection(id) {
       if (st.dest === "new") { const nm = await ask("New binder name"); if (!nm) return; folder_id = undo.newFolder = Store.save("folders", { name: nm, kind: "binder" }).id; }
       if (st.dest === "box") { const had = d.box_id && Store.get("folders", d.box_id); folder_id = deckBox(Store.get("decks", id)).id; if (!had) undo.newBox = folder_id; }
       undo.lines = deckAddRun(lines, { folder_id, condition: st.condition });
+      if (st.dest === "box") undo.prox = proxFit(id, new Set(lines.map(l => l.card.name)));
       const loose = st.dest === "box" && !Store.get("decks", id).built ? deckLoose(id) : 0;
       if (st.dest === "box" && !Store.get("decks", id).built && !loose) { Store.save("decks", { ...Store.get("decks", id), built: true }); undo.built = true; }
       snapValue(); redraw();
