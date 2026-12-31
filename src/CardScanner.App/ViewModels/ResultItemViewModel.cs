@@ -475,6 +475,7 @@ public partial class ResultItemViewModel : ObservableObject
     {
         if (Result is null || Result.FoilFromCollector is not null || _markFoil is not null || !_photoUnsure) return;
         var jpeg = _cardJpeg ?? Result.CardImageJpeg;
+        if (jpeg.Length == 0) return;
         var score = await Task.Run(() => StarMark.Score(jpeg));
         if (StarMark.Read(score) is not { } foil) return;
         _markFoil = foil;
