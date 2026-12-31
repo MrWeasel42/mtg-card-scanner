@@ -45,6 +45,15 @@ The review screen shows close-ups of the set symbol and the bottom edge; `Vision
 Name read: 98%. Exact printing pinned by set + number: 72% (raw 67%, single 71%, double 82%).
 Only 5 cards flagged. Older cards with no collector line rely on picture + border + year.
 
+## Added Dec 31, 2026
+- **Promo pack stamp.** PTDM #118p prints TDM 118, so only the foil planeswalker symbol in the picture's corner tells them apart
+  (`PromoStamp.cs`, `PromoTwin.cs`). 120 phone scans: 118 right, 2 unsure, none wrong. Unsure = flagged. Both versions are always offered.
+- **"Illus." = old frame.** Newer frames print a paintbrush, so a read "Illus." rules out every printing with a newer frame (RVR #407 vs #283).
+- **Its only printing.** The name is enough when nothing else is left (other printings ruled out by border, frame, List symbol or stamp).
+- **Unsure cards** list their other printings by themselves, closest look first (`ByLook`, then `DetailCompare`).
+- **Saved sessions** are looked at again when opened (`IdentifyViewModel.LookAgain.cs`); raise `LookVersion` when the rules get better.
+- **Rainbow shimmer** was tried as a foil clue and dropped: plain blue cards and two-color lands score as high as foils.
+
 ## Known limits
 - Non-English cards aren't in the catalog (English only by design); they get flagged.
 - Pre-2015 cards have no set code/number on them, so the edition comes from the picture alone.

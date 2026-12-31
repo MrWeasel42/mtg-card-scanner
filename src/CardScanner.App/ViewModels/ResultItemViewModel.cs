@@ -451,14 +451,14 @@ public partial class ResultItemViewModel : ObservableObject
     }
 
     /// <summary>The finish picked on the phone while scanning: counts like one you set here.</summary>
-    internal void SetFinish(Finish.Option finish)
+    internal void SetFinish(Finish.Option finish, string note = "set on the phone")
     {
         _finishByUser = true;
         _settingFinish = true;
         SelectedFinish = finish;
         _settingFinish = false;
         FinishUnsure = false;
-        FinishNote = finish.Key == FinishDetectedKey ? $"detected: {FinishReason}" : "set on the phone";
+        FinishNote = finish.Key == FinishDetectedKey ? $"detected: {FinishReason}" : note;
     }
 
     // ---- Condition: set by hand, NM unless you say otherwise. Doesn't count as verifying the card. ----
@@ -473,6 +473,8 @@ public partial class ResultItemViewModel : ObservableObject
     internal string? PhoneCondition { get; set; }
     /// <summary>Held up to the phone's camera, not run through the sorter: it has no bin.</summary>
     internal bool FromPhone { get; set; }
+    /// <summary>Asked for with "another copy" on the phone. Null = not known.</summary>
+    internal bool? Copy { get; set; }
     /// <summary>Needed a look when it came in (not sure of the printing or the finish).</summary>
     internal bool NeedsLook { get; set; }
     [ObservableProperty] private bool _altered;
@@ -560,7 +562,7 @@ public partial class ResultItemViewModel : ObservableObject
         item.ScanNumber = c.Scan;
         item.From = (c.FromSession, c.FromScan);
         item.Looked = c.Looked;
-        (item.CropFile, item.Committed, item.NeedsLook) = (cropFile, c.Committed, c.Flagged);
+        (item.CropFile, item.Committed, item.NeedsLook, item.Copy) = (cropFile, c.Committed, c.Flagged, c.Copy);
         (item.Condition, item.Altered, item.Misprint, item.Signed, item.SignedBy) = (c.Condition, c.Altered, c.Misprint, c.Signed, c.SignedBy);
         if (item.Result is not null)
         {

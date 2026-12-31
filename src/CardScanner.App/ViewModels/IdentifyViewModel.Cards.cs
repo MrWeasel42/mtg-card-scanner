@@ -36,7 +36,7 @@ public partial class IdentifyViewModel
     {
         Scan = i.ScanNumber, Card = i.HasResult ? i.ShownCard : null, Finish = i.SelectedFinish?.Key ?? "nonfoil", Condition = i.Condition,
         Altered = i.Altered, Misprint = i.Misprint, Signed = i.Signed, SignedBy = i.Signed ? i.SignedBy.Trim() : "", Price = i.Price, Bin = i.Bin?.Bin ?? 0, DeckBin = i.Bin?.DeckBin ?? 0, DeckLine = i.Bin?.DeckLine ?? -1, Committed = i.Committed,
-        FromSession = i.From.Session, FromScan = i.From.Scan,
+        FromSession = i.From.Session, FromScan = i.From.Scan, Copy = i.Copy,
         Flagged = !i.HasResult || FlagWhy(i, _session?.Catalog ?? _lastCatalog) is not null,
         Why = i.HasResult ? FlagWhy(i, _session?.Catalog ?? _lastCatalog) ?? "" : "",
         Photo = InSession(i.CropFile), File = i.Result?.FilePath ?? i.PhotoFile ?? "",
@@ -116,6 +116,7 @@ public partial class IdentifyViewModel
         now.NeedsLook = old.NeedsLook;
         now.SessionId = old.SessionId;
         now.From = old.From;
+        now.Copy = old.Copy;
         now.Committed = old.Committed;
         if (ReferenceEquals(_lastItem, old)) _lastItem = now;
         if (old.Result is { } a && now.Result is { } b) b.Folder = a.Folder;

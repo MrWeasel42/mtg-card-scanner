@@ -136,14 +136,12 @@ public partial class IdentifyViewModel
     private static bool IsSure(ResultItemViewModel i) => i.Verdict is Verdict.TopCorrect or Verdict.LowerCorrect || (i.Verdict == Verdict.None && i.IsPinned);
 
     /// <summary>Two printings that were both read for sure are two cards, also a promo pack version next to its regular one: the stamp tells them apart.</summary>
-    private static bool ClearlyDifferent(ResultItemViewModel a, ResultItemViewModel b)
-    {
-        if (a.ShownCard is not { } x || b.ShownCard is not { } y || x.Id == y.Id || !IsSure(a) || !IsSure(b)) return false;
-        return true;
-    }
+    private static bool ClearlyDifferent(ResultItemViewModel a, ResultItemViewModel b) =>
+        a.ShownCard is { } x && b.ShownCard is { } y && x.Id != y.Id && IsSure(a) && IsSure(b);
 
     private bool AreTwins(ResultItemViewModel a, ResultItemViewModel b)
     {
+        if (b.Copy == true) return false;                              // you asked for it on the phone
         if (a.ShownCard is not { } x || b.ShownCard is not { } y || x.Name != y.Name || IsBasic(x) || ClearlyDifferent(a, b)) return false;
         if (x.Id == y.Id || a.Picture.Length == 0 || b.Picture.Length == 0) return true;
         if (_photosSame.TryGetValue((a, b), out var same)) return same;
@@ -207,6 +205,7 @@ public partial class IdentifyViewModel
         catch (Exception ex) { Log.Error("Open session", ex); return "Couldn't open it: " + ex.Message; }
         if (cards is null) return "This session is from before the app kept each card, so its cards can't be opened. Its CSVs are in its folder.";
         if (cards.Count == 0) return "This session has no cards.";
+        if (s.Record.Phone) SessionCards.FindCopies(cards);
 
         List<ResultItemViewModel> items;
         var stamps = new List<(SessionCard Card, SessionCards.StampCheck Result)>();

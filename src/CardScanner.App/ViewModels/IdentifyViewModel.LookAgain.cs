@@ -78,7 +78,7 @@ public partial class IdentifyViewModel
             now.Disagrees(was, was.Id == now.ShownCard!.Id ? CardScanner.Core.Catalog.PromoTwin.Doubt
                 : $"pinned as {was.SetCode.ToUpperInvariant()} #{was.CollectorNumber} when it was scanned, but looked at again it's more like {now.ShownCard.SetCode.ToUpperInvariant()} #{now.ShownCard.CollectorNumber}");
         // A saved foil was read off the card or set by hand: that isn't lost.
-        if (old.SelectedFinish is { Key: not "nonfoil" } kept && kept.Key != now.SelectedFinish?.Key && now.FinishOptions.FirstOrDefault(o => o.Key == kept.Key) is { } same) now.SetFinish(same);
+        if (old.SelectedFinish is { Key: not "nonfoil" } kept && kept.Key != now.SelectedFinish?.Key && now.FinishOptions.FirstOrDefault(o => o.Key == kept.Key) is { } same) now.SetFinish(same, "as it was saved");
         now.ScanNumber = old.ScanNumber;
         now.Trial = false;
         if (now.Result is { } r)
