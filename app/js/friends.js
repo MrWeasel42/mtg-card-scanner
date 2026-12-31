@@ -17,17 +17,26 @@ async function friendRpc(fn, args) {
 const friendSay = p => p.catch(e => { toast(e.message); return undefined; });
 
 // ------------------------------------------------------------------------------------------------ up for trade: the list
-const upTradeRows = () => Store.rows("items").filter(isUpTrade);
+/** The lines on it, each with as many copies as are up for trade (extra copies can be part of a line). */
+const upTradeRows = () => Store.rows("items").flatMap(i => { const n = tradeN(i); return !n ? [] : n < i.qty ? [{ ...i, qty: n }] : [i]; });
 const upTradeCount = () => upTradeRows().reduce((t, i) => t + i.qty, 0);
 /** Pick them right in the collection, with its search and filters. */
 function tradePickCards() { go("folder", "all"); IB.sel = new Set(); redraw(); toast(`Tap the cards you'd trade, then the ⇄ button at the top.`, 8000); }
+/** Taken off the list, but these are (also) on it as extra copies: keep every copy of them from now on? */
+async function tradeNever(xs) {
+  const names = [...new Set(xs.map(i => i.name))].filter(n => Store.byName(n).some(i => autoTrade().get(i.id))); if (!names.length) return false;
+  const one = names.length === 1; if (!await confirmBox(one ? `Keep every copy of ${names[0]}?` : `Keep every copy of these ${names.length} cards?`, `${one ? "It's" : "They're"} on the list because you have extra copies. This stops ${one ? "it" : "them"} from being listed automatically. You can undo it on the Extra copies page.`, "Keep every copy")) return false;
+  const cards = tradeRule().cards; for (const n of names) cards[n] = { never: true }; tradeRuleSave({ cards }); toast(one ? `${names[0]} won't be listed automatically.` : `${names.length} cards won't be listed automatically.`); return true;
+}
 /** The selected cards go on the list, or off it when they're all on it. They stay where they are. */
 async function ibSelTrade() {
   const xs = [...(IB.sel || [])].map(id => Store.get("items", id)).filter(i => i && !isWant(i)); if (!xs.length) return toast("Nothing selected.");
-  const todo = xs.filter(i => !isUpTrade(i)), off = !todo.length, rows = off ? xs.filter(i => i.for_trade) : todo;
+  const todo = xs.filter(i => !isUpTrade(i) && (IB.key === "uptrade" ? !tradeN(i) : tradeN(i) < i.qty)), off = !todo.length, rows = off ? xs.filter(i => i.for_trade) : todo;
+  if (off && !rows.length && xs.some(i => !isUpTrade(i))) { if (await tradeNever(xs)) { IB.sel = null; redraw(); } return; }
   if (!rows.length) return toast("Those are in a trade binder, so they're up for trade already.");
   const one = await ibSelOne(rows.map(i => i.id), off ? "Take off" : "Put up"); if (one === null) return;
   let n = 0; for (const { id } of rows) { const i = Store.get("items", id); if (!i) continue; const q = one ? 1 : i.qty; itemSet(i, { for_trade: !off }, q); n += q; }
+  if (off) await tradeNever(xs);
   IB.sel = null; redraw(); const s = `${n.toLocaleString()} card${n === 1 ? "" : "s"}`; off ? toast(`Took ${s} off your trade list.`) : toastAct(`Put ${s} up for trade.`, "See the list", () => go("folder", "uptrade"));
 }
 
@@ -208,12 +217,12 @@ function flClean(j) {
   if (!j || !uid(j.id) || !str(j.name, 300)) return null; const g = j.grade && typeof j.grade === "object" ? { co: str(j.grade.co, 20), g: str(j.grade.g, 20), tier: str(j.grade.tier, 20) } : null;
   return { id: j.id, card_id: uid(j.card_id), name: str(j.name, 300), set_code: str(j.set_code, 12).replace(/[^\w-]/g, ""), set_name: str(j.set_name, 200), number: str(j.number, 20), rarity: str(j.rarity, 20), type_line: str(j.type_line, 200), mana_value: num(j.mana_value),
     colors: str(j.colors, 20).replace(/[^WUBRG]/g, ""), finish: FINISHES.some(f => f[0] === j.finish) ? j.finish : "nonfoil", condition: COND_SHORT[j.condition] ? j.condition : "Near Mint", lang: str(j.lang, 5) || "en", qty: Math.max(1, Math.floor(num(j.qty) || 1)), price: num(j.price),
-    signed: j.signed === true, altered: j.altered === true, misprint: j.misprint === true, grade: g?.co ? g : null, tr: j.tr === true, dk: j.dk === true };
+    signed: j.signed === true, altered: j.altered === true, misprint: j.misprint === true, grade: g?.co ? g : null, tr: j.tr === true, tn: j.tr === true ? Math.max(1, Math.floor(num(j.tn) || num(j.qty) || 1)) : 0, dk: j.dk === true };
 }
 /** Lines that look the same to a friend are one tile; ids = the lines behind it, qs = how many are on each. */
 function flGroup(items) {
   const m = new Map();
-  for (const i of items) { const k = [i.card_id || i.name, i.finish, i.condition, i.lang, i.signed, i.altered, i.misprint, i.tr, i.dk, i.price, gradeKey(i.grade)].join("|"), e = m.get(k); if (e) { e.qty += i.qty; e.ids.push(i.id); e.qs.push(i.qty); } else m.set(k, { ...i, ids: [i.id], qs: [i.qty] }); }
+  for (const i of items) { const k = [i.card_id || i.name, i.finish, i.condition, i.lang, i.signed, i.altered, i.misprint, i.tr, i.dk, i.price, gradeKey(i.grade)].join("|"), e = m.get(k); if (e) { e.qty += i.qty; e.tn += i.tn; e.ids.push(i.id); e.qs.push(i.qty); } else m.set(k, { ...i, ids: [i.id], qs: [i.qty] }); }
   return [...m.values()];
 }
 const flCopy = i => `${i.grade ? esc(gradeText(i.grade)) : COND_SHORT[i.condition] || "NM"}${i.finish && i.finish !== "nonfoil" ? ` · ${ownFinName(i.finish)}` : ""}${i.lang && i.lang !== "en" ? ` · ${esc(i.lang.toUpperCase())}` : ""}${MARKS.filter(([k]) => i[k]).map(([, l]) => ` · ${l}`).join("")}`;
@@ -260,7 +269,7 @@ function flRows() {
 const flWanted = i => i.ids.some(id => FL.wanted.has(id));
 const flTile = (i, k) => `<div class="gc icard" onclick="flPop(${k})"><div class="img" style="background-image:url('${cardImg(i.card_id)}')"><span class="badge q">${i.qty}</span>${i.price != null ? `<span class="badge p">${finBadge(i.finish)}${moneyK(i.price)}</span>` : i.finish !== "nonfoil" ? `<span class="badge p">${finBadge(i.finish)}</span>` : ""}${flWanted(i) ? `<span class="badge sg" title="You want this one">${icon("heart", "s")}</span>` : ""}</div>
   <div class="nm">${esc(i.name)}</div><div class="sl">${setIcon(i.set_code)} <span>${esc(i.set_code.toUpperCase())}</span><span class="n">#${esc(i.number)}</span></div><div class="muted small" style="text-align:center;margin-top:2px">${flCopy(i)}${i.dk ? " · in a deck" : ""}</div>
-  ${i.tr && FL.open === "both" ? `<div class="bnd"><span>${icon("swap", "s")}For trade</span></div>` : ""}<div class="omrow" style="justify-content:center;display:flex">${ownMark(itemAsCard(i), i.finish)}</div></div>`;
+  ${i.tr && FL.open === "both" ? `<div class="bnd"><span>${icon("swap", "s")}${i.tn < i.qty ? `${i.tn} for trade` : "For trade"}</span></div>` : ""}<div class="omrow" style="justify-content:center;display:flex">${ownMark(itemAsCard(i), i.finish)}</div></div>`;
 V.flib = id => {
   if (FL.id !== id || FL.user !== Sync.user?.id || Date.now() - FL.at > 6e5) { if (FL.id !== id) FF = FL_FILTER(); flLoad(id); }
   const who = esc(friendName(friendOf(id)));
