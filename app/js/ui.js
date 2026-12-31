@@ -677,12 +677,6 @@ function addSheet(c, preset = {}) {
   }, { back: preset.back, dock: preset.dock });
   const draw = () => { d.querySelector(".box").innerHTML = body(); }; d._moved = () => { cardFormRead(st); draw(); };      // another binder or deck: other counts
 }
-/** A card row: thumbnail, name + mana cost, type, set line, price. */
-function cardRow(c, { qty = null, end = null, onclick = null, sub = null } = {}) {
-  return `<div class="li" onclick="${onclick || `go('card','${c.id}')`}"><div class="thumb" style="background-image:url('${esc(c.image)}')"></div>
-    <div class="grow"><div class="t1">${esc(c.name)} ${mana(c.manaCost)}</div><div class="t2">${sub ?? esc(c.typeLine)}</div><div class="t2">${esc(c.setName || c.setCode)} · #${esc(c.number)}</div></div>
-    <div class="end">${qty != null ? `<span class="qty">${qty}</span>` : ""}${end ?? `<div class="price">${money(c.prices.usd ?? c.prices.usd_foil)}</div>${c.prices.usd_foil && c.prices.usd ? `<div class="price f small">${money(c.prices.usd_foil)}</div>` : ""}`}</div></div>`;
-}
 /** own: mark whether you own this printing, another one, or none. */
 function cardTile(c, { name = true, onclick = null, miss = false, own = false } = {}) {
   const pr = Cards.price(c), foilOnly = c.prices?.usd == null && c.prices?.usd_foil != null;

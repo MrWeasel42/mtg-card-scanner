@@ -35,7 +35,6 @@ LIBRARY_MIN = 0.88          # a scan this close to a labelled crop is that kind 
 LIBRARY_MARGIN = 0.02       # ...unless a catalog token matches at least this much better
 CANDIDATES = 12
 ALT_GAP = 0.03              # other printings with art this close to the best one are offered as alternatives
-MODES = ("single", "double", "ad")
 LABELS = ("mtgback", "adback")
 
 

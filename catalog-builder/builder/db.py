@@ -77,15 +77,6 @@ def set_meta(con: sqlite3.Connection, key: str, value: str) -> None:
     con.commit()
 
 
-def get_meta(con: sqlite3.Connection, key: str) -> str | None:
-    row = con.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
-    return row["value"] if row else None
-
-
-def all_card_ids(con: sqlite3.Connection) -> list[str]:
-    return [r["id"] for r in con.execute("SELECT id FROM cards ORDER BY id")]
-
-
 def replace_set_sizes(con: sqlite3.Connection, *sizes: dict[str, int]) -> int:
     con.execute("DELETE FROM set_info")
     rows = sorted({(k, v) for d in sizes for k, v in d.items() if v > 0})

@@ -220,13 +220,6 @@ function deckResults(d) {
       <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${copyTag(c.name, c)}${resPrint(c)}${n ? `<div class="muted small indeck" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
       <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("");
 }
-async function dsAdd(cardId) {
-  const id = route.arg, c0 = SR.res?.find(x => x.id === cardId) || await Cards.get(cardId); if (!c0) return;
-  const c = await pickPrint(c0, searchQuery()); const was = DV.board; deckAdd(id, c, 1, was);
-  toast(`Added ${c.name}${was !== "main" ? " to " + BOARDS.find(b => b[0] === was)[1] : ""}`);
-  if (was === "commander") { DV.board = "main"; DV.fs.added = DV.fs.added.filter(f => f.q !== "is:commander"); return back(); }
-  redraw();
-}
 
 // ------------------------------------------------------------------------------------------------ +/− on search results
 /** A search result's control: "+" when it isn't on the board you're adding to, "− n +" once it is (live). */

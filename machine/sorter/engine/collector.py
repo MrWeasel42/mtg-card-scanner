@@ -156,6 +156,3 @@ class CollectorLine:
                 totals.add(t)
         return replace(self, raw=(self.raw + " | " + line).strip(" |"), numbers=frozenset(nums),
                        copyright_year=year, set_totals=frozenset(totals))
-
-
-EMPTY = CollectorLine()

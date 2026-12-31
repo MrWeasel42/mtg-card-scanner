@@ -65,7 +65,7 @@ class Cloud:
         self.s, self.save, self.log = settings, save, log
         self.lock = threading.Lock()
         self.access, self.expires = None, 0.0
-        self.last_error, self.last_push = "", settings.get("cloudLastPush", "")
+        self.last_error = ""
 
     # ---------------------------------------------------------------- account
     @property

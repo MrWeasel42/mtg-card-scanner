@@ -148,7 +148,6 @@ function alertsCard() {
 // ------------------------------------------------------------------------------------------------ binder pages
 const POCKETS = [["0", "Not a page binder (a box or a list)"], ["4", "2 × 2 (4 pocket)"], ["9", "3 × 3 (9 pocket)"], ["12", "4 × 3 (12 pocket)"], ["16", "4 × 4 (16 pocket)"]];
 const POCKET_COLS = { 4: 2, 9: 3, 12: 4, 16: 4 };
-const pocketLabel = n => (POCKETS.find(p => +p[0] === +(n || 0)) || POCKETS[0])[1];
 
 // ------------------------------------------------------------------------------------------------ QR labels
 const LB = { size: lsGet("labelSize", "large") };
