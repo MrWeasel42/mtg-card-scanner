@@ -123,13 +123,14 @@ function drawShell(body, v) {
     <div id="toast" hidden></div>`;
   if (said) $("#toast").replaceWith(said);
 }
-// phone status bar / gesture bar sizes from the Android app (edge to edge, like ManaBox)
+// phone status bar / gesture bar sizes from the Android app (edge to edge, like ManaBox); an iPhone gets them from env() in app.css
 function setInsets(j) {
   try { const o = typeof j === "string" ? JSON.parse(j) : j; const r = document.documentElement.style;
     const k = window.UI_SCALE || 1;                                    // insets come in screen px; the page is scaled
-    r.setProperty("--sat", (o.top || 0) / k + "px"); r.setProperty("--sab", (o.bottom || 0) / k + "px"); } catch { /* not on the phone */ }
+    r.setProperty("--sat", (o.top || 0) / k + "px"); r.setProperty("--sab", (o.bottom || 0) / k + "px"); r.setProperty("--sal", "0px"); r.setProperty("--sar", "0px"); } catch { /* not on the phone */ }
 }
 if (typeof NativeBridge !== "undefined" && NativeBridge.insets) setInsets(NativeBridge.insets());
+if (!PHONE && !WINAPP) document.documentElement?.classList?.add("web");      // sizes for the site on a phone: see the end of app.css
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
   const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? syncBad() : "";
@@ -676,12 +677,6 @@ function addSheet(c, preset = {}) {
     if (["card", "collection", "folder", "deck"].includes(route.v)) redraw();
   }, { back: preset.back, dock: preset.dock });
   const draw = () => { d.querySelector(".box").innerHTML = body(); }; d._moved = () => { cardFormRead(st); draw(); };      // another binder or deck: other counts
-}
-/** A card row: thumbnail, name + mana cost, type, set line, price. */
-function cardRow(c, { qty = null, end = null, onclick = null, sub = null } = {}) {
-  return `<div class="li" onclick="${onclick || `go('card','${c.id}')`}"><div class="thumb" style="background-image:url('${esc(c.image)}')"></div>
-    <div class="grow"><div class="t1">${esc(c.name)} ${mana(c.manaCost)}</div><div class="t2">${sub ?? esc(c.typeLine)}</div><div class="t2">${esc(c.setName || c.setCode)} · #${esc(c.number)}</div></div>
-    <div class="end">${qty != null ? `<span class="qty">${qty}</span>` : ""}${end ?? `<div class="price">${money(c.prices.usd ?? c.prices.usd_foil)}</div>${c.prices.usd_foil && c.prices.usd ? `<div class="price f small">${money(c.prices.usd_foil)}</div>` : ""}`}</div></div>`;
 }
 /** own: mark whether you own this printing, another one, or none. */
 function cardTile(c, { name = true, onclick = null, miss = false, own = false } = {}) {

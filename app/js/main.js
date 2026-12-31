@@ -26,4 +26,11 @@
   if (LF.open && route.v === "life") lifeDraw();
   if ("serviceWorker" in navigator && location.protocol === "https:" && !location.hostname.startsWith("appassets")) navigator.serviceWorker.register("/sw.js").catch(() => {});
   setTimeout(() => checkAppUpdate(), 4000);
+  // scripts and styles from older versions of the site pile up in the offline copy: keep the ones this page came with
+  if (window.caches && location.protocol === "https:") setTimeout(async () => {
+    try {
+      const mine = new Set([...document.querySelectorAll("script[src], link[rel=stylesheet]")].map(e => new URL(e.src || e.href).pathname)), c = await caches.open("schmidt-tcg");
+      for (const r of await c.keys()) { const p = new URL(r.url).pathname; if (/\.(js|css)$/.test(p) && !mine.has(p)) await c.delete(r); }
+    } catch (e) { console.warn("old files", e); }
+  }, 20000);
 })();

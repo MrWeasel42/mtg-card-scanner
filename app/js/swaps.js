@@ -24,10 +24,6 @@ const SWAP = {
     re: /(destroy|exile) all (creatures|nonland)|return all nonland|each creature gets -|-1\/-1 counters? on each creature|damage to each creature|each player sacrifices all/ },
   life: { q: BAL_Q.life, re: /life|food/ },
 };
-/** What a removal card can hit, so a swap answers the same things (Vandalblast isn't swapped for creature removal). */
-const ftHits = t => { const m = t.match(/(destroy|exile|return|gain control of|sacrifices?|damage to|gets -|counters? on) (up to \w+ )?(target|all|each|another target)? ?(non\w+ )?([a-z ,/]+?)(\.|,| you| an opponent| with| that| until|$)/g) || [];
-  const k = new Set(); for (const x of m) for (const w of ["creature", "artifact", "enchantment", "planeswalker", "land", "spell", "permanent"]) if (x.includes(w)) k.add(w === "permanent" ? "any" : w); return k; };
-const ftSameHits = (a, b) => { if (a.has("any") || b.has("any")) return true; for (const x of a) if (b.has(x)) return true; return !a.size && !b.size; };
 const SW_JOB = { ramp: "ramp", draw: "card draw", removal: "removal", wipe: "board wipes", counter: "counterspells", tutor: "tutors", lands: "lands", life: "lifegain" };
 const SW = { deck: null, sig: "", busy: false, note: "", err: "", plan: null, ownOnly: false, done: [], open: {} };
 

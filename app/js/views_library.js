@@ -26,7 +26,7 @@ V.home = () => {
   const decks = Store.rows("decks").sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || "")).slice(0, 8);
   const tiles = (PHONE ? [["scan", "camera", "Scan"], ["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"]]
     : [["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"], ["search", "search", "Search"]]).filter(t => !(WINAPP && t[0] === "life"));   // no life counter in the Windows app
-  return `<div class="row" style="padding:14px 4px 6px"><img src="icon-512.png" alt="" style="width:40px;height:40px;border-radius:10px"><div class="grow" style="font-size:22px;font-weight:700">Schmidt TCG</div>
+  return `<div class="row" style="padding:14px 4px 6px"><img src="icon-192.png" alt="" style="width:40px;height:40px;border-radius:10px"><div class="grow" style="font-size:22px;font-weight:700">Schmidt TCG</div>
       <span class="sync" onclick="Sync.run()" style="color:var(--muted)">${Sync.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span>` : Sync.error ? syncBad() : ""}</span>
       <button class="ib" onclick="go('settings')" title="Settings">${icon("settings")}</button></div>
     <div class="card-s" onclick="go('collection')" style="cursor:pointer;display:flex;align-items:center;gap:16px"><div class="ico-c" style="background:var(--teal2);color:#cdeee8">${icon("inbox")}</div>
@@ -413,39 +413,6 @@ function ibSort() {
     if (t.dataset.dir) IB.dir = IB.dir === "asc" ? "desc" : "asc"; else if (t.dataset.s) { IB.sort = t.dataset.s; IB.dir = ["name", "number", "set"].includes(IB.sort) ? "asc" : "desc"; } else if (t.dataset.g) IB.group = t.dataset.g;
     d.querySelector(".box").innerHTML = body(); redraw(); document.body.appendChild(d); });
 }
-/** ManaBox's Filters sheet for the collection: Collection (condition, finish, language, binder, tags) and General (card) tabs. */
-function itemFilters() {
-  const f = JSON.parse(JSON.stringify(IB.f)); let tab = "collection";
-  const langs = [...new Set(Store.rows("items").map(i => i.lang || "en"))].sort();
-  const chipset = (arr, items, key) => `<div class="chips">${items.map(([v, l]) => `<button class="chip ${arr.includes(v) ? "on" : ""}" data-t="${key}" data-v="${esc(v)}" ${key === "cond" ? `title="${v}"` : ""}>${l}</button>`).join("")}</div>`;
-  const read = () => { for (const k of ["tags", "type", "pmin", "pmax", "mvmin", "mvmax", "set"]) { const e = $("#if_" + k); if (e) f[k] = e.value; } };
-  const body = () => `<div class="shead" style="margin:-14px -18px 10px"><span class="l"><button class="ib" data-x="1" title="Close">${icon("close")}</button></span>Filters</div>
-    <div class="row" style="gap:10px;margin-bottom:6px"><button class="fchip ${tab === "collection" ? "on" : ""}" data-tab="collection">Collection</button><button class="fchip ${tab === "general" ? "on" : ""}" data-tab="general">General</button></div>
-    ${tab === "collection" ? `<div class="flt"><div class="lbl">Condition</div>${chipset(f.cond, CONDITIONS.map(c => [c, COND_SHORT[c]]), "cond")}</div>
-      <div class="flt"><div class="lbl">Finish</div>${chipset(f.finish, FINISHES, "finish")}</div>
-      <div class="flt"><div class="lbl">Special</div>${chipset(f.marks, F_MARKS, "marks")}</div>
-      <div class="flt"><div class="lbl">Language</div>${chipset(f.lang, langs.map(l => [l, l.toUpperCase()]), "lang")}</div>
-      ${IB.key === "all" ? `<div class="flt"><div class="lbl">Binder</div>${chipset(f.folder, [["", "Not in a binder"], ...folders().filter(x => !["wishlist", "deckfolder"].includes(x.kind)).map(x => [x.id, esc(x.name)])], "folder")}</div>` : ""}
-      <div class="flt"><div class="lbl">Tag</div><input id="if_tags" value="${esc(f.tags)}" placeholder="e.g. traded"></div>`
-    : `<div class="flt"><div class="lbl">Colors</div><div class="seg">${[[">=", "Including"], ["=", "Exactly"], ["<=", "At most"]].map(([v, l]) => `<button class="${f.cmode === v ? "on" : ""}" data-cm="${v}">${l}</button>`).join("")}</div>
-        <div class="pips6">${["W", "U", "B", "R", "G", "C"].map(k => `<button class="${f.colors.includes(k) ? "on" : ""}" data-t="colors" data-v="${k}" title="${COLOR_NAMES[k][0]}"><i class="ms ms-${k.toLowerCase()} ms-cost"></i></button>`).join("")}</div></div>
-      <div class="flt"><div class="lbl">Type line</div><input id="if_type" value="${esc(f.type)}" placeholder="Legendary, Creature, Angel"></div>
-      <div class="flt"><div class="lbl">Rarity</div>${chipset(f.rarity, RARITY.slice(0, 5).map(([k, l, c]) => [k, `${star(c)} ${l}`]), "rarity")}</div>
-      <div class="flt"><div class="lbl">Price</div><div class="line"><input id="if_pmin" inputmode="decimal" placeholder="from $0" value="${esc(f.pmin)}"><input id="if_pmax" inputmode="decimal" placeholder="to ∞" value="${esc(f.pmax)}"></div></div>
-      <div class="flt"><div class="lbl">Mana value</div><div class="line"><input id="if_mvmin" inputmode="numeric" placeholder="from 0" value="${esc(f.mvmin)}"><input id="if_mvmax" inputmode="numeric" placeholder="to ∞" value="${esc(f.mvmax)}"></div></div>
-      <div class="flt"><div class="lbl">Set</div><input id="if_set" value="${esc(f.set)}" placeholder="Set code or name"></div>`}
-    <div class="bottombar"><button data-a="clear">${icon("trash")} Clear</button><button data-a="apply" style="color:var(--teal)">${icon("check")} Apply</button></div>`;
-  const d = sheet(body(), e => {
-    const t = e.target.closest("[data-x],[data-tab],[data-t],[data-cm],[data-a]"); if (!t) return; read();
-    if (t.dataset.x) return closeSheet();
-    if (t.dataset.tab) tab = t.dataset.tab;
-    else if (t.dataset.t) { const arr = f[t.dataset.t], v = t.dataset.v, k = arr.indexOf(v); k >= 0 ? arr.splice(k, 1) : arr.push(v); }
-    else if (t.dataset.cm) f.cmode = t.dataset.cm;
-    else if (t.dataset.a === "clear") { IB.f = IF_DEFAULT(); closeSheet(); return redraw(); }
-    else if (t.dataset.a === "apply") { IB.f = f; IB.limit = 150; closeSheet(); return redraw(); }
-    d.querySelector(".box").innerHTML = body();
-  });
-}
 /** Filter the collection with the same filter page as card search, plus collection things (condition, finish, language, binder). */
 V.cfilter = key => {
   if (!IB.fs) IB.fs = FS_DEFAULT(); FS = IB.fs;
@@ -499,7 +466,6 @@ async function folderMenu() {
   else if (k === "kind") { const v = await pick("Type", ["binder", "box", "trade", "wishlist", "list"].map(x => [x, KIND_LABEL[x], icon(KIND_ICON[x])]), f.kind); if (v) { Store.save("folders", { ...f, kind: v }); redraw(); } }
   else if (k === "del") deleteFolder(key);
 }
-async function folderAdd(name) { const c0 = await Cards.named(name); const c = c0 && await Cards.standard(c0); if (!c) return toast("Card not found."); const fid = Store.get("folders", route.arg)?.id || ""; addSheet(c, { dest: isWish({ folder_id: fid }) ? "wishlist" : "collection", folder: fid }); }
 async function renameFolder(id) { const f = Store.get("folders", id); const n = await ask("Rename", f.name); if (n) { Store.save("folders", { ...f, name: n }); redraw(); } }
 async function deleteFolder(id) {
   const f = Store.get("folders", id);

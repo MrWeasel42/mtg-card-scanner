@@ -68,13 +68,6 @@ function cardPopPanel() {
 }
 /** Close; onClose lets the screen behind refresh (redrawing while it's open would wipe it). */
 function cardPopClose(silent = false) { const had = !!$(".peek"); $(".peek")?.remove(); const o = CPOP; CPOP = null; if (had && !silent) o?.onClose?.(); }
-/** Drop the current card (deleted): moves to the next one, or closes when none are left. */
-function cardPopDrop(key) {
-  if (!CPOP) return; const k = CPOP.list.findIndex(x => x.key === key); if (k < 0) return;
-  CPOP.list.splice(k, 1); $(".peek .pk-strip")?.children[k]?.remove();
-  if (!CPOP.list.length) return cardPopClose();
-  CPOP.i = Math.min(CPOP.i, CPOP.list.length - 1); cardPopCenter(); cardPopPanel();
-}
 function cardPopImg(key, img, back = null) { const x = CPOP?.list.find(y => y.key === key); if (!x) return; x.img = img; x.back = back; const n = $(`.peek .pk-c[data-k="${CSS.escape(key)}"] img`); if (n) n.src = img; }
 /** Shared pieces so every panel looks the same. */
 const popQty = n => `<div class="q"><button class="ib" data-a="qty" data-v="-1" title="One less">${icon("remove")}</button><b>${n}</b><button class="ib" data-a="qty" data-v="1" title="One more">${icon("add")}</button></div>`;
@@ -301,7 +294,7 @@ function dselAt(x, y, el = null) {
 }
 function dselScroll() {
   cancelAnimationFrame(DSEL.raf); if (!DSEL.active) return;
-  const edge = 90, bottom = innerHeight - (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav")) || 76) - 20;
+  const edge = 90, bottom = innerHeight - (innerWidth >= 900 ? 0 : $("nav.tabs")?.offsetHeight || 0) - 20;
   const v = DSEL.y < edge + 60 ? -Math.ceil((edge + 60 - DSEL.y) / 6) : DSEL.y > bottom - edge ? Math.ceil((DSEL.y - (bottom - edge)) / 6) : 0;
   if (v) { window.scrollBy(0, v); dselAt(DSEL.x, DSEL.y); }
   DSEL.raf = requestAnimationFrame(dselScroll);
