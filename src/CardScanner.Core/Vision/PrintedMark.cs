@@ -26,6 +26,17 @@ public sealed class PrintedMark
         t.ConvertTo(_template, MatType.CV_32F);
     }
 
+    /// <summary>Scores a JPEG of the straightened card at the size the templates were cut for. 0 when it can't be read.</summary>
+    internal static double ScoreJpeg(byte[] jpeg, Func<Mat, double> score)
+    {
+        if (jpeg.Length == 0) return 0;
+        using var card = Cv2.ImDecode(jpeg, ImreadModes.Color);
+        if (card.Empty()) return 0;
+        using var sized = new Mat();
+        Cv2.Resize(card, sized, new Size(976, 1360));
+        return score(sized);
+    }
+
     /// <summary>Best match, 0..1.</summary>
     public double Score(Mat card)
     {
@@ -63,6 +74,7 @@ public sealed class PrintedMark
 public static class ListSymbol
 {
     public const double SeenAt = 0.72, AbsentBelow = 0.68;
+    public static double Score(byte[] cardJpeg) => PrintedMark.ScoreJpeg(cardJpeg, Score);
     private static readonly PrintedMark Mark = new("list_symbol.png", new Rect2d(0, 0.88, 0.14, 0.12), 31, 0.8, 0.9, 1.0, 1.1, 1.25);
     public static double Score(Mat card) => Mark.Score(card);
 }

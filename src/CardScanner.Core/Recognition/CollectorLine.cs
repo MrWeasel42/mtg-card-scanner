@@ -25,6 +25,13 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
     /// printed before 1995 (Alpha to Revised, Arabian Nights to Fallen Empires) have none.</summary>
     public bool HasCopyrightText => CopyrightText().IsMatch(Raw.ToUpperInvariant());
 
+    /// <summary>"Illus. Rob Alexander": only the old frames (up to 8th Edition, and today's retro-frame reprints) put that word before the
+    /// artist's name; newer ones have a paintbrush there.</summary>
+    public bool OldFrameArtist => Illus().IsMatch(Raw);
+
+    [GeneratedRegex(@"(?<![A-Za-z])[Il1|]{1,3}us(?:[.,]|\s(?=[A-Z]))")]
+    private static partial Regex Illus();
+
     [GeneratedRegex(@"WIZARD|RIGHTS\s?RESERV|ALL\s?RIGHTS")]
     private static partial Regex CopyrightText();
 

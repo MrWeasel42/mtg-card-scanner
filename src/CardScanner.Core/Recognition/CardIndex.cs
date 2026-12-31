@@ -11,12 +11,17 @@ public sealed record PrintingKey(string Id, string Name, string SetCode, string 
 {
     /// <summary>The promo pack version of a regular card: prints the same, plus the planeswalker stamp (see PromoTwin).</summary>
     public bool Stamped { get; init; }
+    /// <summary>The frame's year ("1993", "1997", "2003", "2015", "future").</summary>
+    public string Frame { get; init; } = "";
+    public bool OldFrame => Frame is "1993" or "1997" or "";
+    /// <summary>One of a few hundred, with its own number stamped on it: looks like the regular one otherwise.</summary>
+    public bool Serialized { get; init; }
 
     /// <summary>Printings that are rarely what's being scanned: collector-only reprints (Collectors'
     /// Edition, World Championship decks, Pro Tour collector sets, oversized cards), the tiny Summer
     /// Magic print run (looks just like Revised) and the 1990s boxed reprints that copy core-set cards
-    /// exactly (Anthologies, Battle Royale, Beatdown, Deckmasters).</summary>
-    public bool IsUnlikely => SetType == "memorabilia" || UnlikelySets.Contains(SetCode);
+    /// exactly (Anthologies, Battle Royale, Beatdown, Deckmasters), and serialized cards.</summary>
+    public bool IsUnlikely => Serialized || SetType == "memorabilia" || UnlikelySets.Contains(SetCode);
 
     private static readonly HashSet<string> UnlikelySets = ["sum", "ath", "brb", "btd", "dkm"];
 }
@@ -50,7 +55,7 @@ public sealed partial class CardIndex
         }
         using var cmd = con.CreateCommand();
         cmd.CommandText = "SELECT id, name, set_code, collector_number, layout, set_type, border_color, released_at"
-            + (hasLang ? ", lang" : ", 'en'") + ", promo_types FROM cards";
+            + (hasLang ? ", lang" : ", 'en'") + ", promo_types, frame FROM cards";
         using var r = cmd.ExecuteReader();
         int n = 0;
         while (r.Read())
@@ -60,7 +65,8 @@ public sealed partial class CardIndex
                 r.IsDBNull(4) ? "" : r.GetString(4), r.IsDBNull(5) ? "" : r.GetString(5), r.IsDBNull(6) ? "" : r.GetString(6),
                 released.Length >= 4 && int.TryParse(released[..4], out var y) ? y : 0,
                 r.IsDBNull(8) ? "en" : r.GetString(8))
-            { Stamped = !r.IsDBNull(9) && r.GetString(9).Contains("stamped") && r.GetString(3).EndsWith('p') && PromoTwin.Printed(r.GetString(2), r.GetString(3)).Set != r.GetString(2) };
+            { Stamped = !r.IsDBNull(9) && r.GetString(9).Contains("stamped") && r.GetString(3).EndsWith('p') && PromoTwin.Printed(r.GetString(2), r.GetString(3)).Set != r.GetString(2),
+              Serialized = !r.IsDBNull(9) && r.GetString(9).Contains("serialized"), Frame = r.IsDBNull(10) ? "" : r.GetString(10) };
             n++;
             _byId[p.Id] = p;
             // Japanese printings carry their English name, but what's printed on them is Japanese: they're

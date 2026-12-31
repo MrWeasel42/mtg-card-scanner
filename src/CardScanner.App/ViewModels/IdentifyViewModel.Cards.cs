@@ -40,7 +40,7 @@ public partial class IdentifyViewModel
         Flagged = !i.HasResult || FlagWhy(i, _session?.Catalog ?? _lastCatalog) is not null,
         Why = i.HasResult ? FlagWhy(i, _session?.Catalog ?? _lastCatalog) ?? "" : "",
         Photo = InSession(i.CropFile), File = i.Result?.FilePath ?? i.PhotoFile ?? "",
-        Others = [.. i.Candidates.Select(c => c.Card.Id).Where(id => id != i.ShownCard?.Id).Take(6)],
+        Others = [.. i.Candidates.Select(c => c.Card.Id).Where(id => id != i.ShownCard?.Id).Take(8)], Looked = i.Looked,
         Verdict = i.Verdict switch { Verdict.TopCorrect => "ok", Verdict.LowerCorrect => "picked", Verdict.NameOnly => "notlisted",
                                      Verdict.NotListed => "wrong", _ => "" },
     })];

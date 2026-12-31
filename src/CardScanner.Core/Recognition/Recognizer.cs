@@ -436,7 +436,7 @@ public sealed partial class Recognizer : IDisposable
                 "white" => p.BorderColor is "black" or "gold",
                 "black" => p.BorderColor == "white",
                 _ => false,
-            };
+            } || (collector.OldFrameArtist && !p.OldFrame);       // "Illus." is only printed on the old frames
             bool yearMatch = collector.CopyrightYear is { } cy && p.ReleaseYear == cy;
             bool sizeMatch = num && collector.SetTotals.Count > 0 && SizesOf(p) is { } sizes && sizes.Overlaps(collector.SetTotals);
             double score = ImageWeight * sim + ns + (num ? NumberBonus : 0) + (set ? SetBonus : 0) + (pinnedByCollector ? BothBonus : 0)
@@ -540,7 +540,7 @@ public sealed partial class Recognizer : IDisposable
             && (!bestIsList || listSeen))
         {
             static string Group2(PrintingKey p) => p.SetCode + "|" + p.Number.TrimEnd('★');
-            var named = scored.Where(t => t.Name && t.P.Name == best.Card.Name && ListFits(t.P))
+            var named = scored.Where(t => t.Name && t.P.Name == best.Card.Name && ListFits(t.P) && !t.BorderMismatch && !t.P.IsUnlikely)
                 .GroupBy(t => Group2(t.P)).Select(g => g.First()).ToList();
             var yearOnes = named.Where(t => t.Year).ToList();
             if (yearOnes.Count == 1 && yearOnes[0].P.Id == best.Card.Id && !(listDoubtFor(best.Card.Name)))
@@ -574,6 +574,15 @@ public sealed partial class Recognizer : IDisposable
                 pinned = true;
                 pinReason = $"name + {border} border (the only {border}-bordered printing)";
             }
+        }
+        // The card only ever had one printing (Bazaar Trader), or everything seen on it rules out the others: the name is enough,
+        // as long as it looks like it.
+        if (!pinned && best is { NameMatched: true } && best.ImageSimilarity >= MinPinSimilarity && (!bestIsList || listSeen) && noSetCode)
+        {
+            var left = _cards.PrintingsOfName(CardIndex.Normalize(best.Card.Name)).Where(p => Allowed(p) && ListFits(p) && !p.IsUnlikely).ToList();
+            var possible = left.Where(p => !scored.Any(t => t.P.Id == p.Id && t.BorderMismatch)).ToList();
+            if (possible.Count == 1 && possible[0].Id == best.Card.Id)
+            { pinned = true; pinReason = left.Count == 1 ? "name (its only printing)" : "name + frame (the only printing with this one)"; }
         }
         // Name unreadable (hand-lettered Secret Lair names, Room cards, tokens) but the printed set code and
         // number point at this exact printing and the photo clearly looks like it: two independent proofs.

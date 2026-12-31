@@ -20,6 +20,7 @@ from rapidfuzz.distance import LCSseq
 from rapidfuzz.process import cdist
 
 import namesearch
+from . import promo
 
 F32 = np.float32
 RELEASE_BASE = "https://github.com/MrWeasel42/mtg-card-scanner/releases/download"
@@ -127,6 +128,10 @@ class CardInfo:
     @property
     def language_name(self) -> str:
         return LANGUAGE_NAMES.get(self.lang, self.lang)
+
+    @property
+    def is_serialized(self) -> bool:
+        return "serialized" in self.promo_types
 
     @property
     def is_list_reprint(self) -> bool:
@@ -367,10 +372,17 @@ class PrintingKey:
     border_color: str = ""
     release_year: int = 0
     lang: str = "en"
+    stamped: bool = False                # the promo pack version of a regular card (see promo.py)
+    frame: str = ""
+    serialized: bool = False             # one of a few hundred, otherwise looks like the regular one
+
+    @property
+    def old_frame(self) -> bool:
+        return self.frame in ("1993", "1997", "")
 
     @property
     def is_unlikely(self) -> bool:
-        return self.set_type == "memorabilia" or self.set_code in ("sum", "ath", "brb", "btd", "dkm")
+        return self.serialized or self.set_type == "memorabilia" or self.set_code in ("sum", "ath", "brb", "btd", "dkm")
 
 
 NOT_REAL_CARDS = {"token", "double_faced_token", "emblem", "art_series"}
@@ -381,7 +393,7 @@ class CardIndex:
         con = _connect(db_path)
         has_lang = con.execute("SELECT 1 FROM pragma_table_info('cards') WHERE name = 'lang'").fetchone() is not None
         rows = con.execute("SELECT id, name, set_code, collector_number, layout, set_type, border_color, released_at"
-                           + (", lang" if has_lang else ", 'en'") + " FROM cards")
+                           + (", lang" if has_lang else ", 'en'") + ", promo_types, frame FROM cards")
         self.by_name: dict[str, list[PrintingKey]] = {}
         self.by_collector: dict[str, list[PrintingKey]] = {}
         self.by_id: dict[str, PrintingKey] = {}
@@ -390,7 +402,8 @@ class CardIndex:
         for r in rows:
             rel = r[7] or ""
             year = int(rel[:4]) if len(rel) >= 4 and rel[:4].isdigit() else 0
-            p = PrintingKey(r[0], r[1], r[2], r[3], r[4] or "", r[5] or "", r[6] or "", year, r[8] or "en")
+            p = PrintingKey(r[0], r[1], r[2], r[3], r[4] or "", r[5] or "", r[6] or "", year, r[8] or "en",
+                            "stamped" in (r[9] or "") and r[3].endswith("p") and promo.printed(r[2], r[3])[0] != r[2], r[10] or "", "serialized" in (r[9] or ""))
             n += 1
             self.by_id[p.id] = p
             if p.layout not in NOT_REAL_CARDS and p.lang == "en":
@@ -420,6 +433,13 @@ class CardIndex:
 
     def printings_at(self, set_code: str, number: str) -> list[PrintingKey]:
         return self.by_collector.get(collector_key(set_code, number), [])
+
+    def versions(self, p: PrintingKey) -> list[PrintingKey]:
+        """Every version that prints the same name, set code and number: regular, promo pack, prerelease. Only this one without a regular."""
+        s, n = promo.printed(p.set_code, p.number)
+        fits = lambda x: x.name == p.name and x.lang == p.lang
+        plain = [x for x in self.printings_at(s, n) if fits(x)]
+        return plain + [x for x in self.printings_at("p" + s, n + "p") + self.printings_at("p" + s, n + "s") if fits(x)] if plain else [p]
 
     def match_name(self, text: str, min_score: float = 0.8):
         q = normalize(text)

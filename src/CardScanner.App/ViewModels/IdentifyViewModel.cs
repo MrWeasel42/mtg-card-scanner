@@ -432,7 +432,7 @@ public partial class IdentifyViewModel : ObservableObject
     {
         try
         {
-            if (item.Result is not { } r) return;
+            if (item.Result is not { } r || item.Trial) return;
             var dir = CropsDir();
             Directory.CreateDirectory(dir);
             var safe = string.Concat($"{r.Folder}_{Path.GetFileNameWithoutExtension(r.Source)}".Split(Path.GetInvalidFileNameChars()));
@@ -490,7 +490,18 @@ public partial class IdentifyViewModel : ObservableObject
         set { _settings.Layout = value; _settings.Save(); }
     }
 
-    internal void OpenCompare(ResultItemViewModel item, CandidateViewModel candidate, bool bottomOnly = false) =>
+    internal void OpenCompare(ResultItemViewModel item, CandidateViewModel candidate, bool bottomOnly = false)
+    {
+        if (item.LookedWaiting is { } now && item.Verdict == Verdict.None && Results.Contains(item))        // looked at again while it was open
+        {
+            item.LookedWaiting = null;
+            if (TakeLook(item, now) != SessionCards.Look.Keep && now.Top is { } top) (item, candidate) = (now, top);
+        }
+        ShowCompare(item, candidate, bottomOnly);
+        _ = item.OfferPrintingsAsync();
+    }
+
+    private void ShowCompare(ResultItemViewModel item, CandidateViewModel candidate, bool bottomOnly) =>
         Compare = new CompareViewModel(item, candidate, () => Compare = null, AdvanceCompare, bottomOnly, QueueText(item), FlipInCompare,
             HasHistory ? GoBack : null, Layout, l => Layout = l, id => _recognizer?.Catalog.TextOf(id)) { ShowText = Compare?.ShowText ?? _showText };
 

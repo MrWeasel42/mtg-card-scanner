@@ -285,7 +285,7 @@ public partial class IdentifyViewModel
 
     /// <summary>Why a card needs a look before it counts as sure; null when it doesn't.</summary>
     private static string? FlagWhy(ResultItemViewModel item, bool catalog) =>
-        !item.IsPinned ? "not sure of the printing"
+        !item.IsPinned ? item.LookNote ?? "not sure of the printing"
         : item.ShownCard is { IsListReprint: true } && item.Price is null ? "List card with no price"
         : catalog && item.FinishUnsure ? FoilOrNot : null;
     internal const string FoilOrNot = "foil or not?";
@@ -615,14 +615,15 @@ public partial class IdentifyViewModel
         var last = card.Id + "|" + finish;             // foil after non-foil is another copy, not the same one again
         bool repeat = last == _lastCardId;
         // the same name right after, and one of the two wasn't read for sure: a card half in the picture, or with the next one
-        // coming in. Two printings that were both read are two cards; so may be two basic lands.
+        // coming in, if the photos show the same print. Two printings that were both read are two cards; so may be two basic lands.
         var before = _lastItem;
         bool blurry = !repeat && item.FromPhone && before is not null && _lastCardId is { } b4 && b4[(b4.IndexOf('|') + 1)..] == finish && Results.Contains(before)
                       && before.ShownCard?.Name == card.Name && !IsBasic(card) && !(before.IsPinned && item.IsPinned);
-        if (blurry && req.Arg("same") == "hold")
+        bool? alike = blurry && req.Arg("same") == "hold" ? await PhotosMatchAsync(before!, item) : false;
+        if (alike != false)
         {
             repeat = true;
-            if (item.IsPinned && !before!.IsPinned && before.Verdict == Verdict.None && !before.Committed)
+            if (alike == true && Results.Contains(before!) && item.IsPinned && !before!.IsPinned && before.Verdict == Verdict.None && !before.Committed)
             {
                 BetterPicture(before, item, file);
                 _lastCardId = last;

@@ -147,6 +147,9 @@ public partial class CompareViewModel : ObservableObject
     [RelayCommand]
     private void Previous() => Move(-1);
 
+    /// <summary>More printings were added to the list.</summary>
+    internal void MoreOptions() => OnPropertyChanged(nameof(Counter));
+
     private void Move(int step)
     {
         var list = Item.Candidates;

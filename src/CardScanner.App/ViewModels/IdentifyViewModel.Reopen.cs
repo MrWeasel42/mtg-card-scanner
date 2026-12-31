@@ -118,11 +118,62 @@ public partial class IdentifyViewModel
         for (int i = 1; i < _sessionItems.Count; i++)
         {
             var (a, b) = (_sessionItems[i - 1], _sessionItems[i]);
-            if (a.ShownCard is not { } x || b.ShownCard is not { } y || x.Name != y.Name || IsBasic(x)) continue;
+            if (!AreTwins(a, b)) continue;
             text[b] = $"Same card as {a.ScanLabel}, right before it";
             text.TryAdd(a, $"Same card as {b.ScanLabel}, right after it");
         }
         foreach (var r in _sessionItems) r.TwinText = text.GetValueOrDefault(r, "");
+        if (_toCompare.Count > 0 && !_comparing) _ = ComparePhotosAsync();
+    }
+
+    /// <summary>What comparing two cards' photos said, and the pairs still to compare.</summary>
+    private readonly Dictionary<(ResultItemViewModel, ResultItemViewModel), bool> _photosSame = [];
+    private readonly HashSet<(ResultItemViewModel, ResultItemViewModel)> _toCompare = [];
+    private bool _comparing;
+    /// <summary>Do two photos show the same print? Null when they can't tell. (Tests put their own here.)</summary>
+    internal Func<byte[], byte[], bool?> SamePhoto { get; set; } = SameCard.Of;
+
+    private static bool IsSure(ResultItemViewModel i) => i.Verdict is Verdict.TopCorrect or Verdict.LowerCorrect || (i.Verdict == Verdict.None && i.IsPinned);
+
+    /// <summary>Two printings that were both read for sure are two cards, also a promo pack version next to its regular one: the stamp tells them apart.</summary>
+    private static bool ClearlyDifferent(ResultItemViewModel a, ResultItemViewModel b)
+    {
+        if (a.ShownCard is not { } x || b.ShownCard is not { } y || x.Id == y.Id || !IsSure(a) || !IsSure(b)) return false;
+        return true;
+    }
+
+    private bool AreTwins(ResultItemViewModel a, ResultItemViewModel b)
+    {
+        if (a.ShownCard is not { } x || b.ShownCard is not { } y || x.Name != y.Name || IsBasic(x) || ClearlyDifferent(a, b)) return false;
+        if (x.Id == y.Id || a.Picture.Length == 0 || b.Picture.Length == 0) return true;
+        if (_photosSame.TryGetValue((a, b), out var same)) return same;
+        _toCompare.Add((a, b));                                        // not sure of a printing: the photos say
+        return false;
+    }
+
+    private async Task ComparePhotosAsync()
+    {
+        _comparing = true;
+        try
+        {
+            while (_toCompare.Count > 0)
+            {
+                foreach (var (a, b) in _toCompare.ToList())
+                {
+                    _photosSame[(a, b)] = await PhotosMatchAsync(a, b) ?? true;
+                    _toCompare.Remove((a, b));
+                }
+                ApplyFilter();                                         // may find new neighbors
+            }
+        }
+        finally { _comparing = false; }
+    }
+
+    private async Task<bool?> PhotosMatchAsync(ResultItemViewModel a, ResultItemViewModel b)
+    {
+        var (x, y) = (a.Picture, b.Picture);
+        try { return await Task.Run(() => SamePhoto(x, y)); }
+        catch (Exception ex) { Log.Error("Compare two photos", ex); return null; }
     }
 
     // ---- opening a saved session again ----
@@ -133,6 +184,8 @@ public partial class IdentifyViewModel
         Compare = null;
         _history.Clear();
         _answers.Clear();
+        _photosSame.Clear();
+        _toCompare.Clear();
         UndoChanged();
         _bulk = true;
         try { foreach (var r in Results.Where(r => r.SessionId is not null).ToList()) Results.Remove(r); }
@@ -200,6 +253,7 @@ public partial class IdentifyViewModel
         }
 
         LeaveList();
+        LookAgainText = "";
         var labels = BinSorter.BinLabels(s.Record.Bins);
         foreach (var (item, c) in items.Zip(cards))
         {
@@ -240,6 +294,7 @@ public partial class IdentifyViewModel
         ExportText = StampText(stamps);
         if (stamps.Any(x => x.Result != SessionCards.StampCheck.AnswerDiffers)) SessionCardsChanged();
         _ = LoadPicturesAsync(items);
+        _ = LookAgainAsync(items);
         return null;
     }
 

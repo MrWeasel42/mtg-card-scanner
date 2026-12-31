@@ -41,6 +41,8 @@ public sealed class SessionCard
     public string Why { get; set; } = "";
     /// <summary>The other printings it could have been (their ids), best first.</summary>
     public List<string> Others { get; set; } = [];
+    /// <summary>Which version of the scanner's rules last looked at its photo (0 = before that was kept).</summary>
+    public int Looked { get; set; }
 
     [JsonIgnore] public bool LeftOut => Verdict is "wrong" or "notlisted";
     [JsonIgnore] public bool WaitsForReview => Flagged && Verdict.Length == 0;
@@ -91,6 +93,20 @@ public static class SessionCards
         c.Card = right;
         c.Others = [card.Id, .. c.Others.Where(id => id != right.Id)];
         return StampCheck.Changed;
+    }
+
+    public enum Look { Keep, Replace, Differs }
+
+    /// <summary>A card without an answer was identified again from its photo. Flagged before: the new result takes its place. Pinned before:
+    /// it stays, unless the new look points at another printing (or can't tell which version it is), and then you decide.</summary>
+    public static Look LookAgain(CardInfo? was, bool wasSure, CardInfo? now, bool sure, bool versionDoubt)
+    {
+        if (now is null) return Look.Keep;
+        if (was is null) return Look.Replace;
+        if (was.Name != now.Name && !sure) return Look.Keep;                   // read worse than the first time
+        if (!wasSure) return Look.Replace;
+        if (was.Id != now.Id) return Look.Differs;
+        return versionDoubt ? Look.Differs : Look.Keep;
     }
 
     /// <summary>May "Mark pinned correct" take this card? With a price ceiling, cards worth more (or with no price)

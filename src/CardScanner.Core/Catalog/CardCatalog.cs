@@ -38,6 +38,8 @@ public sealed record CardInfo(
     public string RarityLabel => Rarity is { Length: > 0 } r ? char.ToUpperInvariant(r[0]) + r[1..] : "";
     public string SetLabel => $"{SetName} ({SetCode.ToUpperInvariant()}) #{CollectorNumber}";
     public bool IsListReprint => SetCode is "plst" or "ulst";
+    /// <summary>One of a few hundred, with its own number stamped on it; otherwise it looks like the regular one.</summary>
+    public bool IsSerialized => PromoTypes.Contains("serialized");
 
     // What the newer bin rules look at. Null / blank on older catalogs that don't have the column.
     public string SetType { get; init; } = "";

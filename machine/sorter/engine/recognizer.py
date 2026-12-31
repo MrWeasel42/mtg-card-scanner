@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from . import detector, vision
+from types import SimpleNamespace
+
+from . import detector, promo, vision
 from .catalog import CardCatalog, CardIndex, CardInfo, FingerprintIndex, Fingerprinter, PrintingKey, normalize
 from .collector import CollectorLine
 from .ocr import CardTextReader, TextLine
@@ -26,6 +28,7 @@ NUMBER_BONUS, SET_BONUS, BOTH_BONUS = 0.30, 0.20, 0.50
 UNLIKELY_PENALTY = 0.20
 PICTURE_CANDIDATES = 5
 LIST_BONUS, LIST_PENALTY = 0.60, 0.30
+STAMP_BONUS, STAMP_PENALTY, STAMP_MISSING = 0.60, 0.30, 0.60
 MIN_PIN_SIMILARITY = 0.65
 BORDER_PENALTY, YEAR_BONUS, SIZE_BONUS = 0.40, 0.25, 0.25
 MIN_NAME_SCORE, MIN_FALLBACK_NAME_SCORE = 0.85, 0.90
@@ -69,6 +72,8 @@ class RecognitionResult:
     pin_reason: str | None
     flag_reason: str | None
     file_path: str | None = None
+    stamp: bool | None = None            # the promo pack stamp: there, not there, can't tell
+    stamp_doubt: bool = False            # settled but for the stamp
 
     @property
     def best(self):
@@ -132,15 +137,41 @@ def second_look_wanted(r: RecognitionResult) -> bool:
             and not (r.flag_reason or "").startswith("Not from the locked sets"))
 
 
-def second_look(r: RecognitionResult, read: CollectorLine, list_score: float) -> SecondLook | None:
+def second_look_by_stamp(r: RecognitionResult, stamp: bool | None) -> SecondLook | None:
+    """The printing was settled, or only waited for the promo pack stamp, and the lined-up card shows whether it's there."""
+    if stamp is None or r.best is None or not (r.pinned or r.stamp_doubt):
+        return None
+    if r.pinned and promo.is_stamped(r.best.card) == stamp:
+        return None
+    card = promo.version(r.best.card, stamp, [c.card for c in r.candidates])
+    return SecondLook(card, r.collector, "name + set + number agree, planeswalker stamp checked (second look)") if card is not None else None
+
+
+def second_look_again(r: RecognitionResult, again: RecognitionResult) -> SecondLook | None:
+    """The whole card identified again from where it really is: counts when that settles it, for the same card."""
+    b = again.best
+    if again.pinned and b is not None and r.best is not None and b.card.name == r.best.card.name and any(c.card.id == b.card.id for c in r.candidates):
+        return SecondLook(b.card, again.collector, again.pin_reason + " (second look)")
+    return None
+
+
+def _prints_like(c, read: CollectorLine) -> bool:
+    s, n = promo.printed(c.set_code, c.collector_number) if promo.is_stamped(c) else (c.set_code, c.collector_number)
+    return s.lower() in read.set_codes and n.lower().lstrip("0") in read.numbers
+
+
+def second_look(r: RecognitionResult, read: CollectorLine, list_score: float, stamp: bool | None = None) -> SecondLook | None:
     """Settles the printing only when the set code and the number both match exactly one candidate."""
     if not second_look_wanted(r):
         return None
     name = r.best.card.name
     same = [c for c in r.candidates if c.card.name == name]
     is_list = lambda c: c.card.set_code in ("plst", "ulst")
-    hits = [c for c in same if not is_list(c) and c.card.set_code.lower() in read.set_codes
-            and c.card.collector_number.lower().lstrip("0") in read.numbers]
+    hits = [c for c in same if not is_list(c) and _prints_like(c.card, read)]
+    if any(promo.is_stamped(c.card) for c in hits):          # prints the same: only the stamp tells them apart
+        if stamp is None:
+            return None
+        hits = [c for c in hits if promo.is_stamped(c.card) == stamp]
     if len(hits) != 1:
         return None
     # A List reprint prints the original's set code and number: only its symbol tells them apart.
@@ -177,7 +208,7 @@ class Recognizer:
 
     def straighten(self, photo, result: RecognitionResult, reference):
         """refine_crop, then the second look (Recognizer.Straighten): when the first read didn't settle the printing
-        by its set code and number, read the small print again from the lined-up card. -> (jpeg, SecondLook | None)"""
+        by its set code and number, read the small print again from the lined-up card. -> (jpeg, SecondLook | None, stamp | None)"""
         return Recognizer._refine(photo, result, reference, self)
 
     @staticmethod
@@ -191,18 +222,26 @@ class Recognizer:
         card = detector.warp(photo, better, HI_W, HI_H)
         if result.upside_down:
             card = cv2.rotate(card, cv2.ROTATE_180)
-        look = None
-        if reader is not None and second_look_wanted(result):
+        look = stamp = None
+        if reader is not None:
+            b = result.best
+            if b is not None and promo.matters(b.card, [c.card for c in result.candidates]):
+                stamp = reader.marks.promo.read(card, vision.odd_layout(b.card.layout))
+            look = second_look_by_stamp(result, stamp)
+        if look is None and reader is not None and second_look_wanted(result):
             sharp = detector.warp(photo, better, HI_W * 2, HI_H * 2)
             if result.upside_down:
                 sharp = cv2.rotate(sharp, cv2.ROTATE_180)
-            look = second_look(result, reader._read_collector(sharp, 1.0), reader.marks.list.score(card))
-        return cv2.imencode(".jpg", card, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes(), look
+            look = second_look(result, reader._read_collector(sharp, 1.0), reader.marks.list.score(card),
+                               result.stamp if stamp is None else stamp)
+            if look is None and not result.pinned:            # no set code to go by: the same rules as the first time
+                look = second_look_again(result, reader.identify(photo, result.source, force_upside_down=result.upside_down, corners=better))
+        return cv2.imencode(".jpg", card, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes(), look, stamp
 
     # ------------------------------------------------------------------ the pipeline
-    def identify(self, photo, source: str = "", top_k: int = 8, force_upside_down=None) -> RecognitionResult:
+    def identify(self, photo, source: str = "", top_k: int = 8, force_upside_down=None, corners=None) -> RecognitionResult:
         t0 = time.monotonic()
-        det = detector.detect(photo)
+        det = detector.detect(photo) if corners is None else SimpleNamespace(found=True, corners=corners, method="phone")
         hi_up = detector.warp(photo, det.corners, HI_W, HI_H) if det.found else _resize(photo, HI_W, HI_H)
         hi_down = cv2.rotate(hi_up, cv2.ROTATE_180)
         hi = [hi_up, hi_down]
@@ -282,7 +321,8 @@ class Recognizer:
             name_score[h[0]] = max(name_score.get(h[0], 0.0), h[1])
         pool: dict[str, PrintingKey] = {}
         lock = self.set_lock if self.set_lock else None
-        allowed = (lambda p: True) if lock is None else (lambda p: p.set_code.lower() in lock)
+        allowed = (lambda p: True) if lock is None else (
+            lambda p: p.set_code.lower() in lock or (p.stamped and promo.printed(p.set_code, p.number)[0].lower() in lock))
         for key in name_score:
             for p in cards.printings_of_name(key):
                 if allowed(p):
@@ -305,6 +345,16 @@ class Recognizer:
             for p, _ in close:
                 pool[p.id] = p
                 picture_ids.add(p.id)
+        # the versions that print the same set code and number are always in the running (and so in the list to pick from)
+        for p in list(pool.values()):
+            for v in cards.versions(p):
+                if v.id not in pool and allowed(v):
+                    pool[v.id] = v
+                    if p.id in picture_ids:
+                        picture_ids.add(v.id)
+        stamp = None
+        if any(p.stamped for p in pool.values()):
+            stamp = self.marks.promo.read(hi[view], any(p.stamped and vision.odd_layout(p.layout) and p.id not in picture_ids for p in pool.values()))
         outside_lock = None
         if lock is not None:
             strong = next((k for k, v in name_score.items() if v >= 0.95 and cards.printings_of_name(k)
@@ -320,12 +370,13 @@ class Recognizer:
         def set_hit(p):
             sp = _split2(p.number)
             return (p.set_code.lower() in cs or ("prm" in cs and p.set_type == "promo")
+                    or (p.stamped and promo.printed(p.set_code, p.number)[0].lower() in cs)
                     or (p.set_code in ("plst", "ulst") and sp is not None and sp[0].lower() in cs))
         no_set_code = len(cs) == 0 or not any(set_hit(p) for p in pool.values())
 
         def sizes_of(p):
             sp = _split2(p.number)
-            code = sp[0] if p.set_code in ("plst", "ulst") and sp is not None else p.set_code
+            code = sp[0] if p.set_code in ("plst", "ulst") and sp is not None else promo.printed(p.set_code, p.number)[0] if p.stamped else p.set_code
             return self.catalog.set_sizes.get(code.lower())
 
         scored: list[_Scored] = []
@@ -342,8 +393,13 @@ class Recognizer:
             if is_list and sp is not None:
                 num = num or sp[1].lower().lstrip("0") in collector.numbers or (no_set_code and collector.copyright_digits_contain(sp[1]))
                 st = st or sp[0].lower() in cs
+            if p.stamped:
+                rs, rn = promo.printed(p.set_code, p.number)
+                num = num or rn.lower().lstrip("0") in collector.numbers or (no_set_code and collector.copyright_digits_contain(rn))
+                st = st or rs.lower() in cs
             pinned_by_collector = num and st
             bm = (p.border_color in ("black", "gold")) if border == "white" else (p.border_color == "white") if border == "black" else False
+            bm = bm or (collector.old_frame_artist and not p.old_frame)       # "Illus." is only printed on the old frames
             year_match = collector.copyright_year is not None and p.release_year == collector.copyright_year
             sz = sizes_of(p)
             size_match = num and bool(collector.set_totals) and sz is not None and bool(sz & collector.set_totals)
@@ -356,7 +412,12 @@ class Recognizer:
                      + (LIST_BONUS if is_list and list_seen else 0)
                      - (LIST_PENALTY if is_list and list_absent else 0)
                      - (0.05 if is_list and not list_seen and not list_absent else 0)
-                     - (LIST_PENALTY if not is_list and list_seen else 0))
+                     - (LIST_PENALTY if not is_list and list_seen else 0)
+                     + (STAMP_BONUS if p.stamped and stamp is True else 0)
+                     - (STAMP_MISSING if p.stamped and stamp is False else 0)
+                     - (0.05 if p.stamped and stamp is None else 0)
+                     - (STAMP_PENALTY if not p.stamped and stamp is True else 0)
+                     - (0.05 if not p.stamped and promo.printed(p.set_code, p.number)[0] != p.set_code else 0))
             scored.append(_Scored(p, score, sim, ns > 0, num, st, bm and not pinned_by_collector, year_match, size_match))
 
         flag = None
@@ -368,7 +429,14 @@ class Recognizer:
                 outside_lock = "Not from the locked sets: nothing in them looks like this card."
         scored.sort(key=lambda t: -t.score)
         shown = [t for i, t in enumerate(scored) if i == 0 or t.p.id not in picture_ids or t.num or t.sim >= 0.85]
-        top = (shown[:1] + [t for t in shown[1:] if not t.border_mismatch] + [t for t in shown[1:] if t.border_mismatch])[:top_k]
+        # right after the best match: its versions that print the same
+        versions = {v.id for v in cards.versions(shown[0].p)} if shown else set()
+        order = (shown[:1] + [t for t in shown[1:] + scored[1:] if t.p.id in versions]
+                 + [t for t in shown[1:] if not t.border_mismatch] + [t for t in shown[1:] if t.border_mismatch])
+        top = []
+        for t in order:
+            if len(top) < top_k and not any(x.p.id == t.p.id for x in top):
+                top.append(t)
         infos = self.catalog.get_many([t.p.id for t in top])
         candidates = [Candidate(infos[t.p.id], float(F32(t.score)), t.sim, t.name, t.num, t.set) for t in top if t.p.id in infos]
 
@@ -381,6 +449,8 @@ class Recognizer:
         pinned = best is not None and best.name_matched and best.number_matched and best.set_matched
         pin_reason = "name + set + number agree" if pinned else None
         best_is_list = best is not None and best.card.is_list_reprint
+        if pinned and stamp is True:
+            pin_reason = "name + set + number + planeswalker stamp"
         if pinned and best_is_list:
             pin_reason = "name + set + number + List symbol"
         if best_is_list and not list_seen:
@@ -392,7 +462,7 @@ class Recognizer:
         list_doubt = best is not None and list_doubt_for(best.card.name)
 
         def list_fits(p):
-            return (not list_absent) if p.set_code in ("plst", "ulst") else (not list_seen)
+            return ((not list_absent) if p.set_code in ("plst", "ulst") else (not list_seen)) and (stamp is True if p.stamped else stamp is not True)
 
         def first_per_group(items):
             seen, out = set(), []
@@ -422,7 +492,8 @@ class Recognizer:
                 pin_reason = f"name + number + set size (/{'/'.join(str(x) for x in collector.set_totals)})"
         if (not pinned and best is not None and best.name_matched and no_set_code and collector.copyright_year is not None
                 and (not best_is_list or list_seen)):
-            named = first_per_group([t for t in scored if t.name and t.p.name == best.card.name and list_fits(t.p)])
+            named = first_per_group([t for t in scored if t.name and t.p.name == best.card.name and list_fits(t.p)
+                                     and not t.border_mismatch and not t.p.is_unlikely])
             year_ones = [t for t in named if t.year]
             if len(year_ones) == 1 and year_ones[0].p.id == best.card.id and not list_doubt_for(best.card.name):
                 pinned, pin_reason = True, "name + copyright year (the only printing from that year)"
@@ -440,6 +511,15 @@ class Recognizer:
                         and not t.p.is_unlikely and t.p.border_color in ("white", "black")]
             if len(possible) == 1 and possible[0].p.id == best.card.id:
                 pinned, pin_reason = True, f"name + {border} border (the only {border}-bordered printing)"
+        # the card only ever had one printing, or everything seen on it rules out the others: the name is enough if it looks like it
+        if (not pinned and best is not None and best.name_matched and best.image_similarity >= MIN_PIN_SIMILARITY
+                and (not best_is_list or list_seen) and no_set_code):
+            left = [p for p in cards.printings_of_name(normalize(best.card.name)) if allowed(p) and list_fits(p) and not p.is_unlikely]
+            off = {t.p.id for t in scored if t.border_mismatch}
+            possible = [p for p in left if p.id not in off]
+            if len(possible) == 1 and possible[0].id == best.card.id:
+                pinned = True
+                pin_reason = "name (its only printing)" if len(left) == 1 else "name + frame (the only printing with this one)"
         if (not pinned and best is not None and best.number_matched and best.set_matched and not best.name_matched
                 and best.image_similarity >= MIN_PIN_SIMILARITY):
             pinned, pin_reason = True, "set + number + picture (name not readable)"
@@ -455,6 +535,12 @@ class Recognizer:
 
         if list_doubt:
             pinned, pin_reason = False, None
+        # name, set code and number are the same on the promo pack version: without knowing about the stamp, don't pin either
+        stamp_doubt = False
+        if best is not None and promo.matters(best.card, [c.card for c in candidates]) and stamp != promo.is_stamped(best.card):
+            stamp_doubt = pinned
+            pinned, pin_reason = False, None
+            flag = flag or promo.DOUBT
         if lock is not None and outside_lock is None and best_is_list and not list_seen:
             # only its List reprint is in the locked sets, so the List symbol has to be there
             pinned, pin_reason = False, None
@@ -483,7 +569,13 @@ class Recognizer:
             corners=det.corners, corners_text=" ".join(f"{c[0]:.1f},{c[1]:.1f}" for c in det.corners) if det.found else "",
             upside_down=view == 1, elapsed=time.monotonic() - t0, name_read=name_read, border=border,
             collector=collector, pinned=pinned, shooting_star=self.marks.shooting.score(hi[view]), list_symbol=list_score,
-            pin_reason=pin_reason, flag_reason=flag)
+            pin_reason=pin_reason, flag_reason=flag, stamp=stamp, stamp_doubt=stamp_doubt)
+
+    def by_look(self, card_jpeg: bytes, printings) -> list:
+        """How much a straightened card looks like each of these printings: [(card, 0..1)], closest first."""
+        img = cv2.imdecode(np.frombuffer(card_jpeg, np.uint8), cv2.IMREAD_COLOR)
+        vec = self.fp.embed_batch([_resize(img, detector.WIDTH, detector.HEIGHT)])[0]
+        return sorted(((p, self.index.similarity(vec, p.id)) for p in printings), key=lambda t: -t[1])
 
     # ------------------------------------------------------------------ helpers
     def _best_similarity(self, key, vec) -> float:
