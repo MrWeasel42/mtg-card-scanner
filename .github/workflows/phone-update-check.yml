@@ -1,0 +1,46 @@
+name: Phone app update check
+
+# Installs an older phone app on an emulator, lets it update itself from the phone-app release the way a person would
+# (tap Update, allow installs, tap Install), and checks the new build is really there. Run it by hand, or from a branch that changes it.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: [".github/workflows/phone-update-check.yml", "tools/phone-update-check/**"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the newest build older than the released one
+        run: |
+          latest=$(gh api repos/$GITHUB_REPOSITORY/releases/tags/phone-app --jq '.body' | grep -oP 'versionCode:\s*\K\d+')
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[]|select(.expired|not)|select(.name|startswith("MTGScanner-1.0."))|"\(.name|ltrimstr("MTGScanner-1.0.")) \(.id)"' > builds
+          read old id < <(sort -rn builds | awk -v l="$latest" '$1 < l' | head -1)
+          echo "from $old to $latest"
+          gh api repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip > old.zip && mkdir old && unzip -q old.zip -d old
+          echo "OLD=$old" >> $GITHUB_ENV; echo "LATEST=$latest" >> $GITHUB_ENV
+      - run: pip install websocket-client
+      - name: Allow the emulator to use the machine's virtualization
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: python3 tools/phone-update-check/check.py old/SchmidtTCG.apk $OLD $LATEST
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: phone-update-screens, path: shots/, if-no-files-found: ignore }

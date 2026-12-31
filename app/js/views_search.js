@@ -118,7 +118,7 @@ function filterPage(coll = false) {
   const addB = (fn, on = false, id = "") => `<button class="addbtn ${on ? "on" : ""}" ${id ? `id="${id}"` : ""} onclick="${fn}">Add</button>`;
   const live = `oninput="this.closest('.line').querySelector('.addbtn').classList.toggle('on',!!this.value.trim())"`;
   const fmt = f => `<button class="${FS.legal.includes(f) ? "on" : ""}" onclick="fsToggle(FS.legal,'${f}')">${cap(f.replace("paupercommander", "pauper EDH").replace("standardbrawl", "std. brawl"))}</button>`;
-  return `${coll ? "" : `<div class="row" style="margin-top:16px;gap:12px">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe"), tip: "Card language" })}
+  return `${coll ? "" : `<div class="row srow">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe"), tip: "Card language" })}
       ${dropBtn(SORTS_S.find(s => s[0] === FS.sort)[1], "fsSort()", { icon: icon(FS.dir === "asc" ? "up" : "down"), tip: "Sort the results by" })}<span class="grow"></span><button class="ib" onclick="syntaxHelp()" title="Search shortcuts you can type">${icon("book")}</button></div>
     <div class="togrow"><span>Group printings</span>${sw(FS.unique, "FS.unique=!FS.unique;redraw()")}</div>
     <div class="togrow"><span>Ignore not legal cards <small>(tokens, un-cards, ...)</small></span>${sw(FS.legalOnly, "FS.legalOnly=!FS.legalOnly;redraw()")}</div>`}

@@ -26,6 +26,19 @@
         </StackPanel>
       </Border>
 
+      <!-- App updates -->
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="section" Text="App updates" />
+          <TextBlock Text="{Binding Main.UpdateNote}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Classes="accent" Content="{Binding Main.AppUpdateText}" IsVisible="{Binding Main.HasAppUpdate}" Command="{Binding Main.InstallAppUpdateCommand}"
+                    ToolTip.Tip="Downloads the new version and restarts the app." />
+            <Button Content="Check for an update" Command="{Binding Main.CheckAppUpdateCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
       <!-- Look -->
       <Border Classes="card">
         <StackPanel Spacing="12">

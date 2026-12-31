@@ -14,6 +14,7 @@ const CONFIG = {
 const RESTORES = ["items", "decks", "deck_cards"];   // a deleted row here only comes back with a new restored_at (see the keep_deleted trigger)
 const KEEP_DAYS = 30;                        // the cloud purges deleted rows this many days after the delete
 const STALE_MS = (KEEP_DAYS - 1) * 864e5;    // away longer than this (1 day spare for clock drift): full re-sync
+const LOOK_MS = 120e3, EPOCH = "1970-01-01T00:00:00Z";
 const PHONE = !!window.NativeBridge;          // the Android app injects NativeBridge; the web app has none
 /** A phone or tablet using the web app in its browser: scanning uses the browser's camera (scan_cam.js). iPads say they are Macs, but Macs have no touch screen.
     Computers get no scan buttons. */
@@ -44,8 +45,12 @@ const Store = {
       r.onsuccess = () => ok(r.result); r.onerror = () => bad(r.error);
     });
     for (const t of CONFIG.tables) {
-      const rows = await this._all(t);
-      for (const row of rows) this.data[t].set(row.id, row); this.ver++;
+      // Deletes the cloud already knows about aren't needed here after a day (Undo is long gone); the cloud keeps them KEEP_DAYS.
+      // After a few re-imports they were three quarters of what every start had to load.
+      const rows = await this._all(t), old = new Date(Date.now() - 864e5).toISOString(), gone = [];
+      for (const row of rows) if (row.deleted && !row._dirty && row.updated_at < old) gone.push(row.id); else this.data[t].set(row.id, row);
+      if (gone.length) try { const s = this._tx(t, "readwrite"); for (const id of gone) s.delete(id); } catch (e) { console.warn(e); }
+      this.ver++;
     }
     for (const [k, v] of await this._entries("meta")) this.meta[k] = v;
   },
@@ -168,9 +173,18 @@ const Sync = {
       const groups = new Map(); for (const r of dirty) { const k = Object.keys(r).sort().join(); (groups.get(k) || groups.set(k, []).get(k)).push(r); }
       for (const rows of groups.values()) for (let i = 0; i < rows.length; i += 500) {
         const batch = rows.slice(i, i + 500).map(r => { const { _dirty, ...x } = r; x.user_id = this.user.id; return x; });
-        const { error } = await this.sb.from(t).upsert(batch);
+        const { data, error } = await this.sb.from(t).upsert(batch).select("id,updated_at,deleted");
         if (error) throw new Error(`${t}: ${error.message}`);
-        for (const r of rows.slice(i, i + 500)) { const cur = Store.data[t].get(r.id); if (cur && cur.updated_at === r.updated_at) { cur._dirty = false; Store._put(t, cur.id, cur); } }
+        const saved = new Map((data || []).map(x => [x.id, x])), done = [];
+        for (const r of rows.slice(i, i + 500)) {
+          const cur = Store.data[t].get(r.id); if (!cur || cur.updated_at !== r.updated_at) continue;
+          cur._dirty = false; done.push(cur);
+          // Taking over the cloud's timestamp tells the next pull that this row is already here. Not when the cloud can
+          // have made something else of it: fields this device never had, a delete it kept, a slab's price.
+          const x = saved.get(r.id), cols = Store.meta["cols_" + t];
+          if (x && cols && !r.grade && !!x.deleted === !!r.deleted && cols.every(k => k in cur)) cur.updated_at = x.updated_at;
+        }
+        try { const s = Store._tx(t, "readwrite"); for (const r of done) s.put(r, r.id); } catch (e) { console.warn(e); }
       }
     }
   },
@@ -178,31 +192,58 @@ const Sync = {
       skipped at page edges, so a device on an older format re-downloads everything once. */
   async pull(full) {
     for (const t of CONFIG.tables) {
-      // Look back 2 minutes past the last pull (a row can commit a moment after its timestamp), and sort by id too:
-      // a 500-row upload shares one timestamp, and paging on timestamp alone can skip rows at a page edge.
-      // Once a look back has come 2 minutes after the newest row arrived, nothing older can still turn up: from then on only ask
-      // for what's newer. (Looking back every time downloaded the last import again every minute, about 1 GB in a day.)
-      const last = full ? null : Store.meta["since_" + t], seen = Store.meta["seen_" + t], began = Date.now(), same = !!last && seen?.v === last;
-      const since = !last ? "1970-01-01T00:00:00Z" : same && seen.ok ? last : new Date(Date.parse(last) - 120e3).toISOString();
+      const last = full ? null : Store.meta["since_" + t], seen = Store.meta["seen_" + t], began = Date.now();
       // Nothing here yet: old deletes don't matter, and there can be several times more of them than live rows.
-      const fresh = !last && !Store.data[t].size;
-      let newest = last || since, from = 0;
-      for (;;) {
-        let q = this.sb.from(t).select("*", from ? undefined : { count: "exact" }).gt("updated_at", since);
-        if (fresh) q = q.eq("deleted", false);
-        const { data, error, count } = await q.order("updated_at").order("id").range(from, from + 999);
-        if (error) throw new Error(`${t}: ${error.message}`);
-        if (t === "items" && !from && count > 1000) this.progress = { got: 0, total: count };
-        Store.mergeAll(t, data); for (const r of data) if (r.updated_at > newest) newest = r.updated_at;
-        if (t === "items" && this.progress) { this.progress.got += data.length; $$("[data-loading]").forEach(e => e.textContent = this.partialText()); }
-        if (data.length < 1000) break;
-        from += 1000;
-      }
-      if (!same || newest !== last) Store.setMeta("seen_" + t, { v: newest, at: Date.now() });
-      else if (!seen.ok && began - seen.at >= 120e3) Store.setMeta("seen_" + t, { ...seen, ok: true });
-      Store.setMeta("since_" + t, newest); if (t === "items") this.progress = null;
+      const newest = !last && !Store.data[t].size ? await this.pullAll(t) : await this.pullNew(t, last, full);
+      if (newest !== last || seen?.v !== last) Store.setMeta("seen_" + t, { v: newest, at: Date.now() });
+      // A pull that began LOOK_MS after the newest change arrived has everything up to it: from then on only ask for what's newer
+      else if (!seen.ok && began - seen.at >= LOOK_MS) Store.setMeta("seen_" + t, { ...seen, ok: true });
+      if (newest !== last) Store.setMeta("since_" + t, newest);
+      if (t === "items") this.progress = null;
     }
     if (full) Store.setMeta("pullV", 2);
+  },
+  async ask(t, q) {
+    const { data, error, count } = await q; if (error) throw new Error(`${t}: ${error.message}`);
+    // which fields the cloud's rows have (see push)
+    if (data[0] && "user_id" in data[0]) { const k = Object.keys(data[0]); if (Store.meta["cols_" + t]?.join() !== k.join()) Store.setMeta("cols_" + t, k); }
+    return { data, count };
+  },
+  /** The first download: every live row, a few pages at a time. What changes meanwhile is newer than the answer, so the next pull gets it. */
+  async pullAll(t) {
+    const { data: [top] } = await this.ask(t, this.sb.from(t).select("updated_at").gt("updated_at", EPOCH).order("updated_at", { ascending: false }).range(0, 0));
+    if (!top) return EPOCH;
+    const page = (k, count) => this.ask(t, this.sb.from(t).select("*", count).gt("updated_at", EPOCH).eq("deleted", false).order("id").range(k * 1000, k * 1000 + 999));
+    const got = data => {
+      Store.mergeAll(t, data);
+      if (t === "items" && this.progress) { this.progress.got += data.length; $$("[data-loading]").forEach(e => e.textContent = this.partialText()); }
+    };
+    const { data, count } = await page(0, { count: "exact" });
+    if (t === "items" && count > 1000) this.progress = { got: 0, total: count };
+    got(data);
+    let next = 1; const pages = Math.ceil((count || 0) / 1000);
+    await Promise.all([1, 2, 3, 4].map(async () => { while (next < pages) got((await page(next++)).data); }));
+    return top.updated_at;
+  },
+  /** What changed since the last pull. It asks for ids and timestamps first, and only downloads the rows this device doesn't
+      have yet: its own uploads and the look back would otherwise come down again and again (a 2,700-card price refresh was
+      re-downloaded every minute, for hours). */
+  async pullNew(t, last, full) {
+    // Look back 2 minutes past the last pull (a row can commit a moment after its timestamp), and sort by id too:
+    // a 500-row upload shares one timestamp, and paging on timestamp alone can skip rows at a page edge.
+    const seen = Store.meta["seen_" + t], since = !last ? EPOCH : seen?.ok && seen.v === last ? last : new Date(Date.parse(last) - LOOK_MS).toISOString();
+    const list = (cols, from) => this.ask(t, this.sb.from(t).select(cols).gt("updated_at", since).order("updated_at").order("id").range(from, from + 999));
+    let newest = last || since;
+    for (let from = 0; ; from += 1000) {
+      const { data } = await list("id,updated_at,deleted", from);
+      const need = new Set(data.filter(r => { const mine = Store.data[t].get(r.id); return mine ? full || mine.updated_at !== r.updated_at : !r.deleted; }).map(r => r.id));
+      const got = rows => { Store.mergeAll(t, rows); for (const r of rows) need.delete(r.id); };
+      if (need.size > 300) got((await list("*", from)).data);
+      const ids = [...need];
+      for (let k = 0; k < ids.length; k += 100) got((await this.ask(t, this.sb.from(t).select("*").in("id", ids.slice(k, k + 100)))).data);
+      for (const r of data) if (r.updated_at > newest) newest = r.updated_at;
+      if (data.length < 1000) return newest;
+    }
   },
   /** Full re-sync for a device that was away longer than the cloud keeps deletes. Keeps only this device's own unsent
       changes from the last KEEP_DAYS days, re-downloads everything else, then sends those changes. Older unsent
