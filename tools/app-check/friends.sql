@@ -1,0 +1,67 @@
+-- Checks the friends functions the way the apps use them. On an empty local Postgres (never the live project):
+--   psql -v ON_ERROR_STOP=1 -f tools/app-check/friends.sql        (from the repository's folder)
+create role anon; create role authenticated; create schema auth;
+create table auth.users (id uuid primary key);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
+grant usage on schema auth, public to anon, authenticated;
+create table folders (id uuid primary key, kind text, deleted boolean default false);
+create table items (id uuid primary key, user_id uuid, folder_id uuid, card_id text, name text, set_code text, set_name text, number text, rarity text, type_line text, mana_value real, colors text,
+  finish text, condition text, lang text, qty int default 1, price numeric, purchase_price numeric, tags text[], note text, location text, altered boolean default false, misprint boolean default false,
+  signed boolean default false, grade jsonb, deleted boolean default false);
+\i supabase/migrations/20261231050000_friends.sql
+insert into auth.users values ('00000000-0000-4000-8000-00000000000a'), ('00000000-0000-4000-8000-00000000000b'), ('00000000-0000-4000-8000-00000000000c');
+insert into folders values ('00000000-0000-4000-8000-0000000000f1', 'wishlist', false), ('00000000-0000-4000-8000-0000000000f2', 'trade', false), ('00000000-0000-4000-8000-0000000000f3', 'deckbox', false), ('00000000-0000-4000-8000-0000000000f4', 'list', true);
+insert into items (id, user_id, folder_id, name, price, purchase_price, note, location, tags, grade, deleted) values
+  ('00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-00000000000a', null, 'Sol Ring', 2, 987.65, 'SECRET', 'SECRET', '{SECRET}', null, false),
+  ('00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-0000000000f1', 'Wished', 2, null, null, null, null, null, false),
+  ('00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-0000000000f2', 'Trader', 2, null, null, null, null, '{"co":"PSA","g":"9","my":987.65,"cert":"SECRET"}', false),
+  ('00000000-0000-4000-8000-000000000004', '00000000-0000-4000-8000-00000000000a', null, 'Gone', 2, null, null, null, null, null, true),
+  ('00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-0000000000f4', 'Loose', 2, null, null, null, null, null, false),
+  ('00000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-0000000000f3', 'Listed', 2, null, null, null, null, null, false);
+insert into items (id, user_id, name) select gen_random_uuid(), '00000000-0000-4000-8000-00000000000b', 'Bulk ' || n from generate_series(1, 4500) n;
+create function ok(what text, yes boolean) returns void language plpgsql as $$ begin if yes is not true then raise exception 'FAILED: %', what; end if; raise notice 'ok: %', what; end $$;
+create function be(who text) returns void language sql as $$ select set_config('test.uid', case when who = '' then '' else '00000000-0000-4000-8000-00000000000' || who end, false) $$;
+create function fails(q text) returns boolean language plpgsql as $$ begin execute q; return false; exception when others then return true; end $$;
+\set C '\'00000000-0000-4000-8000-00000000000c\''
+\set ring '\'00000000-0000-4000-8000-000000000001\''
+\set listed '\'00000000-0000-4000-8000-000000000006\''
+\set A '\'00000000-0000-4000-8000-00000000000a\''
+\set B '\'00000000-0000-4000-8000-00000000000b\''
+set role authenticated; set client_min_messages = notice;
+select be('a'); select ok('an invite needs a name', fails('select friend_invite()'));
+select friend_name_set(' Eric '); select ok('empty names refused', fails($$select friend_name_set('  ')$$)); select friend_invite() as code \gset
+select ok('you can''t accept your own', friend_accept(:'code') is null);
+select be(''); set role anon; select ok('signed out: the name only', friend_invite_from(:'code') = '{"name":"Eric","mine":false,"already":false}');
+select ok('signed out: nothing else', fails('select friend_list()') and fails($$select friend_library('00000000-0000-4000-8000-00000000000a')$$) and fails($$select friend_accept('x')$$));
+set role authenticated; select be('b');
+select ok('strangers see nothing', friend_library(:A) is null and friend_want(:A, :ring, true) is null);
+select friend_name_set('Cooper'); select ok('accepting works', friend_accept(:'code') = :A); select be('c'); select friend_name_set('Eve'); select ok('an invite works once', friend_accept(:'code') is null and friend_invite_from(:'code') is null);
+select be('b'); select ok('friends, nothing shared: nothing', friend_library(:A) is null and friend_want(:A, :ring, true) is null and friend_list() #> '{friends,0,open}' = 'null');
+select friend_share('library', 'all'); select friend_share_with('library', :A, true); select ok('nobody can turn on someone else''s switch', friend_library(:A) is null);
+select ok('tables are closed', fails('select * from friends') and fails($$update friend_names set library = 'all'$$) and fails('select * from friend_invites') and fails('select * from friend_wants') and fails('select * from friend_names')
+  and fails('select friend_open(null)') and fails('select * from friend_items(null)') and fails($$select friend_share('library', 'everyone')$$) and fails($$select friend_share('x', 'all')$$));
+select be('a'); select ok('B''s switch opened B to A', jsonb_array_length(friend_library(:B) -> 'items') = 2000);
+select ok('every page, no repeats', (with recursive p as (select friend_library(:B) j union all select friend_library(:B, (j -> 'items' -> -1 ->> 'id')::uuid) from p where jsonb_array_length(j -> 'items') = 2000)
+  select count(distinct x ->> 'id') = 4500 and count(*) = 4500 from p, jsonb_array_elements(j -> 'items') x));
+reset role; create function names(j jsonb) returns text language sql as $$ select string_agg(x ->> 'name', ',' order by x ->> 'name') from jsonb_array_elements(j -> 'items') x $$;
+insert into friends (user_id, friend_id) values (:A, :C), (:C, :A); update items set for_trade = true where name in ('Listed', 'Wished', 'Gone'); set role authenticated;
+\echo trade list only
+select be('a'); select friend_share('trades', 'some'); select friend_share_with('trades', :B, true);
+select be('b'); select friend_library(:A) as lib \gset
+select ok('only the trade list, trade binders included', names(:'lib') = 'Listed,Trader' and :'lib'::jsonb ->> 'open' = 'trades');
+select ok('the rest can''t be reached', friend_want(:A, :ring, true) is null and friend_library(:A, '00000000-0000-4000-8000-000000000000')::text !~ 'Sol Ring|Loose|"dk"' and friend_want(:A, :listed, true));
+select be('c'); select ok('a friend who wasn''t chosen sees nothing', friend_library(:A) is null and friend_want(:A, :listed, true) is null);
+select be('a'); select friend_share('trades', 'all'); select be('c'); select ok('all friends: now they do', names(friend_library(:A)) = 'Listed,Trader');
+\echo full library
+select be('a'); select friend_share('library', 'some'); select friend_share_with('library', :B, true);
+select be('c'); select ok('still only the trade list for the other friend', names(friend_library(:A)) = 'Listed,Trader');
+select be('b'); select friend_library(:A) as lib \gset
+select ok('every owned live card', names(:'lib') = 'Listed,Loose,Sol Ring,Trader' and :'lib'::jsonb ->> 'open' = 'both');
+select ok('nothing private', :'lib' !~ 'SECRET|987|purchase|note|cert|user_id|folder|location|tags'); select ok('up for trade marked', :'lib'::jsonb @> '{"items":[{"name":"Trader","tr":true},{"name":"Listed","tr":true}]}');
+select ok('want works, not on wished or deleted cards', friend_want(:A, :ring, true) and friend_want(:A, '00000000-0000-4000-8000-000000000002', true) is null and friend_want(:A, '00000000-0000-4000-8000-000000000004', true) is null);
+select be('a'); select ok('the owner sees what they want', friend_wants_of(:B) @> to_jsonb(array[:ring, :listed]) and friend_list() -> 'friends' @> '[{"name":"Cooper","wants":2}]');
+select friend_share('trades', 'off'); select be('b'); select ok('library only: nothing says what''s up for trade', friend_library(:A) ->> 'open' = 'library' and friend_library(:A)::text !~ '"tr"');
+\echo off
+select be('a'); select friend_share('library', 'off'); select be('b'); select ok('off means off at once, chosen or not', friend_library(:A) is null and friend_library(:A, :ring) is null and friend_want(:A, :listed, true) is null);
+select be('a'); select friend_share('library', 'all'); select friend_remove(:B); select ok('removed', friend_list() -> 'friends' @> '[{"name":"Eve"}]' and jsonb_array_length(friend_list() -> 'friends') = 1 and friend_library(:B) is null and friend_wants_of(:B) = '[]');
+select be('b'); select ok('removed for the other too, even with all friends on', friend_list() -> 'friends' = '[]' and friend_library(:A) is null);
