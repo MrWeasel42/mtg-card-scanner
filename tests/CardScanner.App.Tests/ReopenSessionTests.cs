@@ -176,6 +176,50 @@ public class ReopenSessionTests
     }
 
     [AvaloniaFact]
+    public async Task Sessions_are_combined_checked_together_and_taken_apart_again()
+    {
+        var a = await PhoneSession("Opt", "Shock");
+        Finish(a);
+        Assert.Equal(2, a.AddToCollection(Only(a).Folder, Only(a).Record, "", "", "")!.Added);          // this one is in the collection already
+        var root = a.AppPaths.Root;
+        var b = NewScan(root);
+        foreach (var c in "Duress Ponder".Split(' ')) await Send(b, Scanned(b, c), "same=add&finish=nonfoil");
+        await b.HandlePhoneRequestAsync(new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone"));
+        foreach (var c in "Duress Ponder".Split(' ')) await Send(b, Scanned(b, c), "same=add&finish=nonfoil");
+        Finish(b);
+
+        var scan = NewScan(root);
+        var both = PastSession.All(scan.ExportFolder).ToList();
+        Assert.Equal(2, both.Count);
+        Assert.Null(scan.Combine([both[0]]).Made);
+        var made = scan.Combine(both).Made!;
+        Assert.Equal(made.Folder, Only(scan).Folder);                                                    // the two are inside it now
+        Assert.Null(await scan.ReopenAsync(Only(scan)));
+        Assert.Equal(4, scan.Results.Count);
+        Assert.Equal(4, scan.Results.Select(r => r.ScanNumber).Distinct().Count());
+        scan.Results.Single(r => r.ShownCard!.Name == "Ponder").RemoveCommand.Execute(null);
+        Finish(scan);
+        Assert.Equal(1, scan.AddToCollection(made.Folder, Only(scan).Record, "", "", "")!.Added);        // Duress; the others are in already
+        Assert.Equal(0, scan.AddToCollection(made.Folder, Only(scan).Record, "", "", "")!.Added);
+
+        Assert.StartsWith("They are 2 sessions again.", scan.Separate(Only(scan)));
+        var again = PastSession.All(scan.ExportFolder).ToList();
+        Assert.Equal(2, again.Count);
+        Assert.Equal([1, 2], again.Select(s => s.Record.Cards).Order());
+        Assert.All(again, s => Assert.Equal(0, scan.AddToCollection(s.Folder, s.Record, "", "", "")!.Added));
+
+        made = scan.Combine(again).Made!;
+        Assert.Null(await scan.GoOnAsync(made));                           // more cards can join, and stay when it's taken apart
+        await Send(scan, Scanned(scan, "Brainstorm"));
+        Finish(scan);
+        Assert.Contains("1 card scanned", scan.Separate(Only(scan)));
+        Assert.Equal(3, PastSession.All(scan.ExportFolder).Count());
+        made = scan.Combine([.. PastSession.All(scan.ExportFolder)]).Made!;
+        made.Delete(scan);
+        Assert.Empty(PastSession.All(scan.ExportFolder));
+    }
+
+    [AvaloniaFact]
     public async Task Pictures_of_an_older_session_are_found_by_their_order()
     {
         var scan = await PhoneSession("Opt", "Shock");

@@ -401,7 +401,41 @@ const marksHtml = st => `<div class="chips center" style="margin-top:10px">${MAR
     in a trade binder. The same rule is in the cloud: friend_library in supabase/migrations/20261231050000_friends.sql. */
 const inTradeBinder = i => !!i.folder_id && Store.get("folders", i.folder_id)?.kind === "trade";
 const isUpTrade = i => !isWant(i) && (!!i.for_trade || inTradeBinder(i));
-const tradeHtml = st => st.folder_id && isWant(st) ? "" : `<div class="chips center" style="margin-top:10px">${inTradeBinder(st) ? `<span class="muted small">${icon("swap", "s")} Up for trade, because it's in a trade binder</span>` : `<button class="chip ${st.for_trade ? "on" : ""}" data-uptrade="1" title="${st.for_trade ? "Take it off your Up for trade list" : "Put it on your Up for trade list. It stays where it is."}">${icon("swap", "s")} Up for trade</button>`}</div>`;
+/** Extra copies go up for trade by themselves, the way you set it on the Extra copies page (V.extras). The settings are one row of the synced "logs" table
+    (kind "traderule"), and nothing is written on the cards: which copies are extra is worked out from what you have, here and, for what friends see, in the
+    cloud (friend_trade_auto in supabase/migrations/20261231190000_trade_extras.sql). Change the two together.
+    all: on for every card, keep: this many stay, per: "card" (all printings together) or "print" (each on its own), min: only copies worth this much,
+    go: which copies go first, "cheap" or "pricey", hold: leave what decks that aren't built need, binders: cards in binders can go too,
+    cards: { name: { keep } | { never: true } | { prints: { card_id: keep } } } = that card's own number, instead of the one for every card. */
+const RULE0 = { all: false, keep: 4, per: "card", min: 0, go: "cheap", hold: true, binders: false, cards: {} };
+const tradeRuleRow = () => Store.rows("logs").filter(l => l.kind === "traderule").sort((a, b) => a.updated_at < b.updated_at ? 1 : -1)[0] || null;
+const tradeRule = () => { const d = tradeRuleRow()?.data; return { ...RULE0, ...d, cards: { ...d?.cards } }; };
+/** Which lines have extra copies, as id -> how many. Copies in decks don't count at all. Copies in binders and signed, altered, misprinted or graded ones count
+    as kept and stay off the list. What you put up for trade by hand is the first of the extras. names: only these cards. */
+function extraCopies(r, names = null) {
+  const out = new Map(); if (!r.all && !Object.keys(r.cards).length) return out;
+  const own = n => Object.hasOwn(r.cards, n) ? r.cards[n] : null, by = new Map(), kinds = new Map(folders().map(f => [f.id, f.kind]));
+  for (const i of names ? names.flatMap(n => Store.byName(n)) : Store.data.items.values()) {
+    if (i.deleted || !(i.qty > 0) || (!r.all && !own(i.name))) continue; const kind = kinds.get(i.folder_id); if (["wishlist", "list", "deckbox"].includes(kind)) continue;
+    const o = own(i.name), print = o ? !!o.prints : r.per === "print", keep = o ? (o.prints ? o.prints[i.card_id] : o.keep) : isBasic(i) || isToken(i) ? null : r.keep, hand = !!i.for_trade || kind === "trade";
+    (by.get(i.name) || by.set(i.name, []).get(i.name)).push({ i, hand, print: print ? i.card_id || "" : "", keep: typeof keep === "number" ? keep : null, own: !!o, can: !hand && !isSpecial(i) && (kind !== "binder" || r.binders) });
+  }
+  const need = new Map(); if (r.hold) { const open = new Set(Store.rows("decks").filter(d => !d.built).map(d => d.id)); for (const c of Store.rows("deck_cards")) if (open.has(c.deck_id) && c.board !== "maybe") need.set(c.name, (need.get(c.name) || 0) + c.qty - proxOf(c)); }
+  const sum = xs => xs.reduce((t, x) => t + x.i.qty, 0), p = x => +x.i.price || 0;
+  for (const [name, xs] of by) {
+    xs.sort((a, b) => (r.go === "pricey" ? p(b) - p(a) : p(a) - p(b)) || (a.i.id < b.i.id ? -1 : 1));
+    let left = sum(xs) - sum(xs.filter(x => x.hand)) - (need.get(name) || 0); const groups = new Map();
+    for (const x of xs) if (x.keep != null) (groups.get(x.print) || groups.set(x.print, []).get(x.print)).push(x);
+    for (const g of groups.values()) { let n = sum(g) - sum(g.filter(x => x.hand)) - g[0].keep; for (const x of g) { x.n = x.can ? Math.max(0, Math.min(n, x.i.qty)) : 0; n -= x.n; } }
+    for (const x of xs) if (x.n > 0) { const n = Math.max(0, Math.min(x.n, left)); left -= n; if (n && (x.own || p(x) >= r.min)) out.set(x.i.id, n); }
+  }
+  return out;
+}
+let AT = { ver: -1, m: null };
+const autoTrade = () => { if (AT.ver !== Store.ver) AT = { ver: Store.ver, m: extraCopies(tradeRule()) }; return AT.m; };
+/** How many copies of a line are up for trade, by hand or as extras. */
+const tradeN = i => isUpTrade(i) ? i.qty : autoTrade().get(i.id) || 0;
+const tradeHtml = st => st.folder_id && isWant(st) ? "" : `<div class="chips center" style="margin-top:10px">${inTradeBinder(st) ? `<span class="muted small">${icon("swap", "s")} Up for trade, because it's in a trade binder</span>` : `<button class="chip ${st.for_trade ? "on" : ""}" data-uptrade="1" title="${st.for_trade ? "Take it off your Up for trade list" : "Put it on your Up for trade list. It stays where it is."}">${icon("swap", "s")} Up for trade</button>`}</div>${!isUpTrade(st) && st.id && autoTrade().get(st.id) ? `<div class="muted small" style="text-align:center;margin-top:6px">${autoTrade().get(st.id)} of these ${autoTrade().get(st.id) === 1 ? "is" : "are"} on your trade list as extra copies</div>` : ""}`;
 /** Reads the "signed by" box back before the sheet is redrawn or saved. */
 function marksRead(st) { const e = $("#mk_by"); if (e) st.signed_by = e.value.trim(); }
 /** A tap on one of those chips. "The artist" looks up who drew this printing (only their name goes in the box). */

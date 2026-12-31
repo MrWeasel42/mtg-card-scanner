@@ -16,7 +16,7 @@ const ftrAnd = xs => xs.length < 3 ? xs.join(" and ") : xs.slice(0, -1).join(", 
 const ftrCards = n => `${n.toLocaleString()} card${n === 1 ? "" : "s"}`;
 const ftrVal = l => (l.i.price || 0) * l.qty;
 /** One of my lines, the way a friend's looks. */
-const ftrMine = i => { const c = flClean({ ...i, set_code: i.set_code || "", dk: Store.get("folders", i.folder_id)?.kind === "deckbox", tr: isUpTrade(i) }); return c && { ...c, ids: [c.id], qs: [c.qty] }; };
+const ftrMine = i => { const c = flClean({ ...i, set_code: i.set_code || "", dk: Store.get("folders", i.folder_id)?.kind === "deckbox", tr: tradeN(i) > 0, tn: tradeN(i) }); return c && { ...c, ids: [c.id], qs: [c.qty] }; };
 const ftrLine = (from, to, i, qty = 1) => ({ from, to, i, qty });
 
 // ------------------------------------------------------------------------------------------------ loading

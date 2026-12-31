@@ -12,6 +12,10 @@ create table items (id uuid primary key default gen_random_uuid(), user_id uuid,
 \i supabase/migrations/20261231153000_friend_titles_badges.sql
 \i supabase/migrations/20261231160000_friend_rank_titles.sql
 \i supabase/migrations/20261231171000_friend_trades.sql
+create table decks (id uuid primary key default gen_random_uuid(), user_id uuid, built boolean, box_id uuid, deleted boolean default false);
+create table deck_cards (id uuid primary key default gen_random_uuid(), user_id uuid, deck_id uuid, card_id text, name text, qty int default 1, board text default 'main', proxies int, deleted boolean default false);
+create table logs (id uuid primary key default gen_random_uuid(), user_id uuid, kind text, day date, data jsonb default '{}', updated_at timestamptz default now(), deleted boolean default false);
+\i supabase/migrations/20261231190000_trade_extras.sql
 \set A '\'00000000-0000-4000-8000-00000000000a\''
 \set B '\'00000000-0000-4000-8000-00000000000b\''
 \set C '\'00000000-0000-4000-8000-00000000000c\''

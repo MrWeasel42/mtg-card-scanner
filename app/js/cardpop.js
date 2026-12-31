@@ -166,24 +166,27 @@ function ibSelHtml() {
   return `<div id="selbar"><button class="ib" onclick="IB.sel=null;redraw()" title="Stop selecting">${icon("close")}</button><span class="n grow">${IB.sel.size.toLocaleString()} selected</span>
     <button class="btn text" onclick="ibSelAll()" title="${all ? "Unselect every card" : "Select every card here"}">${all ? "None" : `All ${rows.length.toLocaleString()}`}</button><button class="ib" onclick="ibSelTrade()" title="Put up for trade, or take off the list">${icon("swap")}</button><button class="ib" onclick="ibSelMove()" title="Move to a binder">${icon("folder")}</button><button class="ib danger" onclick="ibSelDelete()" title="Delete">${icon("trash")}</button></div>`;
 }
+/** The copies of a selected line this page is about: on the trade list, only the ones up for trade. */
+const ibSelQty = id => { const i = Store.get("items", id); return IB.key === "uptrade" ? tradeN(i) || i.qty : i.qty; };
 /** A few cards picked, some with several copies: one of each, or every copy? True = one of each, null = cancelled. */
 async function ibSelOne(ids, verb) {
-  const n = ids.reduce((t, id) => t + Store.get("items", id).qty, 0); if (n === ids.length || ids.length > 50) return false;
+  const n = ids.reduce((t, id) => t + ibSelQty(id), 0); if (n === ids.length || ids.length > 50) return false;
   const v = await pick("Some of these have several copies", [["one", ids.length === 1 ? `${verb} just 1 copy` : `${verb} 1 copy of each (${ids.length} cards)`], ["all", `${verb} every copy (${n} cards)`]], ""); return v ? v === "one" : null;
 }
 async function ibSelMove() {
   const ids = [...(IB.sel || [])].filter(id => Store.get("items", id)); if (!ids.length) return toast("Nothing selected.");
   const to = await pickFolder(`Move ${ids.length.toLocaleString()} lines to`, null); if (to === null) return; const one = await ibSelOne(ids, "Move"); if (one === null) return;
-  for (const id of ids) { const i = Store.get("items", id); moveQty(i, one ? 1 : i.qty, to); }
+  const qs = ids.map(id => one ? 1 : ibSelQty(id));      // counted first: moving one changes what's extra
+  ids.forEach((id, k) => { const i = Store.get("items", id); if (i) moveQty(i, Math.min(qs[k], i.qty), to); });
   toast(`Moved ${ids.length.toLocaleString()} lines to ${to ? folderName(to) : "no binder"}`); IB.sel = null; redraw();
 }
 async function ibSelDelete() {
   const ids = [...(IB.sel || [])].filter(id => Store.get("items", id)); if (!ids.length) return toast("Nothing selected.");
   const one = await ibSelOne(ids, "Delete"); if (one === null) return;
-  const n = one ? ids.length : ids.reduce((t, id) => t + Store.get("items", id).qty, 0);
+  const qs = ids.map(id => one ? 1 : ibSelQty(id)), n = qs.reduce((t, q) => t + q, 0);
   if (!await confirmBox(`Delete ${n.toLocaleString()} cards?`, `${ids.length.toLocaleString()} collection lines are removed everywhere (phone, web and the sorter). This can't be undone.`, "Delete")) return;
   if (ids.length > 200) { const t = await ask(`Type DELETE to remove ${n.toLocaleString()} cards`, "", "DELETE"); if ((t || "").trim().toUpperCase() !== "DELETE") return toast("Not deleted."); }
-  if (one) for (const id of ids) { const i = Store.get("items", id); i.qty > 1 ? Store.save("items", { ...i, qty: i.qty - 1 }) : Store.remove("items", id); } else bulkRemove(ids);
+  ids.forEach((id, k) => { const i = Store.get("items", id); if (i) i.qty > qs[k] ? Store.save("items", { ...i, qty: i.qty - qs[k] }) : Store.remove("items", id); });
   IB.sel = null; toast(`Deleted ${n.toLocaleString()} cards.`); redraw();
 }
 function bulkRemove(ids) { for (const id of ids) Store.remove("items", id); }
