@@ -79,8 +79,8 @@ class CardLook private constructor(private val d: FloatArray) {
  * the card taken last. That one is taken again only when the person asks. Not tied to the camera, so it's tested by itself.
  */
 class PictureTaker {
-    /** What to do with a camera picture. KEEP: the sharpest yet of a card lying still; MOVING: forget the one kept. */
-    enum class Do { NOTHING, MOVING, KEEP, TAKE, TAKE_COPY, SAME_AGAIN, NO_EDGES }
+    /** What to do with a camera picture. KEEP: the sharpest yet of a card lying still; MOVING: forget the one kept; FINGERS: that, and say what it's waiting for. */
+    enum class Do { NOTHING, MOVING, FINGERS, KEEP, TAKE, TAKE_COPY, SAME_AGAIN, NO_EDGES }
     /** A card taken: how it looked, once for each picture that turned out to be of it. */
     class Card(val looks: MutableList<CardLook>)
 
@@ -96,13 +96,17 @@ class PictureTaker {
     private var told = false
     private var lying = false                       // the last one taken lay on its side
     private var asked = 0L                          // when another copy was asked for
+    private var hand = 0L                           // since when there are fingers over a card that lies still
+    private var said = false                        // that it's waiting for them
+    private var force = false                       // a tap while it waits: take it anyway
+    private var inVain = 0                          // cards in a row it waited for with nothing changing: then it's the table that looks like skin
     val last get() = synchronized(this) { cards.lastOrNull() }
 
     /** Another copy, please: the next card that lies still counts, whatever it is. */
-    @Synchronized fun ask(now: Long) { asked = now }
+    @Synchronized fun ask(now: Long) { asked = now; if (said) force = true }
     val asking get() = synchronized(this) { asked != 0L }
 
-    @Synchronized fun reset() { cards.clear(); skip = null; before = null; look = null; still = 0; moved = true; told = false; left = true; settled = false; asked = 0; lying = false }
+    @Synchronized fun reset() { cards.clear(); skip = null; before = null; look = null; still = 0; moved = true; told = false; left = true; settled = false; asked = 0; lying = false; hand = 0; said = false; force = false; inVain = 0 }
 
     /** The person took it back, or the PC could make nothing of it: showing it again (after it's been away) counts as new. */
     @Synchronized fun forget(c: Card) { if (c === cards.lastOrNull()) skip = c; cards.remove(c); told = false; settled = false }
@@ -113,10 +117,10 @@ class PictureTaker {
         cards.removeAt(i); told = true
     }
 
-    /** One camera picture. at: the outline, or null. */
-    @Synchronized fun see(at: Quad?, seen: CardLook?, sharpness: Float, now: Long): Do {
+    /** One camera picture. at: the outline, or null. fingers: there are some over the card. */
+    @Synchronized fun see(at: Quad?, seen: CardLook?, sharpness: Float, now: Long, fingers: Boolean = false): Do {
         if (at == null || seen == null) {
-            if (++lost >= 2) { before = null; look = null; still = 0; best = 0f; left = true; moved = true; settled = false; told = false; skip = null }
+            if (++lost >= 2) { before = null; look = null; still = 0; best = 0f; left = true; moved = true; settled = false; told = false; skip = null; hand = 0; said = false; force = false }
             if (asked != 0L && now - asked > 4000) { asked = 0; return Do.NO_EDGES }
             return Do.NOTHING
         }
@@ -126,8 +130,18 @@ class PictureTaker {
         val shift = if (was == null) 1f else minOf(at.farthest(was), at.turned().farthest(was)) / at.width
         val alike = if (looked == null) 0f else seen.like(looked)
         if (shift > 0.08f || alike < CardLook.SAME) moved = true
-        if (shift > 0.035f || alike < 0.75f) { still = 1; best = 0f; settled = false; return Do.MOVING }
+        if (shift > 0.035f || alike < 0.75f) { still = 1; best = 0f; settled = false; hand = 0; said = false; return Do.MOVING }
+        if (fingers) {
+            if (hand == 0L) hand = now
+            if (!force && now - hand < (if (inVain < 2) PATIENCE else PATIENCE / 6)) {
+                still = 1; best = 0f
+                val old = cards.isNotEmpty() && (settled || cards.last().looks.any(seen::same)) || skip?.looks?.any(seen::same) == true
+                if (said || old && asked == 0L || now - hand < 400) return Do.MOVING
+                said = true; return Do.FINGERS
+            }
+        }
         still++
+        if (!fingers && still >= 3) { hand = 0; said = false }
         val better = sharpness > best; if (better) best = sharpness
         val hold = if (better) Do.KEEP else Do.NOTHING
         val focusing = sharpness > had * 1.08f || sharpness < best * 0.8f
@@ -154,7 +168,11 @@ class PictureTaker {
         lying = onItsSide(at)
         cards += Card(((if (what == Do.TAKE_COPY) cards.last().looks.takeLast(7) else emptyList()) + seen).toMutableList())
         if (cards.size > 30) cards.removeAt(0)
+        inVain = if (hand == 0L) 0 else if (force) inVain else inVain + 1
+        hand = 0; said = false; force = false
         asked = 0; left = false; moved = false; told = false; still = 1; settled = true
         return what
     }
+
+    private companion object { const val PATIENCE = 6000L }       // how long fingers may stay on a card that lies still
 }
