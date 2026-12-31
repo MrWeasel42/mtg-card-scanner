@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using CardScanner.Core;
 using CardScanner.Core.Catalog;
+using Xunit;
 
 namespace CardScanner.Core.Tests;
 

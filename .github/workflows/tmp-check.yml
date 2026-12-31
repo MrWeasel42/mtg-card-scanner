@@ -1,0 +1,49 @@
+name: Temporary size and start check
+on:
+  push:
+    branches: ["claude/project-thread-q44mzk"]
+    paths: [".github/workflows/tmp-check.yml"]
+permissions: { contents: read }
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env: { DOTNET_NOLOGO: true, DOTNET_CLI_TELEMETRY_OPTOUT: true }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet test tests/CardScanner.Core.Tests -c Release --filter "CatalogDownload|CloudSync"
+      - run: |
+          dotnet publish src/CardScanner.App -c Release -r win-x64 --self-contained true -o plain
+          dotnet publish src/CardScanner.App -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -o ready
+      - name: Start each a few times
+        shell: pwsh
+        run: |
+          function One($d) { $t = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process "$d\MTGCardScanner.exe" -PassThru
+            while (-not $p.HasExited -and $p.MainWindowHandle -eq 0 -and $t.ElapsedMilliseconds -lt 60000) { Start-Sleep -Milliseconds 20; $p.Refresh() }
+            $ms = $t.ElapsedMilliseconds; Start-Sleep 3; $p.Refresh(); $cpu = [int]$p.TotalProcessorTime.TotalMilliseconds; Stop-Process -Id $p.Id -Force; Start-Sleep 1; "$d window after $ms ms, processor time $cpu ms" }
+          One plain | Out-Null; One ready | Out-Null
+          1..5 | % { One plain; One ready }
+          Add-Type -Path plain\OpenCvSharp.dll -ErrorAction SilentlyContinue
+          foreach ($d in "plain","ready") { "{0}: {1:n0} MB" -f $d, ((gci $d -Recurse | measure Length -Sum).Sum / 1MB) }
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env: { VERSION_CODE: "999999", VERSION_NAME: check }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - run: cd android && gradle assembleRelease --no-daemon -q && ls -l app/build/outputs/apk/release && cp app/build/outputs/apk/release/app-release.apk ../new.apk
+      - run: pip install websocket-client
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_7, disable-animations: true, emulator-options: "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene", script: python3 tools/phone-size-check/check.py new.apk }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: apk-check, path: "shots/\nnew.apk" }

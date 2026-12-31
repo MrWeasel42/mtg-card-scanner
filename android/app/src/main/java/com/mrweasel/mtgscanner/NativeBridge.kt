@@ -251,6 +251,29 @@ class Catalog private constructor(ctx: Context) {
     /** Downloads the newest catalog next to the old one, then swaps it in (the old one keeps working meanwhile). */
     fun download(onProgress: (String) -> Unit): String {
         val url = "https://github.com/MrWeasel42/mtg-card-scanner/releases/download/catalog-latest/catalog.sqlite"
+        val packed = open("$url.gz")                                     // a quarter of the size
+        val conn = if (packed.responseCode == 404) { packed.disconnect(); open(url) } else packed
+        if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
+        val total = conn.contentLengthLong; var got = 0L; var last = 0L
+        val counted = object : java.io.FilterInputStream(conn.inputStream) {
+            private fun count(n: Int): Int {
+                if (n > 0) got += n
+                if (got - last > 1_000_000) { last = got; onProgress(if (total > 0) "${got * 100 / total}%" else "${got / 1_048_576} MB") }
+                return n
+            }
+            override fun read(): Int = super.read().also { if (it >= 0) count(1) }
+            override fun read(b: ByteArray, off: Int, len: Int): Int = count(super.read(b, off, len))
+        }
+        (if (conn === packed) java.util.zip.GZIPInputStream(counted, 1 shl 16) else counted).use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 16) } }
+        conn.disconnect()
+        // check it opens before swapping it in
+        SQLiteDatabase.openDatabase(tmp.path, null, SQLiteDatabase.OPEN_READONLY).use { it.rawQuery("SELECT COUNT(*) FROM cards", null).use { c -> c.moveToFirst() } }
+        synchronized(this) { db?.close(); db = null; tmp.renameTo(file) }
+        CardMatcher.reset()
+        return "Card data updated: ${count()} printings."
+    }
+
+    private fun open(url: String): HttpURLConnection {
         var conn = URL(url).openConnection() as HttpURLConnection
         conn.instanceFollowRedirects = true
         conn.setRequestProperty("User-Agent", "SchmidtTCG/1.0 (Android)")
@@ -261,23 +284,7 @@ class Catalog private constructor(ctx: Context) {
             conn = URL(next).openConnection() as HttpURLConnection
             conn.connectTimeout = 20000; conn.readTimeout = 60000
         }
-        if (conn.responseCode !in 200..299) throw Exception("HTTP ${conn.responseCode}")
-        val total = conn.contentLengthLong
-        conn.inputStream.use { input ->
-            tmp.outputStream().use { out ->
-                val buf = ByteArray(1 shl 16); var got = 0L; var last = 0L; var n: Int
-                while (input.read(buf).also { n = it } > 0) {
-                    out.write(buf, 0, n); got += n
-                    if (got - last > 2_000_000) { last = got; onProgress(if (total > 0) "${got * 100 / total}%" else "${got / 1_048_576} MB") }
-                }
-            }
-        }
-        conn.disconnect()
-        // check it opens before swapping it in
-        SQLiteDatabase.openDatabase(tmp.path, null, SQLiteDatabase.OPEN_READONLY).use { it.rawQuery("SELECT COUNT(*) FROM cards", null).use { c -> c.moveToFirst() } }
-        synchronized(this) { db?.close(); db = null; tmp.renameTo(file) }
-        CardMatcher.reset()
-        return "Card data updated: ${count()} printings."
+        return conn
     }
 
     companion object {

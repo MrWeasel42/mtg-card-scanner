@@ -27,7 +27,9 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true                          // leaves out library code nothing calls: half of the app's own code
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("sideload")
         }
         debug {
@@ -73,7 +75,7 @@ dependencies {
 
 // The app's screens are the shared web app in /app (the same code as the web site), bundled into the APK.
 val copyWebApp by tasks.registering(Copy::class) {
-    from(rootProject.file("../app"))
+    from(rootProject.file("../app")) { exclude("node_modules/**", "dist/**", "api/**", "build.mjs", "package*.json", "vercel.json") }
     into(layout.buildDirectory.dir("webapp/app"))
 }
 android.sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("webapp"))
