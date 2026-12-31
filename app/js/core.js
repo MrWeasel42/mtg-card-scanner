@@ -176,7 +176,10 @@ const Sync = {
     for (const t of CONFIG.tables) {
       // Look back 2 minutes past the last pull (a row can commit a moment after its timestamp), and sort by id too:
       // a 500-row upload shares one timestamp, and paging on timestamp alone can skip rows at a page edge.
-      const last = full ? null : Store.meta["since_" + t], since = last ? new Date(Date.parse(last) - 120e3).toISOString() : "1970-01-01T00:00:00Z";
+      // Once a look back has come 2 minutes after the newest row arrived, nothing older can still turn up: from then on only ask
+      // for what's newer. (Looking back every time downloaded the last import again every minute, about 1 GB in a day.)
+      const last = full ? null : Store.meta["since_" + t], seen = Store.meta["seen_" + t], began = Date.now(), same = !!last && seen?.v === last;
+      const since = !last ? "1970-01-01T00:00:00Z" : same && seen.ok ? last : new Date(Date.parse(last) - 120e3).toISOString();
       // Nothing here yet: old deletes don't matter, and there can be several times more of them than live rows.
       const fresh = !last && !Store.data[t].size;
       let newest = last || since, from = 0;
@@ -191,6 +194,8 @@ const Sync = {
         if (data.length < 1000) break;
         from += 1000;
       }
+      if (!same || newest !== last) Store.setMeta("seen_" + t, { v: newest, at: Date.now() });
+      else if (!seen.ok && began - seen.at >= 120e3) Store.setMeta("seen_" + t, { ...seen, ok: true });
       Store.setMeta("since_" + t, newest); if (t === "items") this.progress = null;
     }
     if (full) Store.setMeta("pullV", 2);
@@ -224,4 +229,6 @@ const Sync = {
   async signOut() { await this.sb.auth.signOut({ scope: "local" }); await Store.clearAll(); },
 };
 window.addEventListener("online", () => Sync.soon());
-setInterval(() => Sync.run(), 60000);
+// Every minute while the page is on screen, and right away when it comes back. A tab left open in the background doesn't need to ask.
+setInterval(() => { if (!document.hidden) Sync.run(); }, 60000);
+window.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - (Sync.last || 0) > 30000) Sync.run(); });

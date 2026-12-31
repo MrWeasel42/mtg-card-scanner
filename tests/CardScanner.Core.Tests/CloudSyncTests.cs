@@ -67,9 +67,12 @@ public class CloudSyncTests : IDisposable
             if (q["updated_at"] is { } since) list = list.Where(r => DateTimeOffset.Parse((string)r["updated_at"]!) > DateTimeOffset.Parse(since[3..]));
             if (q["deleted"] == "is.false") list = list.Where(r => !((bool?)r["deleted"] ?? false));
             list = list.OrderBy(r => (string)r["updated_at"]!).Skip(int.Parse(q["offset"]!)).Take(int.Parse(q["limit"]!));
-            return Json(new JsonArray([.. list.Select(r => r.DeepClone())]));
+            var page = list.Select(r => r.DeepClone()).ToArray();
+            if (table == "items") ItemsSent += page.Length;
+            return Json(new JsonArray(page));
         }
 
+        public int ItemsSent;
         public JsonObject Item(string name) => Tables["items"].Values.Single(i => (string)i["name"]! == name && !((bool?)i["deleted"] ?? false));
     }
 
@@ -101,6 +104,20 @@ public class CloudSyncTests : IDisposable
         ["id"] = id, ["card_id"] = "0000579f-7b35-4ed3-b44c-db2a538066fe", ["name"] = name, ["set_code"] = "CMM", ["qty"] = 2, ["finish"] = "foil", ["price"] = 3.5,
         ["condition"] = "Near Mint", ["folder_id"] = folder, ["deleted"] = false, ["tags"] = new JsonArray("new"), ["source"] = "phone",
     };
+
+    [Fact]
+    public async Task LinesAlreadyDownloadedAreNotDownloadedAgainEveryMinute()
+    {
+        var clock = DateTime.UtcNow; _sync.Now = () => clock;
+        await SignIn();
+        foreach (var id in new[] { "a", "b", "c" }) _cloud.Put("items", Phone(id, "Card " + id));
+        await _sync.RunAsync(); Assert.Equal(3, _cloud.ItemsSent);
+        clock = clock.AddMinutes(1); await _sync.RunAsync(); Assert.Equal(4, _cloud.ItemsSent);     // still looking back (this cloud saves a line a minute)
+        clock = clock.AddMinutes(5); await _sync.RunAsync(); Assert.Equal(5, _cloud.ItemsSent);     // the last look back
+        clock = clock.AddMinutes(1); await _sync.RunAsync(); Assert.Equal(5, _cloud.ItemsSent);
+        _cloud.Put("items", Phone("d", "Card d")); await _sync.RunAsync();
+        Assert.Equal(6, _cloud.ItemsSent); Assert.NotNull(Line("Card d"));
+    }
 
     [Fact]
     public async Task ThePcsAddressIsSavedOnceAndFollowsAChange()
