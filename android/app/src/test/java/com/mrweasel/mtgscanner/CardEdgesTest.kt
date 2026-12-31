@@ -38,6 +38,28 @@ class CardEdgesTest {
         }
     }
 
+    /** A card low on the left of a white mat, whose top and right edges make a card shape with the card's own left and bottom edges. */
+    @Test fun aMatIsNotTheCard() {
+        val fw = 1080; val fh = 1512; val rnd = Random(2); val y = ByteArray(fw * fh); val uv = ByteArray(fw * fh / 4) { 128.toByte() }
+        for (j in 0 until fh) for (i in 0 until fw) {
+            val card = i in 120..760 && j in 560..1454
+            val v = if (card) { if (i in 150..730 && j in 590..1380) 130 else 25 } else if (i > 1010 || j < 120) 90 else if (i > 996 || j < 134) 235 else 200
+            y[j * fw + i] = (v + rnd.nextInt(-6, 7)).coerceIn(0, 255).toByte()
+        }
+        val pic = CameraFrame(y, fw, 1, uv, uv, fw / 2, 1, 0, 0, fw, fh, 0).small(CardEdges.LONG)
+        val got = pic.full(CardEdges.find(pic)!!.quad)
+        assertTrue("off by", got.farthest(Quad(floatArrayOf(120f, 760f, 760f, 120f), floatArrayOf(560f, 560f, 1454f, 1454f))) < 14)
+    }
+
+    @Test fun seesFingersAcrossTheEdge() {
+        fun flat(skin: Int?, warm: Boolean = false, table: Int = 0xFFB4AFAA.toInt()) = Fingers.over(IntArray(116 * 163) {
+            val x = it % 116; val y = it / 116
+            if (skin != null && x > 80 && y > 120) skin else if (x in 8..107 && y in 11..151) 0xFFB02010.toInt() else if (warm && x < 60) 0xFFF0D8B8.toInt() else table })
+        assertTrue(!flat(null)); assertTrue("warm light on part of the table", !flat(null, warm = true)); assertTrue("a red mat", !flat(null, table = 0xFFA03028.toInt()))
+        assertTrue(flat(0xFFA06850.toInt())); assertTrue("so blurred that the table shows through", flat(0xFFA58A80.toInt()))
+        assertTrue("on a black mat", flat(0xFFA06850.toInt(), table = 0xFF202020.toInt()))
+    }
+
     @Test fun nothingOnAnEmptyTable() = assertNull(shot(0.0, 640f, 200, card = false).first.let { CardEdges.find(it.small(CardEdges.LONG)) })
 
     @Test fun laysTheCardFlat() {

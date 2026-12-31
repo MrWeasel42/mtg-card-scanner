@@ -350,7 +350,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         if (closing || !pcReady) return
         if (wholeNow) { wholeNow = false; val all = Shot(fr.copy(), null); runOnUiThread { take(all, null, true) }; return }
         val look = at?.let { CardLook.of(fr, it) }; val sharp = at?.let { CardLook.sharpness(fr, it) } ?: 0f
-        val what = taker.see(at, look, sharp, now)
+        val what = taker.see(at, look, sharp, now, at != null && Fingers.over(fr, at))
         when (what) {
             PictureTaker.Do.KEEP -> { best = Shot(fr.copy(), at); bestSharp = sharp }
             PictureTaker.Do.TAKE, PictureTaker.Do.TAKE_COPY -> {
@@ -361,6 +361,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
             PictureTaker.Do.SAME_AGAIN -> runOnUiThread { last.text = "Same card again?"; hint.text = "Already sent. Tap for another copy." }
             PictureTaker.Do.NO_EDGES -> { whole = now + 8000; runOnUiThread { hint.text = "No card edges in view. Tap again to send the whole picture." } }
             PictureTaker.Do.MOVING -> best = null
+            PictureTaker.Do.FINGERS -> { best = null; runOnUiThread { hint.text = "Fingers off the card for a clean picture. Tap to take it anyway." } }
             PictureTaker.Do.NOTHING -> if (at == null) best = null
         }
     }

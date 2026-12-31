@@ -66,4 +66,24 @@ class PictureTakerTest {
         see(card(1), 10); assertEquals(take, see(card(2), 10)); t.repeat(t.last!!)
         see(null, 3); assertEquals(listOf(PictureTaker.Do.SAME_AGAIN), see(card(1), 10)); see(null, 3); assertEquals(listOf(PictureTaker.Do.SAME_AGAIN), see(card(2), 10))
     }
+
+    private fun touched(c: CardLook, times: Int) = (1..times).map { now += 100; t.see(at, c, 5f, now, fingers = true) }
+    private val waits = listOf(PictureTaker.Do.FINGERS)
+
+    @Test fun waitsForTheFingersToLeave() {
+        val w = touched(card(1), 40); assertEquals("says so once", waits, w.filter { it != PictureTaker.Do.MOVING })      // and nothing is kept of it
+        assertEquals("then takes a clean one", take, see(card(1), 10))
+        assertEquals("taking the card away is no news", emptyList<PictureTaker.Do>(), touched(card(1), 40).filter { it != PictureTaker.Do.MOVING })
+    }
+
+    @Test fun aTapTakesItWithTheFingersOn() {
+        touched(card(1), 10); t.ask(now)
+        assertEquals(take, touched(card(1), 10).filter { it != PictureTaker.Do.KEEP && it != PictureTaker.Do.MOVING && it != PictureTaker.Do.NOTHING })
+    }
+
+    @Test fun aTableThatLooksLikeSkinOnlyCostsTime() {
+        fun wait(seed: Int): Int { see(null, 3); return touched(card(seed), 100).indexOf(PictureTaker.Do.TAKE) }
+        assertTrue(wait(1) in 58..70); wait(2); assertTrue("it knows by now", wait(3) in 8..18)
+        see(null, 3); assertEquals(take, see(card(4), 10)); assertTrue("until it sees a clean one", wait(5) in 58..70)
+    }
 }
