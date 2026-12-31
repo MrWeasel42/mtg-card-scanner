@@ -28,7 +28,7 @@ test("Not now says where it is in Settings, and that build stays quiet", async (
   w.tap("show"); assert.strictEqual(w.box, null); assert.strictEqual(w.route.v, "settings"); assert.match(w.updateCard(), /installAppUpdate/);
   await w.back(); assert.strictEqual(w.box, null);
   w.m.updSkip = "46"; await w.back(); assert(w.box);                                                             // an older one was turned down: this one is new
-  w.updBack(); assert.match(w.box.innerHTML, /App updates/); w.updBack(); assert.strictEqual(w.box, null);        // the phone's back button is Not now
+  w.updBack(); assert.match(w.box.innerHTML, /Update available/); w.tap("later"); w.updBack(); assert.strictEqual(w.box, null);   // the phone's back button only closes the note
 });
 test("it waits for a game or an open box, and says nothing when the app is up to date", async () => {
   for (const open of [".life", "#sheet", ".peek"]) { const w = phone({ open }); await w.checkAppUpdate(); assert.strictEqual(w.box, null); w.open = ""; w.later(); assert(w.box); }

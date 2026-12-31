@@ -117,11 +117,12 @@ function drawShell(body, v) {
   const t = V[v]?.title?.(route.arg) ?? esc(TITLES[v] ?? "");
   const bar = NO_BAR.includes(v) ? "" : `<header class="appbar"><div>${sub ? `<button class="ib" onclick="back()" title="Back">${icon("back")}</button>` : ""}</div>
       <div class="title">${t}</div><div class="end"><span class="sync" onclick="Sync.run()">${st}</span>${V[v]?.actions?.(route.arg) || ""}</div></header>`;
-  const said = $("#toast");                                          // a message on screen survives the redraw
+  const said = $("#toast"), upd = $("#updbox");                      // a message on screen and the update banner survive the redraw
   document.body.innerHTML = `${bar}<main>${body}</main>
     ${Sync.user ? `<nav class="tabs">${NAV().map(([k, i, l]) => `<button class="${navKey === k ? "on" : ""}" onclick="go('${k}')"><span class="pill">${icon(i)}</span>${l}</button>`).join("")}</nav>` : ""}
     <div id="toast" hidden></div>`;
   if (said) $("#toast").replaceWith(said);
+  if (upd) document.body.appendChild(upd);
 }
 // phone status bar / gesture bar sizes from the Android app (edge to edge, like ManaBox); an iPhone gets them from env() in app.css
 function setInsets(j) {

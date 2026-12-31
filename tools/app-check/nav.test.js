@@ -27,3 +27,10 @@ test("index.html loads every script in app/js", () => {
   const html = fs.readFileSync(path.join(app, "index.html"), "utf8");
   for (const f of fs.readdirSync(path.join(app, "js")).filter(f => f.endsWith(".js"))) assert(html.includes(`src="js/${f}"`), f);
 });
+test("the update banner stays when the page is drawn again or changes", () => {
+  const w = load(true), box = { banner: true }; let on = [box];
+  const own = Object.getOwnPropertyDescriptor(w.document.body, "innerHTML"); let html = own.value;
+  Object.defineProperty(w.document.body, "innerHTML", { get: () => html, set(h) { html = h; on = []; } });       // like a real page: new contents wipe what was there
+  w.document.body.appendChild = d => on.push(d); w.$ = s => s === "#updbox" ? on.find(x => x.banner) : null;
+  for (const f of [() => w.go("home"), () => w.redraw(), () => w.go("decks")]) { f(); assert(on.includes(box)); }
+});

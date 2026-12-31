@@ -27,6 +27,12 @@ public class UpdateBannerTests
             Assert.True(banner.IsVisible && banner.Bounds.Height > 80 && main.BannerOffer);
             Assert.Contains("99.0.0", main.BannerText);
             Assert.True(main.HasAppUpdate);
+            foreach (var page in new object[] { new SettingsViewModel(main, new IdentifyViewModel(null!, main.Paths)), main.Web, main.Setup })
+            {
+                main.CurrentPage = page;                                             // it stays up until a button is clicked
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(banner.IsVisible && main.BannerOffer);
+            }
 
             main.SkipUpdateCommand.Execute(null);
             Assert.True(main.BannerLater && !main.BannerOffer);

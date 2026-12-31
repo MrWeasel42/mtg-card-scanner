@@ -25,7 +25,7 @@ async function checkAppUpdate(force = false) {
   } catch (e) { if (force) toast("Couldn't check for updates: " + (e.message || "no connection")); }
 }
 /** A new build is offered once, in a big box over whatever page is open: Update, or Not now, which says where to find it later.
-    It waits while another box, the viewer or a game's life counter is open, or you're typing. */
+    It stays until one of them is tapped, whatever page is drawn behind it (drawShell). It waits while another box, the viewer or a game's life counter is open, or you're typing. */
 function offerUpdate() {
   if (!UPD.info || UPD.state || lsGet("updSkip", "") === String(UPD.info.latest) || $("#updbox") || document.hidden || route.v === "login") return;
   if ($("#sheet") || $("#viewer") || $(".peek") || $(".life") || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) { clearTimeout(UPD.wait); UPD.wait = setTimeout(offerUpdate, 5000); return; }
@@ -59,8 +59,8 @@ function updLater() {
   if (UPD.info) try { localStorage.setItem("updSkip", String(UPD.info.latest)); } catch { /* full */ }
   updBox("later"); if (route.v === "home") redraw();
 }
-/** The phone's back button. */
-function updBack() { if ($("#updbox [data-u=later]")) updLater(); else updClose(); }
+/** The phone's back button. It can't put the offer away: that one stays until Update or Not now is tapped (Eric's pick). */
+function updBack() { if (!$("#updbox [data-u=later]")) updClose(); }
 if (PHONE) document.addEventListener("visibilitychange", () => { if (!document.hidden) checkAppUpdate(); });
 /** The card on Home (until you say Not now) and in Settings (always). */
 function updateCard(home = false) {
