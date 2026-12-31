@@ -321,7 +321,7 @@ V.trade = () => {
     <div style="height:20px"></div></div>`;
 };
 V.trade.title = () => `Trade<span class="sub">${TR.src === "cm" ? "Cardmarket prices" : "TCGplayer prices"}</span>`;
-V.trade.actions = () => `<button class="ib" onclick="go('trades')" title="Trade history">${icon("history")}</button><button class="ib" onclick="tradeNames()" title="Change the two names">${icon("edit")}</button>`;
+V.trade.actions = () => `<button class="ib" onclick="go('friends')" title="Friends: look through what they have for trade">${icon("people")}</button><button class="ib" onclick="go('trades')" title="Trade history">${icon("history")}</button><button class="ib" onclick="tradeNames()" title="Change the two names">${icon("edit")}</button>`;
 async function tradeSource() {
   const v = await pick("Price source", TR_SRC.map(([k, l]) => [k, l]), TR.src); if (!v) return;
   TR.src = v; tradeSave(); redraw();

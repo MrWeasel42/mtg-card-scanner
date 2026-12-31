@@ -15,9 +15,10 @@
     return NativeBridge.moveOut(JSON.stringify(o));
   }
   const [v, a] = location.hash.slice(1).split("/");
-  route = { v: Sync.user ? (v && V[v] ? v : "home") : v === "shared" ? v : "login", arg: a ? decodeURIComponent(a) : null };
+  route = { v: Sync.user ? (v && V[v] ? v : "home") : ["shared", "friend"].includes(v) ? v : "login", arg: a ? decodeURIComponent(a) : null };
   // back from the email link that finishes a sign-up: on to the shared deck they came for
   const wait = Sync.user && !["shared", "deck"].includes(route.v) ? shareWaiting() : null; if (wait) { route = { v: "shared", arg: wait }; location.hash = "shared/" + wait; }
+  const inv = Sync.user && !["shared", "friend"].includes(route.v) ? friendWaiting() : null; if (inv) { route = { v: "friend", arg: inv }; location.hash = "friend/" + inv; }
   draw();
   // Prices and today's value only once this device has caught up: an old copy of the library would count, and send back, cards deleted elsewhere
   if (Sync.user) Sync.settled().finally(() => setTimeout(() => { refreshPrices(); snapValue(); }, 2000));
