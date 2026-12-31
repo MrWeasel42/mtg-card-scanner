@@ -38,11 +38,12 @@ function ownTip(o) {
   return o.state === "wait" ? "Your library is still loading" : "You don't own this card in any printing";
 }
 /** Where your copies of this very printing are: [{ fid, label, icon, deck, qty, fins }]. On a deck's page its own box
-    comes first; then free copies, then ones in other decks. skip: an item id to leave out, or a Set of them. */
-function ownPlaces(c, skip = null) {
+    comes first; then free copies, then ones in other decks. skip: an item id to leave out, or a Set of them. only(item): count
+    just these copies. */
+function ownPlaces(c, skip = null, only = null) {
   const m = new Map(), key = cardKey(c), here = route.v === "deck" ? route.arg : null;
   for (const i of Store.byName(c.name)) {
-    if (i.id === skip || skip?.has?.(i.id) || isWant(i) || !isPrint(i, c, key)) continue;
+    if (i.id === skip || skip?.has?.(i.id) || isWant(i) || !isPrint(i, c, key) || (only && !only(i))) continue;
     const f = i.folder_id && Store.get("folders", i.folder_id), fid = f ? f.id : ""; let e = m.get(fid);
     if (!e) { const deck = boxDeck(fid) || null; m.set(fid, e = { fid, deck, at: !deck ? 1 : deck.id === here ? 0 : 2, qty: 0, fins: new Map(), icon: deck ? "decks" : f ? KIND_ICON[f.kind] || "inbox" : "checkc", label: !f ? "" : !deck ? f.name : deck.id === here ? "This deck's box" : `${deck.name} (deck)` }); }
     const fin = i.finish || "nonfoil"; e.qty += i.qty; e.fins.set(fin, (e.fins.get(fin) || 0) + i.qty);
@@ -51,17 +52,19 @@ function ownPlaces(c, skip = null) {
 }
 /** One marker per place: "Black box ×12", or "2 copies in collection" for copies with no place given. Foils are pointed
     out, and so is the finish when none there is the one shown (fin). max: places named before "+2 more". */
-function ownPlaceMarks(c, { fin = null, max = 99, cls = "ownchip", skip = null } = {}) {
-  const ps = ownPlaces(c, skip), also = skip ? "Also " : "", tag = (inner, tip, away) => `<span class="${cls} om ${away ? "away" : "same"}" title="${esc(tip)}">${inner}</span>`;
+function ownPlaceMarks(c, { fin = null, max = 99, cls = "ownchip", skip = null, only = null } = {}) {
+  const ps = ownPlaces(c, skip, only), also = skip ? "Also " : "", tag = (inner, tip, away) => `<span class="${cls} om ${away ? "away" : "same"}" title="${esc(tip)}">${inner}</span>`;
   const tip = e => `${e.label || "In your collection, no place given"}: ${[...e.fins].map(([f, n]) => `${n} ${ownFinName(f)}`).join(", ")}`;
   const one = e => { const sp = [...e.fins].filter(([f]) => f !== "nonfoil" || (fin && !e.fins.has(fin))).map(([f, n]) => n === e.qty ? ownFinName(f) : `${n} ${ownFinName(f)}`).join(", "), end = sp ? `, ${esc(sp)}` : "";
     return tag(`${icon(e.icon, "s")} <span class="opl">${also}${e.label ? esc(e.label) : `${e.qty} cop${e.qty === 1 ? "y" : "ies"} in collection${end}`}</span>${e.label ? ` <span class="opn">×${e.qty}${end}</span>` : ""}`, tip(e), e.at === 2); };
   const rest = ps.slice(max);
   return ps.slice(0, max).map(one).join("") + (rest.length ? tag(`+${rest.length} more`, rest.map(tip).join("; "), rest.every(e => e.at === 2)) : "");
 }
-/** The marker in words, for rows: where your copies are, or that you have other printings, or none. */
+/** The marker in words, for rows: where your copies are, or that you have other printings, or none.
+    swap: what tapping "Other printing" does (deck lines), or "" for a marker that's only read. */
 const OWN_ROW_MAX = 2;
-function ownMark(c, fin = null) { const o = ownPrint(c);
+function ownMark(c, fin = null, swap = "") { const o = ownPrint(c);
+  if (swap && o.state === "other") return `<span class="oms"><button class="ownchip om other tap" title="${esc(ownTip(o))}. Click to use one of yours in this deck" onclick="event.stopPropagation();${swap}">${icon(OWN_ICON.other, "s")} ${esc(ownWords(o))}</button></span>`;
   return `<span class="oms">${o.state === "same" ? ownPlaceMarks(c, { fin, max: OWN_ROW_MAX }) : `<span class="ownchip om ${o.state}" title="${esc(ownTip(o))}">${icon(OWN_ICON[o.state], "s")} ${esc(ownWords(o))}</span>`}</span>`; }
 /** The same markers for the card popup, with your copies in other printings counted too. skip: the item the popup is
     about, whose own place is already shown there. */
