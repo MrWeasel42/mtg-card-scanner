@@ -35,6 +35,7 @@ test("Choose a printing: says where the copies are, not \"Same printing\"", () =
     own("a", "CMM", "400", 11, { folder_id: "bb" }); own("a", "CMM", "400", 1, { folder_id: "bb", finish: "foil" }); own("a", "CMM", "400", 1, { folder_id: "tb" }); own("a", "CMM", "400", 20, { folder_id: "db" });
     own("a", "CMM", "400", 2); own("a", "CMM", "400", 5, { folder_id: "w" }); own("b", "LTR", "246", 3, { folder_id: "bb" })`);
   assert.equal(run(`ownPlaces(CMM).map(e => e.label + " " + e.qty).join("; ")`), "Black box 12;  2; Trade binder 1; Sauron (deck) 20");
+  assert.match(run("ownPop(CMM)"), /om same" title="Black box/); assert.match(run("ownPlaceMarks(CMM)"), /om away" title="Sauron \(deck\)/);      // copies in another deck have their own color
   const html = run("ownPlaceMarks(CMM)"); assert.match(html, /Black box<\/span> <span class="opn">×12, 1 foil/); assert.doesNotMatch(html, /Same printing|Want/);
   run(`route = { v: "deck", arg: "D" }`); assert.equal(run("ownPlaces(CMM)[0].label"), "This deck's box"); });
 test("Owned printings come first, the rest keep their order, and a typed set still wins", () => { const run = app();

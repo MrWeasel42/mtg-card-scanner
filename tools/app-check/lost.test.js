@@ -38,3 +38,15 @@ test("A slow answer for older text doesn't replace the newer one", async () => {
     DV.q = "bad"; var old = deckSearch(); DV.q = "badlands"; deckSearch()`); await run(`gate([]); old`);
   assert.equal(run("DV.res.length"), 1);
 });
+test("A 429 the browser hides is still seen as a shut-out: no asking again for half a minute", async () => {
+  const { run } = app();
+  await run(`fetch = async u => { if (/supertypes/.test(u)) return { ok: true, status: 200 }; throw new TypeError("Failed to fetch"); }; Cards.search("fear").catch(() => {})`);
+  assert.ok(run("Cards._blocked - Date.now()") > 29e3);
+});
+test("Results on screen stay when the next search can't be looked up", async () => {
+  const { run, net } = app();
+  await run("deckSearch()"); net.status = 429; await run(`DV.q = "badlands x"; deckSearch()`);
+  assert.match(run("page()"), /Couldn't look up "badlands x"/); assert.match(run("page()"), /class="n">Badlands/);
+  net.status = 200; run("Cards._blocked = 0"); await run(`SR.q = "badlands"; runSearch()`); net.status = 429; await run(`SR.q = "badlands x"; runSearch()`);
+  assert.equal(run("SR.res.length"), 1); assert.match(run("resultsBlock()"), /Couldn't look up/);
+});

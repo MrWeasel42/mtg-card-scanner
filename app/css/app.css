@@ -557,7 +557,7 @@ main:has(.bk) > .sbar { max-width: 1076px; margin-left: auto; margin-right: auto
 .pchip { background: var(--s3); color: var(--text); border: 0; border-radius: 16px; padding: 5px 11px; font: inherit; font-size: 15px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
 .pchip:disabled { cursor: default; color: var(--text); opacity: 1; }
 .pchip .i { width: 16px; height: 16px; }
-.pk-flip { position: absolute; right: 8%; top: 40%; width: 44px; height: 44px; border-radius: 50%; border: 0; background: #000b; color: #fff; display: grid; place-items: center; }
+.pk-flip { position: absolute; right: 8%; top: 40%; width: 44px; height: 44px; border-radius: 50%; border: 0; background: #000b; color: #fff; display: grid; place-items: center; cursor: pointer; }
 .pk-flip .i { fill: #fff; }
 .ib.danger .i, .pk-acts .danger .i { fill: var(--red); }
 /* select many */
@@ -763,7 +763,7 @@ button.swb { color: inherit; font: inherit; cursor: pointer; width: 100%; } butt
 #tip[hidden] { display: none; }
 
 /* ---- "do I own it" marker (js/own_mark.js): green same printing, gold other printing, gray don't own */
-.om.same { color: var(--green); } .om.other { color: var(--gold); } .om.none, .om.wait { color: var(--muted); }
+.om.same { color: var(--green); } .om.away { color: var(--blue); } .om.other { color: var(--gold); } .om.none, .om.wait { color: var(--muted); }
 .ownchip.om { max-width: 100%; } .ownchip.om .i { width: 16px; height: 16px; } .oms { display: inline-flex; flex-wrap: wrap; gap: 5px; max-width: 100%; vertical-align: top; }
 .ownchip.om.none { background: none; padding-left: 0; }
 .rpr .oms { margin-top: 8px; }

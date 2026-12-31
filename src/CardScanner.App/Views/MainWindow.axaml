@@ -196,25 +196,6 @@
       </Panel>
     </Border>
 
-    <!-- A new version is out. It pushes the page down instead of covering it: the web pages draw over anything on top of them. -->
-    <Border x:Name="UpdateBanner" DockPanel.Dock="Top" IsVisible="{Binding BannerShown}" Margin="18,14,18,4" Padding="26,22" CornerRadius="18"
-            Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource TealBrush}" BorderThickness="2">
-      <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="6" VerticalAlignment="Center">
-          <TextBlock Text="{Binding BannerTitle}" FontSize="24" FontWeight="Bold" />
-          <TextBlock Text="{Binding BannerText}" FontSize="16" TextWrapping="Wrap" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" VerticalAlignment="Center" IsVisible="{Binding BannerOffer}">
-          <Button Content="Not now" FontSize="16" Padding="22,12" Command="{Binding SkipUpdateCommand}" />
-          <Button Classes="accent" Content="Update" FontSize="16" Padding="30,12" Command="{Binding InstallAppUpdateCommand}" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" Margin="24,0,0,0" VerticalAlignment="Center" IsVisible="{Binding BannerLater}">
-          <Button Content="Show me" FontSize="16" Padding="22,12" Command="{Binding ShowUpdateSettingsCommand}" />
-          <Button Classes="accent" Content="Got it" FontSize="16" Padding="30,12" Command="{Binding CloseBannerCommand}" />
-        </StackPanel>
-      </Grid>
-    </Border>
-
     <Panel>
       <ContentControl Content="{Binding NativePage}" />
       <views:WebAppView DataContext="{Binding Web}" IsVisible="{Binding $parent[Window].DataContext.WebOpen, FallbackValue=False}" />

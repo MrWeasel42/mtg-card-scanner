@@ -224,7 +224,9 @@ V.deck.title = id => { const d = Store.get("decks", id); if (!d) return ""; cons
   return `${esc(d.name)}<span class="sub" style="display:flex;justify-content:center;align-items:center;gap:6px">${fmtLabel(d.format)} ${i.n}${i.n !== deckTarget(d) ? ` / ${deckTarget(d)}` : ""} cards ${colorPips(i.colors)}</span>`; };
 V.deck.actions = id => `<button class="ib" onclick="deckMenu('${id}')" title="Deck options: edit, share, export, import…">${icon("more")}</button>`;
 V.deck.after = () => {
-  const i = $("#dq"); if (i) { let t; i.oninput = () => { const x = $("#dqx"); if (x) x.hidden = !i.value; clearTimeout(t); t = setTimeout(() => { DV.q = i.value; deckSearch(); }, 260); }; }
+  const i = $("#dq"); if (i) { const T = V.deck, go = () => { DV.q = i.value; deckSearch(); };
+    i.oninput = () => { const x = $("#dqx"); if (x) x.hidden = !i.value; DV.seq = (DV.seq || 0) + 1; clearTimeout(T.t); T.t = setTimeout(go, DV.fromColl ? 260 : typeWait()); };
+    i.onkeydown = e => { if (e.key === "Enter") { clearTimeout(T.t); go(); } }; }
 };
 /** The format deck searches are limited to ("" for casual/cube). */
 const deckFmt = () => { const f = Store.get("decks", DV.id)?.format; return f && !["casual", "cube"].includes(f) ? f : ""; };
@@ -243,7 +245,9 @@ async function deckSearch() {
   else res = await cardNameSearch(q, 60, deckFmt(), deckColorQ(), () => seq === DV.seq);
   if (seq !== DV.seq || DV.q.trim() !== q) return;                      // typed on since: a slow answer must not replace the newer one
   const id = DV.id; LOST.is(res.lost, () => { if (seq === DV.seq && route.v === "deck" && DV.id === id && DV.q.trim() === q) deckSearch(); });
-  DV.res = res; if (route.v === "deck") deckRefresh();
+  const had = res.lost && DV.resFor === id && DV.res?.length ? DV.res : null;      // couldn't look it up: what was on screen stays
+  if (had) had.old = true; else { DV.res = res; DV.resFor = id; }
+  if (route.v === "deck") deckRefresh();
 }
 /** Swap in just the list under the search box, so typing keeps its text box (rebuilding the page dropped the keyboard). */
 function deckRefresh() {
@@ -279,8 +283,8 @@ function deckListTab(d, cs) {
       <button class="ib sq ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Only cards I own: ${DV.fromColl ? "on" : "off"}">${icon("inbox")}</button><button class="ib sq" onclick="deckBoard()" title="Which part of the deck cards are added to (now: ${BOARDS.find(b => b[0] === DV.board)[1]})">${icon("caret")}</button></div>`;
   if (DV.q.trim()) {
     const r = DV.res;
-    return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r && !r.lost ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Only show cards I own">Collection</button><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
-      ${r?.close ? closeNote(DV.q) : ""}${r?.lost ? LOST.html("deckSearch()") : r ? r.map(c => `<div class="dline">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
+    return bar + `<div id="dres"><div class="row center" style="margin:4px 0 10px;gap:12px"><span class="muted grow">${r && !r.lost && !r.old ? `${r.length} ${deckFmt() ? fmtLabel(deckFmt()) + "-legal " : ""}cards${deckColorQ() ? " in your commander's colors" : ""}` : ""}</span><button class="chip ${DV.fromColl ? "on" : ""}" onclick="DV.fromColl=!DV.fromColl;deckSearch();redraw()" title="Only show cards I own">Collection</button><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div>
+      ${r?.old ? LOST.note(DV.q) : r?.close ? closeNote(DV.q) : ""}${r?.lost ? LOST.html("deckSearch()") : r ? r.map(c => `<div class="dline">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
         <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${copyTag(c.name, c)}${resPrint(c)}</div><div class="qc">${resCtl(c, d.id)}</div></div>`).join("") : `<div class="empty"><span class="spinner"></span></div>`}</div>`;
   }
   const cmd = cs.filter(c => c.board === "commander"), main = cs.filter(c => c.board === "main").sort(srt);
@@ -445,6 +449,14 @@ const DECK_HEADS = { commander: "commander", commanders: "commander", "command z
   companion: "side", sideboard: "side", side: "side", maybeboard: "maybe", maybe: "maybe", considering: "maybe", tokens: "tokens", token: "tokens" };
 const TYPE_HEADS = /^(creatures?|planeswalkers?|artifacts?|enchantments?|instants?|sorcer(y|ies)|lands?|battles?|other|spells?|nonland|kindred|tribal)$/;
 const importCanLead = c => !!c && ((/Legendary/.test(c.typeLine || "") && /Creature/.test(c.typeLine || "")) || /can be your commander/i.test(c.oracleText || "") || /Background/.test(c.typeLine || ""));
+/** One line of a list: "4 Lightning Bolt (2X2) 117 *F* #Burn". */
+function listLine(s) {
+  const foil = /\*F\*/i.test(s) ? "foil" : /\*E\*/i.test(s) ? "etched" : null;
+  const tags = [...s.matchAll(/#!?([^#]+?)(?=\s+#|\s*$)/g)].map(m => m[1].trim()).filter(Boolean);
+  s = s.replace(/\s#.*$/, "").replace(/\*[A-Z]+\*/gi, "").replace(/\s\^[^^]*\^/g, "").trim();
+  const m = s.match(/^(\d+)x?\s+(.+?)(?:\s+[(\[]([A-Za-z0-9]{2,6})[)\]]\s*([\w★\-]+)?)?\s*$/) || ["", "1", s];
+  return { qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], tags, foil };
+}
 async function importDeckList(deckId, text, opts = {}) {
   const o = { side: true, maybe: true, tags: true, prints: true, ...opts };
   let board = "main", block = 0, marked = false; const lines = [];
@@ -457,11 +469,8 @@ async function importDeckList(deckId, text, opts = {}) {
     if (/^(name|about|description)\b/i.test(s) && !/^\d/.test(s)) continue;
     let b = board; if (/^SB:\s*/i.test(s)) { b = "side"; s = s.replace(/^SB:\s*/i, ""); }
     if (/\*CMDR\*/i.test(s)) { b = "commander"; marked = true; s = s.replace(/\*CMDR\*/i, ""); }
-    const foil = /\*F\*/i.test(s) ? "foil" : /\*E\*/i.test(s) ? "etched" : null;
-    const tags = [...s.matchAll(/#!?([^#]+?)(?=\s+#|\s*$)/g)].map(m => m[1].trim()).filter(Boolean);
-    s = s.replace(/\s#.*$/, "").replace(/\*[A-Z]+\*/gi, "").replace(/\s\^[^^]*\^/g, "").trim();
-    const m = s.match(/^(\d+)x?\s+(.+?)(?:\s+[(\[]([A-Za-z0-9]{2,6})[)\]]\s*([\w★\-]+)?)?\s*$/) || ["", "1", s];
-    lines.push({ qty: +m[1] || 1, name: m[2].trim(), set: m[3], num: m[4], board: b, block, tags, foil });
+    const l = listLine(s);
+    lines.push({ ...l, board: b, block });
   }
   for (const l of lines) { if (l.board === "tokens") l.board = "maybe"; if (!o.prints) l.set = l.num = undefined; if (!o.tags) l.tags = []; }
   const missed = await importResolve(lines);
@@ -637,7 +646,7 @@ function whereChip(d, c) {
   const s = cardStatus(d, c); if (whereSaid(d, c, s)) return "";
   if (s.mine >= c.qty) return `<span class="ownchip ok" title="These copies are in this deck's box">${icon("decks", "s")} in deck box</span>`;
   if (s.mine + s.freeN >= c.qty) return `<span class="ownchip ok" title="${esc(s.free.map(x => x.label).join(", "))}">${icon("inbox", "s")} ${esc(s.free[0]?.label || "")}${s.free.length > 1 ? " +" : ""}</span>`;
-  if (s.mine + s.freeN + s.otherN >= c.qty) return `<span class="ownchip" style="color:var(--gold)" title="Your copy is in another deck">${icon("decks", "s")} in ${esc(s.other[0].deck.name)}</span>`;
+  if (s.mine + s.freeN + s.otherN >= c.qty) return `<span class="ownchip" style="color:var(--blue)" title="Your copy is in another deck">${icon("decks", "s")} in ${esc(s.other[0].deck.name)}</span>`;
   const have = s.mine + s.freeN + s.otherN, any = ownedCount(c.name); if (!any) return "";       // the marker already says you don't own it
   return `<span class="ownchip" style="color:var(--red)" title="${have ? `You own ${have} of the ${c.qty} needed` : "Your copies are on this card's other lines in the deck"}">${have ? `${have}/${c.qty}` : icon("close", "s")} ${icon("inbox", "s")}</span>`;
 }

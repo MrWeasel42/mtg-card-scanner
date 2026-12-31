@@ -202,7 +202,7 @@ function pkFill(s) {
   if (!d) {
     d = sheet(`<div id="pf"></div>`, pkClick, { dock: true, back: pkDone }); d.classList.add("tray");
     d.addEventListener("input", e => { if (e.target.id === "pfq") { PF.q = e.target.value; pkSearch(); } if (e.target.id === "pfp") { PF.prints.q = e.target.value; pkList(); } });
-    d.addEventListener("keydown", e => { if (e.key !== "Enter" || !e.target.matches("#pfq,#pfp")) return; e.preventDefault(); PF.enter = e.shiftKey ? "foil" : "any"; pkEnter(); });
+    d.addEventListener("keydown", e => { if (e.key !== "Enter" || !e.target.matches("#pfq,#pfp")) return; e.preventDefault(); if (PF.src !== "own" && !PF.prints && PF.q.trim().length >= 2 && PF.done !== PF.q.trim()) pkSearch(true); PF.enter = e.shiftKey ? "foil" : "any"; pkEnter(); });
   }
   pkDraw(); bkPaint(); pkSee(); if (moved) pkTips(f, s);
 }
@@ -260,12 +260,12 @@ function pkList() {
   const q = PF.q.trim();
   if (PF.src === "own") { const rows = pkOwned(f, PF.s, q); el.innerHTML = rows.length ? `<div class="divs">${rows.map(pkOwnRow).join("")}</div>` : q.length < 2 ? `<div class="muted small pfhint">Type a card's name to find it in your boxes and binders. Moving a card takes one copy and leaves the rest.</div>` : `<div class="empty">You don't have a card like that.</div>`; return; }
   const cs = q.length < 2 ? PF.tip : PF.res;
-  el.innerHTML = PF.wait && q.length >= 2 && !cs.length ? `<div class="empty"><span class="spinner"></span></div>` : cs.length ? `<div class="divs">${cs.map(pkRow).join("")}</div>`
+  el.innerHTML = PF.wait && q.length >= 2 && !cs.length ? `<div class="empty"><span class="spinner"></span></div>` : cs.length ? `${PF.lost && q.length >= 2 ? LOST.note(q) : ""}<div class="divs">${cs.map(pkRow).join("")}</div>`
     : q.length < 2 ? `<div class="muted small pfhint">Type a card name, then tap a price to add it. Add a set or number for one printing, like <b>sol ring c21</b>.${!pkMouse() ? "" : `<br><br>On a keyboard, Enter adds the first card and Shift+Enter adds it in foil.`}</div>`
     : PF.lost ? LOST.html("pkSearch()") : `<div class="empty">No cards found.</div>`;
 }
 /** Look up what's typed. Every row shows the printing its buttons add. */
-function pkSearch() {
+function pkSearch(now = false) {
   clearTimeout(PF.t); PF.enter = null; const my = ++PF.seq, q = PF.q.trim();
   if (PF.src === "own") { PF.t = setTimeout(() => { if (my === PF.seq) { pkList(); PF.done = q; pkEnter(); } }, 120); return; }
   if (q.length < 2) { PF.res = []; return pkList(); }
@@ -274,8 +274,10 @@ function pkSearch() {
     const live = () => my === PF.seq && pkOpen(); let res = await cardNameSearch(q, 30, "", "", live); if (!live()) return;
     const lost = res.lost, usual = c => !wantsPrint(q) && !ASKED.has(c);
     await Cards.standards(res.filter(usual).slice(0, 15)).catch(() => {}); if (!live()) return;
-    PF.wait = false; PF.lost = lost; PF.res = res.map(c => usual(c) && Cards.stdKnown(c) || c); PF.done = q; pkList(); pkEnter();
-  }, 220);
+    PF.wait = false; PF.lost = lost; LOST.is(lost, () => { if (live()) pkSearch(true); });
+    if (lost && PF.res.length) return pkList();                           // couldn't look it up: what was on screen stays
+    PF.res = res.map(c => usual(c) && Cards.stdKnown(c) || c); PF.done = q; pkList(); pkEnter();
+  }, now ? 0 : typeWait());
   if (!PF.res.length) pkList();
 }
 /** Enter adds the first result, once the results are for what's typed. */

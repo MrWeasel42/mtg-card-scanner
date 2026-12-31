@@ -9,7 +9,7 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {
   const r = e.request, u = new URL(r.url);
-  if (r.method !== "GET" || u.origin !== self.location.origin || u.pathname === "/sw.js" || u.pathname.startsWith("/api/")) return;
+  if (r.method !== "GET" || u.origin !== self.location.origin || u.pathname === "/sw.js" || u.pathname.startsWith("/api/") || u.pathname.startsWith("/data/webdb-")) return;      // webdb: webcat.js keeps the card database itself
   e.respondWith((async () => {
     const c = await caches.open(CACHE), nav = r.mode === "navigate", part = /\.(js|css)$/.test(u.pathname);
     const cached = () => c.match(r, { ignoreSearch: true }).then(m => m || (nav ? c.match("/") : undefined));

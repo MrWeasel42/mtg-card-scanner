@@ -52,9 +52,9 @@ V.search = () => {
   return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `<button class="fab wide" onclick="SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
 };
 V.search.after = () => {
-  const i = $("#sq"); let t;
-  i.oninput = () => { clearTimeout(t); if (SR.tab === "sets") { SR.setq = i.value; t = setTimeout(redraw, 150); return; } SR.q = i.value; t = setTimeout(() => { if (SR.q.trim() || SR.showRes) runSearch(); else { SR.res = null; redraw(); } }, 260); };
-  i.onkeydown = e => { if (e.key === "Enter") { i.blur(); SR.showRes = true; runSearch(); } };
+  const i = $("#sq"), T = V.search;                                      // one timer for the page: drawing it again makes a new box while the old one's timer runs
+  i.oninput = () => { clearTimeout(T.t); if (SR.tab === "sets") { SR.setq = i.value; T.t = setTimeout(redraw, 150); return; } SR.q = i.value; SR.seq++; T.t = setTimeout(() => { if (SR.q.trim() || SR.showRes) runSearch(); else { SR.res = null; redraw(); } }, typeWait()); };
+  i.onkeydown = e => { if (e.key === "Enter") { clearTimeout(T.t); i.blur(); SR.showRes = true; runSearch(); } };
   if (SR.tab === "sets" && !SETS_LIST) Cards.sets().then(s => { SETS_LIST = s; redraw(); });
   fsWire();
 };
@@ -65,8 +65,12 @@ function resultsBlock() {
   if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
   const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>` + (SR.close && r.length ? closeNote(SR.close) : "") + (r.length && SR.view === "grid" ? ownKey() : "");
   if (!r.length && SR.lost) return fl + LOST.html("runSearch()");
+  if (SR.lost) return fl + LOST.note(SR.q) + resCards(r);
   if (!r.length) return fl + head + `<div class="empty">${icon("search")}No cards found.</div>`;
-  return fl + head + (SR.view === "grid" ? `<div class="grid">${r.map(c => cardTile(c, { own: true })).join("")}</div>`
+  return fl + head + resCards(r);
+}
+function resCards(r) {
+  return (SR.view === "grid" ? `<div class="grid">${r.map(c => cardTile(c, { own: true })).join("")}</div>`
     : `<div class="list plain">${r.map(c => resultRow(c)).join("")}</div>`);
 }
 /** ManaBox list row: image with price, name, type, mana cost on the right, oracle text in a box. */
@@ -109,7 +113,8 @@ async function runSearch() {
     if (!res.length && !lost) { res = (await closeCards(txt, rest, { unique: F.unique, sort: F.sort, dir: F.dir, live })).filter(ncolOk); if (seq !== SR.seq) return; close = res.length > 0; }
   }
   SR.lost = lost && !res.length; const at = route.v, sr = SR; LOST.is(SR.lost, () => { if (SR === sr && seq === SR.seq && route.v === at) runSearch(); });
-  SR.close = close ? txt : ""; SR.res = res; SR.busy = false; redraw();
+  if (!SR.lost || !SR.res?.length) { SR.close = close ? txt : ""; SR.res = res; } SR.busy = false;      // couldn't look it up: what was on screen stays
+  redraw();
 }
 
 // ------------------------------------------------------------------------------------------------ the filter page
@@ -306,8 +311,9 @@ V.card = id => {
         <div class="end"><div class="price">${money(p.prices.usd)}</div>${p.prices.usd_foil ? `<div class="price f small">${money(p.prices.usd_foil)}</div>` : ""}</div><button class="ib" title="Add this printing to…" aria-label="Add this printing to…" onclick="event.stopPropagation();quickMenu(CP.prints.find(x=>x.id==='${p.id}'))">${icon("more")}</button></div>`).join("") || `<div class="empty"><span class="spinner"></span></div>`}</div>`
     : CP.tab === "rulings" ? (CP.rulings ? (CP.rulings.length ? `<div class="list divs" style="padding:4px 14px">${CP.rulings.map(r => `<p><span class="muted small">${esc(r.date)}</span><br>${mana(r.text)}</p>`).join("")}</div>` : `<div class="empty">No rulings.</div>`) : `<div class="empty"><span class="spinner"></span></div>`)
     : `<div class="card-s legal">${fm.filter(f => !c.legalPart || CATALOG_FMTS.includes(f)).map(f => { const s = c.legal.includes(f) ? ["Legal", "good"] : c.banned.includes(f) ? ["Banned", "bad"] : ["Not legal", "muted"]; return `<div><span>${f[0].toUpperCase() + f.slice(1)}</span><span class="${s[1]}">${s[0]}</span></div>`; }).join("")}</div>`;
-  return `<div class="hero" style="background-image:url('${esc(artCrop(c.image))}')"><div class="bar"><button class="ib" onclick="back()" title="Back">${icon("back")}</button><button class="ib" onclick="cardMenu()" title="Add to…, trade, share">${icon("more")}</button></div>
-      <div class="zoom" style="background-image:url('${esc((c.image || "").replace("/normal/", "/large/"))}')" onclick="viewCard(CP.c)" title="Bigger, and its other side"></div></div>
+  const face = CP.flip && c.imageBack || c.image || "";                  // the side being shown
+  return `<div class="hero" style="background-image:url('${esc(artCrop(face))}')"><div class="bar"><button class="ib" onclick="back()" title="Back">${icon("back")}</button><button class="ib" onclick="cardMenu()" title="Add to…, trade, share">${icon("more")}</button></div>
+      <div class="zoom" style="background-image:url('${esc(face.replace("/normal/", "/large/"))}')" onclick="viewCard(CP.c)" title="See it bigger">${c.imageBack ? `<button class="pk-flip" onclick="event.stopPropagation();CP.flip=!CP.flip;redraw()" title="${CP.flip ? "Show the front" : "Show the back"}">${icon("flip")}</button>` : ""}</div></div>
     <div class="cname"><h1>${esc(c.name)}</h1><div style="margin-top:6px">${mana(c.manaCost)}</div></div>
     <div class="ctype"><span>${esc(c.typeLine)}</span>${c.power != null ? `<span class="pt">${esc(c.power)}/${esc(c.toughness)}</span>` : c.loyalty ? `<span class="pt">◆${esc(c.loyalty)}</span>` : ""}</div>
     ${c.oracleText ? `<div class="otext">${mana(c.oracleText)}</div>` : ""}

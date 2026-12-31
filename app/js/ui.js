@@ -420,6 +420,7 @@ async function artistOf(cardId) {
 /** Adds copies to the line they belong to, or to a new one. Copies you got on another day or another way keep their own line, and so
     do copies with another price (when got says what they cost), language, note, tags or price alert than the line has. */
 function addCopies(c, { pocket = null, qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {}, lang = "", note = "", alert_price = null, for_trade = false } = {}) {
+  if (typeof WebCat !== "undefined") WebCat.today(c);
   const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && (i.acquired_how || null) === (got.acquired_how || null) && (i.acquired_ref || null) === (got.acquired_ref || null) && sameMarks(i, marks) && !!i.for_trade === !!for_trade
     && (!("purchase_price" in got) || (i.purchase_price ?? null) === (got.purchase_price ?? null)) && (!lang || (i.lang || "en") === lang) && (!note || (i.note || "") === note)
     && (!tags.length || tags.join() === (i.tags || []).join()) && (alert_price == null || i.alert_price === alert_price) && (!pocket || i.pocket === pocket));
@@ -712,12 +713,13 @@ function download(name, text, type = "text/csv") {
 }
 const csvCell = x => { const s = String(x ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const toCsv = rows => rows.map(r => r.map(csvCell).join(",")).join("\n");
-function parseCsv(text) {
+/** sep: what's between the cells (some apps use ; or a tab). */
+function parseCsv(text, sep = ",") {
   const rows = []; let row = [], cell = "", q = false, line = 1, start = 1;     // row.line = the file line it started on
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else { if (ch === "\n") line++; cell += ch; } }
-    else if (ch === '"') q = true; else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === '"' && !cell.trim()) { q = true; cell = ""; } else if (ch === sep) { row.push(cell); cell = ""; }
     else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); row.line = start; rows.push(row); row = []; cell = ""; start = ++line; }
     else cell += ch;
   }
@@ -810,18 +812,19 @@ function cardFind(opts = {}) {
     <div class="grow"><div class="t1">${esc(c.name)}</div>${altTag(c)}<div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())}${c.number ? ` #${esc(c.number)}` : ""} · ${price(c)} ${mana(c.manaCost)}</div></div>
     ${more ? `<button class="ib" data-more="1" title="Printing, finish and quantity">${icon("more")}</button>` : ""}<div class="end ad">${icon("add")}</div></div>`;
   const first = () => { if (d._enter && d._for === inp.value.trim()) { d._enter = false; if (d._res?.[0]) d.querySelector(`[data-id="${d._res[0].id}"]`)?.click(); } };   // Enter waits for the results of what was typed
-  function run() {
-    clearTimeout(t); d._enter = false; d.querySelector("#cfx").hidden = !inp.value;
-    t = setTimeout(async () => {
+  function run(now = false) {
+    clearTimeout(t); seq++; d._enter = false; d.querySelector("#cfx").hidden = !inp.value;
+    t = setTimeout(async () => { t = null;
       const q = inp.value.trim(), my = ++seq, box = d.querySelector("#cfr"); if (!box) return;
       if (q.length < 2) { d._res = []; box.innerHTML = hint; return; }
       if (!d._res?.length) box.innerHTML = `<div class="empty"><span class="spinner"></span></div>`;
       const res = await cardNameSearch(q, 40, "", "", () => my === seq && box.isConnected); if (my !== seq || !box.isConnected) return;
       LOST.is(res.lost, () => { if (my === seq && box.isConnected) run(); });
+      if (res.lost && d._res?.length) { if (!box.querySelector(".closenote")) box.insertAdjacentHTML("afterbegin", LOST.note(q)); return; }      // couldn't look it up: what was on screen stays
       d._res = res; box.innerHTML = (res.close ? closeNote(q) : "") + res.map(row).join("") || (res.lost ? LOST.html("document.querySelector('#cfq').oninput()") : `<div class="empty">No cards found.</div>`); d._for = q; first();
-    }, 220);
+    }, now ? 0 : typeWait());
   }
-  inp.oninput = run; inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); d._enter = true; first(); } };
+  inp.oninput = () => run(); inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); if (t && d._for !== inp.value.trim()) run(true); d._enter = true; first(); } };
   if (was) { d._res = was.res; d._for = value.trim(); d.querySelector("#cfr").innerHTML = (was.res || []).map(row).join("") || hint; d.querySelector(".box").scrollTop = was.top; return d; }
   if (value) run(); setTimeout(() => inp.focus(), 60);
   return d;

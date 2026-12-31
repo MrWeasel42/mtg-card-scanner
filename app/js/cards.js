@@ -3,7 +3,7 @@
    phone has the catalog) it comes from Scryfall's API. Every card is the same shape either way.
    Inside the Windows app it comes from the card database on that PC (PCCAT). That one is a week old at most times, so on
    the PC Scryfall is still asked for what the database can't know: cards newer than it, searches it can't do (understood),
-   and the once-a-day prices of the collection. */
+   and the once-a-day prices of the collection. The website works the same way once its copy has been downloaded (webcat.js). */
 "use strict";
 
 const SCRY = "https://api.scryfall.com";
@@ -22,7 +22,15 @@ const CATALOG_IS = { gamechanger: "game_changer = 1", reserved: "reserved = 1", 
   promo: "(promo_types IS NOT NULL AND promo_types != '')", legal: "(legal IS NOT NULL AND legal != '')" };
 /** The database's promo_types also marks cards that aren't promos: Universes Beyond (all of Lord of the Rings) and Final Fantasy's game numbers. */
 const promoTypes = s => (s || "").split(",").some(x => x && !/^(universesbeyond|ff[ivx]+)$/.test(x));
+/** Which printing stands for a card found in the card database: the newest regular one, like Scryfall's prefer:default. The same
+    printing for 86% of 657 cards tried; the rest are another regular printing. Lowest number wins; needs no window functions (old phones). */
+const CATALOG_BEST = `((lang <> 'en') * 8 + (lower(set_code) IN ('sld','sldc','slc','slp','plst','plist','30a','sum','ced','cei','ptc','dbl','mb2') OR coalesce(set_type, '') IN ('promo','memorabilia','masterpiece','token','from_the_vault','premium_deck')) * 4
+  + (replace(replace(replace(coalesce(promo_types, ''), 'universesbeyond', ''), 'startercollection', ''), ',', '') <> '' OR coalesce(border_color, '') IN ('borderless','gold') OR coalesce(full_art, 0) = 1
+    OR coalesce(frame_effects, '') LIKE '%showcase%' OR coalesce(frame_effects, '') LIKE '%extendedart%' OR coalesce(frame_effects, '') LIKE '%shatteredglass%') * 2
+  + (collector_number GLOB '*[^0-9]*' OR (coalesce(frame, '') IN ('1993','1997') AND released_at > '2004')) * 2) * 100000000 + 99999999 - CAST(replace(coalesce(released_at, ''), '-', '') AS INTEGER) + CAST(collector_number AS INTEGER) / 100000.0`;
 const STD_Q = "game:paper is:default -is:promo -set:sld -set:plst -set:30a -set:sum -set:ced -set:cei -border:borderless -border:gold -is:full lang:en";
+/** "Overgrown Tomb // Overgrown Tomb" -> "Overgrown Tomb", and back. */
+const oneName = n => { const p = n.split(" // "); return p.length > 1 && p.at(-1) === p[0] ? p.slice(0, -1).join(" // ") : n; }, bothSides = n => `${n} // ${n.split(" // ")[0]}`;
 const Cards = {
   offline() { return PCCAT ? this.pcReady() : PHONE && NativeBridge.catalogReady && NativeBridge.catalogReady() === "true"; },
   /** When the prices in the database on this device are from (Scryfall's date), as a time. A card's `at` is the time its prices are from. */
@@ -55,6 +63,7 @@ const Cards = {
     try { return JSON.parse(NativeBridge.sql(q, JSON.stringify(args))); } catch (e) { console.warn("sql", e, q); return []; }
   },
   fromRow(r) {
+    if (r.layout === "reversible_card" && oneName(r.name) !== r.name) r = { ...r, name: oneName(r.name), ...Object.fromEntries([["mana_cost", " // "], ["oracle_text", "\n//\n"]].map(([k, by]) => [k, [...new Set((r[k] || "").split(by))].join(by)])) };      // a card database from before Dec 31, 2026
     const list = s => (s || "").split(",").filter(Boolean);
     let tokens = []; try { tokens = r.tokens ? JSON.parse(r.tokens) : []; } catch { tokens = []; }
     const image = r.image_url || "";
@@ -66,7 +75,15 @@ const Cards = {
       legal: [...list(r.legal), ...list(r.legal_more)], legalPart: r.legal_more === undefined, banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
       reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: promoTypes(r.promo_types), edhrecRank: r.edhrec_rank, artist: r.artist, at: this.dbAt(), altName: r.flavor_name || "" };
   },
+  /** The same card on both sides (the Lorwyn Eclipsed borderless shock lands, some Secret Lairs): Scryfall names it "Overgrown Tomb //
+      Overgrown Tomb" and keeps its rules on the sides. Here it's Overgrown Tomb, a printing like any other. = one_card in catalog-builder. */
+  oneCard(c) {
+    if (c.layout !== "reversible_card" || oneName(c.name) === c.name) return c;
+    const fs = (c.card_faces || []).filter((f, i, all) => all.findIndex(x => x.name === f.name) === i), f0 = fs[0] || {}, all = (k, by) => fs.map(f => f[k] || "").join(by);
+    return { ...c, name: oneName(c.name), type_line: c.type_line || all("type_line", " // "), mana_cost: c.mana_cost ?? all("mana_cost", " // "), oracle_text: c.oracle_text ?? all("oracle_text", "\n//\n"), cmc: c.cmc ?? f0.cmc };
+  },
   fromScryfall(c) {
+    c = this.oneCard(c);
     const f0 = (c.card_faces || [])[0] || {}, f1 = (c.card_faces || [])[1] || {};
     const img = (c.image_uris || f0.image_uris || {}).normal || "";
     const p = c.prices || {};
@@ -84,29 +101,42 @@ const Cards = {
       altName: c.flavor_name || ((c.card_faces || []).some(f => f.flavor_name) ? [...new Set(c.card_faces.map(f => f.flavor_name || f.name))].join(" // ") : "") };
   },
   /** Scryfall allows 2 requests a second for searches and card lists, and shuts an app out for 30 seconds after a 429. */
-  _next: 0, _blocked: 0, _line: [], _pump: null, _fails: 0,
+  _next: 0, _blocked: 0, _line: [], _pump: null, _fails: 0, _post: 0,
+  /** The limit counts everything from this browser, so open tabs take turns: the next free turn and the end of a shut-out are shared. */
+  tabs(save = false) {
+    try {
+      if (save) return localStorage.setItem("scryTurn", JSON.stringify([this._next, this._blocked]));
+      const [n, b] = JSON.parse(localStorage.getItem("scryTurn") || "[0,0]"), now = Date.now();
+      if (n < now + 5e3) this._next = Math.max(this._next, n); if (b < now + 6e4) this._blocked = Math.max(this._blocked, b);      // further off than that: the clock was changed
+    } catch { /* private window: this tab only */ }
+  },
   /** Wait for a turn. What you're typing goes first (live: a function that says if it's still wanted), background lookups
       (low) last. A search for text that has been typed over is dropped without being sent. */
   turn({ live = null, low = false } = {}) {
     return new Promise((ok, no) => { this._line.push({ ok, no, live, rank: live ? 0 : low ? 2 : 1 }); this.pump(); });
   },
   pump() {
-    if (this._pump) return;
+    if (this._pump) return; this.tabs();
     const wait = this._next - Date.now(); if (wait > 0) { this._pump = setTimeout(() => { this._pump = null; this.pump(); }, wait); return; }
     this._line = this._line.filter(x => !x.live || x.live() || (x.no(new Error("typed over")), false));
     if (!this._line.length) return;
     const x = this._line.reduce((a, b) => b.rank < a.rank ? b : a); this._line.splice(this._line.indexOf(x), 1);
     if (this._blocked > Date.now()) x.no(new Error("Scryfall: 429"));        // still shut out: asking again only makes it longer
-    else { this._next = Date.now() + 520; x.ok(); }
+    else { this._next = Date.now() + 600; this.tabs(true); x.ok(); }
     if (this._line.length) this.pump();
   },
   async api(path, opts, turn) {
     const limited = /^\/cards\/(search|named|random|collection)\b/.test(path); if (limited) await this.turn(turn);
-    let r; try { r = await fetch(SCRY + path, opts); } catch (e) {          // no connection, or a refusal the browser hides from us: ease off
-      if (limited) this._blocked = Math.max(this._blocked, Date.now() + Math.min(30, 2 ** ++this._fails) * 1e3); throw e; }
+    if (limited && opts?.method === "POST" && Date.now() - this._post > 24e4) { this._post = Date.now(); this._next = Date.now() + 1200; this.tabs(true); }      // the browser asks permission first (kept 5 minutes): that counts as a request too
+    let r; try { r = await fetch(SCRY + path, opts); } catch (e) {
+      // A 429 from Scryfall lacks the header browsers want, so it looks just like no connection. If Scryfall answers something
+      // that isn't limited, it was a 429: asking again within its 30 seconds only gets refused too.
+      if (limited) { const shut = await fetch(SCRY + "/catalog/supertypes").then(x => x.ok, () => false);
+        this._blocked = Math.max(this._blocked, Date.now() + (shut ? 31e3 : Math.min(30, 2 ** ++this._fails) * 1e3)); this.tabs(true); }
+      throw e; }
     if (limited && r.status !== 429) this._fails = 0;
     if (r.status === 404) return null;
-    if (r.status === 429) this._blocked = Date.now() + 31e3;
+    if (r.status === 429) { this._blocked = Date.now() + 31e3; this.tabs(true); }
     if (!r.ok) throw new Error("Scryfall: " + r.status);
     return r.json();
   },
@@ -123,7 +153,9 @@ const Cards = {
     return this.online(q, { unique, limit, sort, dir, live });
   },
   async online(q, { unique = true, limit = 175, sort = "name", dir = "asc", live = null } = {}) {
-    q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
+    if (typeof WebCat !== "undefined") WebCat.start();                   // signed in after the page opened, or its download failed
+    const few = this.narrow(q, [unique, sort, dir].join()); if (few) return few.slice(0, limit);
+    const asked = q; q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
     const order = sort === "set" ? "set" : sort;
     const out = [];
     // paper printings unless the search says otherwise: an online-only one has no price (and Summer Magic isn't what anyone means)
@@ -139,9 +171,24 @@ const Cards = {
       }
       out.push(...pg.cards); url = pg.next;
     }
+    if (!url && out.length <= limit) this.keepAll(asked, [unique, sort, dir].join(), out);
     return out.slice(0, limit);
   },
-  _pages: new Map(),
+  _pages: new Map(), _all: [],
+  /** The typed words and the filters of a search, or null when it's more than a plain name with filters. */
+  plainParts(q) {
+    if (/[()]/.test(q)) return null; const ws = q.match(SEARCH_WORD) || [], isF = w => /^-?\w+(:|<=|>=|!=|=|<|>)/.test(w), words = ws.filter(w => !isF(w));
+    return words.length && words.every(w => /^[^-"!][^"]*$/.test(w) && !/^(or|and|not)$/i.test(w) && normName(w)) ? { words: words.map(w => tightName(w)), rest: ws.filter(isF).join(" ") } : null;
+  },
+  keepAll(q, key, cards) { const p = this.plainParts(q); if (p && cards.length) { this._all.unshift({ ...p, key, cards, t: Date.now() }); this._all.length = Math.min(this._all.length, 12); } },
+  /** Typing on ("overgrown to" -> "overgrown tomb") can only leave fewer of the cards already found, if those were all of them:
+      pick them out here, no lookup. null = ask. */
+  narrow(q, key) {
+    const p = this.plainParts(q); if (!p) return null;
+    const had = this._all.find(a => a.key === key && a.rest === p.rest && Date.now() - a.t < 6e5 && a.words.every(o => p.words.some(w => w.includes(o)))); if (!had) return null;
+    const cs = had.cards.filter(c => { const n = tightName(c.name) + " " + normName(c.name) + " " + tightName(c.altName); return p.words.every(w => n.includes(w)); });
+    return cs.length ? cs : null;
+  },
   /** Should this search use the card database kept on the device? */
   local(q) { return this.offline() && (!PCCAT || this.understood(q)); },
   /** Can the card database do this search the way Scryfall would? If not, the PC asks Scryfall. */
@@ -197,7 +244,7 @@ const Cards = {
   /** Every card name, for finding misspelled ones: from the phone's catalog, or one download from Scryfall kept for 3 days. */
   async names() {
     if (this._names) return this._names;
-    if (this.offline()) { const ns = this.sql("SELECT DISTINCT name FROM cards WHERE lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))").map(r => r.name); if (ns.length) this._names = ns; return ns; }
+    if (this.offline()) { const ns = this.sql("SELECT DISTINCT name FROM cards WHERE lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))").map(r => oneName(r.name)); ns.splice(0, ns.length, ...new Set(ns)); if (ns.length) this._names = ns; return ns; }
     return this.onlineNames();
   },
   async onlineNames(keep = true) {
@@ -280,17 +327,15 @@ const Cards = {
     }
     if (PCCAT && !unique) where[1] = "1";                                // every printing, with the few that never came out in English (NEO's Japanese basics), like Scryfall
     if (ids) { where[1] = "1"; where.push(`id IN (${ids.map(() => "?").join(",")})`); args.push(...ids); }      // some only exist in Japanese
-    if (names) { where.push(`name IN (${names.map(() => "?").join(",")})`); args.push(...names); }
+    if (names) { where.push(`name IN (${names.map(() => "?,?").join(",")})`); args.push(...names.flatMap(n => [n, bothSides(n)])); }
     const ord = { name: "name", usd: "price_usd", cmc: "cmc", released: "released_at", rarity: RANK, set: "set_code, CAST(collector_number AS INTEGER), collector_number" }[sort] || "name";
     const d = dir === "desc" ? "DESC" : "ASC";
-    const rows = this.sql(`SELECT * FROM cards WHERE ${where.join(" AND ")} ORDER BY ${ord} ${d} NULLS LAST, name, released_at DESC LIMIT ?`, [...args, unique ? limit * 15 : limit]);
-    const out = [], seen = new Set();
-    for (const r of rows) { if (unique) { if (seen.has(r.name)) continue; seen.add(r.name); } out.push(this.fromRow(r)); if (out.length >= limit) break; }
-    return out;
+    const all = where.join(" AND "), one = `rowid IN (SELECT rid FROM (SELECT rowid AS rid, MIN(${CATALOG_BEST}) FROM cards WHERE ${all} GROUP BY coalesce(oracle_id, name)))`;      // SQLite takes rid from the row with the lowest number
+    return this.sql(`SELECT * FROM cards WHERE ${unique ? one : all} ORDER BY ${ord} ${d} NULLS LAST, name, released_at DESC LIMIT ?`, [...args, limit]).map(r => this.fromRow(r));
   },
   async autocomplete(q) {
     q = (q || "").trim(); if (q.length < 2) return [];
-    if (this.offline()) return this.sql("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series')) ORDER BY (name LIKE ?) DESC, length(name) LIMIT 12", [`%${q}%`, `${q}%`]).map(r => r.name);
+    if (this.offline()) return this.sql("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series')) ORDER BY (name LIKE ?) DESC, length(name) LIMIT 12", [`%${q}%`, `${q}%`]).map(r => oneName(r.name)).filter((n, i, all) => all.indexOf(n) === i);
     const d = await this.api(`/cards/autocomplete?q=${encodeURIComponent(q)}`);
     return d?.data || [];
   },
@@ -387,7 +432,7 @@ const Cards = {
   /** Every paper printing of a card, newest first (online-only ones just when there's nothing else). Takes the card, or a name when that's all there is. */
   async printings(card) {
     const c = typeof card === "string" ? { name: card } : card;
-    if (this.offline()) { const ps = this.sql("SELECT * FROM cards WHERE name = ? ORDER BY released_at DESC", [c.name]).map(r => this.fromRow(r)); if (ps.length || !PCCAT) return ps; }
+    if (this.offline()) { const ps = this.sql("SELECT * FROM cards WHERE name IN (?, ?) ORDER BY released_at DESC", [c.name, bothSides(c.name)]).map(r => this.fromRow(r)); if (ps.length || !PCCAT) return ps; }
     let d = null;
     for (const q of [this.one(c) + " game:paper", this.one(c)]) { d = await this.api(`/cards/search?unique=prints&order=released&q=${encodeURIComponent(q)}`).catch(() => null); if (d?.data?.length) break; }
     const ps = this.sameName(c.name, (d?.data || []).map(x => this.fromScryfall(x)));
@@ -424,7 +469,7 @@ const Cards = {
     return this._sets;
   },
   async rulings(card) {
-    if (this.offline() && card.oracleId) { try { return this.sql("SELECT published AS date, comment AS text FROM rulings WHERE oracle_id = ? ORDER BY published", [card.oracleId]); } catch { /* old catalog */ } }
+    if (this.offline() && !PCCAT?.noRulings && card.oracleId) { try { return this.sql("SELECT published AS date, comment AS text FROM rulings WHERE oracle_id = ? ORDER BY published", [card.oracleId]); } catch { /* old catalog */ } }
     const d = await this.api(`/cards/${card.id}/rulings`).catch(() => null);
     return (d?.data || []).map(r => ({ date: r.published_at, text: r.comment }));
   },
@@ -595,9 +640,13 @@ async function closeCards(q, rest = "", opts = {}) {
 /** A search that couldn't be looked up (Scryfall said to slow down, no connection) isn't "0 cards": say so, and ask again
     by itself, less often each time. LOST.is(lost, again) after every search; again() has to check that it's still wanted. */
 const LOST = { t: null, n: 0,
+  /** Above results kept on screen while a newer search couldn't be looked up. */
+  note: q => `<div class="count closenote">Couldn't look up "${esc((q || "").trim())}" just now. Trying again by itself; these are from your last search.</div>`,
   is(lost, again) { clearTimeout(this.t); if (!lost) { this.n = 0; return; }
     const wait = [3, 6, 12, 35][this.n++] || 60; this.t = setTimeout(again, Math.max(wait * 1e3, Cards._blocked - Date.now() + 500)); },
   html: retry => `<div class="empty">${icon("warn")}Couldn't look that up just now. It'll try again by itself.<div style="margin-top:14px"><button class="btn tonal small" onclick="LOST.n=0;${retry}">Try again</button></div></div>` };
+/** How long typing has to pause before a search. Longer when Scryfall has to be asked: it only allows a few searches. */
+const typeWait = () => Cards.offline() ? 260 : 600;
 /** Where a card or line stands in a list of close names, by its real or alternate name. */
 const closeAt = (names, x) => Math.min(...[x.name, altOf(x)].map(n => names.indexOf(n)).filter(i => i >= 0), 999);
 /** Said above results that only almost match what was typed. */

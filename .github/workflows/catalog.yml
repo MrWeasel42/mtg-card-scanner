@@ -75,3 +75,11 @@ jobs:
           gh release upload catalog-latest pack/catalog.sqlite pack/fingerprints.bin pack/fingerprint_ids.txt pack/*.gz --clobber
           gh release upload catalog-latest pack/manifest.json --clobber
           echo "Published catalog $(python -c "import json;print(json.load(open('pack/manifest.json'))['catalog_version'])")" >> "$GITHUB_STEP_SUMMARY"
+
+      # The website packs its own small copy of the card database when it's deployed, and a change on main deploys it
+      - name: Put the new cards on the website
+        run: |
+          cd ..
+          python -c "import json;print(json.load(open('catalog-builder/pack/manifest.json'))['catalog_version'])" > app/data/catalog_version.txt
+          git config user.name "rules-bot"; git config user.email "rules-bot@users.noreply.github.com"
+          git add app/data/catalog_version.txt && git commit -m "New card database on the website" && git pull --rebase origin main && git push

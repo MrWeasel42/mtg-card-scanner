@@ -1,5 +1,6 @@
 /* Do I own it? One marker, the same everywhere a card is shown, about the exact printing on screen:
      green    Black box ×12    you own this very printing (set + number; any language or finish), and where it is
+     blue     Sauron ×1        the same, but that copy is in another deck
      ⧉ gold   Other printing   you own the card, but only in other printings
      ✕ gray   Don't own        no copy in any printing
    Wishlist and list copies never count as owned (isWant). The words name the finish when yours isn't the one shown. */
@@ -51,12 +52,12 @@ function ownPlaces(c, skip = null) {
 /** One marker per place: "Black box ×12", or "2 copies in collection" for copies with no place given. Foils are pointed
     out, and so is the finish when none there is the one shown (fin). max: places named before "+2 more". */
 function ownPlaceMarks(c, { fin = null, max = 99, cls = "ownchip", skip = null } = {}) {
-  const ps = ownPlaces(c, skip), also = skip ? "Also " : "", tag = (inner, tip) => `<span class="${cls} om same" title="${esc(tip)}">${inner}</span>`;
+  const ps = ownPlaces(c, skip), also = skip ? "Also " : "", tag = (inner, tip, away) => `<span class="${cls} om ${away ? "away" : "same"}" title="${esc(tip)}">${inner}</span>`;
   const tip = e => `${e.label || "In your collection, no place given"}: ${[...e.fins].map(([f, n]) => `${n} ${ownFinName(f)}`).join(", ")}`;
   const one = e => { const sp = [...e.fins].filter(([f]) => f !== "nonfoil" || (fin && !e.fins.has(fin))).map(([f, n]) => n === e.qty ? ownFinName(f) : `${n} ${ownFinName(f)}`).join(", "), end = sp ? `, ${esc(sp)}` : "";
-    return tag(`${icon(e.icon, "s")} <span class="opl">${also}${e.label ? esc(e.label) : `${e.qty} cop${e.qty === 1 ? "y" : "ies"} in collection${end}`}</span>${e.label ? ` <span class="opn">×${e.qty}${end}</span>` : ""}`, tip(e)); };
+    return tag(`${icon(e.icon, "s")} <span class="opl">${also}${e.label ? esc(e.label) : `${e.qty} cop${e.qty === 1 ? "y" : "ies"} in collection${end}`}</span>${e.label ? ` <span class="opn">×${e.qty}${end}</span>` : ""}`, tip(e), e.at === 2); };
   const rest = ps.slice(max);
-  return ps.slice(0, max).map(one).join("") + (rest.length ? tag(`+${rest.length} more`, rest.map(tip).join("; ")) : "");
+  return ps.slice(0, max).map(one).join("") + (rest.length ? tag(`+${rest.length} more`, rest.map(tip).join("; "), rest.every(e => e.at === 2)) : "");
 }
 /** The marker in words, for rows: where your copies are, or that you have other printings, or none. */
 const OWN_ROW_MAX = 2;
