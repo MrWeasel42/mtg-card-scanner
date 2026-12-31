@@ -40,6 +40,23 @@ public class SideMenuTests
         w.Close();
     }
 
+    [AvaloniaFact]
+    public void Added_cards_that_were_wanted_are_said_until_closed()
+    {
+        var main = new MainViewModel();
+        var w = new MainWindow { DataContext = main, Width = 1200, Height = 840 };
+        w.Show();
+        Assert.False(main.WishSaid);
+        main.SayWished(3, 0);
+        Assert.Equal(("Took 3 cards you added off your wishlist.", false, "OK"), (main.WishText, main.WishAsks, main.WishClose));
+        main.SayWished(0, 1);
+        Assert.Equal(("Took 3 cards you added off your wishlist. 1 card you added is on your wishlist in another printing.", true, "Later"), (main.WishText, main.WishAsks, main.WishClose));
+        Dispatcher.UIThread.RunJobs();
+        main.OpenWishCommand.Execute(null);
+        Assert.Equal((false, "wishcheck", "library"), (main.WishSaid, main.Web.Route, main.NavKey));
+        w.Close();
+    }
+
     /// <summary>Eric's order, top to bottom. Collection only shows when it's switched on in Settings.</summary>
     [AvaloniaFact]
     public void Menu_is_in_the_order_picked()

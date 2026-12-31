@@ -109,3 +109,25 @@ test("Foil then + tapped quickly, while the card is still being looked up, adds 
   const { run } = app(); run(two + "Cards.standard = () => new Promise(r => setTimeout(() => r(STD), 30));");
   await run("resFoil('found'); resQty('found', 1); resQty('found', 1)"); assert.equal(fins(run), "std foil x2");
 });
+// ---- "Other printing" on a deck line: your copies, and picking one swaps the line to it
+const swapApp = (qty = 1, x = "") => { const a = app(), { run } = a;
+  run(`var HTML = "", TAP, SAID = [], ACT; sheet = (h, f) => { HTML = h; TAP = j => f({ target: { closest: () => ({ dataset: { j } }) } }); return { querySelector: () => ({ classList: { add() {} } }) }; };
+    toastAct = (t, l, f) => { SAID.push(t + " | " + l); ACT = f; }; deckRefresh = () => {}; ${two} Cards.getMany = async ids => new Map([FOUND, STD, FANCY].filter(c => ids.includes(c.id)).map(c => [c.id, c]));
+    Store.save("folders", { id: "bb", name: "Blue box", kind: "box" }); Store.save("folders", { id: "ob", name: "Other", kind: "deckbox" }); Store.save("decks", { id: "O", name: "Other", box_id: "ob" });
+    var own = (id, c, x) => Store.save("items", { id, card_id: c.id, name: c.name, set_code: c.setCode, number: "1", qty: 1, finish: "nonfoil", ...x });
+    own("i1", FANCY, { folder_id: "ob", qty: 2 }); own("i2", STD, { finish: "foil", folder_id: "bb" }); own("i3", STD, { folder_id: "bb", condition: "Lightly Played" });
+    Store.save("folders", { id: "w", name: "Want", kind: "wishlist" }); own("i4", FOUND, { folder_id: "w" }); ${x}
+    Store.save("deck_cards", { id: "L", deck_id: "D", card_id: "found", name: "Sol Ring", qty: ${qty}, board: "main", finish: "nonfoil", category: "Ramp" }); DV.cards.set("found", FOUND);`);
+  return a; };
+test("Other printing on a deck line is a button; elsewhere it's only a marker", () => { const { run } = swapApp();
+  assert.match(run(`deckLine(Store.get("deck_cards", "L"))`), /<button class="ownchip om other tap"[^>]*stopPropagation\(\);deckSwap\('L'\)/); assert.doesNotMatch(run("ownMark(FOUND)"), /button/); });
+test("The window lists each printing and finish you own, with its own place, other decks last, no wishlist", async () => { const { run } = swapApp(); await run(`deckSwap("L")`);
+  assert.equal(run(`swapCopies("Sol Ring", "D").map(e => e.card_id + " " + e.finish + " x" + e.qty).join()`), "std foil x1,std nonfoil x1,fancy nonfoil x2");
+  const h = run("HTML"); assert.equal(h.match(/data-j=/g).length, 3); assert.equal(h.match(/Blue box<\/span> <span class="opn">×1/g).length, 2); assert.match(h, /Normal · LP/); assert.match(h, /Other \(deck\)/); assert.doesNotMatch(h, /Want/); });
+test("Picking one swaps the line, leaves the collection alone, and Undo puts it back", async () => { const { run } = swapApp(), items = run(`JSON.stringify(Store.rows("items"))`); await run(`deckSwap("L")`); run("TAP(0)");
+  assert.equal(fins(run), "std foil x1"); assert.equal(run(`deckCards("D")[0].category`), "Ramp"); assert.equal(run(`JSON.stringify(Store.rows("items"))`), items); assert.match(run("SAID.at(-1)"), /Undo/);
+  run("ACT()"); assert.equal(fins(run), "found nonfoil x1"); });
+test("Swapping onto a line that's already there joins it, and Undo splits them again", async () => { const { run } = swapApp(1, `Store.save("deck_cards", { id: "M", deck_id: "D", card_id: "std", name: "Sol Ring", qty: 1, board: "main", finish: "nonfoil" });`);
+  await run(`deckSwap("L")`); run("TAP(1)"); assert.equal(fins(run), "std nonfoil x2"); run("ACT()"); assert.equal(fins(run), "std nonfoil x1,found nonfoil x1"); });
+test("Several copies on the line: one changes, and the rest are offered", async () => { const { run } = swapApp(3); await run(`deckSwap("L")`); run("TAP(1)");
+  assert.equal(fins(run), "found nonfoil x2,std nonfoil x1"); assert.match(run("SAID.at(-1)"), /Do the other 2 too/); run("ACT()"); assert.equal(fins(run), "std nonfoil x3"); });

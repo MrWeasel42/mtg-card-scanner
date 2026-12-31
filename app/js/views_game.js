@@ -184,12 +184,12 @@ async function scanCommit() {
   if (SC.dest === "opened") {
     if (!scanBox()) { const id = await openedForm(); if (!id) { SC.box = ""; return; } SC.box = id; }
     const id = SC.box;
-    for (const x of SC.list) { const it = openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
+    for (const x of SC.list) openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
     scanSent(); openedSplit(id); snapValue(); redraw(); return openedResult(id, n);
   }
   if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); ScanLog.close(SC.list); SC.list = []; SC.from = ""; return go("trade"); }
   { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
-    for (const x of SC.list) { const it = addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x }); if (x.lang && x.lang !== "en") Store.save("items", { ...it, lang: x.lang }); }
+    for (const x of SC.list) addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
     toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
   if (SC.dest === "collection") scanSent(); else { ScanLog.close(SC.list); SC.list = []; SC.from = ""; }
   redraw();

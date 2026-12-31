@@ -106,7 +106,7 @@ const NAV = () => CANSCAN
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["friends", "people", "Friends"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export", scanlog: "Scan log" };
-const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home", friend: "friends", flib: "friends", badges: "friends", fbadges: "friends", ftrades: "friends", ftrade: "friends", ftnew: "friends", scanlog: "home" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", wishcheck: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home", friend: "friends", flib: "friends", badges: "friends", fbadges: "friends", ftrades: "friends", ftrade: "friends", ftnew: "friends", scanlog: "home" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
 const OPEN_VIEWS = ["login", "shared", "friend"];                      // pages that work without signing in
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
@@ -118,12 +118,13 @@ function drawShell(body, v) {
   const t = V[v]?.title?.(route.arg) ?? esc(TITLES[v] ?? "");
   const bar = NO_BAR.includes(v) ? "" : `<header class="appbar"><div>${sub ? `<button class="ib" onclick="back()" title="Back">${icon("back")}</button>` : ""}</div>
       <div class="title">${t}</div><div class="end"><span class="sync" onclick="Sync.run()">${st}</span>${V[v]?.actions?.(route.arg) || ""}</div></header>`;
-  const said = $("#toast"), upd = $("#updbox");                      // a message on screen and the update banner survive the redraw
+  const said = $("#toast"), upd = $("#updbox"), wish = $("#wishbar");      // a message on screen, the update banner and the wishlist question survive the redraw
   document.body.innerHTML = `${bar}<main>${body}</main>
     ${Sync.user ? `<nav class="tabs">${NAV().map(([k, i, l]) => `<button class="${navKey === k ? "on" : ""}" onclick="go('${k}')"><span class="pill">${icon(i)}${k === "friends" && window.ftrTodo?.() ? `<i class="nb" title="Trades waiting for you">${ftrTodo()}</i>` : ""}</span>${l}</button>`).join("")}</nav>` : ""}
     <div id="toast" hidden></div>`;
   if (said) $("#toast").replaceWith(said);
   if (upd) document.body.appendChild(upd);
+  if (wish) document.body.appendChild(wish); window.wlBar?.();
 }
 // phone status bar / gesture bar sizes from the Android app (edge to edge, like ManaBox); an iPhone gets them from env() in app.css
 function setInsets(j) {
@@ -453,13 +454,14 @@ async function artistOf(cardId) {
 }
 /** Adds copies to the line they belong to, or to a new one. Copies you got on another day or another way keep their own line, and so
     do copies with another price (when got says what they cost), language, note, tags or price alert than the line has. */
-function addCopies(c, { pocket = null, qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {}, lang = "", note = "", alert_price = null, for_trade = false } = {}) {
+function addCopies(c, { pocket = null, qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {}, lang = "", note = "", alert_price = null, for_trade = false, wish = true } = {}) {
+  const got_ = line => { if (wish) window.wishGot?.({ ...line, finish }, qty); return line; };       // a card you wanted goes off the wishlist (wish_got.js)
   if (typeof WebCat !== "undefined") WebCat.today(c);
   const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && (i.acquired_how || null) === (got.acquired_how || null) && (i.acquired_ref || null) === (got.acquired_ref || null) && sameMarks(i, marks) && !!i.for_trade === !!for_trade
     && (!("purchase_price" in got) || (i.purchase_price ?? null) === (got.purchase_price ?? null)) && (!lang || (i.lang || "en") === lang) && (!note || (i.note || "") === note)
     && (!tags.length || tags.join() === (i.tags || []).join()) && (alert_price == null || i.alert_price === alert_price) && (!pocket || i.pocket === pocket));
-  if (same) return Store.save("items", { ...same, qty: same.qty + qty });
-  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...(lang ? { lang } : {}), ...(note ? { note } : {}), ...(alert_price != null ? { alert_price } : {}), ...(pocket ? { pocket } : {}), ...(for_trade ? { for_trade } : {}), ...marksOf(marks), ...(marks.grade ? { grade: marks.grade, price: linePrice({ finish, lang: lang || c.lang, grade: marks.grade }, c) ?? null } : {}) }));
+  if (same) return got_(Store.save("items", { ...same, qty: same.qty + qty }));
+  return got_(Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...(lang ? { lang } : {}), ...(note ? { note } : {}), ...(alert_price != null ? { alert_price } : {}), ...(pocket ? { pocket } : {}), ...(for_trade ? { for_trade } : {}), ...marksOf(marks), ...(marks.grade ? { grade: marks.grade, price: linePrice({ finish, lang: lang || c.lang, grade: marks.grade }, c) ?? null } : {}) })));
 }
 // ---- one copy at a time: changing a card never changes the other copies on its line
 /** The binder pocket (from 0) a line was put in. It only counts in the binder it was picked for. */

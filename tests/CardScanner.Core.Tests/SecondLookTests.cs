@@ -131,6 +131,9 @@ public class SecondLookTests
         Assert.True(PromoStamp.Decide((.6, .3)));
         Assert.False(PromoStamp.Decide((.3, .4)));
         Assert.Null(PromoStamp.Decide((.5, .5)));
+        Assert.True(PromoStamp.Decide((.48, .48), (.06, .2)));         // a faint stamp over busy art
+        Assert.False(PromoStamp.Decide((.52, .52), (.52, .52)));       // the picture itself looks like one
+        Assert.False(PromoStamp.Decide((.36, .36), (.35, .35)));
     }
 
     [Fact]
@@ -165,20 +168,27 @@ public class SecondLookTests
         Assert.Equal(SessionCards.Look.Keep, SessionCards.LookAgain(Plain, true, null, false, false));
     }
 
-    /// <summary>The reader sees a small ★ as "+" (5 of 5 on Dec 31, 2026), never a •.</summary>
+    /// <summary>The reader sees a small ★ as "+" (5 of 6 on Dec 31, 2026; the other was a •), so that needs the picture.</summary>
     [Theory]
-    [InlineData("Draw a card. R0355 FRA+EN ARIIWITA", "fra", true)]
-    [InlineData("R 0001 EOE+EN CHASE STONE", "eoe", true)]
+    [InlineData("Draw a card. R0355 FRA+EN ARIIWITA", "fra", null)]
+    [InlineData("R 0001 EOE+EN CHASE STONE", "eoe", null)]
     [InlineData("R 0001 EOE•EN CHASE STONE", "eoe", false)]
     [InlineData("Draw a card. R0355 FRAEN ARIEWIYA", "fra", null)]
     [InlineData("R 0016 SLC.EN", "slc", null)]                                             // a smeared ★ on a foil Phyrexian Altar
     [InlineData("napihen unnlendoturm R0344 ECLEN YASIMAIRRA", "ecl", null)]               // "until end of turn" on a foil Trystan's Command
-    public void A_plus_before_the_language_is_the_foil_star(string read, string set, bool? foil)
+    public void A_mark_that_is_not_sure_is_left_to_the_picture(string read, string set, bool? foil)
     {
         var line = CollectorLine.Parse(read);
         Assert.Contains(set, line.SetCodes);
         Assert.Equal(foil, line.Foil);
+        Assert.Equal(read.Contains('+'), line.MaybeStar);
     }
+
+    [Theory]
+    [InlineData(.857, .957, false)]      // a non-foil Flusterstorm whose • was read as "+"
+    [InlineData(.919, .903, true)]
+    public void A_plus_is_the_star_unless_the_picture_shows_a_dot(double star, double dot, bool foil) =>
+        Assert.Equal(foil, StarMark.Read((star, dot), maybeDot: false, maybeStar: true));
 
     [Theory]
     [InlineData("R 0016 SLC.EN", true)]

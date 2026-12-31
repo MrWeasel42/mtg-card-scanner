@@ -14,6 +14,8 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
     /// <summary>The mark before "EN" was read as a "." or a letter: probably the • of a non-foil, but a smeared ★ reads the same way, and
     /// "until end of turn" can look like a set code and "EN" too. The picture of the mark has to agree (<see cref="Vision.StarMark"/>).</summary>
     public bool MaybeDot { get; init; }
+    /// <summary>The mark was read as "+": a small ★ nearly always, once a • (Flusterstorm SOA #18), so the picture has to agree.</summary>
+    public bool MaybeStar { get; init; }
 
     /// <summary>Set sizes read from "124/280" (the number after the slash).</summary>
     public HashSet<int> SetTotals { get; init; } = [];
@@ -108,13 +110,14 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
         }
         var sets = new HashSet<string>();
         bool? foil = null;
-        bool maybeDot = false;
+        bool maybeDot = false, maybeStar = false;
         foreach (Match m in SetAndLanguage().Matches(up))
         {
             var s = m.Groups[1].Value;
             if (s.Length >= 3 && !s.All(char.IsDigit)) sets.Add(s.ToLowerInvariant());
             var mark = m.Groups[2].Value;
-            if (mark is "★" or "*" or "+") foil = true;                                // (a small ★ is often read as "+", a • never was)
+            if (mark is "★" or "*") foil = true;
+            else if (mark is "+") maybeStar = true;
             else if (mark is "·" or "•" && foil is null) foil = false;
             else if (mark is ".") maybeDot = true;
             // The dot is often read as a letter ("THBIEN", "SOSTEN"): the set might be "THB" (dot read as
@@ -138,14 +141,15 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
             lang ??= m.Groups[3].Value;
             var s = m.Groups[1].Value;
             if (!s.All(char.IsDigit)) sets.Add(s.ToLowerInvariant());
-            if (m.Groups[2].Value is "★" or "*" or "+") foil = true;
+            if (m.Groups[2].Value is "+") maybeStar = true;
+            else if (m.Groups[2].Value is "★" or "*") foil = true;
             else if (foil is null) foil = false;
         }
         if (lang == "JA") lang = "JP";
         var totals = new HashSet<int>();
         foreach (Match m in Total().Matches(up))
             if (int.TryParse(m.Groups[1].Value.Replace('O', '0'), out var t) && t is >= 20 and <= 999) totals.Add(t);
-        return new CollectorLine(raw, numbers, sets, foil, year) { Language = lang, SetTotals = totals, MaybeDot = maybeDot };
+        return new CollectorLine(raw, numbers, sets, foil, year) { Language = lang, SetTotals = totals, MaybeDot = maybeDot, MaybeStar = maybeStar };
     }
 
     /// <summary>Adds the number printed after "Wizards of the Coast" on older and retro frames.</summary>

@@ -45,6 +45,12 @@ public class CloudSyncTests : IDisposable
             }
             Assert.StartsWith("Bearer a", req.Headers.GetValues("Authorization").Single());
             var table = uri.AbsolutePath.Split('/')[^1];
+            if (table == "wish_added")
+            {
+                if (FailWishes) return Json(new JsonObject { ["message"] = "down" }, HttpStatusCode.InternalServerError);
+                Wishes.Add(body!.AsObject());
+                return Json(new JsonObject { ["taken"] = 2, ["ask"] = 1 });
+            }
             if (FailItems && table == "items") return Json(new JsonObject { ["message"] = "down" }, HttpStatusCode.InternalServerError);
             var q = HttpUtility.ParseQueryString(uri.Query);
             var rows = Tables[table];
@@ -73,6 +79,8 @@ public class CloudSyncTests : IDisposable
         }
 
         public int ItemsSent;
+        public bool FailWishes;
+        public List<JsonObject> Wishes { get; } = [];
         public JsonObject Item(string name) => Tables["items"].Values.Single(i => (string)i["name"]! == name && !((bool?)i["deleted"] ?? false));
     }
 
@@ -117,6 +125,37 @@ public class CloudSyncTests : IDisposable
         clock = clock.AddMinutes(1); await _sync.RunAsync(); Assert.Equal(5, _cloud.ItemsSent);
         _cloud.Put("items", Phone("d", "Card d")); await _sync.RunAsync();
         Assert.Equal(6, _cloud.ItemsSent); Assert.NotNull(Line("Card d"));
+    }
+
+    [Fact]
+    public async Task What_a_session_adds_is_checked_against_the_wishlist_once()
+    {
+        await SignIn();
+        await _sync.RunAsync();
+        SessionCard One(string name, string finish = "nonfoil") => new() { Card = Card(name, 2), Price = 2, Finish = finish };
+        List<SessionCard> cards = [One("Opt"), One("Opt"), One("Opt", "foil"), One("Bolt")];
+        _inv.Commit(cards, "s", "S");
+        _cloud.FailWishes = true;                                 // trouble: the cards still sync, and it's tried again
+        Assert.Equal((3, 0), (await _sync.RunAsync() is var a ? a.Sent : 0, a.Wished));
+        _cloud.FailWishes = false;
+        var r = await _sync.RunAsync();
+        Assert.Equal((2, 1), (r.Wished, r.WishAsks));
+        var sent = Assert.Single(_cloud.Wishes);
+        Assert.True(Guid.TryParse((string)sent["batch"]!, out _));
+        Assert.Equal(["Bolt M10 1 nonfoil 1", "Opt M10 1 foil 1", "Opt M10 1 nonfoil 2"], sent["cards"]!.AsArray().Select(c => $"{c!["name"]} {c["set_code"]} {c["number"]} {c["finish"]} {c["qty"]}").Order());
+        // added before, moved, edited, or in from another app: nothing new
+        _inv.Commit(cards, "s", "S");
+        Change("Bolt", new InventoryChanges { Location = "Box 9", Condition = "Damaged" });
+        _cloud.Put("items", Phone("p", "From the phone"));
+        await _sync.RunAsync();
+        Assert.Single(_cloud.Wishes);
+        // cards put in a list aren't owned
+        _cloud.Put("folders", new JsonObject { ["id"] = "l", ["name"] = "Cube", ["kind"] = "list", ["deleted"] = false });
+        await _sync.RunAsync();
+        Add("Ponder", "Cube"); await _sync.RunAsync();
+        Assert.Single(_cloud.Wishes);
+        Add("Ponder"); await _sync.RunAsync();
+        Assert.Equal(2, _cloud.Wishes.Count);
     }
 
     [Fact]

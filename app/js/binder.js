@@ -170,9 +170,9 @@ const pkLines = (f, s) => [...new Set(bkMap(f).at.get(s) || [])];
 function pkNextFree(f, s = -1) { const at = bkMap(f).at; do s++; while (at.has(s)); return s; }
 /** One new copy of card c in pocket s of binder f. Returns its line. */
 function pkNew(f, s, c, finish = quickFinish(c)) {
-  const wish = isWish({ folder_id: f.id }), line = addCopies(c, { finish, folder_id: f.id, pocket: pkPut(itemFromCard(c, { folder_id: f.id, pocket: pkVal(f.id, s) })) });
-  PF.undo = () => { const now = Store.get("items", line.id); if (now) now.qty > 1 ? Store.save("items", { ...now, qty: now.qty - 1 }) : Store.remove("items", now.id); };
-  PF.said = `${c.name}${finish === "nonfoil" ? "" : ` (${finish})`} added${wish ? " to the wishlist" : ""}`; return line;
+  const at = window.wishMark?.(), wish = isWish({ folder_id: f.id }), line = addCopies(c, { finish, folder_id: f.id, pocket: pkPut(itemFromCard(c, { folder_id: f.id, pocket: pkVal(f.id, s) })) });
+  PF.undo = () => { const now = Store.get("items", line.id); if (now) now.qty > 1 ? Store.save("items", { ...now, qty: now.qty - 1 }) : Store.remove("items", now.id); if (took?.length) wishBack(took); };
+  const took = window.wishSince?.(at); PF.said = `${c.name}${finish === "nonfoil" ? "" : ` (${finish})`} added${wish ? " to the wishlist" : ""}`; return line;
 }
 /** One copy you already have, moved to pocket s of binder f. The rest of its line stays where it is. */
 function pkTake(f, s, i) {

@@ -4,6 +4,7 @@ import numpy as np
 from types import SimpleNamespace as NS
 
 from engine import promo, vision
+from engine.catalog import CardInfo
 from engine.collector import CollectorLine
 from engine.recognizer import second_look, second_look_again, second_look_by_stamp
 
@@ -29,16 +30,20 @@ assert look([eld], "158/269 C ELD·EN") is None and look([eld], "157/269 C") is 
 assert look([eld], LINE, pin="name + set + number agree") is None
 assert look([eld], LINE, flag="Not from the locked sets: the set code reads ELD.") is None
 assert look([eld], LINE, pin="name + number (no set code printed)") is not None
-for read, code, foil in (("Draw a card. R0355 FRA+EN ARIIWITA", "fra", True), ("R 0001 EOE+EN CHASE STONE", "eoe", True),    # a small ★ is read as "+"
+for read, code, foil in (("Draw a card. R0355 FRA+EN ARIIWITA", "fra", None), ("R 0001 EOE+EN CHASE STONE", "eoe", None),    # a small ★ (once a •) is read as "+"
                          ("R 0001 EOE•EN CHASE STONE", "eoe", False), ("Draw a card. R0355 FRAEN ARIEWIYA", "fra", None),
                          ("R 0016 SLC.EN", "slc", None), ("napihen unnlendoturm R0344 ECLEN YASIMAIRRA", "ecl", None)):      # both were foils
     line = CollectorLine.parse(read)
-    assert code in line.set_codes and line.foil is foil, read
+    assert code in line.set_codes and line.foil is foil and line.maybe_star == ("+" in read), read
+assert vision.star_mark_read((.857, .957), False, True) is False and vision.star_mark_read((.919, .903), False, True) is True
 for star, dot, foil in ((.934, .881, True), (.919, .888, True), (.919, .903, None), (.89, .99, False)):
     assert vision.star_mark_read((star, dot)) is foil
 assert CollectorLine.parse("R 0016 SLC.EN").maybe_dot and not CollectorLine.parse("R 0016 SLC•EN").maybe_dot
 for star, dot, foil in ((.924, .881, True), (.90, .925, False), (.91, .92, None), (.547, .711, None)):
     assert vision.star_mark_read((star, dot), True) is foil
+for seen, clean, stamp in (((.48, .48), (.06, .2), True), ((.52, .52), (.52, .52), False), ((.36, .36), (.35, .35), False), ((.5, .5), None, None)):
+    assert vision.PromoStamp.decide(seen, clean) is stamp
+assert CardInfo(*[""] * 7, "nonfoil", *[""] * 2, None, None, None, "", extra={"borderColor": "white"}).border_color == "white"      # by_look needs it
 side = np.full((1360, 976, 3), (170, 215, 231), np.uint8)        # scan 0512: warm light, left border cut off
 side[60:-60, :-60] = (40, 60, 200)
 side[:, :60] = (40, 60, 200)

@@ -40,8 +40,8 @@ function openedSum(l, items = openedItems(l.id)) {
     now: items.reduce((t, i) => t + (i.price || 0) * i.qty, 0), have: items.reduce((t, i) => t + i.qty, 0), gone: gone.reduce((t, g) => t + g.qty, 0), noPrice: items.filter(i => openedWorth(i) === 0).reduce((t, i) => t + i.qty, 0) };
 }
 /** Puts copies of a card in the collection as cards from this pack or box. Call openedSplit when the batch is in. */
-function openedAdd(id, c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, marks = {} } = {}) {
-  return addCopies(c, { qty, finish, condition, folder_id, marks, acquired_at: openedLog(id).day, got: { acquired_how: "opened", acquired_ref: id, acquired_value: copyPrice(c, finish, condition) ?? null } });
+function openedAdd(id, c, { qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, marks = {}, lang = "" } = {}) {
+  return addCopies(c, { qty, finish, condition, folder_id, marks, lang, acquired_at: openedLog(id).day, got: { acquired_how: "opened", acquired_ref: id, acquired_value: copyPrice(c, finish, condition) ?? null } });
 }
 const upBy = (d, m = money) => `<span class="${d >= 0 ? "good" : "bad"}">${Math.abs(d) < 0.005 ? "even" : `${d > 0 ? "up" : "down"} ${m(Math.abs(d))}`}</span>`;
 
