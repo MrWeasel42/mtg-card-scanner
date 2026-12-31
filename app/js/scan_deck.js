@@ -92,6 +92,7 @@ function scanRun(id, P, { own = true, fmt = null, cmd = [], cards = new Map() } 
     const fresh = s.n - scanUsed(s);
     if (fresh > 0) { addCopies(c, { qty: fresh, finish: s.fin, condition: s.x.condition || SC.condition, folder_id: box.id, marks: s.x, lang: s.x.lang && s.x.lang !== "en" ? s.x.lang : c.lang || "en" }); out.added += fresh; }
   }
+  if (own) proxFit(id, names);
   for (const n of cmd) { const row = deckCards(id).find(c => c.name === n && c.board === "main"); if (row) deckSet(row, { board: "commander" }, 1); }
   return out;
 }
@@ -177,7 +178,7 @@ function scanDeckGo(cards, st) {
   const d = isNew ? Store.save("decks", { name: scanName(cards, st), format: fmt, built: own }) : scanDeck();
   const r = scanRun(d.id, P, { own, fmt, cmd, cards: cards || new Map() }), lead = CMD_FMTS.includes(fmt) && !deckCards(d.id).some(c => c.board === "commander");
   SC.list = []; SC.from = ""; if (own) scanTell(from, true); SC.deck = d.id; if (isNew) SC.own = { ...SC.own, new: undefined, [d.id]: own }; snapValue(); redraw();
-  const need = own && !isNew ? buildLines(d.id, cards).reduce((t, l) => t + l.short, 0) : 0, nothing = !r.added && !r.pulled && !r.listed;
+  const need = own && !isNew ? buildLines(d.id, cards).reduce((t, l) => t + Math.max(0, l.short - proxOf(l.c)), 0) : 0, nothing = !r.added && !r.pulled && !r.listed;
   sheet(`<h2 style="margin-top:0">${nothing ? "Nothing new to add" : isNew ? `${esc(d.name)} is ready` : `Added to ${esc(d.name)}`}</h2><p class="muted">${[!own ? `${n(r.listed, "card", "cards")} added to the deck list.` : "", r.added ? `${n(r.added, "new card", "new cards")} added to your collection, in the deck box.` : "", r.pulled ? `${n(r.pulled, "card", "cards")} you already had moved into the deck box.` : "", r.dup ? `${n(r.dup, "card was", "cards were")} already in the deck box.` : "",
       cmd.length ? `Commander: ${cmd.map(esc).join(" & ")}.` : lead ? "No commander picked yet: open the deck, tap the card and move it to Commander." : "", need ? `${n(need, "card", "cards")} on the list ${need === 1 ? "isn't" : "aren't"} in the deck box yet.` : own && !isNew ? "Every card on the list is in the deck box." : ""].filter(Boolean).join(" ")}</p>
     <div class="row wrap" style="justify-content:flex-end"><button class="btn text" data-a="undo">Undo</button>${own && !d.built ? `<button class="btn text" data-a="build">Mark as built</button>` : ""}<button class="btn text" data-a="deck">Open the deck</button><button class="btn primary" data-a="ok">Done</button></div>`, e => {

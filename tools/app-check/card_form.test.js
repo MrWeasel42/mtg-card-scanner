@@ -194,3 +194,14 @@ test("a scan read wrong: switched in one step, or taken off the list", async () 
   run(`SC.list = [{ c: A, qty: 2, finish: "nonfoil", condition: "Near Mint" }]; scanFix(0)`); await run(`tap({ fin: "foil" })`); await run(`tap({ swap: "1" })`); await run(`tap({ a: "add" })`); assert.equal(list(), "1 foil sure,1 nonfoil");
   run(`SC.list = [{ c: A, qty: 1, finish: "nonfoil", condition: "Near Mint" }]; scanFix(0)`); await run(`tap({ fin: "foil" })`); await run(`tap({ swap: "1" })`); await run(`tap({ a: "add" })`); assert.equal(list(), "1 foil sure");
 });
+
+test("a card in a deck can be marked as a proxy, by the copy, and the collection stays as it is", async () => {
+  const { run, html, rows } = app(), see = () => run(`deckCards(d.id).map(c => c.card_id + c.finish + c.qty + "p" + (c.proxies || 0)).sort().join()`);
+  run(`var d = Store.save("decks", { name: "D", format: "modern" }); DV.id = d.id; DV.cards = new Map([["a", A], ["b", B]]); route = { v: "home" }; deckAdd(d.id, A, 1, "main", "nonfoil"); var id = deckCards(d.id)[0].id; deckEdit(id)`);
+  assert.ok(html().includes("This is a proxy")); await run(`tap({ prox: "1" })`); await run(`tap({ a: "save" })`); assert.equal(see(), "anonfoil1p1");
+  run("deckEdit(id)"); await run(`tap({ fin: "foil" })`); await run(`tap({ swap: "1" })`); await run(`tap({ a: "save" })`); assert.equal(see(), "afoil1p1");      // still a proxy, now of the foil
+  run("var one = () => deckEdit(deckCards(d.id)[0].id); one()"); await run(`tap({ q: "1" })`); assert.ok(html().includes("of 2 are proxies")); await run(`tap({ a: "save" })`); assert.equal(see(), "afoil2p1");
+  run("one()"); await run(`tap({ fin: "nonfoil" })`); await run(`tap({ swap: "1" })`); await run(`tap({ a: "save" })`); assert.equal(see(), "afoil1p1,anonfoil1p0");      // the real one changed
+  run(`deckEdit(deckCards(d.id).find(c => c.proxies).id)`); await run(`tap({ prox: "-1" })`); await run(`tap({ a: "save" })`); assert.equal(see(), "afoil1p0,anonfoil1p0");
+  assert.equal(rows().length, 0);
+});

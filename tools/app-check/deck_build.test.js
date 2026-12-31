@@ -91,3 +91,30 @@ test("The Info tab counts cards, not lines, basic lands included", () => {
   all(true, "10 of 10 cards tagged in its deck box<", "10 / 10"); assert.ok(!run("info(true)").includes("to go)"));
   run(`Store.save("items", { ...Store.byName("Badlands")[0], folder_id: null })`); all(true, "9 of 10 cards tagged in its deck box<", "(1 to go)");
 });
+
+// ---- proxies: a stand-in is in the deck, the collection never hears about it
+test("A proxy fills its spot when the deck is marked as built, and nothing goes into the collection", () => {
+  const { run, j, sum } = app(...SAURON); run(`plan("match"); buildSet(L, P, line(2), "proxy")`);
+  assert.deepEqual(sum()[2], ["Cyclonic Rift", 0, 0, 0]); run("go_()");
+  assert.equal(j("state()").some(x => /Rift/.test(x)), false); assert.equal(run("Store.get('deck_cards','r2').proxies"), 1); assert.equal(run("R.proxy"), 1);
+  assert.equal(run("lineOwn(Store.get('decks','D'), Store.get('deck_cards','r2'))"), 0); assert.equal(run("lineMiss(Store.get('decks','D'), Store.get('deck_cards','r2'))"), 0);
+  run("var legalityCard = () => '', deckRecord = () => null, tokensCard = () => '', bracketCard = legalityCard, powerCard = legalityCard, cpCard = legalityCard");
+  assert.match(run("deckInfoTab(Store.get('decks','D'), deckCards('D'))"), /3 of 3 cards are in the deck, 1 of them a proxy/);
+  assert.equal(run("deckAddPlan('D').reduce((t, p) => t + p.add, 0)"), 0);                               // "Add to my collection" leaves it out
+  run("buildUndo(R.undo)"); assert.equal(run("proxOf(Store.get('deck_cards','r2'))"), 0);
+  assert.equal(run("'prev_folder_id' in Store.get('deck_cards','r2')"), false);                          // the cloud has no such field on a deck line
+});
+test("Updating the deck box later swaps a proxy for the real card", () => {
+  const { run, j } = app(...SAURON); run(`plan("match"); buildSet(L, P, line(2), "proxy"); go_(); plan("match")`);
+  assert.equal(run("P.get('r2').proxy"), 1); run(`buildSet(L, P, line(2), "new"); go_()`);
+  assert.equal(run("proxOf(Store.get('deck_cards','r2'))"), 0); assert.ok(j("state()").includes("Cyclonic Rift|2X2-47|foil|1|Sauron"));
+});
+test("Some copies can be proxies; switching a printing moves real copies first; fewer copies never leaves more proxies than cards", () => {
+  const { run, j, sum } = app([["Island", "LTR-715", 4]], [["Island", "M21-1", 2]]);
+  run(`plan("mine"); buildStep(L, P, line(0), "proxy", 1); buildStep(L, P, line(0), "proxy", 1); buildStep(L, P, line(0), "proxy", 1)`);
+  assert.equal(run("P.get('r0').proxy"), 3); assert.deepEqual(sum(), [["Island", 1, 0, 0]]); run("go_()");
+  assert.deepEqual(j("deckCards('D').map(c => [c.card_id, c.qty, c.proxies || 0]).sort()"), [["LTR-715", 3, 3], ["M21-1", 1, 0]]);
+  run("Store.save('deck_cards', { ...Store.get('deck_cards','r0'), qty: 2 })"); assert.equal(run("Store.get('deck_cards','r0').proxies"), 2);
+  run("deckSet(Store.get('deck_cards','r0'), { board: 'side' }, 1)"); assert.equal(run("deckCards('D').reduce((t, c) => t + proxOf(c), 0)"), 2);
+  assert.equal(run("(addCopies(CARDS.get('LTR-715'), { qty: 4, folder_id: Store.get('decks','D').box_id }), proxFit('D', new Set(['Island'])), deckCards('D').reduce((t, c) => t + proxOf(c), 0))"), 0);
+});

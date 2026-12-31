@@ -123,11 +123,13 @@ function tokensTab() {
     ${xs.length ? `<div class="grid">${xs.slice(0, n).map(i => itemTile(i, true)).join("")}</div>` : `<div class="empty">No tokens match.</div>`}
     ${xs.length > n ? `<div class="row center" style="margin:16px 0"><button class="btn tonal" onclick="CH.toks=${n + 120};redraw()">Show more (${(xs.length - n).toLocaleString()} more)</button></div>` : ""}`;
 }
+/** "Not in a binder" at the end of the binders: hidden unless it's switched on in the page's ⋮ menu. */
+const looseShown = () => lsGet("showLoose", "") === "1";
 /** The less used parts of the collection. */
 const collMore = btn => dropDown(btn, [["star", "Graded cards", () => go("folder", "graded"), slabCount()], ["swap", "Up for trade", () => go("folder", "uptrade"), upTradeCount().toLocaleString()],
   ["box", "Opened packs and boxes", () => go("opened")], ...(WINAPP && !WINFRIENDS ? [["people", "Friends", () => go("friends")]] : [])]);
 V.collection = () => {
-  const by = folderStats(), lists = CH.tab === "lists";
+  const by = folderStats(), lists = CH.tab === "lists", loose = !lists && by[""] && looseShown();
   const kinds = lists ? ["wishlist", "list"] : ["binder", "box", "trade", "deckbox"];
   const mainWish = folders("wishlist")[0]?.id;
   let fs = folders().filter(f => kinds.includes(f.kind) && !(lists && f.id === mainWish));
@@ -159,8 +161,8 @@ V.collection = () => {
     ${WINAPP ? badgeHome() : ""}`}
     ${!lists ? `<div class="row" style="margin:14px 0;gap:10px"><button class="allbtn" onclick="go('folder','all')">${icon("inbox")} View entire collection</button><div class="drop"><button class="allbtn" onclick="collMore(this)" aria-haspopup="true" aria-expanded="false" title="Graded cards, up for trade, opened packs and boxes">More ${icon("caret")}</button></div></div>` : `<button class="allbtn" onclick="go('folder',wishFolder())">${icon("wish")} Wishlist</button>`}
     <div class="searchbar" style="margin-bottom:14px">${icon("search")}<input id="chq" placeholder="Search ${lists ? "lists" : "binders"}" value="${esc(CH.q)}" autocomplete="off"></div>
-    ${fs.map(f => card(f, f.id, f.name, f.kind)).join("")}${!lists && by[""] && !q ? card(null, "", "Not in a binder", "") : ""}
-    ${!fs.length && !(by[""] && !lists) ? `<div class="empty">${icon(lists ? "wish" : "inbox")}${lists ? "Your wishlist is above. Make other lists (want lists, cube, gifts…) with the button below." : "No binders yet. Scan, search or import cards, or make a binder below."}</div>` : ""}
+    ${fs.map(f => card(f, f.id, f.name, f.kind)).join("")}${loose && !q ? card(null, "", "Not in a binder", "") : ""}
+    ${!fs.length && !loose ? `<div class="empty">${icon(lists ? "wish" : "inbox")}${lists ? "Your wishlist is above. Make other lists (want lists, cube, gifts…) with the button below." : "No binders yet. Scan, search or import cards, or make a binder below."}</div>` : ""}
     <div style="height:90px"></div>
     <div class="fabs"><button class="fab mini" onclick="collSort()" title="Sort binders and boxes">${icon("sort")}</button><button class="fab" onclick="newFolder('${lists ? "wishlist" : "binder"}')" title="${lists ? "New wishlist or list" : "New binder or box"}">${icon("newfolder")}</button></div>`;
 };
@@ -238,8 +240,9 @@ V.collection.actions = () => `<button class="ib" onclick="collMenu()" title="Col
 V.collection.after = () => { const i = $("#chq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { CH.q = i.value; redraw(); }, 200); }; } };
 async function collSort() { const v = await pick("Sort binders", [["custom", "Custom"], ["name", "Name"], ["value", "Value"], ["cards", "Number of cards"]], CH.sort); if (v) { CH.sort = v; redraw(); } }
 async function collMenu() {
-  const k = await menu("", [["imp", "upload", "Import / export"], ["deck", "decks", "Add a deck's cards"], ["new", "newfolder", "New binder, box or list"], ["ext", "swap", "Extras to sell or trade"], ["open", "box", "Opened packs and boxes"], ["pk", "box", "Packs & lots"], ["lbl", "box", "Print labels for binders and boxes"], ["set", "settings", "Settings"]]);
-  if (k === "deck") deckAddPick(); else if (k === "ext") go("extras"); else if (k === "open") go("opened"); else if (k === "pk") go("packs"); else if (k === "lbl") go("label", "all"); else if (k === "imp") go("import"); else if (k === "new") newFolder(); else if (k === "set") go("settings");
+  const k = await menu("", [["imp", "upload", "Import / export"], ["deck", "decks", "Add a deck's cards"], ["new", "newfolder", "New binder, box or list"], ["loose", "inbox", `${looseShown() ? "Hide" : "Show"} "Not in a binder"`], ["ext", "swap", "Extras to sell or trade"], ["open", "box", "Opened packs and boxes"], ["pk", "box", "Packs & lots"], ["lbl", "box", "Print labels for binders and boxes"], ["set", "settings", "Settings"]]);
+  if (k === "loose") { const on = !looseShown(); lsSet("showLoose", on ? "1" : ""); CH.tab = "collection"; redraw(); toast(on ? "\"Not in a binder\" is at the end of your binders." : "\"Not in a binder\" is hidden."); }
+  else if (k === "deck") deckAddPick(); else if (k === "ext") go("extras"); else if (k === "open") go("opened"); else if (k === "pk") go("packs"); else if (k === "lbl") go("label", "all"); else if (k === "imp") go("import"); else if (k === "new") newFolder(); else if (k === "set") go("settings");
 }
 async function newFolder(kind = "binder") {
   let pockets = 9, name = "", layout = "hand", set = ""; const paged = () => ["binder", "trade"].includes(kind);

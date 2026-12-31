@@ -93,6 +93,7 @@ const Store = {
     const old = this.data[t].get(row.id) || {};
     const r = { ...old, ...row, id: row.id || old.id || uuid(), updated_at: nowIso(), _dirty: true };
     if (!r.user_id && Sync.user) r.user_id = Sync.user.id;
+    if (t === "deck_cards" && r.proxies > r.qty) r.proxies = r.qty;                       // fewer copies: no more proxies than that
     if (old.deleted && !r.deleted && RESTORES.includes(t)) r.restored_at = r.updated_at;     // Undo: without this the cloud keeps it deleted
     this.data[t].set(r.id, r); this._put(t, r.id, r); this._bump(t, old, r);
     Sync.soon();
@@ -173,7 +174,7 @@ const Sync = {
       // and wipe what another device set, so rows with different fields go in separate requests.
       const groups = new Map(); for (const r of dirty) { const k = Object.keys(r).sort().join(); (groups.get(k) || groups.set(k, []).get(k)).push(r); }
       for (const rows of groups.values()) for (let i = 0; i < rows.length; i += 500) {
-        const batch = rows.slice(i, i + 500).map(r => { const { _dirty, ...x } = r; x.user_id = this.user.id; return x; });
+        const batch = rows.slice(i, i + 500).map(r => { const { _dirty, ...x } = r; x.user_id = this.user.id; if (t === "deck_cards") delete x.prev_folder_id; return x; });
         const { data, error } = await this.sb.from(t).upsert(batch).select("id,updated_at,deleted");
         if (error) throw new Error(`${t}: ${error.message}`);
         const saved = new Map((data || []).map(x => [x.id, x])), done = [];
