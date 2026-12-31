@@ -16,6 +16,9 @@ const CATALOG_FMTS = ["standard", "pioneer", "modern", "legacy", "vintage", "com
 /** Is the card legal there, as far as we know? A card from an older database (legalPart) can't say for the other formats. */
 const legalIn = (c, f) => !!c.legal?.includes(f) || (!!c.legalPart && !CATALOG_FMTS.includes(f) && !c.banned?.includes(f));
 /** is:… in the card database. */
+/** A word from the search box. Finding the names first and then their printings reads the names' index instead of every whole
+    card, which takes half as long or less. */
+const NAMES_LIKE = "name IN (SELECT DISTINCT name FROM cards WHERE name LIKE ? OR replace(name, '''', '') LIKE ?)";
 const CATALOG_IS = { gamechanger: "game_changer = 1", reserved: "reserved = 1", dfc: "layout IN ('transform','modal_dfc','double_faced_token','reversible_card')",
   commander: "(type_line LIKE '%Legendary%Creature%' OR oracle_text LIKE '%can be your commander%')", foil: "',' || finishes || ',' LIKE '%,foil,%'",
   token: "layout IN ('token','double_faced_token')", funny: "set_type = 'funny'", nonfoil: "finishes LIKE '%nonfoil%'", etched: "finishes LIKE '%etched%'",
@@ -240,11 +243,11 @@ const Cards = {
     if (this.local(rest)) return this.searchOffline(rest, unique, 175, sort, dir, names);
     return this.search(`(${names.map(n => `!"${n.replace(/"/g, "")}"`).join(" or ")}) ${rest}`.trim(), { unique, limit: 175, sort, dir, live });
   },
-  _names: null,
+  _names: null, NAMES: "SELECT DISTINCT name FROM cards WHERE lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))",
   /** Every card name, for finding misspelled ones: from the phone's catalog, or one download from Scryfall kept for 3 days. */
   async names() {
     if (this._names) return this._names;
-    if (this.offline()) { const ns = this.sql("SELECT DISTINCT name FROM cards WHERE lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))").map(r => oneName(r.name)); ns.splice(0, ns.length, ...new Set(ns)); if (ns.length) this._names = ns; return ns; }
+    if (this.offline()) { const ns = [...new Set(this.sql(this.NAMES).map(r => oneName(r.name)))]; if (ns.length) this._names = ns; return ns; }
     return this.onlineNames();
   },
   async onlineNames(keep = true) {
@@ -286,7 +289,7 @@ const Cards = {
     const RANK = "(CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END)";
     for (let w of words) {
       const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
-      if (!m) { w = w.replace(/"/g, ""); where.push("(name LIKE ? OR replace(name, '''', '') LIKE ?)"); args.push(`%${w}%`, `%${w.replace(/['\u2018\u2019]/g, "")}%`); continue; }
+      if (!m) { w = w.replace(/"/g, ""); where.push(NAMES_LIKE); args.push(`%${w}%`, `%${w.replace(/['\u2018\u2019]/g, "")}%`); continue; }
       let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
       const n = neg ? "NOT " : "", cmp = CMP[op];
       const numcol = { mv: "cmc", cmc: "cmc", pow: "CAST(power AS REAL)", power: "CAST(power AS REAL)", tou: "CAST(toughness AS REAL)", toughness: "CAST(toughness AS REAL)", loy: "CAST(loyalty AS REAL)", usd: "price_usd" }[k];

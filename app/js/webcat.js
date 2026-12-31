@@ -3,7 +3,7 @@
    way as in the Windows app. Until then, or when anything here fails, the site asks Scryfall as before. */
 "use strict";
 const WebCat = {
-  BOX: "schmidt-carddb", INDEX: "CREATE INDEX p_uid ON prints(uid); CREATE INDEX p_t ON prints(t); CREATE INDEX p_set ON prints(set_code, collector_number); CREATE INDEX t_name ON txt(name)",
+  BOX: "schmidt-carddb", INDEX: "CREATE INDEX p_uid ON prints(uid); CREATE INDEX p_t ON prints(t); CREATE INDEX p_set ON prints(set_code, collector_number); CREATE INDEX t_name ON txt(name); ANALYZE",      // ANALYZE: SQLite then knows which index is worth using, which makes most searches 2 to 3 times faster
   busy: null, _at: 0,
   start() {
     if (PHONE || WINAPP || PCCAT || this.busy || !Sync.user || Date.now() - this._at < 6e5 || !window.caches || !window.DecompressionStream || !window.WebAssembly) return;
@@ -23,18 +23,26 @@ const WebCat = {
       for (const u of kept) await box.delete(u);
     }
   },
-  async unpack(res) {
-    const b = new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
-    if (String.fromCharCode(...b.slice(0, 6)) !== "SQLite") throw new Error("not a database"); return b;
+  /** Unzip the file, with its indexes made unless it's only being checked. In a worker, so the page doesn't freeze; on the page itself where that fails. */
+  async unpack(res, index = "") {
+    const gz = await res.arrayBuffer();
+    const done = await new Promise(ok => {
+      let w; const end = m => { clearTimeout(t); w?.terminate(); ok(m); }, t = setTimeout(end, 6e4);
+      try { w = new Worker("js/webcat_worker.js"); w.onmessage = e => end(e.data); w.onerror = () => end(); w.postMessage({ gz, index, names: Cards.NAMES }); } catch { end(); }
+    });
+    if (done?.error === "not a database") throw new Error(done.error);
+    if (done && !done.error) return { bytes: done.bytes, names: done.names };
+    const b = new Uint8Array(await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    if (String.fromCharCode(...b.slice(0, 6)) !== "SQLite") throw new Error("not a database"); return { bytes: b };
   },
   async open(res) {
-    const bytes = await this.unpack(res);
+    const { bytes, names } = await this.unpack(res, this.INDEX);
     if (!window.initSqlJs) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = "vendor/sqlite/sql-wasm-browser.js"; s.onload = ok; s.onerror = () => no(new Error("sql.js didn't load")); document.head.append(s); });
-    this.use(new (await initSqlJs({ locateFile: f => "vendor/sqlite/" + f })).Database(bytes));
+    this.use(new (await initSqlJs({ locateFile: f => "vendor/sqlite/" + f })).Database(bytes), names);
   },
-  /** From here on Cards searches db. */
-  use(db) {
-    db.run(this.INDEX);
+  /** From here on Cards searches db. names: every card's name, from the worker, which made the indexes too. */
+  use(db, names) {
+    if (!names) db.run(this.INDEX); else Cards._names = [...new Set(names.map(oneName))];
     PCCAT = { noRulings: true, sql: (q, args) => {
       // ids are kept as 16 bytes, so look them up that way; anything else about the view reads like the real table
       q = q.replace(/(?<!\w)id = \?/g, "uid = unhex(?, '-')").replace(/(?<!\w)id IN \(([?,\s]+)\)/g, (_, m) => `uid IN (${m.replace(/\?/g, "unhex(?, '-')")})`);

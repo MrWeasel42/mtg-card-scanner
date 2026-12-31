@@ -79,7 +79,13 @@ const Store = {
   },
   cacheSetMany(entries) { try { const s = this._tx("cache", "readwrite"); for (const [k, v] of entries) s.put(v, k); } catch (e) { console.warn(e); } },
 
-  rows(t) { return [...this.data[t].values()].filter(r => !r.deleted); },
+  /** Every row that isn't deleted, in a list of the caller's own. Going through the deleted ones again is only needed after a change. */
+  rows(t) {
+    const k = this._rows[t]; if (k?.ver === this.ver) return k.all.slice();
+    const all = []; for (const r of this.data[t].values()) if (!r.deleted) all.push(r);
+    this._rows[t] = { ver: this.ver, all }; return all.slice();
+  },
+  _rows: {},
   ver: 0,                                                              // bumps on every change; caches below key off it
   /** Collection lines grouped by card name (no wishlist filtering), rebuilt only after something changes. Big collections
       (10k+ lines) made per-card lookups like "where is this card" freeze the deck screen. */

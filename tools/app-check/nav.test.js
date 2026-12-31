@@ -25,7 +25,7 @@ test("a page missing a script says so and restarts once, instead of ignoring the
 });
 test("index.html loads every script in app/js", () => {
   const html = fs.readFileSync(path.join(app, "index.html"), "utf8");
-  for (const f of fs.readdirSync(path.join(app, "js")).filter(f => f.endsWith(".js"))) assert(html.includes(`src="js/${f}"`), f);
+  for (const f of fs.readdirSync(path.join(app, "js")).filter(f => f.endsWith(".js") && f !== "webcat_worker.js")) assert(html.includes(`src="js/${f}"`), f);
 });
 test("the update banner stays when the page is drawn again or changes", () => {
   const w = load(true), box = { banner: true }; let on = [box];

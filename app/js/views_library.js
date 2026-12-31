@@ -58,10 +58,10 @@ const isWant = i => ["wishlist", "list"].includes(Store.get("folders", i.folder_
 /** Tokens, emblems, dungeons…: kept in their own Tokens section, out of the collection's totals unless Settings says otherwise. */
 const isToken = i => /\bToken\b|^Emblem|^Dungeon/.test(i.type_line || "");
 const tokensWithCards = () => lsGet("tokensInColl", "") === "1";
-const inColl = i => !isWant(i) && (tokensWithCards() || !isToken(i));
+const inColl = i => !isWant(i) && (!isToken(i) || tokensWithCards());
 function folderStats() {
   const by = {};
-  for (const i of Store.rows("items")) { const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : ""; const e = by[k] || (by[k] = { n: 0, v: 0 }); e.n += i.qty; e.v += (i.price || 0) * i.qty; }
+  for (const i of Store.rows("items")) { const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : ""; const e = by[k] || (by[k] = { n: 0, v: 0, move: 0 }); e.n += i.qty; e.v += (i.price || 0) * i.qty; e.move += dayMove(i); }
   return by;
 }
 const lsGet = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
@@ -75,7 +75,9 @@ const TYPE_C = { Creature: "#ff6b63", Artifact: "#d0d0d0", Land: "#8d6e63", Inst
 const colorKey = i => { const c = (i.colors || "").replace(/[^WUBRG]/g, ""); return !c ? ((i.type_line || "").includes("Land") ? "L" : "C") : c.length > 1 ? "M" : c; };
 const COLOR_NAMES = { W: ["White", "#f4efc0"], U: ["Blue", "#2196f3"], B: ["Black", "#5f5f5f"], R: ["Red", "#f44336"], G: ["Green", "#4caf50"], M: ["Multicolor", "#ffc107"], C: ["Colorless", "#9e9e9e"], L: ["Land", "#795548"] };
 /** A card's change in today's price update. price_prev is what it was before today's first update. */
-const dayMove = i => i.price_prev != null && i.price != null && i.price_at && Date.parse(i.price_at) >= new Date().setHours(0, 0, 0, 0) ? (i.price - i.price_prev) * i.qty : 0;
+let DAY0 = [0, 0];                                                       // when today began and ends: worked out once, not for every card
+const dayStart = () => { const n = Date.now(); if (n < DAY0[0] || n >= DAY0[1]) DAY0 = [new Date(n).setHours(0, 0, 0, 0), new Date(n).setHours(24, 0, 0, 0)]; return DAY0[0]; };
+const dayMove = i => i.price_prev != null && i.price != null && i.price !== i.price_prev && i.price_at && Date.parse(i.price_at) >= dayStart() ? (i.price - i.price_prev) * i.qty : 0;
 /** What the change is measured from: "today", or "since Dec 24" when the prices weren't checked on the days between. */
 function moveSince() {
   const today = localDay(), prev = logs("value").map(l => l.day).filter(d => d < today).sort().pop();
@@ -140,7 +142,7 @@ V.collection = () => {
   const parts = wheelParts(coll);
   const q = CH.q.toLowerCase(); fs = fs.filter(f => !q || f.name.toLowerCase().includes(q));
   const moveTxt = Math.abs(move) >= 0.005 ? `<span class="${move > 0 ? "good" : "bad"}" style="font-size:14px;font-weight:600">${move > 0 ? "+" : "−"}${moneyK(Math.abs(move))} (${move > 0 ? "+" : "−"}${base ? Math.abs(move / base * 100).toFixed(2) : "0"}%)</span>` : "";
-  const card = (f, id, name, kind) => { const s = by[id] || { n: 0, v: 0 }, mv = Store.rows("items").filter(i => (i.folder_id || "") === id).reduce((t, i) => t + dayMove(i), 0);
+  const card = (f, id, name, kind) => { const s = by[id] || { n: 0, v: 0, move: 0 }, mv = s.move;
     return `<div class="binder" style="--c:${f ? folderColor(f) : "#3d3d3d"}" onclick="go('folder','${id || "none"}')"><div class="grow"><div class="n">${esc(name)}</div><div class="c">${s.n.toLocaleString()} card${s.n === 1 ? "" : "s"}</div><div class="k">${icon(KIND_ICON[kind] || "inbox", "s")} ${KIND_LABEL[kind] || "Not in a binder"}</div></div>
       <div class="v">${moneyK(s.v)}${Math.abs(mv) >= 0.005 ? `<div class="${mv > 0 ? "good" : "bad"}" style="font-size:15px;font-weight:500">${mv > 0 ? "+" : "−"}${Math.abs(mv).toFixed(2)}</div>` : ""}</div></div>`; };
   const wantMovers = CH.center === "mover" || CH.center === "change", movers = wantMovers ? dayMovers(coll) : [];

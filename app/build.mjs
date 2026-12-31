@@ -22,6 +22,7 @@ await writeFile(join(OUT, "js/app.js"), parts.join(";\n"));
 // Loaded only when someone opens the camera, by these paths (scan_cam.js and scan/worker.js)
 await mkdir(join(OUT, "js/scan"));
 for (const f of await readdir(join(SRC, "js/scan"))) await writeFile(join(OUT, "js/scan", f), (await transform(await read(join("js/scan", f)), { loader: "js", minify: true, target: "es2022", sourcefile: f, legalComments: "inline" })).code);
+await writeFile(join(OUT, "js/webcat_worker.js"), (await transform(await read("js/webcat_worker.js"), { loader: "js", minify: true, target: "es2022" })).code);      // webcat.js starts it by this path
 let first = true; html = html.replace(tag, () => first ? (first = false, '<script src="js/app.js"></script>\n') : "");
 await writeFile(join(OUT, "index.html"), html);
 for (const f of [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(m => m[1])) await writeFile(join(OUT, f), (await transform(await read(f), { loader: "css", minify: true, legalComments: "inline" })).code);
