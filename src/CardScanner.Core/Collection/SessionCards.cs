@@ -31,6 +31,8 @@ public sealed class SessionCard
     /// <summary>In a combined session: the session (its folder's name) and scan number it came from.</summary>
     public string FromSession { get; set; } = "";
     public int FromScan { get; set; }
+    /// <summary>You asked for this one on the phone ("another copy"), so it's no double. Null = from before the app kept that.</summary>
+    public bool? Copy { get; set; }
     /// <summary>Already added to the collection (so adding the session again skips it).</summary>
     public bool Committed { get; set; }
     /// <summary>The picture of the card (inside the session's folder), so the session can be opened again to check it.</summary>
@@ -60,6 +62,20 @@ public static class SessionCards
     {
         var path = Path.Combine(folder, FileName);
         return File.Exists(path) ? JsonSerializer.Deserialize<List<SessionCard>>(File.ReadAllText(path), Json) ?? [] : null;
+    }
+
+    /// <summary>Phone sessions from before "another copy" was kept: the PC has always held the same printing and finish right after
+    /// itself until it was asked for, so such a pair, read that way from the start, was asked for.</summary>
+    public static void FindCopies(IReadOnlyList<SessionCard> cards)
+    {
+        static bool AsRead(SessionCard c) => c.Verdict is "" or "ok";
+        static int Number(SessionCard c) => c.FromScan > 0 ? c.FromScan : c.Scan;
+        for (int i = 1; i < cards.Count; i++)
+        {
+            var (a, b) = (cards[i - 1], cards[i]);
+            if (b.Copy is null && a.Card is { } x && b.Card is { } y && x.Id == y.Id && a.Finish == b.Finish && AsRead(a) && AsRead(b)
+                && a.FromSession == b.FromSession && Number(b) == Number(a) + 1) b.Copy = true;
+        }
     }
 
     public static void Save(string folder, IReadOnlyList<SessionCard> cards)

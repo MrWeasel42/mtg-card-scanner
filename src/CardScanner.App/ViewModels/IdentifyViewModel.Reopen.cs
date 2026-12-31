@@ -148,6 +148,7 @@ public partial class IdentifyViewModel
 
     private bool AreTwins(ResultItemViewModel a, ResultItemViewModel b)
     {
+        if (b.Copy == true) return false;                              // you asked for it on the phone
         if (a.ShownCard is not { } x || b.ShownCard is not { } y || x.Name != y.Name || IsBasic(x) || ClearlyDifferent(a, b)) return false;
         if (x.Id == y.Id || a.Picture.Length == 0 || b.Picture.Length == 0) return true;
         if (_photosSame.TryGetValue((a, b), out var same)) return same;
@@ -211,6 +212,7 @@ public partial class IdentifyViewModel
         catch (Exception ex) { Log.Error("Open session", ex); return "Couldn't open it: " + ex.Message; }
         if (cards is null) return "This session is from before the app kept each card, so its cards can't be opened. Its CSVs are in its folder.";
         if (cards.Count == 0) return "This session has no cards.";
+        if (s.Record.Phone) SessionCards.FindCopies(cards);
 
         List<ResultItemViewModel> items;
         IsBusy = true;

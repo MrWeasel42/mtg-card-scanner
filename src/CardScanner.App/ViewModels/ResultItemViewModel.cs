@@ -352,6 +352,8 @@ public partial class ResultItemViewModel : ObservableObject
     internal string? PhoneCondition { get; set; }
     /// <summary>Held up to the phone's camera, not run through the sorter: it has no bin.</summary>
     internal bool FromPhone { get; set; }
+    /// <summary>Asked for with "another copy" on the phone. Null = not known.</summary>
+    internal bool? Copy { get; set; }
     /// <summary>Needed a look when it came in (not sure of the printing or the finish).</summary>
     internal bool NeedsLook { get; set; }
     [ObservableProperty] private bool _altered;
@@ -438,7 +440,7 @@ public partial class ResultItemViewModel : ObservableObject
         item._opening = item._saved = true;
         item.ScanNumber = c.Scan;
         item.From = (c.FromSession, c.FromScan);
-        (item.CropFile, item.Committed, item.NeedsLook) = (cropFile, c.Committed, c.Flagged);
+        (item.CropFile, item.Committed, item.NeedsLook, item.Copy) = (cropFile, c.Committed, c.Flagged, c.Copy);
         (item.Condition, item.Altered, item.Misprint, item.Signed, item.SignedBy) = (c.Condition, c.Altered, c.Misprint, c.Signed, c.SignedBy);
         if (item.Result is not null)
         {

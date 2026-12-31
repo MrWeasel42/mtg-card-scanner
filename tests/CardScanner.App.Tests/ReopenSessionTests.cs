@@ -39,7 +39,9 @@ public class ReopenSessionTests
     {
         var scan = NewScan();
         await scan.HandlePhoneRequestAsync(new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone"));
-        foreach (var c in cards) await Send(scan, Scanned(scan, c), "same=add&finish=nonfoil");
+        // a card named twice in a row is an accident here: it gets in because the finish was changed, without asking for a copy
+        string? last = null;
+        foreach (var c in cards) { await Send(scan, Scanned(scan, c), "same=hold&finish=" + (c == last ? "foil" : "nonfoil")); last = c; }
         return scan;
     }
 
@@ -277,18 +279,52 @@ public class ReopenSessionTests
         Assert.True(await Taken(Scanned(scan, "Duress", number: "2", photo: "b")));
         Assert.Equal("", await Twins());
         Assert.Equal(5, scan.Results.Count);
-        // the same picture, read as another printing: the phone asks, and "another copy" shows up in the tab
+        // the same picture, read as another printing: the phone asks, and "another copy" is no double
         var again = Scanned(scan, "Duress", pinned: false, number: "3", photo: "b");
         Assert.False(await Taken(again));
         await Send(scan, again, "same=add&finish=nonfoil");
+        Assert.Equal("", await Twins());
+        scan.Results[0].Copy = false;                                   // not asked for: a double, until both are picked by hand
         Assert.Equal("Duress-2 Duress-3", await Twins());
-        // both picked by hand: settled
         foreach (var x in scan.Results.Take(2)) x.MarkTopCorrectCommand.Execute(null);
         Assert.Equal("", await Twins());
         // the promo-stamped one with the same number can be a misread: still shown
         Assert.True(await Taken(Scanned(scan, "Ponder", number: "7", photo: "c")));
         Assert.True(await Taken(Scanned(scan, "Ponder", number: "7p", photo: "c")));
         Assert.Equal("Ponder-7 Ponder-7p", await Twins());
+    }
+
+    [AvaloniaFact]
+    public async Task A_copy_asked_for_on_the_phone_is_no_double()
+    {
+        var first = await PhoneSession("Opt");
+        Assert.True((await Send(first, Scanned(first, "Opt"))).GetProperty("held").GetBoolean());
+        await Send(first, Scanned(first, "Opt"), "same=add&finish=nonfoil");
+        await Send(first, Scanned(first, "Opt"), "same=add&finish=foil");
+        Assert.False(first.HasTwice);
+        Finish(first);
+        var s = Only(first);
+        Assert.Equal([false, true, true], SessionCards.Load(s.Folder)!.Select(c => c.Copy));
+
+        var scan = NewScan(first.AppPaths.Root);                           // kept with the session
+        Assert.Null(await scan.ReopenAsync(s));
+        Assert.False(scan.HasTwice);
+        scan.FinishSessionCommand.Execute(null);
+
+        // from before it was kept: the same printing and finish can only be there because it was asked for
+        var cards = SessionCards.Load(s.Folder)!;
+        foreach (var c in cards) c.Copy = null;
+        SessionCards.Save(s.Folder, cards);
+        scan = NewScan(first.AppPaths.Root);
+        Assert.Null(await scan.ReopenAsync(s));
+        Assert.Equal("👯 Twice in a row (2)", scan.TwiceLabel);             // only the foil after the nonfoil isn't known
+        scan.FinishSessionCommand.Execute(null);
+
+        cards = SessionCards.Load(s.Folder)!;
+        foreach (var c in cards) c.Copy = null;
+        cards[1].Verdict = "picked";                                       // it was read as something else, so it was never held
+        SessionCards.FindCopies(cards);
+        Assert.All(cards, c => Assert.Null(c.Copy));
     }
 
     [AvaloniaFact]

@@ -585,6 +585,7 @@ public partial class IdentifyViewModel
     internal async Task<(int, object)> AddPhoneScanAsync(ResultItemViewModel item, string file, PhoneLink.Request req)
     {
         item.FromPhone = !FromSorter(req);
+        if (item.FromPhone) item.Copy = req.Arg("same") == "add";
         var card = item.ShownCard;
         var r = item.Result;
         // No card: nothing read and nothing pinned. Don't fill the review list with photos of the desk.
