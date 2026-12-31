@@ -496,7 +496,7 @@ function cardForm(st, o) {
     ${o.copies > 1 && !(mine && st.grade) ? `<div class="seg copies"><button class="${o.all ? "" : "on"}" data-copies="1">Change just 1 copy</button><button class="${o.all ? "on" : ""}" data-copies="all">Change all ${o.copies}</button></div>` : ""}${o.say ? `<div class="muted small" style="text-align:center;margin-top:12px">${o.say}</div>` : ""}
     ${o.cond && !(mine && st.grade) ? `<div class="row center" style="margin-top:14px"><div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>` : ""}
     ${mine ? marksHtml(st) + tradeHtml(st) + gradeHtml(st) : ""}
-    ${o.dest === "line" ? `<div class="f" style="margin:16px 0 14px"><span>Part of the deck</span><div class="chips" style="margin-top:6px">${o.boards.map(([k, l]) => `<button class="chip ${st.board === k ? "on" : ""}" data-board="${k}">${l}</button>`).join("")}</div></div>
+    ${o.dest === "line" ? cfProxHtml(st) : ""}${o.dest === "line" ? `<div class="f" style="margin:16px 0 14px"><span>Part of the deck</span><div class="chips" style="margin-top:6px">${o.boards.map(([k, l]) => `<button class="chip ${st.board === k ? "on" : ""}" data-board="${k}">${l}</button>`).join("")}</div></div>
       <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc((st.tags || []).join(", "))}"></label>` : ""}
     ${o.dest === "deck" ? `<label class="f" style="margin-top:14px"><span>Deck</span><select id="ei_d" onchange="$('#sheet')?._moved?.()">${o.decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new" ${st.deck === "new" ? "selected" : ""}>＋ New deck…</option></select></label>` : ""}
     ${mine || wish ? `<label class="f" style="margin-top:14px"><span>${o.folderLabel}</span><select id="ei_f" onchange="cfPocket(this.value)"><option value="">${o.noFolder}</option>${o.folders.map(f => `<option value="${f.id}" ${st.folder_id === f.id ? "selected" : ""}>${esc(f.name)}${wish && !o.edit ? "" : ` · ${KIND_LABEL[f.kind]}`}</option>`).join("")}<option value="new" ${st.folder_id === "new" ? "selected" : ""}>＋ New…</option></select></label>${cfPocketHtml(st)}` : ""}
@@ -533,6 +533,13 @@ function cfPocketRead(st) {
   st.pocket = per && (p > 0 || k > 0) ? pkVal(st.folder_id, ((p > 0 ? p : 1) - 1) * per + Math.min(per, k > 0 ? k : 1) - 1) : null;
 }
 /** Reads the boxes back into st, before the form is redrawn or saved. A box that isn't on screen leaves its value alone. */
+/** A card in a deck: is it a proxy? With several copies, how many of them are. */
+function cfProxHtml(st) {
+  if (st.board === "maybe" || !st.qty) return "";
+  const n = Math.min(st.proxies || 0, st.qty), why = `<div class="muted small" style="margin-top:6px">${n ? "It counts as in the deck, but isn't in your collection." : "A stand-in for the real card is in the deck."}</div>`;
+  return `<div class="f" style="margin:16px 0 14px"><span>Proxy</span>${st.qty < 2 ? `<div class="chips" style="margin-top:6px"><button class="chip ${n ? "on" : ""}" data-prox="${n ? -1 : 1}" aria-pressed="${!!n}" title="${n ? "It's the real card" : "Mark it as a proxy"}">${icon("copy", "s")} This is a proxy</button></div>`
+    : `<div class="row" style="gap:8px;margin-top:6px"><button class="ib" data-prox="-1" title="One proxy less" ${n ? "" : "disabled"}>${icon("remove")}</button><b style="min-width:20px;text-align:center">${n}</b><button class="ib" data-prox="1" title="One proxy more" ${n < st.qty ? "" : "disabled"}>${icon("add")}</button><span class="muted">of ${st.qty} are proxies</span></div>`}${why}</div>`;
+}
 function cardFormRead(st) {
   marksRead(st); gradeRead(st); const val = (id, f) => { const e = $("#" + id); if (e) f(e.value); };
   val("ei_f", v => st.folder_id = v || null); cfPocketRead(st); val("ei_d", v => st.deck = v);

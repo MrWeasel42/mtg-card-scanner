@@ -269,6 +269,7 @@ label.f { display: block; margin-bottom: 12px; } label.f > span { display: block
 .dline .qc .q .ib { width: 40px; height: 40px; }
 .ownchip { display: inline-flex; align-items: center; gap: 4px; background: var(--s3); border-radius: 10px; padding: 2px 8px; color: var(--soft); font-size: 13px; }
 .ownchip.ok { background: var(--teal2); color: var(--teal3); }
+.ownchip.prox { color: var(--gold); } .ownchip.prox .i { width: 14px; height: 14px; }
 .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 16px; margin-bottom: 8px; }
 .legend i { display: inline-block; width: 16px; height: 16px; border-radius: 50%; margin-right: 5px; vertical-align: -2px; }
 .sbars { display: flex; align-items: flex-end; justify-content: space-around; height: 260px; gap: 10px; padding: 0 4px; }
@@ -779,7 +780,7 @@ button.swb { color: inherit; font: inherit; cursor: pointer; width: 100%; } butt
 .bctl { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: none; } .bctl .seg { border-radius: 10px; } .bctl .seg button { height: 34px; padding: 0 12px; font-size: 14px; }
 .bsrcs { margin: 8px 0 0 12px; padding-left: 12px; border-left: 2px solid var(--line2); } .bsrc { padding: 5px 0; gap: 8px; } .bsrc b { min-width: 20px; text-align: center; }
 .bfoot { position: sticky; bottom: calc(-18px - var(--sab)); background: var(--sheet); margin: 14px -18px 0; padding: 12px 18px calc(18px + var(--sab)); border-top: 1px solid var(--line); }
-@media (max-width: 640px) { .bline > .row { flex-wrap: wrap; } .bctl { flex-basis: 100%; flex-direction: row; justify-content: space-between; align-items: center; } }
+@media (max-width: 640px) { .bline > .row { flex-wrap: wrap; } .bfoot { flex-wrap: wrap; justify-content: flex-end; } .bfoot .grow { flex-basis: 100%; } .bctl { flex-basis: 100%; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; } }
 /* the add / edit card form: its buttons stay in view while the rest scrolls */
 .cfbtns { position: sticky; bottom: calc(-18px - var(--sab)); z-index: 2; background: var(--sheet); border-top: 1px solid var(--line); margin: 14px -18px calc(-18px - var(--sab)); padding: 12px 18px calc(14px + var(--sab)); }
 
