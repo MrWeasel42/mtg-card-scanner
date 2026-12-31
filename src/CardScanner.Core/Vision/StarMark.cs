@@ -10,10 +10,12 @@ namespace CardScanner.Core.Vision;
 /// Measured on the 0.2.9 test crops: 172 cards whose mark the text reader did get (68 ★, 104 •) all came
 /// out right or unsure (one ★ unsure, none wrong), and 30 of the 50 "couldn't tell" cards were settled, all
 /// correctly. The other 20 are older or Mystery Booster frames that don't print a mark at all.
+/// Dec 31, 2026: FoilLead 0.08 left 10 foils of the new sets unsure (★ ahead by 0.03 to 0.08). In 134 photos every • was
+/// ahead of the ★ by 0.02 or more, so 0.03 is enough.
 /// </summary>
 public static class StarMark
 {
-    public const double FoilAt = 0.88, FoilLead = 0.08, NonFoilAt = 0.86, NonFoilLead = 0.04;
+    public const double FoilAt = 0.88, FoilLead = 0.03, NonFoilAt = 0.86, NonFoilLead = 0.04;
     private const int W = 976, H = 1360;
     // Collector-line area, and inside it where the separator's centre lands.
     private static readonly Rect Area = new(20, 1250, 400, 110);
@@ -42,6 +44,11 @@ public static class StarMark
         s.Star >= FoilAt && s.Star - s.Dot >= FoilLead ? true
         : s.Dot >= NonFoilAt && s.Dot - s.Star >= NonFoilLead ? false
         : null;
+
+    /// <summary>The same, when the text reader thought it saw a dot (<see cref="Recognition.CollectorLine.MaybeDot"/>): then a small lead of
+    /// the dot is enough. A star read as "+" (<see cref="Recognition.CollectorLine.MaybeStar"/>) stands unless the picture shows a dot. Every real • of Dec 30-31, 2026 led by 0.02 or more.</summary>
+    public static bool? Read((double Star, double Dot) s, bool maybeDot, bool maybeStar = false) =>
+        Read(s) ?? (maybeStar ? true : maybeDot && s.Dot >= NonFoilAt && s.Dot - s.Star >= 0.02 ? false : null);
 
     /// <summary>Best match whose centre falls in the separator window.</summary>
     private static double Best(Mat image, Mat template)

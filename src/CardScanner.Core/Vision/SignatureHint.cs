@@ -12,14 +12,21 @@ public sealed record SignatureHintResult(bool Judged, bool Signed, double? Score
 /// fingers and the card's edge are sorted out by shape, and what's left is scored by how much it looks like one
 /// hand-written mark. It's a hint ("looks signed?"), never an answer: the person confirms it.
 ///
-/// Same as engine/signature.py in the machine app: change both together. Tried on 13 signed cards (all found) and 176
-/// of Eric's normal photos (1 false alarm, a blown-out glare spot). Thin or small ink over dark art is often missed.
+/// Shine fades in and out where ink has a crisp edge, a finger is cut out with some room around it, and the print is made
+/// as soft as the photo, because smeared letters look like ink.
+///
+/// Same as engine/signature.py in the machine app: change both together. Tried on 131 of Eric's normal photos, many of
+/// them foils: 1 false alarm (a price sticker), 10 before the rules about shine, fingers and smeared letters. Pen drawn
+/// onto those same photos is found on about 3 in 4. The 13 real signed cards were only tried before those rules. Thin or
+/// small ink over dark art is often missed.
 /// </summary>
 public static class SignatureHint
 {
     private const int W = 488, H = 680;
     /// <summary>Normal cards: nearly all below 40; signed cards: 85 and up.</summary>
     public const double LooksSigned = 55;
+    /// <summary>A pen mark's rim: at least this share is a sharp edge the print doesn't have.</summary>
+    private const double CrispRim = .3;
     /// <summary>Fewer matching spots: not lined up well enough to compare.</summary>
     private const int MinMatches = 50;
     private static readonly SignatureHintResult NotJudged = new(false, false, null, null);
@@ -46,11 +53,12 @@ public static class SignatureHint
         Cv2.Rectangle(frame, new Rect(m0, m0, W - 2 * m0, H - 2 * m0), Scalar.White, -1);
         using var valid = new Mat();
         using (var k = Round(11)) Cv2.Erode(whole, valid, k);
+        using (var finger = Finger(card, reference, valid)) valid.SetTo(Scalar.Black, finger);
         Cv2.BitwiseAnd(valid, frame, valid);
         if (Cv2.CountNonZero(valid) < W * H / 4) return NotJudged;
-        var (photo, s) = Difference(card, reference, valid);
+        var (photo, s, crisp) = Difference(card, reference, valid);
         using var keep = Strokes(s, valid);
-        var (score, box) = Score(photo, s, keep);
+        var (score, box) = Score(photo, s, crisp, keep);
         return new(true, score >= LooksSigned, Math.Round(score, 1), box);
     }
 
@@ -80,27 +88,111 @@ public static class SignatureHint
         return (laid, valid);
     }
 
-    /// <summary>The photo's Lab channels, and how far each pixel is outside what the clean print has nearby
-    /// (1 = just noticeable).</summary>
-    private static (float[][] Photo, float[] S) Difference(Mat card, Mat reference, Mat valid)
+    /// <summary>One of the print's Lab channels in the photo's light.</summary>
+    private static float[] SameLight(byte[] photo, byte[] print, byte[] valid)
+    {
+        double[] from = Percentiles(print, valid), to = Percentiles(photo, valid);
+        for (int i = 0; i < from.Length; i++) from[i] += i * 1e-3;
+        var lut = Enumerable.Range(0, 256).Select(x => (float)Interpolate(x, from, to)).ToArray();
+        return Array.ConvertAll(print, x => lut[x]);
+    }
+
+    /// <summary>Where a finger lies on the card, with some room around it: wide, skin colored, not in the print, in from
+    /// the edge. 255 = finger.</summary>
+    private static Mat Finger(Mat card, Mat reference, Mat valid)
+    {
+        valid.GetArray(out byte[] v);
+        byte[][] photo = Lab(card), print = Lab(reference);
+        float[][] p = new float[3][], r = new float[3][];
+        for (int c = 0; c < 3; c++)
+        {
+            using Mat pm = ToMat(Array.ConvertAll(photo[c], x => (float)x)), rm = ToMat(SameLight(photo[c], print[c], v));
+            Cv2.GaussianBlur(pm, pm, new Size(13, 13), 2);
+            Cv2.GaussianBlur(rm, rm, new Size(13, 13), 2);
+            pm.GetArray(out p[c]);
+            rm.GetArray(out r[c]);
+        }
+        var skin = new byte[W * H];
+        for (int i = 0; i < skin.Length; i++)
+        {
+            float l = p[0][i], a = p[1][i], b = p[2][i], dl = (l - r[0][i]) * .6f, da = a - r[1][i], db = b - r[2][i];
+            if (v[i] != 0 && l > 75 && a > 136 && a < 170 && b > 132 && b < 165 && Math.Sqrt(dl * dl + da * da + db * db) > 18) skin[i] = 1;
+        }
+        using Mat m = ToMat(skin), labels = new(), stats = new(), centers = new();
+        using (var k = Round(31)) Cv2.MorphologyEx(m, m, MorphTypes.Open, k);                                  // pens are far thinner
+        int n = Cv2.ConnectedComponentsWithStats(m, labels, stats, centers, PixelConnectivity.Connectivity8, MatType.CV_32S);
+        labels.GetArray(out int[] lab);
+        var finger = new bool[n];
+        for (int i = 1; i < n; i++)
+        {
+            int x = stats.At<int>(i, 0), y = stats.At<int>(i, 1), w = stats.At<int>(i, 2), h = stats.At<int>(i, 3);
+            finger[i] = stats.At<int>(i, 4) > 2500 && (x < 12 || y < 12 || x + w > W - 12 || y + h > H - 12);
+        }
+        var o = ToMat(Array.ConvertAll(lab, x => (byte)(finger[x] ? 255 : 0)));
+        using (var k = Round(61)) Cv2.Dilate(o, o, k);
+        return o;
+    }
+
+    /// <summary>How sharply the picture changes at each spot.</summary>
+    private static Mat Steps(Mat x)
+    {
+        using Mat soft = new(), dx = new(), dy = new();
+        Cv2.GaussianBlur(x, soft, new Size(7, 7), 1);
+        Cv2.Sobel(soft, dx, MatType.CV_32F, 1, 0);
+        Cv2.Sobel(soft, dy, MatType.CV_32F, 0, 1);
+        var o = new Mat();
+        Cv2.Magnitude(dx, dy, o);
+        return o;
+    }
+
+    /// <summary>crisp = max(crisp, how much sharper the photo is than any of the prints nearby)</summary>
+    private static void Sharper(float[] crisp, Mat near, float times, Mat photo, params Mat[] prints)
+    {
+        using var most = Steps(prints[0]);
+        foreach (var print in prints.Skip(1)) { using var x = Steps(print); Cv2.Max(most, x, most); }
+        Cv2.Dilate(most, most, near);
+        using var p = Steps(photo);
+        Raise(crisp, p, most, 8 / times);
+    }
+
+    /// <summary>The print as soft as the photo: smeared letters are thicker than printed ones and would look like ink.</summary>
+    private static Mat AsSoft(Mat print, Mat photo, byte[] valid)
+    {
+        double Detail(Mat x)
+        {
+            using var d = new Mat();
+            Cv2.Laplacian(x, d, MatType.CV_32F);
+            d.GetArray(out float[] px);
+            double sum = 0;
+            int n = 0;
+            for (int i = 0; i < px.Length; i++) if (valid[i] != 0) { sum += Math.Abs(px[i]); n++; }
+            return sum / n;
+        }
+        double want = Detail(photo);
+        if (Detail(print) <= want) return print.Clone();
+        var soft = new Mat();
+        foreach (double sigma in new[] { .6, .9, 1.2, 1.6, 2, 2.5, 3 })
+        {
+            Cv2.GaussianBlur(print, soft, new Size(19, 19), sigma);
+            if (Detail(soft) <= want) break;
+        }
+        return soft;
+    }
+
+    /// <summary>The photo's Lab channels, how far each pixel is outside what the clean print has nearby (1 = just
+    /// noticeable), and where the photo has a crisp edge that the print doesn't have nearby.</summary>
+    private static (float[][] Photo, float[] S, byte[] Crisp) Difference(Mat card, Mat reference, Mat valid)
     {
         valid.GetArray(out byte[] v);
         byte[][] p = Lab(card), r0 = Lab(reference);
-        var s = new float[W * H];
+        float[] s = new float[W * H], sharp = new float[W * H];
         using Mat near = Round(9), thin = Round(5);             // "nearby" allows for a small misfit; the 5 px steps
         for (int c = 0; c < 3; c++)                              // take thin printed letters out
         {
             // the print in the photo's light: overall first, then slowly varying over the card
-            double[] from = Percentiles(r0[c], v), to = Percentiles(p[c], v);
-            for (int i = 0; i < from.Length; i++) from[i] += i * 1e-3;
-            var lut = Enumerable.Range(0, 256).Select(x => (float)Interpolate(x, from, to)).ToArray();
-            var r = new float[W * H];
+            var r = SameLight(p[c], r0[c], v);
             var d = new byte[W * H];
-            for (int i = 0; i < r.Length; i++)
-            {
-                r[i] = lut[r0[c][i]];
-                d[i] = v[i] == 0 ? (byte)128 : U8(p[c][i] - r[i] + 128);
-            }
+            for (int i = 0; i < r.Length; i++) d[i] = v[i] == 0 ? (byte)128 : U8(p[c][i] - r[i] + 128);
             using (var drift = ToMat(d))
             {
                 Cv2.MedianBlur(drift, drift, 61);
@@ -111,15 +203,21 @@ public static class SignatureHint
             var pf = Array.ConvertAll(p[c], x => (float)x);
             if (c == 0)
             {
-                using Mat pm = ToMat(pf), rm = ToMat(r), a = new(), b = new();
-                Cv2.MorphologyEx(rm, b, MorphTypes.Close, thin);
-                Cv2.Erode(b, b, near);
+                using Mat pm = ToMat(pf), rm = ToMat(r), soft = AsSoft(rm, pm, v), a = new(), b = new(), b2 = new(), most = new();
                 Cv2.MorphologyEx(pm, a, MorphTypes.Close, thin);
-                Raise(s, b, a, 22);                              // dark ink
-                Cv2.MorphologyEx(rm, b, MorphTypes.Open, thin);
-                Cv2.Dilate(b, b, near);
+                Cv2.MorphologyEx(rm, b, MorphTypes.Close, thin);
+                Cv2.MorphologyEx(soft, b2, MorphTypes.Close, thin);
+                Sharper(sharp, near, 1, a, b, b2);
+                Cv2.Min(b, b2, most);
+                Cv2.Erode(most, most, near);
+                Raise(s, most, a, 22);                           // dark ink
                 Cv2.MorphologyEx(pm, a, MorphTypes.Open, thin);
-                Raise(s, a, b, 30);                              // light ink
+                Cv2.MorphologyEx(rm, b, MorphTypes.Open, thin);
+                Cv2.MorphologyEx(soft, b2, MorphTypes.Open, thin);
+                Sharper(sharp, near, 1, a, b, b2);
+                Cv2.Max(b, b2, most);
+                Cv2.Dilate(most, most, near);
+                Raise(s, a, most, 30);                           // light ink
             }
             else
             {
@@ -133,10 +231,14 @@ public static class SignatureHint
                 Raise(s, a, edge, 13);                           // colored ink
                 Cv2.Erode(b, edge, near);
                 Raise(s, edge, a, 13);
+                Sharper(sharp, near, 1.6f, a, b);
             }
         }
         for (int i = 0; i < s.Length; i++) if (v[i] == 0) s[i] = 0;
-        return (Array.ConvertAll(p, x => Array.ConvertAll(x, y => (float)y)), s);
+        using var crisp = ToMat(Array.ConvertAll(sharp, x => (byte)(x > 5 ? 1 : 0)));
+        using (var k = Round(3)) Cv2.Dilate(crisp, crisp, k);
+        crisp.GetArray(out byte[] edges);
+        return (Array.ConvertAll(p, x => Array.ConvertAll(x, y => (float)y)), s, edges);
     }
 
     /// <summary>s = max(s, (a - b) / per)</summary>
@@ -234,13 +336,15 @@ public static class SignatureHint
     }
 
     /// <summary>The mark that looks most like handwriting: its score and box.</summary>
-    private static (double Score, Rect? Box) Score(float[][] photo, float[] s, Mat keep)
+    private static (double Score, Rect? Box) Score(float[][] photo, float[] s, byte[] crisp, Mat keep)
     {
         using Mat groups = new(), labels = new();
         using (var k = Round(25)) Cv2.Dilate(keep, groups, k);
         int n = Cv2.ConnectedComponents(groups, labels);
         labels.GetArray(out int[] lab);
         keep.GetArray(out byte[] ink);
+        byte[] inner;
+        using (Mat shrunk = new(), k3 = Round(3)) { Cv2.Erode(keep, shrunk, k3); shrunk.GetArray(out inner); }
         var members = Enumerable.Range(0, n).Select(_ => new List<int>()).ToArray();
         for (int i = 0; i < ink.Length; i++) if (ink[i] != 0) members[lab[i]].Add(i);
         double best = 0;
@@ -250,6 +354,8 @@ public static class SignatureHint
             if (m.Count < 60) continue;
             int x0 = m.Min(q => q % W), x1 = m.Max(q => q % W), y0 = m[0] / W, y1 = m[^1] / W, w = x1 - x0 + 1, h = y1 - y0 + 1;
             if (m.Count < .1 * w * h) continue;
+            var rim = m.Where(q => inner[q] == 0).ToList();
+            if (rim.Count(q => crisp[q] != 0) < CrispRim * rim.Count) continue;                            // fades in and out: foil shine or a shadow
             double strength = Median(m.Select(q => s[q]));
             double[] mid = photo.Select(c => Median(m.Select(q => c[q]))).ToArray();
             double same = m.Count(q =>

@@ -26,6 +26,30 @@ public static class CardBorder
         return measured;
     }
 
+    /// <summary>For the order of the other printings only: <see cref="Classify"/>, or else the color three of the four sides agree on. A crop
+    /// that cuts off one side (scan 0512, Dec 31, 2026) still shows its white border on the others, also in warm light.</summary>
+    public static string? ClassifySides(Mat card)
+    {
+        if (Classify(card) is { } sure) return sure;
+        int w = card.Cols, h = card.Rows, a = (int)(0.012 * w), t = (int)(0.035 * w) - a, m = (int)(0.06 * w);
+        int white = 0, black = 0;
+        foreach (var side in new[] { new Rect(m, a, w - 2 * m, t), new Rect(m, h - a - t, w - 2 * m, t), new Rect(a, m, t, h - 2 * m), new Rect(w - a - t, m, t, h - 2 * m) })
+        {
+            using var part = new Mat(card, side);
+            using var hsv = new Mat();
+            Cv2.CvtColor(part, hsv, ColorConversionCodes.BGR2HSV);
+            hsv.GetArray(out Vec3b[] px);
+            double v = Median([.. px.Select(p => p.Item2)]), s = Median([.. px.Select(p => p.Item1)]);
+            if (v > 150 && s < 90) white++;
+            else if (v < 70) black++;
+        }
+        return white >= 3 ? "white" : black >= 3 ? "black" : null;
+    }
+
+    /// <summary>A printing with this border can't be the card whose border was seen to be <paramref name="seen"/>.</summary>
+    public static bool RulesOut(string? seen, string printed) =>
+        seen switch { "white" => printed is "black" or "gold", "black" => printed == "white", _ => false };
+
     /// <summary>Median brightness, saturation and hue of a ring between two distances from the card
     /// edge (fractions of the card width). Default: a thin ring just inside the edge.</summary>
     public static (double V, double S, double H) Measure(Mat card, double from = 0.012, double to = 0.035)

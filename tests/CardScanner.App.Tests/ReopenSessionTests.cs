@@ -87,6 +87,35 @@ public class ReopenSessionTests
     }
 
     [AvaloniaFact]
+    public async Task What_was_read_off_a_card_is_kept_with_the_session()
+    {
+        var scan = await PhoneSession("Opt", "Shock");
+        Finish(scan);
+        var s = Only(scan);
+        Assert.Equal("Opt", SessionCards.Load(s.Folder)![0].Read!.Name);
+        scan = NewScan(scan.AppPaths.Root);
+        Assert.Null(await scan.ReopenAsync(s));
+        Assert.Equal("Shock", scan.Results.Single(r => r.Top!.Name == "Shock").Top!.ReadBack!.Name.Text);
+    }
+
+    [AvaloniaFact]
+    public void The_price_next_to_a_printing_is_the_one_of_the_finish_set()
+    {
+        var scan = NewScan();
+        var item = new ResultItemViewModel(new RecognitionResult
+        {
+            Source = "x.jpg", CardImageJpeg = [], CardOutlineFound = true, UpsideDown = false, Elapsed = TimeSpan.Zero, Pinned = true, PinReason = "x", NameRead = "Necrogoyf",
+            Candidates = [new Candidate(Card("Necrogoyf") with { SpecialFoil = "Ripple Foil" }, 1, 1, true, true, true)],
+        }, scan);
+        item.SelectedFinish = item.FinishOptions.Single(o => o.Key == "nonfoil");
+        Assert.Equal("$2.00", item.Top!.Extra);
+        int told = 0;
+        item.Top.PropertyChanged += (_, e) => told += e.PropertyName == "Extra" ? 1 : 0;
+        item.SelectedFinish = item.FinishOptions.Single(o => o.Key == "foil");
+        Assert.Equal(("Ripple Foil · $3.00 foil", true), (item.Top.Extra, told > 0));
+    }
+
+    [AvaloniaFact]
     public async Task A_saved_session_opens_again_as_it_was_left()
     {
         var first = await PhoneSession("Opt");
@@ -109,6 +138,7 @@ public class ReopenSessionTests
         Assert.Equal(["Ponder", "Duress", "Shock", "Opt"], scan.Results.Select(r => r.ShownCard!.Name));
         Assert.Equal(ReviewFilter.Queue, scan.Filter);
         Assert.Equal("Shock", Assert.Single(scan.Shown).ShownCard!.Name);
+        Assert.Equal("as it was saved", scan.Results.Single(r => r.ShownCard!.Name == "Opt").FinishNote);     // foil: not "set by you", it may have been the scanner
         scan.FinishSessionCommand.Execute(null);
         Assert.Equal(before, File.ReadAllText(Path.Combine(s.Folder, "cards.json")));                  // only looking changes nothing
         Assert.Equal(ended, Only(scan).Record.Ended);
@@ -214,7 +244,14 @@ public class ReopenSessionTests
         Assert.Null(await scan.GoOnAsync(made));                           // more cards can join, and stay when it's taken apart
         await Send(scan, Scanned(scan, "Brainstorm"));
         Finish(scan);
+        var changed = SessionCards.Load(made.Folder)!;                     // a card's picture was made again in here
+        changed[0].Photo = Path.Combine("Crops", "new_straightened.jpg");
+        Directory.CreateDirectory(Path.Combine(made.Folder, "Crops"));
+        File.WriteAllText(Path.Combine(made.Folder, changed[0].Photo), "new");
+        SessionCards.Save(made.Folder, changed);
+        var home = Path.Combine(scan.ExportFolder, changed[0].FromSession);
         Assert.Contains("1 card scanned", scan.Separate(Only(scan)));
+        Assert.Equal("new", File.ReadAllText(Path.Combine(home, SessionCards.Load(home)!.Single(c => c.Photo.EndsWith("new_straightened.jpg")).Photo)));
         Assert.Equal(3, PastSession.All(scan.ExportFolder).Count());
         made = scan.Combine([.. PastSession.All(scan.ExportFolder)]).Made!;
         made.Delete(scan);
@@ -325,6 +362,40 @@ public class ReopenSessionTests
         cards[1].Verdict = "picked";                                       // it was read as something else, so it was never held
         SessionCards.FindCopies(cards);
         Assert.All(cards, c => Assert.Null(c.Copy));
+    }
+
+    [AvaloniaFact]
+    public async Task A_big_session_shows_100_cards_at_a_time_and_everything_else_covers_all()
+    {
+        var first = await PhoneSession("Opt");
+        Finish(first);
+        var s = Only(first);
+        SessionCards.Save(s.Folder, [.. Enumerable.Range(1, 250).Select(i => new SessionCard { Scan = i, Card = Card($"Card {i}", i.ToString()), Finish = "nonfoil" })]);
+        var scan = NewScan(first.AppPaths.Root);
+        Assert.Null(await scan.ReopenAsync(s));
+        scan.Filter = ReviewFilter.All;
+        Assert.NotEmpty(scan.Shown);                                       // the first ones right away
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((100, true, false, true), (scan.Shown.Count, scan.HasPages, scan.HasPreviousPage, scan.HasNextPage));
+        Assert.Equal("Cards 1 to 100 of 250", scan.PageText);
+        Assert.Equal("Card 250", scan.Shown[0].ShownCard!.Name);
+        scan.NextPageCommand.Execute(null);
+        scan.NextPageCommand.Execute(null);
+        scan.NextPageCommand.Execute(null);                                // there's no fourth
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(("Cards 201 to 250 of 250", 50, false), (scan.PageText, scan.Shown.Count, scan.HasNextPage));
+        Assert.Equal(scan.Shown.ToHashSet(), scan.Results.Where(r => r.OnPage).ToHashSet());
+        scan.SearchText = "Card 249";                                      // on another page
+        Assert.Equal("Card 249", Assert.Single(scan.Shown).ShownCard!.Name);
+        Assert.False(scan.HasPages);
+        scan.SearchText = "";
+        Assert.Equal("Card 250", scan.Shown[0].ShownCard!.Name);
+        scan.Filter = ReviewFilter.Good;
+        scan.NextPageCommand.Execute(null);
+        scan.AcceptGoodCommand.Execute(null);                              // all of them, not only the page
+        Assert.Equal("✓ Done (250)", scan.DoneLabel);
+        Assert.Empty(scan.Shown);
+        Assert.Equal(250, scan.AddToCollection(s.Folder, s.Record, "", "", "")!.Added);
     }
 
     [AvaloniaFact]

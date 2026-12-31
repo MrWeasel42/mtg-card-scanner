@@ -48,6 +48,21 @@ def test_pen_marks_are_found_and_a_clean_card_isnt():
         assert 90 < x < 150 and 430 < y < 480 and 240 < w < 310, r["box"]
 
 
+def test_soft_shine_isnt_a_signature():
+    """Foil shine has the shape and color of ink at times, but it fades in and out."""
+    ref = made_up_card()
+    shine = cv2.GaussianBlur(sign(np.zeros_like(ref), (255, 255, 255), 20), (0, 0), 9).astype(np.float32) / 255 * .8
+    r = signature_hint(photo((ref * (1 - shine) + np.float32([200, 60, 30]) * shine).astype(np.uint8)), ref)
+    assert r["judged"] and r["score"] < 20, r
+
+
+def test_a_finger_isnt_a_signature_and_doesnt_hide_one():
+    ref = made_up_card()
+    for img, signed in ((ref.copy(), False), (sign(ref.copy()), True)):
+        cv2.line(img, (740, 560), (690, 60), (150, 160, 225), 130)
+        assert signature_hint(photo(img), ref)["signed"] == signed
+
+
 def test_no_guess_when_it_cant_be_lined_up():
     ref = made_up_card()
     assert signature_hint(np.full_like(ref, 90), ref) == {"judged": False, "signed": False, "score": None, "box": None}
