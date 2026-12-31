@@ -52,10 +52,10 @@ test("Library search: close names only when nothing matches as typed", () => {
 });
 test("The phone's offline catalog: missing apostrophes, accents and typos", async () => {
   const { run, ctx } = app(), db = new DatabaseSync(":memory:");
-  const cols = "id, name, lang, layout, set_code, collector_number, released_at, price_usd, legal, colors, type_line, promo_types, cmc".split(", ");
+  const cols = "id, name, lang, layout, set_code, collector_number, released_at, price_usd, legal, colors, type_line, promo_types, cmc, oracle_id, set_type, border_color, full_art, frame, frame_effects".split(", ");
   db.exec(`CREATE TABLE cards (${cols.join(", ")})`);
   const put = db.prepare(`INSERT INTO cards VALUES (${cols.map(() => "?").join(",")})`);
-  CASES.names.forEach((n, i) => put.run("c" + i, n, "en", "normal", "tst", String(i), "2020-01-01", 1, "commander", "G", "Enchantment", "", 2));
+  CASES.names.forEach((n, i) => put.run("c" + i, n, "en", "normal", "tst", String(i), "2020-01-01", 1, "commander", "G", "Enchantment", "", 2, "o" + i, "expansion", "black", 0, "2015", ""));
   ctx.SQL = (q, a) => db.prepare(q).all(...a).map(r => ({ ...r }));
   run(`Cards.offline = () => true; Cards.sql = (q, a = []) => SQL(q, a); Cards.api = async () => null; Cards.sets = async () => [];`);
   const find = async q => { ctx.Q = q; await run("SR.q = Q; runSearch()"); return plain(run("SR.res.map(c => c.name)")); };

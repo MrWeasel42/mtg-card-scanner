@@ -4,7 +4,7 @@
 const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const JS = path.join(__dirname, "../../app/js");
-const COLS = "id oracle_id name set_code set_name set_type collector_number released_at rarity layout type_line colors color_identity border_color full_art finishes promo_types price_usd price_usd_foil price_usd_etched image_url lang tcgplayer_id cmc reserved legal game_changer banned frame_effects mana_cost oracle_text power toughness loyalty tokens edhrec_rank flavor_name".split(" ");
+const COLS = "id oracle_id name set_code set_name set_type collector_number released_at rarity layout type_line colors color_identity border_color full_art finishes promo_types price_usd price_usd_foil price_usd_etched image_url lang tcgplayer_id cmc reserved legal game_changer banned frame frame_effects mana_cost oracle_text power toughness loyalty tokens edhrec_rank flavor_name".split(" ");
 const card = x => ({ oracle_id: "o-" + x.name, set_code: "aaa", set_name: "Set A", set_type: "expansion", collector_number: "1", released_at: "2020-01-01", rarity: "rare", layout: "normal", type_line: "Creature", colors: "", color_identity: "", border_color: "black", full_art: 0,
   finishes: "nonfoil,foil", promo_types: "", price_usd: 1, image_url: "x", lang: "en", cmc: 1, reserved: 0, legal: "commander,legacy", game_changer: 0, banned: "", frame_effects: "", oracle_text: "", edhrec_rank: 5, ...x });
 function small() {
@@ -69,4 +69,13 @@ if (process.env.CATALOG) test("Real database: speed", async () => {
     console.log(q.padEnd(24), r.length, "cards", Math.round(t2 - t), "ms,", pc.asked - n, "lookups, standard printings", Math.round(performance.now() - t2), "ms:", names(r).slice(0, 3).join("; "));
   }
   assert.deepEqual(sent, []);
+});
+test("One result per card, its newest regular printing, also with card data that names a two-sided printing twice", async () => {
+  const db = small(), put = db.prepare(`INSERT INTO cards VALUES (${COLS.map(() => "?").join(",")})`), T = "Overgrown Tomb";
+  for (const x of [{ id: "two", name: `${T} // ${T}`, layout: "reversible_card", border_color: "borderless", released_at: "2026-01-23", oracle_text: "Pay 2 life.\n//\nPay 2 life." }, { id: "new", name: T, released_at: "2026-11-13", collector_number: "289", promo_types: "universesbeyond" },
+    { id: "show", name: T, released_at: "2026-11-13", collector_number: "100", full_art: 1, frame_effects: "showcase", price_usd: 9 }, { id: "old", name: T, released_at: "2012-10-05" }]) { const c = card({ ...x, oracle_id: "tomb" }); put.run(...COLS.map(k => c[k] ?? null)); }
+  const { run } = app(db);
+  for (const sort of ["name", "usd"]) assert.deepEqual(Array.from(await run(`Cards.search("overgrown tomb", { sort: "${sort}", dir: "desc" })`), c => c.id), ["new"]);
+  const ps = Array.from(await run(`Cards.printings({ name: "${T}", oracleId: "tomb" })`)), two = ps.find(c => c.id === "two");
+  assert.equal(ps.length, 4); assert.deepEqual([two.name, two.oracleText], [T, "Pay 2 life."]);
 });

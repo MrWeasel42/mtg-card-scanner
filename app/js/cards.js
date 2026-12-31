@@ -22,7 +22,15 @@ const CATALOG_IS = { gamechanger: "game_changer = 1", reserved: "reserved = 1", 
   promo: "(promo_types IS NOT NULL AND promo_types != '')", legal: "(legal IS NOT NULL AND legal != '')" };
 /** The database's promo_types also marks cards that aren't promos: Universes Beyond (all of Lord of the Rings) and Final Fantasy's game numbers. */
 const promoTypes = s => (s || "").split(",").some(x => x && !/^(universesbeyond|ff[ivx]+)$/.test(x));
+/** Which printing stands for a card found in the card database: the newest regular one, like Scryfall's prefer:default. The same
+    printing for 86% of 657 cards tried; the rest are another regular printing. Lowest number wins; needs no window functions (old phones). */
+const CATALOG_BEST = `((lang <> 'en') * 8 + (lower(set_code) IN ('sld','sldc','slc','slp','plst','plist','30a','sum','ced','cei','ptc','dbl','mb2') OR coalesce(set_type, '') IN ('promo','memorabilia','masterpiece','token','from_the_vault','premium_deck')) * 4
+  + (replace(replace(replace(coalesce(promo_types, ''), 'universesbeyond', ''), 'startercollection', ''), ',', '') <> '' OR coalesce(border_color, '') IN ('borderless','gold') OR coalesce(full_art, 0) = 1
+    OR coalesce(frame_effects, '') LIKE '%showcase%' OR coalesce(frame_effects, '') LIKE '%extendedart%' OR coalesce(frame_effects, '') LIKE '%shatteredglass%') * 2
+  + (collector_number GLOB '*[^0-9]*' OR (coalesce(frame, '') IN ('1993','1997') AND released_at > '2004')) * 2) * 100000000 + 99999999 - CAST(replace(coalesce(released_at, ''), '-', '') AS INTEGER) + CAST(collector_number AS INTEGER) / 100000.0`;
 const STD_Q = "game:paper is:default -is:promo -set:sld -set:plst -set:30a -set:sum -set:ced -set:cei -border:borderless -border:gold -is:full lang:en";
+/** "Overgrown Tomb // Overgrown Tomb" -> "Overgrown Tomb", and back. */
+const oneName = n => { const p = n.split(" // "); return p.length > 1 && p.at(-1) === p[0] ? p.slice(0, -1).join(" // ") : n; }, bothSides = n => `${n} // ${n.split(" // ")[0]}`;
 const Cards = {
   offline() { return PCCAT ? this.pcReady() : PHONE && NativeBridge.catalogReady && NativeBridge.catalogReady() === "true"; },
   /** When the prices in the database on this device are from (Scryfall's date), as a time. A card's `at` is the time its prices are from. */
@@ -55,6 +63,7 @@ const Cards = {
     try { return JSON.parse(NativeBridge.sql(q, JSON.stringify(args))); } catch (e) { console.warn("sql", e, q); return []; }
   },
   fromRow(r) {
+    if (r.layout === "reversible_card" && oneName(r.name) !== r.name) r = { ...r, name: oneName(r.name), ...Object.fromEntries([["mana_cost", " // "], ["oracle_text", "\n//\n"]].map(([k, by]) => [k, [...new Set((r[k] || "").split(by))].join(by)])) };      // a card database from before Dec 31, 2026
     const list = s => (s || "").split(",").filter(Boolean);
     let tokens = []; try { tokens = r.tokens ? JSON.parse(r.tokens) : []; } catch { tokens = []; }
     const image = r.image_url || "";
@@ -69,9 +78,9 @@ const Cards = {
   /** The same card on both sides (the Lorwyn Eclipsed borderless shock lands, some Secret Lairs): Scryfall names it "Overgrown Tomb //
       Overgrown Tomb" and keeps its rules on the sides. Here it's Overgrown Tomb, a printing like any other. = one_card in catalog-builder. */
   oneCard(c) {
-    const parts = c.name.split(" // "); if (c.layout !== "reversible_card" || parts.length < 2 || parts.at(-1) !== parts[0]) return c;
+    if (c.layout !== "reversible_card" || oneName(c.name) === c.name) return c;
     const fs = (c.card_faces || []).filter((f, i, all) => all.findIndex(x => x.name === f.name) === i), f0 = fs[0] || {}, all = (k, by) => fs.map(f => f[k] || "").join(by);
-    return { ...c, name: parts.slice(0, -1).join(" // "), type_line: c.type_line || all("type_line", " // "), mana_cost: c.mana_cost ?? all("mana_cost", " // "), oracle_text: c.oracle_text ?? all("oracle_text", "\n//\n"), cmc: c.cmc ?? f0.cmc };
+    return { ...c, name: oneName(c.name), type_line: c.type_line || all("type_line", " // "), mana_cost: c.mana_cost ?? all("mana_cost", " // "), oracle_text: c.oracle_text ?? all("oracle_text", "\n//\n"), cmc: c.cmc ?? f0.cmc };
   },
   fromScryfall(c) {
     c = this.oneCard(c);
@@ -205,7 +214,7 @@ const Cards = {
   /** Every card name, for finding misspelled ones: from the phone's catalog, or one download from Scryfall kept for 3 days. */
   async names() {
     if (this._names) return this._names;
-    if (this.offline()) { const ns = this.sql("SELECT DISTINCT name FROM cards WHERE lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))").map(r => r.name); if (ns.length) this._names = ns; return ns; }
+    if (this.offline()) { const ns = this.sql("SELECT DISTINCT name FROM cards WHERE lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series'))").map(r => oneName(r.name)); ns.splice(0, ns.length, ...new Set(ns)); if (ns.length) this._names = ns; return ns; }
     return this.onlineNames();
   },
   async onlineNames(keep = true) {
@@ -288,17 +297,15 @@ const Cards = {
     }
     if (PCCAT && !unique) where[1] = "1";                                // every printing, with the few that never came out in English (NEO's Japanese basics), like Scryfall
     if (ids) { where[1] = "1"; where.push(`id IN (${ids.map(() => "?").join(",")})`); args.push(...ids); }      // some only exist in Japanese
-    if (names) { where.push(`name IN (${names.map(() => "?").join(",")})`); args.push(...names); }
+    if (names) { where.push(`name IN (${names.map(() => "?,?").join(",")})`); args.push(...names.flatMap(n => [n, bothSides(n)])); }
     const ord = { name: "name", usd: "price_usd", cmc: "cmc", released: "released_at", rarity: RANK, set: "set_code, CAST(collector_number AS INTEGER), collector_number" }[sort] || "name";
     const d = dir === "desc" ? "DESC" : "ASC";
-    const rows = this.sql(`SELECT * FROM cards WHERE ${where.join(" AND ")} ORDER BY ${ord} ${d} NULLS LAST, name, released_at DESC LIMIT ?`, [...args, unique ? limit * 15 : limit]);
-    const out = [], seen = new Set();
-    for (const r of rows) { if (unique) { if (seen.has(r.name)) continue; seen.add(r.name); } out.push(this.fromRow(r)); if (out.length >= limit) break; }
-    return out;
+    const all = where.join(" AND "), one = `rowid IN (SELECT rid FROM (SELECT rowid AS rid, MIN(${CATALOG_BEST}) FROM cards WHERE ${all} GROUP BY coalesce(oracle_id, name)))`;      // SQLite takes rid from the row with the lowest number
+    return this.sql(`SELECT * FROM cards WHERE ${unique ? one : all} ORDER BY ${ord} ${d} NULLS LAST, name, released_at DESC LIMIT ?`, [...args, limit]).map(r => this.fromRow(r));
   },
   async autocomplete(q) {
     q = (q || "").trim(); if (q.length < 2) return [];
-    if (this.offline()) return this.sql("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series')) ORDER BY (name LIKE ?) DESC, length(name) LIMIT 12", [`%${q}%`, `${q}%`]).map(r => r.name);
+    if (this.offline()) return this.sql("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series')) ORDER BY (name LIKE ?) DESC, length(name) LIMIT 12", [`%${q}%`, `${q}%`]).map(r => oneName(r.name)).filter((n, i, all) => all.indexOf(n) === i);
     const d = await this.api(`/cards/autocomplete?q=${encodeURIComponent(q)}`);
     return d?.data || [];
   },
@@ -395,7 +402,7 @@ const Cards = {
   /** Every paper printing of a card, newest first (online-only ones just when there's nothing else). Takes the card, or a name when that's all there is. */
   async printings(card) {
     const c = typeof card === "string" ? { name: card } : card;
-    if (this.offline()) { const ps = this.sql("SELECT * FROM cards WHERE name = ? ORDER BY released_at DESC", [c.name]).map(r => this.fromRow(r)); if (ps.length || !PCCAT) return ps; }
+    if (this.offline()) { const ps = this.sql("SELECT * FROM cards WHERE name IN (?, ?) ORDER BY released_at DESC", [c.name, bothSides(c.name)]).map(r => this.fromRow(r)); if (ps.length || !PCCAT) return ps; }
     let d = null;
     for (const q of [this.one(c) + " game:paper", this.one(c)]) { d = await this.api(`/cards/search?unique=prints&order=released&q=${encodeURIComponent(q)}`).catch(() => null); if (d?.data?.length) break; }
     const ps = this.sameName(c.name, (d?.data || []).map(x => this.fromScryfall(x)));
