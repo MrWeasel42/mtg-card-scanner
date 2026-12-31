@@ -21,8 +21,8 @@ _FUZZY_YEAR = re.compile(r"(?<![A-Z0-9])[A-Z1|©]?[9GQ][9GQ]([0-9])(?![0-9])")
 _AFTER_COAST_ANCHOR = re.compile(r"C[O0][A-Z]{1,3}[TRS](?![A-Z])|INC\b|LLC|L1C|LT[O0]")
 _AFTER_COAST = re.compile(r"C[O0][A-Z]{1,3}T[^0-9]{0,12}?([0-9O]{1,4})(?:\s*/\s*[0-9O]{1,4})?")
 _NUMBER = re.compile(r"(?<![A-Z0-9])[A-Z]{0,2}[.,\-]?\s?([0-9O]*[0-9][0-9O]*)(?:\s*/\s*[0-9O]{1,4})?\s?[CURMLSTPB]?(?![0-9])")
-_SET_AND_LANGUAGE = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5}?)\s*[\-–]?\s*([·•★*.|]|[IT1L](?=EN|JP)|)\s*[\-–]?\s*(EN|JP)(?![A-Z0-9]*[·•★])")
-_FOREIGN = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5})\s*([·•★*])\s*(KL|PH|DE|FR|IT|ES|SP|PT|RU|KO|CS|CT|JA|LA|QY)(?![A-Z])")
+_SET_AND_LANGUAGE = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5}?)\s*[\-–]?\s*([·•★*+.|]|[IT1L](?=EN|JP)|)\s*[\-–]?\s*(EN|JP)(?![A-Z0-9]*[·•★])")
+_FOREIGN = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5})\s*([·•★*+])\s*(KL|PH|DE|FR|IT|ES|SP|PT|RU|KO|CS|CT|JA|LA|QY)(?![A-Z])")
 _TOTAL = re.compile(r"(?<![0-9])[0-9O]{1,4}\s*/\s*([0-9O]{2,4})(?![0-9])")
 _YEAR = re.compile(r"(?<![0-9])(19|20)[0-9]{2}(?![0-9])")
 
@@ -93,7 +93,7 @@ class CollectorLine:
             if len(s) >= 3 and not _all_digits(s):
                 sets.add(s.lower())
             mark = m.group(2) or ""
-            if mark in ("★", "*"):
+            if mark in ("★", "*", "+"):                    # (a small ★ is often read as "+", a • never was)
                 foil = True
             elif mark in ("·", "•", ".") and foil is None:
                 foil = False
@@ -119,7 +119,7 @@ class CollectorLine:
             s = m.group(1)
             if not _all_digits(s):
                 sets.add(s.lower())
-            if m.group(2) in ("★", "*"):
+            if m.group(2) in ("★", "*", "+"):
                 foil = True
             elif foil is None:
                 foil = False

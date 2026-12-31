@@ -1,7 +1,7 @@
 """The second look at the small print once the card is lined up. Same cases as SecondLookTests.cs on the PC."""
 from types import SimpleNamespace as NS
 
-from engine import promo
+from engine import promo, vision
 from engine.collector import CollectorLine
 from engine.recognizer import second_look, second_look_again, second_look_by_stamp
 
@@ -27,6 +27,12 @@ assert look([eld], "158/269 C ELD·EN") is None and look([eld], "157/269 C") is 
 assert look([eld], LINE, pin="name + set + number agree") is None
 assert look([eld], LINE, flag="Not from the locked sets: the set code reads ELD.") is None
 assert look([eld], LINE, pin="name + number (no set code printed)") is not None
+for read, code, foil in (("Draw a card. R0355 FRA+EN ARIIWITA", "fra", True), ("R 0001 EOE+EN CHASE STONE", "eoe", True),    # a small ★ is read as "+"
+                         ("R 0001 EOE•EN CHASE STONE", "eoe", False), ("Draw a card. R0355 FRAEN ARIEWIYA", "fra", None)):
+    line = CollectorLine.parse(read)
+    assert code in line.set_codes and line.foil is foil, read
+for star, dot, foil in ((.934, .881, True), (.919, .888, True), (.919, .903, None), (.89, .99, False)):
+    assert vision.star_mark_read((star, dot)) is foil
 both = [eld, card("plst", "ELD-157")]
 assert look(both, LINE, list_score=0.68) is None and look(both, LINE, list_score=0.5).card.id == "eld-157"
 assert look([card("eld", "157", name=False, picture=0.5)], LINE) is None

@@ -145,7 +145,7 @@ def odd_layout(layout) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ StarMark (★ / •)
-STAR_FOIL_AT, STAR_FOIL_LEAD, STAR_NONFOIL_AT, STAR_NONFOIL_LEAD = 0.88, 0.08, 0.86, 0.04
+STAR_FOIL_AT, STAR_FOIL_LEAD, STAR_NONFOIL_AT, STAR_NONFOIL_LEAD = 0.88, 0.03, 0.86, 0.04
 _SW, _SH = 976, 1360
 _AREA = (20, 1250, 400, 110)
 _X0, _X1, _Y0, _Y1 = 80, 125, 45, 75

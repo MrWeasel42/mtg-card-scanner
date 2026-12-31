@@ -164,4 +164,24 @@ public class SecondLookTests
         Assert.Equal(SessionCards.Look.Replace, SessionCards.LookAgain(Plain, false, elsewhere, true, false));
         Assert.Equal(SessionCards.Look.Keep, SessionCards.LookAgain(Plain, true, null, false, false));
     }
+
+    /// <summary>The reader sees a small ★ as "+" (5 of 5 on Dec 31, 2026), never a •.</summary>
+    [Theory]
+    [InlineData("Draw a card. R0355 FRA+EN ARIIWITA", "fra", true)]
+    [InlineData("R 0001 EOE+EN CHASE STONE", "eoe", true)]
+    [InlineData("R 0001 EOE•EN CHASE STONE", "eoe", false)]
+    [InlineData("Draw a card. R0355 FRAEN ARIEWIYA", "fra", null)]
+    public void A_plus_before_the_language_is_the_foil_star(string read, string set, bool? foil)
+    {
+        var line = CollectorLine.Parse(read);
+        Assert.Contains(set, line.SetCodes);
+        Assert.Equal(foil, line.Foil);
+    }
+
+    [Theory]                                                                  // scores of real cards: High Perfect Morcant, Retrofitter Foundry, Solitary Cell twice
+    [InlineData(.934, .881, true)]
+    [InlineData(.919, .888, true)]
+    [InlineData(.919, .903, null)]
+    [InlineData(.89, .99, false)]
+    public void The_star_only_has_to_be_a_little_ahead(double star, double dot, bool? foil) => Assert.Equal(foil, CardScanner.Core.Vision.StarMark.Read((star, dot)));
 }

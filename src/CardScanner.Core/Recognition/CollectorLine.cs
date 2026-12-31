@@ -109,7 +109,7 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
             var s = m.Groups[1].Value;
             if (s.Length >= 3 && !s.All(char.IsDigit)) sets.Add(s.ToLowerInvariant());
             var mark = m.Groups[2].Value;
-            if (mark is "★" or "*") foil = true;
+            if (mark is "★" or "*" or "+") foil = true;                                // (a small ★ is often read as "+", a • never was)
             else if (mark is "·" or "•" or "." && foil is null) foil = false;
             // The dot is often read as a letter ("THBIEN", "SOSTEN"): the set might be "THB" (dot read as
             // I) or a 4-letter code ending in that letter. Keep both; a wrong code just matches nothing.
@@ -132,7 +132,7 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
             lang ??= m.Groups[3].Value;
             var s = m.Groups[1].Value;
             if (!s.All(char.IsDigit)) sets.Add(s.ToLowerInvariant());
-            if (m.Groups[2].Value is "★" or "*") foil = true;
+            if (m.Groups[2].Value is "★" or "*" or "+") foil = true;
             else if (foil is null) foil = false;
         }
         if (lang == "JA") lang = "JP";
@@ -173,12 +173,12 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
 
     // "DSK • EN", "ECL★EN", "SLDEN", "LTR·EN", "LTCENCALDER" (artist name glued on), "SOA*JP" (Japanese
     // showcase printings found in English boosters)
-    [GeneratedRegex(@"(?<![A-Z0-9])([A-Z0-9]{3,5}?)\s*[\-–]?\s*([·•★*.|]|[IT1L](?=EN|JP)|)\s*[\-–]?\s*(EN|JP)(?![A-Z0-9]*[·•★])")]
+    [GeneratedRegex(@"(?<![A-Z0-9])([A-Z0-9]{3,5}?)\s*[\-–]?\s*([·•★*+.|]|[IT1L](?=EN|JP)|)\s*[\-–]?\s*(EN|JP)(?![A-Z0-9]*[·•★])")]
     private static partial Regex SetAndLanguage();
 
     // Other languages, only when the dot / star is there ("TRK★KL", "ONE•PH", "WOE·DE"): two capital letters
     // on their own are too easy to find in an artist's name.
-    [GeneratedRegex(@"(?<![A-Z0-9])([A-Z0-9]{3,5})\s*([·•★*])\s*(KL|PH|DE|FR|IT|ES|SP|PT|RU|KO|CS|CT|JA|LA|QY)(?![A-Z])")]
+    [GeneratedRegex(@"(?<![A-Z0-9])([A-Z0-9]{3,5})\s*([·•★*+])\s*(KL|PH|DE|FR|IT|ES|SP|PT|RU|KO|CS|CT|JA|LA|QY)(?![A-Z])")]
     private static partial Regex ForeignSetAndLanguage();
 
     // "124/280", "066/249C": the number after the slash is the set's size.
