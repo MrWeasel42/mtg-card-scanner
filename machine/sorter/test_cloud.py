@@ -6,6 +6,7 @@ from test_features import _session_with_cards
 
 class FakeServer:
     def __init__(self):
+        self.wishes, self.down = [], False
         self.t = 0; self.tables = {"items": {}, "folders": {}, "decks": {}, "deck_cards": {}, "logs": {}}
     def stamp(self):
         self.t += 1; return f"2026-12-15T00:00:{self.t:02d}+00:00"
@@ -13,6 +14,11 @@ class FakeServer:
         if path.startswith("/auth/"):
             return {"access_token": "a", "refresh_token": "r", "expires_in": 3600, "user": {"id": "user-1"}}
         table = path.split("/rest/v1/")[1].split("?")[0]
+        if table == "rpc/wish_added":
+            if self.down:
+                raise RuntimeError("500: down")
+            self.wishes.append(body)
+            return {"taken": 1, "ask": 1}
         q = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
         rows = self.tables[table]
         if method == "POST":
@@ -61,6 +67,23 @@ def test_two_way_sync():
         c.push(inv); assert srv.tables["items"]["phone-1"]["deleted"] is True
         srv.tables["items"][bolt["id"]].update(deleted=True, updated_at=srv.stamp())
         c.push(inv); assert all(x["name"] != "Lightning Bolt" for x in inv.query({})["items"])
+
+
+def test_what_a_session_adds_is_checked_against_the_wishlist_once():
+    srv = FakeServer(); cloud._call = srv
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        c = cloud.Cloud({}, lambda: None, log=lambda t: None)
+        c.sign_in("e@x", "pw"); c.relink(inv); c.push(inv)
+        sess = _session_with_cards(d); inv.commit_session(sess, "Home", "Box 1", [])
+        srv.down = True; assert c.push(inv)["sent"] == 2 and not srv.wishes       # trouble: the cards still go, and it's tried again
+        srv.down = False; c.push(inv)
+        assert len(srv.wishes) == 1 and sorted((x["name"], x["qty"], x["finish"]) for x in srv.wishes[0]["cards"]) == [("Lightning Bolt", 2, "nonfoil"), ("Sol Ring", 1, "nonfoil")]
+        inv.commit_session(sess, "Home", "Box 1", []); inv.bulk_edit({"q": "Sol"}, {"location": "Box 2"}); c.push(inv)
+        assert len(srv.wishes) == 1                                               # added before, or moved: nothing new
+        srv.tables["folders"]["l"] = {"id": "l", "name": "Cube", "kind": "list", "deleted": False, "updated_at": srv.stamp()}; c.push(inv)
+        inv.commit_session(_session_with_cards(d), "Home", "Cube", []); c.push(inv)
+        assert len(srv.wishes) == 1                                               # a list isn't owned
 
 
 def test_stale_machine_resyncs_instead_of_resending_purged_lines():

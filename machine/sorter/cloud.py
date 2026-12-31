@@ -93,6 +93,7 @@ class Cloud:
             inv.con.execute("DELETE FROM cloud_decks")
             inv.con.execute("DELETE FROM cloud_deck_cards")
             inv.con.execute("DELETE FROM cloud_opened")
+            inv.con.execute("DELETE FROM wish_queue")
             inv.con.execute("UPDATE items SET dirty = 1")
             inv.con.commit()
 
@@ -156,6 +157,7 @@ class Cloud:
             con.execute("CREATE TABLE IF NOT EXISTS cloud_decks (id TEXT PRIMARY KEY, name TEXT, format TEXT)")
             con.execute("CREATE TABLE IF NOT EXISTS cloud_deck_cards (id TEXT PRIMARY KEY, deck_id TEXT, card_id TEXT, name TEXT, qty INTEGER, board TEXT)")
             con.execute("CREATE TABLE IF NOT EXISTS cloud_opened (id TEXT PRIMARY KEY, name TEXT, day TEXT, price REAL, done INTEGER)")
+            con.execute("CREATE TABLE IF NOT EXISTS wish_queue (id TEXT PRIMARY KEY, cards TEXT)")
             con.execute("CREATE INDEX IF NOT EXISTS idx_deck_cards ON cloud_deck_cards(deck_id)")
             con.commit()
 
@@ -223,6 +225,7 @@ class Cloud:
             with inv.lock:
                 inv.con.execute("DELETE FROM tomb2")
                 inv.con.commit()
+        self._wishes(inv, tok)
         pulled = self._pull(inv, tok)
         self._pull_decks(inv, tok)
         self._pull_opened(inv, tok)
@@ -232,6 +235,25 @@ class Cloud:
         if out or gone or pulled["changed"]:
             self.log(f"Cloud: sent {len(out)} lines" + (f", deleted {len(gone)}" if gone else "") + f", got {pulled['changed']} changes from the apps.")
         return {"ok": True, "sent": len(out), "deleted": len(gone), "boxes": len(boxes), "received": pulled["changed"]}
+
+    def _wishes(self, inv, tok) -> None:
+        """Tells the cloud what sessions added, so it goes off the wishlist (wish_added in supabase/migrations, CheckWishesAsync in
+        CloudSync.cs). The cloud counts a batch once, so sending it again is safe. Trouble here never stops the sync."""
+        with inv.lock:
+            queue = [tuple(r) for r in inv.con.execute("SELECT id, cards FROM wish_queue ORDER BY rowid")]
+            lists = {(r[0] or "").strip().lower() for r in inv.con.execute("SELECT name FROM cloud_folders WHERE kind = 'list' AND deleted = 0")}
+        for batch, cards in queue:
+            cards = [{k: v for k, v in c.items() if k != "place"} for c in json.loads(cards) if c["place"].strip() not in lists]   # a list (cube, gifts) isn't owned
+            try:
+                r = (_call("POST", "/rest/v1/rpc/wish_added", {"batch": batch, "cards": cards}, tok) or {}) if cards else {}
+            except Exception as e:                                             # noqa: BLE001
+                self.log(f"Couldn't check the wishlist, trying again with the next sync: {e}")
+                return
+            with inv.lock:
+                inv.con.execute("DELETE FROM wish_queue WHERE id = ?", (batch,))
+                inv.con.commit()
+            if r.get("taken") or r.get("ask"):
+                self.log(f"Wishlist: {r.get('taken') or 0} cards taken off" + (f", {r['ask']} are on it in another printing (answer in the app)" if r.get("ask") else "") + ".")
 
     def stale(self) -> bool:
         """True when the last successful pull was more than STALE_DAYS ago (a fresh link pulls everything anyway)."""

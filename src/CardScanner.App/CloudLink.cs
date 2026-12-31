@@ -54,6 +54,8 @@ public sealed partial class CloudLink : ObservableObject
     public event Action? Received;
     /// <summary>Lines went out: the open pages should look. On the UI thread.</summary>
     public event Action? Sent;
+    /// <summary>Cards a session added were on the wishlist: copies that came off, and cards to ask about. On the UI thread.</summary>
+    public event Action<int, int>? WishChecked;
     /// <summary>Signed in or out. On the UI thread.</summary>
     public event Action? AccountChanged;
 
@@ -231,7 +233,8 @@ public sealed partial class CloudLink : ObservableObject
             Status = $"✓ Synced {DateTime.Now:h:mm tt}" + (what.Length > 0 ? $" ({what})" : "");
             Synced?.Invoke();
             if (r.Received > 0) Received?.Invoke();
-            if (r.Sent + r.Deleted > 0) Sent?.Invoke();
+            if (r.Sent + r.Deleted + r.Wished + r.WishAsks > 0) Sent?.Invoke();
+            if (r.Wished + r.WishAsks > 0) WishChecked?.Invoke(r.Wished, r.WishAsks);
         }
         catch (Exception ex)
         {

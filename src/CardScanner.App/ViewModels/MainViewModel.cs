@@ -50,6 +50,30 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public object? NativePage => WebOpen ? null : CurrentPage;
     /// <summary>Alerts shown over whatever page is open.</summary>
     public System.Collections.ObjectModel.ObservableCollection<Notice> Notices => global::CardScanner.App.Notices.Shown;
+    /// <summary>Added cards that were on the wishlist: what came off, and a button to the list of the ones in another printing. It stays until it's
+    /// answered or closed; closed, the questions are still on the wishlist page.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(WishSaid))] private string _wishText = "";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(WishClose))] private bool _wishAsks;
+    public string WishClose => WishAsks ? "Later" : "OK";
+    public bool WishSaid => WishText.Length > 0;
+    private int _wishTaken, _wishToAsk;
+
+    internal void SayWished(int taken, int asks)
+    {
+        _wishTaken += taken;
+        _wishToAsk += asks;
+        static string Cards(int n) => n == 1 ? "1 card" : $"{n:N0} cards";
+        WishAsks = _wishToAsk > 0;
+        WishText = string.Join(" ", new[]
+        {
+            _wishTaken > 0 ? $"Took {Cards(_wishTaken)} you added off your wishlist." : "",
+            _wishToAsk > 0 ? $"{Cards(_wishToAsk)} you added {(_wishToAsk == 1 ? "is" : "are")} on your wishlist in another printing." : "",
+        }.Where(t => t.Length > 0));
+    }
+
+    [RelayCommand] private void CloseWish() { _wishTaken = _wishToAsk = 0; WishText = ""; }
+    [RelayCommand] private void OpenWish() { CloseWish(); ShowWeb("wishcheck", "Other printings"); }
+
     /// <summary>The pages "← Back" goes back through.</summary>
     private readonly Stack<object> _back = new();
 
@@ -68,6 +92,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         Web = new WebAppViewModel(this, Cloud) { SkipSignIn = Environment.GetCommandLineArgs().Contains("--show-web-pages") };
         Cloud.Synced += () => { Scan?.LoadDecks(); (CurrentPage as HistoryViewModel)?.CheckBoxes(); };
         Cloud.Received += () => { if (CurrentPage is CollectionViewModel c) c.CloudChanged(); else if (CurrentPage is HomeViewModel h) h.LoadCollection(); };
+        Cloud.WishChecked += SayWished;
         CurrentPage = Setup;
         UiSettings.ApplyTheme(UiSettings.Load(Paths).Theme);
     }
@@ -126,7 +151,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public string NavKey => CurrentPage switch
     {
         IdentifyViewModel or TokensViewModel or PlannerViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel or PacksViewModel => "collection", SettingsViewModel => "settings",
-        WebAppViewModel w => w.Route is "collection" or "opened" ? "library" : w.Route.StartsWith("fromscan/") ? "decks" : w.Route.StartsWith("badge") ? "home" : w.Route, _ => "home",
+        WebAppViewModel w => w.Route is "collection" or "opened" or "wishcheck" ? "library" : w.Route.StartsWith("fromscan/") ? "decks" : w.Route.StartsWith("badge") ? "home" : w.Route, _ => "home",
     };
     /// <summary>The name in the bar on top; blank for a page that has its own heading.</summary>
     public string PageTitle => CurrentPage switch

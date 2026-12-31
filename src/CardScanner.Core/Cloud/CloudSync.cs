@@ -10,6 +10,10 @@ namespace CardScanner.Core.Cloud;
 public sealed record SyncResult(int Sent, int Deleted, int Received)
 {
     public bool Nothing => Sent + Deleted + Received == 0;
+    /// <summary>Copies that came off the wishlist because a session added them.</summary>
+    public int Wished { get; init; }
+    /// <summary>Cards a session added that are on the wishlist in another printing: the web pages ask about them (#wishcheck).</summary>
+    public int WishAsks { get; init; }
 }
 
 /// <summary>
@@ -47,11 +51,12 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             await PullFoldersAsync(inv, ct);                     // first: a location that is already a binder must not become a second one
             int sent = await PushAsync(inv, user, ct);
             int deleted = await PushDeletesAsync(inv, ct);
+            var (wished, asks) = await CheckWishesAsync(inv, ct);
             int received = await PullItemsAsync(inv, full, ct);
             await PullDecksAsync(inv, ct);
             await PullOpenedAsync(inv, ct);
             inv.SetCloudState("last_pull", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-            return new SyncResult(sent, deleted, received);
+            return new SyncResult(sent, deleted, received) { Wished = wished, WishAsks = asks };
         }
         finally { _one.Release(); }
     }
@@ -215,6 +220,23 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             inv.ForgetDeleted(part);
         }
         return gone.Count;
+    }
+
+    /// <summary>Tells the cloud what sessions added, so it goes off the wishlist (wish_added in supabase/migrations). A batch keeps its id until
+    /// the answer is in, and the cloud counts it once, so a send that breaks off takes nothing off twice. Trouble here never stops the sync.</summary>
+    private async Task<(int Taken, int Asks)> CheckWishesAsync(Inventory inv, CancellationToken ct)
+    {
+        int taken = 0, asks = 0;
+        foreach (var (id, cards) in inv.WishQueue())
+        {
+            JsonNode? r;
+            try { r = await account.CallAsync(HttpMethod.Post, "rpc/wish_added", new JsonObject { ["batch"] = id, ["cards"] = JsonNode.Parse(cards) }, ct: ct); }
+            catch (CloudException ex) when (ex.Status != 401) { break; }      // it stays in the queue for the next sync
+            inv.WishChecked(id);
+            taken += (int?)r?["taken"] ?? 0;
+            asks += (int?)r?["ask"] ?? 0;
+        }
+        return (taken, asks);
     }
 
     private async Task<int> PullItemsAsync(Inventory inv, bool full, CancellationToken ct)
