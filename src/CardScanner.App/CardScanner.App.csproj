@@ -17,7 +17,7 @@
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.*" />
     <PackageReference Include="QRCoder" Version="1.*" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.*" />
-    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.*" />
+    <PackageReference Include="OpenCvSharp4.runtime.win.slim" Version="4.*" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" PrivateAssets="contentfiles;analyzers;build;buildTransitive" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.*" />
   </ItemGroup>
@@ -30,11 +30,11 @@
   <ItemGroup>
     <ProjectReference Include="..\CardScanner.Core\CardScanner.Core.csproj" />
   </ItemGroup>
-  <!-- Not for running the app: OpenCV's video reader (only pictures are read), a file for linking C++ programs, and the
-       debug information of other people's libraries. A quarter of the installed size. -->
+  <!-- Not for running the app: OpenCV's video reader (only pictures are read), a file for linking C++ programs, the debug
+       information of other people's libraries, and .NET's debugger and spare garbage collectors. -->
   <Target Name="LeaveOutUnused" AfterTargets="Publish">
     <ItemGroup>
-      <UnusedFile Include="$(PublishDir)opencv_videoio_ffmpeg*.dll;$(PublishDir)*.lib;$(PublishDir)Microsoft.DiaSymReader.Native.*.dll" />
+      <UnusedFile Include="$(PublishDir)opencv_videoio_ffmpeg*.dll;$(PublishDir)*.lib;$(PublishDir)Microsoft.DiaSymReader.Native.*.dll;$(PublishDir)mscordaccore*.dll;$(PublishDir)mscordbi.dll;$(PublishDir)clrgc*.dll;$(PublishDir)createdump.exe" />
     </ItemGroup>
     <Delete Files="@(UnusedFile)" />
   </Target>

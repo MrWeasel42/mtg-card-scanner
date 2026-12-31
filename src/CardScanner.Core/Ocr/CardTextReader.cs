@@ -32,6 +32,7 @@ public sealed class CardTextReader : IDisposable
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
             IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
+            EnableMemoryPattern = false,                          // every line of text is another size: remembered patterns only take memory
         };
         _det = new InferenceSession(Path.Combine(modelDir, "text_det.onnx"), opts);
         _rec = new InferenceSession(Path.Combine(modelDir, "text_rec.onnx"), opts);
@@ -57,6 +58,8 @@ public sealed class CardTextReader : IDisposable
         return lines;
     }
 
+    private static readonly float[][] DetScale = Pixels.Scale(Mean, Std), RecScale = Pixels.Scale([0.5f, 0.5f, 0.5f], [0.5f, 0.5f, 0.5f]);
+
     // ---------------- Detection ----------------
 
     public List<Point2f[]> Detect(Mat bgr, int limit = 736, float thresh = 0.3f, float boxThresh = 0.5f, float unclip = 1.6f)
@@ -69,25 +72,12 @@ public sealed class CardTextReader : IDisposable
         using var resized = new Mat();
         Cv2.Resize(bgr, resized, new Size(rw, rh));
         var input = new DenseTensor<float>([1, 3, rh, rw]);
-        resized.GetArray(out Vec3b[] px);
-        for (int y = 0; y < rh; y++)
-            for (int x = 0; x < rw; x++)
-            {
-                var p = px[y * rw + x];
-                // Same channel order as the reference (image as loaded, i.e. B,G,R).
-                input[0, 0, y, x] = (p.Item0 / 255f - Mean[0]) / Std[0];
-                input[0, 1, y, x] = (p.Item1 / 255f - Mean[1]) / Std[1];
-                input[0, 2, y, x] = (p.Item2 / 255f - Mean[2]) / Std[2];
-            }
+        // Same channel order as the reference (image as loaded, i.e. B,G,R).
+        Pixels.Fill(input.Buffer.Span, resized, rw, rh, rw, DetScale);
 
         using var results = _det.Run([NamedOnnxValue.CreateFromTensor(_detInput, input)]);
-        var outT = results.First().AsTensor<float>();
         using var pred = new Mat(rh, rw, MatType.CV_32FC1);
-        var buf = new float[rh * rw];
-        int k = 0;
-        for (int y = 0; y < rh; y++)
-            for (int x = 0; x < rw; x++)
-                buf[k++] = outT[0, 0, y, x];
+        var buf = Pixels.Values(results.First().AsTensor<float>())[..(rh * rw)].ToArray();
         pred.SetArray(buf);
 
         using var bitmap = new Mat();
@@ -165,31 +155,21 @@ public sealed class CardTextReader : IDisposable
         int rw = Math.Min(imgW, (int)Math.Ceiling(48 * ratio));
         using var resized = new Mat();
         Cv2.Resize(line, resized, new Size(rw, 48));
-        resized.GetArray(out Vec3b[] px);
-
         var input = new DenseTensor<float>([1, 3, 48, imgW]); // zero-padded on the right
-        for (int y = 0; y < 48; y++)
-            for (int x = 0; x < rw; x++)
-            {
-                var p = px[y * rw + x];
-                input[0, 0, y, x] = (p.Item0 / 255f - 0.5f) / 0.5f;
-                input[0, 1, y, x] = (p.Item1 / 255f - 0.5f) / 0.5f;
-                input[0, 2, y, x] = (p.Item2 / 255f - 0.5f) / 0.5f;
-            }
+        Pixels.Fill(input.Buffer.Span, resized, rw, 48, imgW, RecScale);
 
         using var results = _rec.Run([NamedOnnxValue.CreateFromTensor(_recInput, input)]);
         var probs = results.First().AsTensor<float>(); // [1, T, classes]
         int steps = probs.Dimensions[1], classes = probs.Dimensions[2];
+        var all = Pixels.Values(probs);
         var sb = new System.Text.StringBuilder();
         float confSum = 0; int confN = 0, prev = -1;
         for (int t = 0; t < steps; t++)
         {
             int best = 0; float bestP = float.MinValue;
-            for (int c = 0; c < classes; c++)
-            {
-                float v = probs[0, t, c];
-                if (v > bestP) { bestP = v; best = c; }
-            }
+            var step = all.Slice(t * classes, classes);
+            for (int c = 0; c < step.Length; c++)
+                if (step[c] > bestP) { bestP = step[c]; best = c; }
             if (best != 0 && best != prev && best - 1 < _chars.Length)
             {
                 sb.Append(_chars[best - 1]);

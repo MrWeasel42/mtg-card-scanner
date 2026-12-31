@@ -209,7 +209,8 @@ public sealed class CardCatalog : IDisposable
     {
         var list = new List<CardInfo>();
         using var cmd = _con.CreateCommand();
-        cmd.CommandText = $"SELECT {Columns} FROM cards WHERE name LIKE $q ORDER BY (name LIKE $p) DESC, length(name), released_at DESC";
+        // The names first, from their index, then only those cards: looking through every whole card takes several times as long
+        cmd.CommandText = $"SELECT {Columns} FROM cards WHERE name IN (SELECT DISTINCT name FROM cards WHERE name LIKE $q) ORDER BY (name LIKE $p) DESC, length(name), released_at DESC";
         cmd.Parameters.AddWithValue("$q", "%" + text.Trim() + "%");
         cmd.Parameters.AddWithValue("$p", text.Trim() + "%");
         using var r = cmd.ExecuteReader();

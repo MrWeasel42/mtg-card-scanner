@@ -129,12 +129,13 @@ public sealed partial class Recognizer : IDisposable
     {
         var manifest = CatalogManifest.TryLoad(paths.Manifest)
             ?? throw new FileNotFoundException("The card catalog hasn't been downloaded yet.");
-        var index = FingerprintIndex.Load(paths.Fingerprints, paths.FingerprintIds, manifest.Model.Dim);
+        // Side by side: they don't need each other, and one after the other took about twice as long
+        var fp = Task.Run(() => new Fingerprinter(paths.Model, manifest.Model));
+        var ocr = Task.Run(() => new CardTextReader(ocrModelDir ?? CardTextReader.DefaultModelDir));
+        var index = Task.Run(() => FingerprintIndex.Load(paths.Fingerprints, paths.FingerprintIds, manifest.Model.Dim));
+        var cards = Task.Run(() => new CardIndex(paths.Database));
         var catalog = new CardCatalog(paths.Database);
-        var fp = new Fingerprinter(paths.Model, manifest.Model);
-        var cards = new CardIndex(paths.Database);
-        var ocr = new CardTextReader(ocrModelDir ?? CardTextReader.DefaultModelDir);
-        return new Recognizer(manifest, catalog, index, fp, cards, ocr);
+        return new Recognizer(manifest, catalog, index.GetAwaiter().GetResult(), fp.GetAwaiter().GetResult(), cards.GetAwaiter().GetResult(), ocr.GetAwaiter().GetResult());
     }
 
     /// <summary>

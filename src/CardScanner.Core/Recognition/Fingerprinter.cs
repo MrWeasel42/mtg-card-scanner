@@ -1,4 +1,5 @@
 using CardScanner.Core.Catalog;
+using CardScanner.Core.Ocr;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
 using OpenCvSharp;
@@ -14,12 +15,14 @@ public sealed class Fingerprinter : IDisposable
 {
     private readonly InferenceSession _session;
     private readonly ModelInfo _info;
+    private readonly float[][] _scale;
 
     public int Dim => _info.Dim;
 
     public Fingerprinter(string modelPath, ModelInfo info)
     {
         _info = info;
+        _scale = Pixels.Scale([.. info.Mean], [.. info.Std]);
         var opts = new SessionOptions
         {
             GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
@@ -38,14 +41,10 @@ public sealed class Fingerprinter : IDisposable
             Fill(tensor, n, cards[n], w, h);
 
         using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_info.InputName, tensor)]);
-        var output = results.First().AsTensor<float>();
+        var output = Pixels.Values(results.First().AsTensor<float>());
         var vecs = new float[cards.Count][];
         for (int n = 0; n < cards.Count; n++)
-        {
-            var v = new float[Dim];
-            for (int d = 0; d < Dim; d++) v[d] = output[n, d];
-            vecs[n] = v;
-        }
+            vecs[n] = output.Slice(n * (output.Length / cards.Count), Dim).ToArray();
         return vecs;
     }
 
@@ -53,19 +52,8 @@ public sealed class Fingerprinter : IDisposable
     {
         using var resized = new Mat();
         Cv2.Resize(card, resized, new Size(w, h), 0, 0, InterpolationFlags.Cubic);
-        resized.GetArray(out Vec3b[] px); // OpenCV pixels are B, G, R
-        var mean = _info.Mean;
-        var std = _info.Std;
-        for (int y = 0; y < h; y++)
-        {
-            for (int x = 0; x < w; x++)
-            {
-                var p = px[y * w + x];
-                tensor[n, 0, y, x] = (p.Item2 / 255f - mean[0]) / std[0]; // R
-                tensor[n, 1, y, x] = (p.Item1 / 255f - mean[1]) / std[1]; // G
-                tensor[n, 2, y, x] = (p.Item0 / 255f - mean[2]) / std[2]; // B
-            }
-        }
+        int size = 3 * h * w;
+        Pixels.Fill(tensor.Buffer.Span.Slice(n * size, size), resized, w, h, w, _scale, swap: true); // OpenCV pixels are B, G, R
     }
 
     public void Dispose() => _session.Dispose();

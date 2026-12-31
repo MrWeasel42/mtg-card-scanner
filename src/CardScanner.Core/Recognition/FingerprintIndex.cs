@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Numerics.Tensors;
 using System.Runtime.InteropServices;
 
 namespace CardScanner.Core.Recognition;
@@ -6,16 +7,18 @@ namespace CardScanner.Core.Recognition;
 /// <summary>
 /// All catalog fingerprints in memory. Finding a card = finding the fingerprints most similar
 /// to the scanned card's (fingerprints are unit length, so similarity is a dot product).
+/// They stay in memory as they are in the file (float16) and are unpacked a row at a time while comparing: the scores are
+/// the same to the last bit, for half the memory (82 instead of 164 MB) and about 2 ms more per card.
 /// </summary>
 public sealed class FingerprintIndex
 {
     public int Dim { get; }
     public int Count => _ids.Length;
     private readonly string[] _ids;
-    private readonly float[] _vectors; // Count x Dim, row-major
+    private readonly Half[] _vectors; // Count x Dim, row-major
     private readonly Dictionary<string, int> _rowOf;
 
-    public FingerprintIndex(string[] ids, float[] vectors, int dim)
+    public FingerprintIndex(string[] ids, Half[] vectors, int dim)
     {
         if (vectors.Length != ids.Length * dim)
             throw new InvalidDataException($"Fingerprint file has {vectors.Length / Math.Max(dim, 1)} rows but {ids.Length} ids");
@@ -30,11 +33,10 @@ public sealed class FingerprintIndex
     public static FingerprintIndex Load(string binPath, string idsPath, int dim)
     {
         var ids = File.ReadAllLines(idsPath).Where(l => l.Length > 0).ToArray();
-        var bytes = File.ReadAllBytes(binPath);
-        var halves = MemoryMarshal.Cast<byte, Half>(bytes);
-        var floats = new float[halves.Length];
-        for (int i = 0; i < halves.Length; i++) floats[i] = (float)halves[i];
-        return new FingerprintIndex(ids, floats, dim);
+        using var file = File.OpenRead(binPath);
+        var halves = new Half[file.Length / 2];
+        file.ReadExactly(MemoryMarshal.AsBytes(halves.AsSpan()));
+        return new FingerprintIndex(ids, halves, dim);
     }
 
     public string IdAt(int row) => _ids[row];
@@ -43,7 +45,13 @@ public sealed class FingerprintIndex
 
     /// <summary>Similarity between a query fingerprint and one catalog printing (0 if unknown).</summary>
     public float Similarity(ReadOnlySpan<float> query, string id) =>
-        _rowOf.TryGetValue(id, out var row) ? Dot(query, _vectors.AsSpan(row * Dim, Dim)) : 0f;
+        _rowOf.TryGetValue(id, out var row) ? Score(query, row, stackalloc float[Dim]) : 0f;
+
+    private float Score(ReadOnlySpan<float> query, int row, Span<float> space)
+    {
+        TensorPrimitives.ConvertToSingle(_vectors.AsSpan(row * Dim, Dim), space);
+        return Dot(query, space);
+    }
 
     /// <summary>Top-k most similar catalog cards, best first.</summary>
     public List<(string Id, float Score)> Search(ReadOnlySpan<float> query, int k = 5)
@@ -52,9 +60,11 @@ public sealed class FingerprintIndex
         var q = query.ToArray();
         int n = Count;
         var scores = new float[n];
-        Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, row =>
+        const int Part = 256;
+        Parallel.For(0, (n + Part - 1) / Part, part =>
         {
-            scores[row] = Dot(q, _vectors.AsSpan(row * Dim, Dim));
+            Span<float> space = stackalloc float[Dim];
+            for (int row = part * Part; row < Math.Min(n, (part + 1) * Part); row++) scores[row] = Score(q, row, space);
         });
 
         // Keep the k best with a small min-heap.

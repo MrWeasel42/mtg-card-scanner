@@ -18,7 +18,7 @@ public class FingerprintIndexTests
         var ids = Enumerable.Range(0, n).Select(i => $"card{i}").ToArray();
         var vecs = new float[n * dim];
         for (int i = 0; i < n; i++) Normalize(vecs.AsSpan(i * dim, dim), rng);
-        var index = new FingerprintIndex(ids, vecs, dim);
+        var index = new FingerprintIndex(ids, [.. vecs.Select(v => (Half)v)], dim);
 
         var query = vecs.AsSpan(37 * dim, dim).ToArray();
         for (int d = 0; d < dim; d++) query[d] += (float)(rng.NextDouble() - 0.5) * 0.05f;
