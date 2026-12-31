@@ -24,10 +24,10 @@ public class SignatureHintTests
         return img;
     }
 
-    private static Mat Sign(Mat img, Scalar color)
+    private static Mat Sign(Mat img, Scalar color, int thick = 9)
     {
         Point[] line = [new(180, 800), new(240, 690), new(270, 850), new(330, 700), new(360, 840), new(430, 720), new(450, 830), new(560, 740), new(600, 790)];
-        Cv2.Polylines(img, [line], false, color, 9);
+        Cv2.Polylines(img, [line], false, color, thick);
         return img;
     }
 
@@ -79,5 +79,37 @@ public class SignatureHintTests
         Cv2.Line(scratched, new Point(300, 800), new Point(345, 770), new Scalar(240, 240, 240), 6);
         using var photo = Photo(scratched);
         Assert.False(SignatureHint.Of(photo, print).Signed);
+    }
+
+    /// <summary>Foil shine has the shape and color of ink at times, but it fades in and out.</summary>
+    [Fact]
+    public void Soft_shine_isnt_a_signature()
+    {
+        using var print = MadeUpCard();
+        using var shine = new Mat(1040, 745, MatType.CV_8UC3, Scalar.Black);
+        Sign(shine, Scalar.White, 20);
+        Cv2.GaussianBlur(shine, shine, new Size(0, 0), 9);
+        shine.GetArray(out Vec3b[] s);
+        using var shiny = print.Clone();
+        shiny.GetArray(out Vec3b[] px);
+        byte V(byte x, byte color, byte much) => (byte)(x + (color - x) * (much / 255.0 * .8));
+        for (int i = 0; i < px.Length; i++) px[i] = new Vec3b(V(px[i].Item0, 200, s[i].Item0), V(px[i].Item1, 60, s[i].Item1), V(px[i].Item2, 30, s[i].Item2));
+        shiny.SetArray(px);
+        using var photo = Photo(shiny);
+        var r = SignatureHint.Of(photo, print);
+        Assert.True(r is { Judged: true, Score: < 20 }, r.ToString());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_finger_isnt_a_signature_and_doesnt_hide_one(bool signed)
+    {
+        using var print = MadeUpCard();
+        using var card = print.Clone();
+        if (signed) Sign(card, new Scalar(25, 20, 20));
+        Cv2.Line(card, new Point(740, 560), new Point(690, 60), new Scalar(150, 160, 225), 130);
+        using var photo = Photo(card);
+        Assert.Equal(signed, SignatureHint.Of(photo, print).Signed);
     }
 }

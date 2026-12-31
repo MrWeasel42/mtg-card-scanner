@@ -558,6 +558,20 @@ public class CardBorderTests
         Assert.Null(CardBorder.Classify(red));
     }
 
+    /// <summary>Scan 0512 (Shivan Dragon, 4th Edition): warm light, and the crop cut the left border off.</summary>
+    [Fact]
+    public void One_side_cut_off_still_shows_a_white_border()
+    {
+        using var card = CardWithBorder(new Scalar(170, 215, 231), new Scalar(40, 60, 200));     // saturation 67
+        card[new Rect(0, 0, 60, 1360)].SetTo(new Scalar(40, 60, 200));
+        Assert.Null(CardBorder.Classify(card));
+        Assert.Equal("white", CardBorder.ClassifySides(card));
+        using var red = CardWithBorder(new Scalar(40, 50, 210), new Scalar(40, 60, 200));
+        Assert.Null(CardBorder.ClassifySides(red));
+        Assert.True(CardBorder.RulesOut("white", "black") && CardBorder.RulesOut("black", "white"));
+        Assert.False(CardBorder.RulesOut(null, "black") || CardBorder.RulesOut("white", "white") || CardBorder.RulesOut("black", "borderless"));
+    }
+
     [Fact]
     public void Sees_white_border_inside_a_dark_sleeve_edge()
     {

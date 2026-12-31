@@ -166,7 +166,8 @@ public sealed partial class Recognizer : IDisposable
         SecondLook? look = null;
         // The stamp is judged again too: on the lined-up card it's exactly where it belongs.
         bool? stamp = reader is not null && result.Best is { } b && PromoTwin.Matters(b.Card, [.. result.Candidates.Select(c => c.Card)])
-            ? PromoStamp.Read(card, PromoStamp.IsOddLayout(b.Card.Layout)) : null;
+            ? PromoTwin.IsStamped(b.Card) ? PromoStamp.Read(card, PromoStamp.IsOddLayout(b.Card.Layout))
+                : PromoStamp.Read(card, reference, PromoStamp.IsOddLayout(b.Card.Layout)) : null;
         if (reader is not null) look = SecondLook.ByStamp(result, stamp);
         if (look is null && reader is not null && SecondLook.Wanted(result))
         {
@@ -179,6 +180,25 @@ public sealed partial class Recognizer : IDisposable
         }
         Cv2.ImEncode(".jpg", card, out var jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, 92));
         return (jpeg, look, stamp);
+    }
+
+    /// <summary>A saved card whose crop couldn't be straightened when it was scanned: only its picture, tried again with the card it
+    /// turned out to be. Null when the card isn't found in the photo.</summary>
+    public static byte[]? StraightenPicture(string photoPath, string referenceImagePath)
+    {
+        using var photo = Cv2.ImRead(photoPath, ImreadModes.Color);
+        using var reference = Cv2.ImRead(referenceImagePath, ImreadModes.Color);
+        if (photo.Empty() || reference.Empty()) return null;
+        var corners = PhoneCorners(photo, Path.GetFileName(photoPath)) ?? [new(0, 0), new(photo.Width - 1, 0), new(photo.Width - 1, photo.Height - 1), new(0, photo.Height - 1)];
+        foreach (bool upsideDown in new[] { false, true })
+        {
+            if (CropRefine.Refine(photo, corners, reference, upsideDown) is not { } better) continue;
+            using var card = CardDetector.Warp(photo, better, HiW, HiH);
+            if (upsideDown) Cv2.Rotate(card, card, RotateFlags.Rotate180);
+            Cv2.ImEncode(".jpg", card, out var jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, 92));
+            return jpeg;
+        }
+        return null;
     }
 
     /// <summary>
@@ -327,6 +347,8 @@ public sealed partial class Recognizer : IDisposable
                 Numbers = [.. collector.Numbers, .. again.Numbers],
                 SetCodes = [.. collector.SetCodes, .. again.SetCodes],
                 Foil = collector.Foil ?? again.Foil,
+                MaybeDot = collector.MaybeDot || again.MaybeDot,
+                MaybeStar = collector.MaybeStar || again.MaybeStar,
             };
         }
         // Older frames (1997, 2003-2014) and retro reprints have no set code: their number follows the
@@ -431,12 +453,7 @@ public sealed partial class Recognizer : IDisposable
                 set |= collector.SetCodes.Contains(regularSet.ToLowerInvariant());
             }
             bool pinnedByCollector = num && set;
-            bool borderMismatch = border switch
-            {
-                "white" => p.BorderColor is "black" or "gold",
-                "black" => p.BorderColor == "white",
-                _ => false,
-            } || (collector.OldFrameArtist && !p.OldFrame);       // "Illus." is only printed on the old frames
+            bool borderMismatch = CardBorder.RulesOut(border, p.BorderColor) || (collector.OldFrameArtist && !p.OldFrame);       // "Illus." is only printed on the old frames
             bool yearMatch = collector.CopyrightYear is { } cy && p.ReleaseYear == cy;
             bool sizeMatch = num && collector.SetTotals.Count > 0 && SizesOf(p) is { } sizes && sizes.Overlaps(collector.SetTotals);
             double score = ImageWeight * sim + ns + (num ? NumberBonus : 0) + (set ? SetBonus : 0) + (pinnedByCollector ? BothBonus : 0)
@@ -671,13 +688,16 @@ public sealed partial class Recognizer : IDisposable
     }
 
     /// <summary>How much a straightened card looks like each of these printings (0..1), closest first.</summary>
+    public const float OtherBorder = -1;      // white-bordered card, black-bordered printing (or the other way round): last, and only in the full list
     public List<(CardInfo Card, float Similarity)> ByLook(byte[] cardJpeg, IEnumerable<CardInfo> printings)
     {
         using var card = Cv2.ImDecode(cardJpeg, ImreadModes.Color);
         if (card.Empty()) return [.. printings.Select(p => (p, 0f))];
         using var small = Resize(card, CardDetector.Width, CardDetector.Height);
         var vec = _fingerprinter.EmbedBatch([small])[0];
-        return [.. printings.Select(p => (p, _index.Contains(p.Id) ? _index.Similarity(vec, p.Id) : 0f)).OrderByDescending(p => p.Item2)];
+        using var big = Resize(card, HiW, HiH);
+        var border = CardBorder.ClassifySides(big);
+        return [.. printings.Select(p => (p, CardBorder.RulesOut(border, p.BorderColor) ? OtherBorder : _index.Contains(p.Id) ? _index.Similarity(vec, p.Id) : 0f)).OrderByDescending(p => p.Item2)];
     }
 
     /// <summary>The other versions of a card that print the same set code and number (promo pack, prerelease, regular).</summary>

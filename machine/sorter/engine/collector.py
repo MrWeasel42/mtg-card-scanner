@@ -21,8 +21,8 @@ _FUZZY_YEAR = re.compile(r"(?<![A-Z0-9])[A-Z1|©]?[9GQ][9GQ]([0-9])(?![0-9])")
 _AFTER_COAST_ANCHOR = re.compile(r"C[O0][A-Z]{1,3}[TRS](?![A-Z])|INC\b|LLC|L1C|LT[O0]")
 _AFTER_COAST = re.compile(r"C[O0][A-Z]{1,3}T[^0-9]{0,12}?([0-9O]{1,4})(?:\s*/\s*[0-9O]{1,4})?")
 _NUMBER = re.compile(r"(?<![A-Z0-9])[A-Z]{0,2}[.,\-]?\s?([0-9O]*[0-9][0-9O]*)(?:\s*/\s*[0-9O]{1,4})?\s?[CURMLSTPB]?(?![0-9])")
-_SET_AND_LANGUAGE = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5}?)\s*[\-–]?\s*([·•★*.|]|[IT1L](?=EN|JP)|)\s*[\-–]?\s*(EN|JP)(?![A-Z0-9]*[·•★])")
-_FOREIGN = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5})\s*([·•★*])\s*(KL|PH|DE|FR|IT|ES|SP|PT|RU|KO|CS|CT|JA|LA|QY)(?![A-Z])")
+_SET_AND_LANGUAGE = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5}?)\s*[\-–]?\s*([·•★*+.|]|[IT1L](?=EN|JP)|)\s*[\-–]?\s*(EN|JP)(?![A-Z0-9]*[·•★])")
+_FOREIGN = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5})\s*([·•★*+])\s*(KL|PH|DE|FR|IT|ES|SP|PT|RU|KO|CS|CT|JA|LA|QY)(?![A-Z])")
 _TOTAL = re.compile(r"(?<![0-9])[0-9O]{1,4}\s*/\s*([0-9O]{2,4})(?![0-9])")
 _YEAR = re.compile(r"(?<![0-9])(19|20)[0-9]{2}(?![0-9])")
 
@@ -51,6 +51,8 @@ class CollectorLine:
     copyright_year: int | None = None
     language: str | None = None
     set_totals: frozenset = field(default_factory=frozenset)
+    maybe_star: bool = False         # read as "+": nearly always a small ★, once a •, so the picture has to agree
+    maybe_dot: bool = False          # the mark was read as "." or a letter: a smeared ★ is too, so the picture has to agree
 
     @property
     def foreign_language(self) -> bool:
@@ -87,7 +89,7 @@ class CollectorLine:
             n = m.group(1).replace("O", "0").lstrip("0")
             if n:
                 numbers.add(n)
-        sets, foil = set(), None
+        sets, foil, maybe_dot, maybe_star = set(), None, False, False
         for m in _SET_AND_LANGUAGE.finditer(up):
             s = m.group(1)
             if len(s) >= 3 and not _all_digits(s):
@@ -95,13 +97,16 @@ class CollectorLine:
             mark = m.group(2) or ""
             if mark in ("★", "*"):
                 foil = True
-            elif mark in ("·", "•", ".") and foil is None:
+            elif mark == "+":
+                maybe_star = True
+            elif mark in ("·", "•") and foil is None:
                 foil = False
+            elif mark == ".":
+                maybe_dot = True
             if mark in ("I", "T", "1", "L", "|"):
                 if len(s) + 1 <= 5:
                     sets.add((s + mark).lower())
-                if foil is None:
-                    foil = False
+                maybe_dot = True
         year = None
         for m in _YEAR.finditer(up):
             y = int(m.group(0))
@@ -119,7 +124,9 @@ class CollectorLine:
             s = m.group(1)
             if not _all_digits(s):
                 sets.add(s.lower())
-            if m.group(2) in ("★", "*"):
+            if m.group(2) == "+":
+                maybe_star = True
+            elif m.group(2) in ("★", "*"):
                 foil = True
             elif foil is None:
                 foil = False
@@ -130,12 +137,13 @@ class CollectorLine:
             t = int(m.group(1).replace("O", "0"))
             if 20 <= t <= 999:
                 totals.add(t)
-        return CollectorLine(raw, frozenset(numbers), frozenset(sets), foil, year, lang, frozenset(totals))
+        return CollectorLine(raw, frozenset(numbers), frozenset(sets), foil, year, lang, frozenset(totals), maybe_star, maybe_dot)
 
     def merged(self, again: "CollectorLine") -> "CollectorLine":
         """A second, sharper read of the same small print added to this one."""
         return replace(self, raw=self.raw + " | " + again.raw, numbers=self.numbers | again.numbers,
-                       set_codes=self.set_codes | again.set_codes, foil=self.foil if self.foil is not None else again.foil)
+                       set_codes=self.set_codes | again.set_codes, foil=self.foil if self.foil is not None else again.foil, maybe_dot=self.maybe_dot or again.maybe_dot,
+                       maybe_star=self.maybe_star or again.maybe_star)
 
     def with_copyright_numbers(self, line: str) -> "CollectorLine":
         nums = set(self.numbers)

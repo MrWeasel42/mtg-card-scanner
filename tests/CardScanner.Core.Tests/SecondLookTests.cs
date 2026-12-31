@@ -131,6 +131,9 @@ public class SecondLookTests
         Assert.True(PromoStamp.Decide((.6, .3)));
         Assert.False(PromoStamp.Decide((.3, .4)));
         Assert.Null(PromoStamp.Decide((.5, .5)));
+        Assert.True(PromoStamp.Decide((.48, .48), (.06, .2)));         // a faint stamp over busy art
+        Assert.False(PromoStamp.Decide((.52, .52), (.52, .52)));       // the picture itself looks like one
+        Assert.False(PromoStamp.Decide((.36, .36), (.35, .35)));
     }
 
     [Fact]
@@ -164,4 +167,46 @@ public class SecondLookTests
         Assert.Equal(SessionCards.Look.Replace, SessionCards.LookAgain(Plain, false, elsewhere, true, false));
         Assert.Equal(SessionCards.Look.Keep, SessionCards.LookAgain(Plain, true, null, false, false));
     }
+
+    /// <summary>The reader sees a small ★ as "+" (5 of 6 on Dec 31, 2026; the other was a •), so that needs the picture.</summary>
+    [Theory]
+    [InlineData("Draw a card. R0355 FRA+EN ARIIWITA", "fra", null)]
+    [InlineData("R 0001 EOE+EN CHASE STONE", "eoe", null)]
+    [InlineData("R 0001 EOE•EN CHASE STONE", "eoe", false)]
+    [InlineData("Draw a card. R0355 FRAEN ARIEWIYA", "fra", null)]
+    [InlineData("R 0016 SLC.EN", "slc", null)]                                             // a smeared ★ on a foil Phyrexian Altar
+    [InlineData("napihen unnlendoturm R0344 ECLEN YASIMAIRRA", "ecl", null)]               // "until end of turn" on a foil Trystan's Command
+    public void A_mark_that_is_not_sure_is_left_to_the_picture(string read, string set, bool? foil)
+    {
+        var line = CollectorLine.Parse(read);
+        Assert.Contains(set, line.SetCodes);
+        Assert.Equal(foil, line.Foil);
+        Assert.Equal(read.Contains('+'), line.MaybeStar);
+    }
+
+    [Theory]
+    [InlineData(.857, .957, false)]      // a non-foil Flusterstorm whose • was read as "+"
+    [InlineData(.919, .903, true)]
+    public void A_plus_is_the_star_unless_the_picture_shows_a_dot(double star, double dot, bool foil) =>
+        Assert.Equal(foil, StarMark.Read((star, dot), maybeDot: false, maybeStar: true));
+
+    [Theory]
+    [InlineData("R 0016 SLC.EN", true)]
+    [InlineData("R 0016 SLC•EN", false)]
+    [InlineData("R 0016 SLC★EN", false)]
+    public void A_full_stop_is_only_maybe_the_dot(string read, bool maybe) => Assert.Equal(maybe, CollectorLine.Parse(read).MaybeDot);
+
+    [Theory]
+    [InlineData(.924, .881, true)]                                            // Phyrexian Altar: the picture wins
+    [InlineData(.90, .925, false)]                                            // the dot a little ahead: enough together with the text
+    [InlineData(.91, .92, null)]
+    [InlineData(.547, .711, null)]                                            // Nulldrifter, a retro foil: no mark there at all
+    public void Text_and_picture_of_the_dot_have_to_agree(double star, double dot, bool? foil) => Assert.Equal(foil, CardScanner.Core.Vision.StarMark.Read((star, dot), true));
+
+    [Theory]                                                                  // scores of real cards: High Perfect Morcant, Retrofitter Foundry, Solitary Cell twice
+    [InlineData(.934, .881, true)]
+    [InlineData(.919, .888, true)]
+    [InlineData(.919, .903, null)]
+    [InlineData(.89, .99, false)]
+    public void The_star_only_has_to_be_a_little_ahead(double star, double dot, bool? foil) => Assert.Equal(foil, CardScanner.Core.Vision.StarMark.Read((star, dot)));
 }

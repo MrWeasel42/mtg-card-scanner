@@ -43,6 +43,27 @@ def border_classify(card) -> str | None:
     return measured
 
 
+def border_sides(card) -> str | None:
+    """For the order of the other printings only: border_classify, or else the color three of the four sides agree on (one side cut off)."""
+    sure = border_classify(card)
+    if sure is not None:
+        return sure
+    h, w = card.shape[:2]
+    a, b, m = int(0.012 * w), int(0.035 * w), int(0.06 * w)
+    white = black = 0
+    for part in (card[a:b, m:w - m], card[h - b:h - a, m:w - m], card[m:h - m, a:b], card[m:h - m, w - b:w - a]):
+        _, s, v = np.median(cv2.cvtColor(part, cv2.COLOR_BGR2HSV).reshape(-1, 3), axis=0)
+        if v > 150 and s < 90:
+            white += 1
+        elif v < 70:
+            black += 1
+    return "white" if white >= 3 else "black" if black >= 3 else None
+
+
+def border_rules_out(seen, printed) -> bool:
+    return printed in ("black", "gold") if seen == "white" else printed == "white" if seen == "black" else False
+
+
 # ------------------------------------------------------------------------------------------------ PrintedMark
 class PrintedMark:
     """A small printed graphic in one area of a straightened 976 x 1360 card, matched on a top-hat filter."""
@@ -87,6 +108,109 @@ class Marks:
         self.promo = PromoStamp(os.path.join(assets_dir, "promo_stamp.png"))
 
 
+# Newer foils in the old frame: a bigger star across the bottom edge of the text box, of which the lower half shows (ShootingStar.NewerScore).
+SHOOTING_NEWER_FOIL_AT = 0.72
+
+
+def _draw_lower_star():
+    size, up = 160, 4
+    c = size * up // 2
+    big = np.zeros((size * up, size * up), np.uint8)
+    for angle, length in ((0, 60), (45, 38), (90, 58), (135, 38), (180, 60)):
+        a = math.radians(angle)
+        dx, dy, l, w = math.cos(a), math.sin(a), length * up, 4 * up
+        cv2.fillConvexPoly(big, np.array([[int(c + dx * l), int(c + dy * l)], [int(c - dy * w), int(c + dx * w)], [int(c + dy * w), int(c - dx * w)]], np.int32), 255)
+    soft = cv2.GaussianBlur(cv2.resize(big, (size, size), interpolation=cv2.INTER_AREA), (0, 0), 1.3)
+    return soft[size // 2 + 6:size // 2 + 62, size // 2 - 36:size // 2 + 36].astype(np.float32)
+
+
+_LOWER_STAR = _draw_lower_star()
+
+
+def newer_star_score(card) -> float:
+    """card: straightened, 976x1360."""
+    gray, best, slack = cv2.cvtColor(card, cv2.COLOR_BGR2GRAY), -1.0, 14
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (21, 21))
+    for scale in (.9, 1, 1.1):
+        t = cv2.resize(_LOWER_STAR, None, fx=scale, fy=scale)
+        x, y = int(215 - 36 * scale) - slack, int(1214 + 6 * scale) - slack
+        part = gray[y:y + t.shape[0] + 2 * slack, x:x + t.shape[1] + 2 * slack].copy()
+        top = cv2.morphologyEx(part, cv2.MORPH_TOPHAT, k).astype(np.float32)
+        mx = cv2.minMaxLoc(cv2.matchTemplate(top, t, cv2.TM_CCOEFF_NORMED))[1]
+        if not math.isnan(mx):
+            best = max(best, mx)
+    return best
+
+
+# ------------------------------------------------------------------------------------------------ Shimmer
+SHIMMER_FOIL_AT = 2.0
+
+
+def _covered(card, clean, w, h):
+    """Fingers and stickers: the card's print doesn't show there, or it's skin-colored, without detail, and comes in from the side."""
+    size = (2 * w, 2 * h)
+
+    def detail(p):
+        g = cv2.GaussianBlur(cv2.resize(cv2.cvtColor(p, cv2.COLOR_BGR2GRAY), size, interpolation=cv2.INTER_AREA).astype(np.float32), (0, 0), 1.5)
+        return g - cv2.GaussianBlur(g, (0, 0), 8)
+
+    a, b = detail(card), detail(clean)
+    va, vb, ab = (cv2.GaussianBlur(q, (0, 0), 12) for q in (a * a, b * b, a * b))
+    bad = ((vb > 30) & (ab < .35 * np.sqrt(va * vb + 20))).astype(np.uint8)
+    bad = cv2.morphologyEx(bad, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+    lab = _lab(card, size, 4)
+    hue, chroma = np.degrees(np.arctan2(lab[..., 2], lab[..., 1])), np.hypot(lab[..., 1], lab[..., 2])
+    skin = ((chroma > 9) & (hue > -10) & (hue < 75) & (va < 14)).astype(np.uint8)
+    skin[:8] = 0
+    skin = cv2.morphologyEx(skin, cv2.MORPH_OPEN, np.ones((13, 13), np.uint8))
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(skin)
+    for i in range(1, n):
+        x, y, sw, sh, area = stats[i]
+        if area > 1500 and (x + sw >= size[0] - 6 or y + sh >= size[1] - 6):
+            bad[labels == i] = 1
+    bad = cv2.dilate(bad, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (61, 61)))
+    return cv2.resize(bad, (w, h), interpolation=cv2.INTER_NEAREST) > 0
+
+
+def _lab(bgr, size, blur):
+    f = cv2.resize(bgr, size, interpolation=cv2.INTER_AREA).astype(np.float32) / 255
+    return cv2.cvtColor(cv2.GaussianBlur(f, (0, 0), blur), cv2.COLOR_BGR2LAB)
+
+
+def shimmer_score(card, clean) -> float:
+    """How far the photo's colors spread in every direction once the light's tint is taken out (Shimmer.cs, change together)."""
+    w, h = 244, 340
+    if card is None or clean is None:
+        return 0.0
+    use = np.zeros((h, w), bool)
+    use[14:h - 14, 12:w - 12] = True
+    use[308:, 100:146] = False
+    use &= ~_covered(card, clean, w, h)
+    if use.sum() < w * h // 3:
+        return 0.0
+    la, lb = _lab(card, (w, h), 3), _lab(clean, (w, h), 3)
+    ys, xs = np.mgrid[0:h, 0:w]
+    px, py = xs / w - .5, ys / h - .5
+    li, a, b = (lb[..., 0] / 50 - 1).astype(np.float64), lb[..., 1].astype(np.float64) / 30, lb[..., 2].astype(np.float64) / 30
+    x = np.stack([np.ones_like(px), px, py, li, a, b, li * li, a * a, b * b, a * b, li * a, li * b, px * li, py * li], -1)[use]
+    t = la[use][:, 1:].astype(np.float64)
+    weight = np.ones(len(x))
+    for _ in range(6):
+        c = np.linalg.lstsq(x * weight[:, None], t * weight[:, None], rcond=None)[0]
+        r = t - x @ c
+        e = np.hypot(r[:, 0], r[:, 1])
+        weight = 1 / np.sqrt(1 + (e / (1.5 * (np.median(e) + .5))) ** 2)
+    left = np.zeros((h, w, 2), np.float32)
+    left[use] = r
+    wt = np.where(use, 1 / (1 + (lb[..., 1] ** 2 + lb[..., 2] ** 2) / 625), 0).astype(np.float32)
+    under = cv2.GaussianBlur(wt, (0, 0), 9) + .05
+    q = np.dstack([cv2.GaussianBlur(left[..., i] * wt, (0, 0), 9) / under for i in (0, 1)])[use].astype(np.float64)
+    v = wt[use].astype(np.float64)
+    q -= np.average(q, axis=0, weights=v)
+    cov = (q * v[:, None]).T @ q / v.sum()
+    return float(max(0.0, np.linalg.eigvalsh(cov)[0]) ** .5)
+
+
 # ------------------------------------------------------------------------------------------------ PromoStamp
 STAMP_SEEN_AT, STAMP_ABSENT_BELOW, STAMP_SEEN_ANYWHERE_AT, STAMP_ABSENT_ANYWHERE_BELOW = 0.58, 0.40, 0.68, 0.48
 
@@ -128,15 +252,22 @@ class PromoStamp:
         return best(self.USUAL), best(self.WHOLE if odd_layout else self.RIGHT_SIDE)
 
     @staticmethod
-    def decide(s) -> bool | None:
+    def decide(s, unstamped=None) -> bool | None:
+        """unstamped: the same scores on the clean picture of the version without a stamp (PromoStamp.Decide)."""
         usual, anywhere = s
+        if unstamped is not None:
+            more, more_anywhere = usual - unstamped[0], anywhere - unstamped[1]
+            if usual >= STAMP_ABSENT_BELOW and more >= 0.25:
+                return True
+            if more < 0.12 and more_anywhere < 0.12:
+                return False
         if usual >= STAMP_SEEN_AT or anywhere >= STAMP_SEEN_ANYWHERE_AT:
             return True
         return False if usual < STAMP_ABSENT_BELOW and anywhere < STAMP_ABSENT_ANYWHERE_BELOW else None
 
-    def read(self, card, odd_layout=False) -> bool | None:
-        """True = stamped, False = not, None = can't tell."""
-        return self.decide(self.score(card, odd_layout))
+    def read(self, card, odd_layout=False, unstamped=None) -> bool | None:
+        """True = stamped, False = not, None = can't tell. unstamped: the clean picture of the version without one."""
+        return self.decide(self.score(card, odd_layout), None if unstamped is None else self.score(unstamped, odd_layout))
 
 
 def odd_layout(layout) -> bool:
@@ -145,7 +276,7 @@ def odd_layout(layout) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ StarMark (★ / •)
-STAR_FOIL_AT, STAR_FOIL_LEAD, STAR_NONFOIL_AT, STAR_NONFOIL_LEAD = 0.88, 0.08, 0.86, 0.04
+STAR_FOIL_AT, STAR_FOIL_LEAD, STAR_NONFOIL_AT, STAR_NONFOIL_LEAD = 0.88, 0.03, 0.86, 0.04
 _SW, _SH = 976, 1360
 _AREA = (20, 1250, 400, 110)
 _X0, _X1, _Y0, _Y1 = 80, 125, 45, 75
@@ -198,13 +329,17 @@ def star_mark_score(card_jpeg: bytes):
     return max(_best(e, t) for t in _STARS), max(_best(e, t) for t in _DOTS)
 
 
-def star_mark_read(s):
+def star_mark_read(s, maybe_dot=False, maybe_star=False):
+    """maybe_dot: the text reader thought it saw a dot, so a small lead of the dot is enough. maybe_star: it read "+", which stands
+    unless the picture shows a dot."""
     star, dot = s
     if star >= STAR_FOIL_AT and star - dot >= STAR_FOIL_LEAD:
         return True
     if dot >= STAR_NONFOIL_AT and dot - star >= STAR_NONFOIL_LEAD:
         return False
-    return None
+    if maybe_star:
+        return True
+    return False if maybe_dot and dot >= STAR_NONFOIL_AT and dot - star >= 0.02 else None
 
 
 # ------------------------------------------------------------------------------------------------ DetailCompare
@@ -277,6 +412,53 @@ def _pass(photo, corners, ref_gray, max_move):
     return cv2.perspectiveTransform(in_card.reshape(-1, 1, 2).astype(F32), to_photo).reshape(-1, 2)
 
 
+def crop_find(photo, corners, reference, upside_down):
+    """The crop is too far off to be nudged into place: find the print anywhere in the photo by its details. Only when many
+    of them, spread over the card, agree on one place that has a card's shape. (CropRefine.Find)"""
+    w, h, side, min_matches = 488, 680, 1600, 80
+    ph, pw = photo.shape[:2]
+    scale = min(1.0, side / max(pw, ph))
+    small = cv2.resize(photo, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    printed = cv2.resize(reference, (w, h), interpolation=cv2.INTER_AREA)
+    if upside_down:
+        printed = cv2.rotate(printed, cv2.ROTATE_180)
+    clahe, sift = cv2.createCLAHE(2, (8, 8)), cv2.SIFT_create(3000)
+    ka, da = sift.detectAndCompute(clahe.apply(cv2.cvtColor(printed, cv2.COLOR_BGR2GRAY)), None)
+    kb, db = sift.detectAndCompute(clahe.apply(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)), None)
+    if len(ka) < min_matches or len(kb) < min_matches:
+        return None
+    good = [p[0] for p in cv2.BFMatcher(cv2.NORM_L2).knnMatch(da, db, k=2) if len(p) == 2 and p[0].distance < .75 * p[1].distance]
+    if len(good) < min_matches:
+        return None
+    at = np.array([ka[g.queryIdx].pt for g in good], F32)
+    m, inliers = cv2.findHomography(at, np.array([kb[g.trainIdx].pt for g in good], F32), cv2.RANSAC, 4)
+    if m is None or int(np.count_nonzero(inliers)) < min_matches:
+        return None
+    on = np.sort(at[inliers.ravel() != 0], axis=0)
+    n = len(on)
+    # the same art in another frame only agrees on the art, and says nothing about where the card's edges are
+    reach = on[int(n * .95)] - on[int(n * .05)]
+    if reach[0] < .45 * w or reach[1] < .6 * h:
+        return None
+    found = cv2.perspectiveTransform(np.array([[[0, 0], [w, 0], [w, h], [0, h]]], F32), m)[0] / scale
+    return found.astype(F32) if _is_card(found, np.asarray(corners, F32), pw, ph) else None
+
+
+def _is_card(c, first, pw, ph) -> bool:
+    """A card's shape (seen nearly from above), the same way up as the first crop, and mostly in the photo."""
+    if not cv2.isContourConvex(c.astype(F32)):
+        return False
+    top, right, bottom, left = (float(np.linalg.norm(c[(i + 1) % 4] - c[i])) for i in range(4))
+    if min(top, bottom) < .85 * max(top, bottom) or min(left, right) < .85 * max(left, right):
+        return False
+    if abs((top + bottom) / (left + right) * 88 / 63 - 1) > .12:
+        return False
+    if float(np.dot(c[1] - c[0], first[1] - first[0])) <= 0:
+        return False
+    edge = .12 * (left + right) / 2
+    return bool((c > -edge).all() and (c[:, 0] < pw + edge).all() and (c[:, 1] < ph + edge).all())
+
+
 def crop_refine(photo, corners, reference, upside_down):
     if corners is None or len(corners) != 4:
         return None
@@ -285,6 +467,8 @@ def crop_refine(photo, corners, reference, upside_down):
         ref_small = cv2.rotate(ref_small, cv2.ROTATE_180)
     b = _gray(ref_small)
     first = _pass(photo, corners, b, _MAX_MOVE)
+    if first is None:
+        first = crop_find(photo, corners, reference, upside_down)
     if first is None:
         return None
     second = _pass(photo, first, b, _POLISH_MOVE)

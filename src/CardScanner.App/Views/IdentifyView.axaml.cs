@@ -22,7 +22,16 @@ public partial class IdentifyView : UserControl
         AddButton.Click += OnAddClicked;
         CardsHost.SizeChanged += (_, _) => Resize();
         // The side panel holds the close-ups: wider on a big window, where the cards don't need the room.
-        CompareOverlay.SizeChanged += (_, e) => SidePanel.Width = Math.Clamp(e.NewSize.Width * 0.22, 340, 540);
+        CompareOverlay.SizeChanged += (_, e) =>
+        {
+            SidePanel.Width = Math.Clamp(e.NewSize.Width * 0.22, 340, 540);
+            PlaceFacts(e.NewSize.Height < ShortWindow);
+        };
+        DataContextChanged += (_, _) =>
+        {
+            if (_paged is not null) _paged.PageTurned -= ToTop;
+            if ((_paged = Vm) is not null) _paged.PageTurned += ToTop;
+        };
         LeftImg.PropertyChanged += (_, e) => { if (e.Property == Image.SourceProperty) Resize(); };
     }
 
@@ -62,6 +71,9 @@ public partial class IdentifyView : UserControl
         }
     }
 
+    private IdentifyViewModel? _paged;
+    private void ToTop() => List.Offset = default;
+
     private IdentifyViewModel? Vm => DataContext as IdentifyViewModel;
 
     private void OnDragOver(object? sender, DragEventArgs e)
@@ -99,6 +111,18 @@ public partial class IdentifyView : UserControl
 
     /// <summary>Room kept under the pictures for the captions (name, set, price, rarity / finish).</summary>
     private const double CaptionRoom = 175, LabelRoom = 26, Gap = 120;
+
+    private const double ShortWindow = 1000;
+
+    /// <summary>Condition and Finish come after the close-ups, but above them in a short window: there they'd be scrolled out of sight.</summary>
+    private void PlaceFacts(bool first)
+    {
+        var all = PanelInfo.Children;
+        bool isFirst = all.IndexOf(CardFacts) == 3;                          // after the queue, the scan number and a line
+        if (first == isFirst) return;
+        int to = first ? 3 : all.IndexOf(FactsLine) + 3;                     // or behind the set symbol, the bottom edge and their line
+        foreach (Control c in first ? new Control[] { FactsLine, CardFacts } : [CardFacts, FactsLine]) all.Move(all.IndexOf(c), to);
+    }
 
     private void Resize()
     {

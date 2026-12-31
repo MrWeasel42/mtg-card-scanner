@@ -45,7 +45,7 @@ public partial class ResultItemViewModel : ObservableObject
     /// <summary>Downsized copy for the list (saves memory).</summary>
     [ObservableProperty] private Bitmap? _cardImage;
     /// <summary>Full-resolution straightened photo, loaded the first time the compare view needs it.</summary>
-    public Bitmap? FullImage => _fullImage ??= Images.Full(_cardJpeg);
+    public Bitmap? FullImage { get { _fullImage ??= Images.Full(_cardJpeg); Images.Keep(this, ForgetFull, _fullImage); return _fullImage; } }
     public bool Straightened { get; private set; }
     public string? Error { get; }
     public bool HasError => Error is not null;
@@ -82,6 +82,18 @@ public partial class ResultItemViewModel : ObservableObject
         }
     }
 
+    /// <summary>What was read off the card, short: kept with the session, and shown under your photo in the big view.</summary>
+    internal CardRead Read => _keptRead ?? (Result is null || _saved ? CardRead.None
+        : new(Result.NameRead ?? "", (_secondLook?.Collector ?? Result.Collector).Raw, Result.FoilFromCollector ?? _markFoil));
+    private CardRead? _keptRead;
+    /// <summary>A saved card was read again: the card stays, but now it's known what is on it.</summary>
+    internal void TakeRead(CardRead read)
+    {
+        _keptRead = read;
+        foreach (var c in Candidates) c.FinishChanged();
+    }
+    internal bool IsSetCode(string code) => _owner.IsSetCode(code);
+
     /// <summary>Whether the current filter tab shows this result.</summary>
     [ObservableProperty] private bool _isShown = true;
 
@@ -99,6 +111,7 @@ public partial class ResultItemViewModel : ObservableObject
     private bool? _stamp;
     /// <summary>The foil shooting star, looked for on the lined-up card.</summary>
     private double _starScore;
+    private bool _newerStar, _shimmer;      // the shooting star of newer old-frame foils; rainbow colors in the photo
 
     /// <summary>Which rules last looked at the photo (see LookAgain).</summary>
     internal int Looked { get; set; } = IdentifyViewModel.LookVersion;
@@ -128,7 +141,7 @@ public partial class ResultItemViewModel : ObservableObject
     private async Task ShowPicture(CandidateViewModel vm)
     {
         vm.ImagePath ??= await _owner.Thumbs.GetPathAsync(vm.Card);
-        vm.Thumbnail ??= Images.SmallFromFile(vm.ImagePath, 360);
+        await UnpackAsync();
     }
 
     /// <summary>The printing stands, but the finish it was saved with may be wrong: "Check finish".</summary>
@@ -242,7 +255,7 @@ public partial class ResultItemViewModel : ObservableObject
     private async Task<bool> AnotherFitsAsync(string name, byte[] jpeg, double score)
     {
         var have = Candidates.Select(c => c.Card.Id).ToHashSet();
-        var near = (await Task.Run(() => _owner.ClosestPrintings(name, jpeg, have))).Where(m => !IsRare(m.Card) && !m.Card.IsListReprint).Take(6).ToList();
+        var near = (await Task.Run(() => _owner.ClosestPrintings(name, jpeg, have))).Where(m => m.Similarity >= 0 && !IsRare(m.Card) && !m.Card.IsListReprint).Take(6).ToList();
         var paths = await Task.WhenAll(near.Select(async m => (m.Card.Id, Path: await _owner.Thumbs.GetPathAsync(m.Card))));
         var close = await Task.Run(() => DetailCompare.Score(jpeg, paths.Where(p => p.Path is not null).Select(p => (p.Id, p.Path!))));
         return close.Any(c => c.Score > score - DetailCompare.PinMargin);
@@ -300,16 +313,17 @@ public partial class ResultItemViewModel : ObservableObject
         var picture = _cardJpeg ?? r.CardImageJpeg;
         var have = Candidates.Select(c => c.Card.Id).ToHashSet();
         var more = await Task.Run(() => _owner.ClosestPrintings(name, picture, have));
-        bool all = more.Count <= max;
+        var offer = max == int.MaxValue ? more : more.Where(m => m.Similarity > CardScanner.Core.Recognition.Recognizer.OtherBorder).Take(max).ToList();
+        bool all = offer.Count == more.Count;
         if (max == int.MaxValue) AllPrintingsShown = true;
         var added = new List<CandidateViewModel>();
         void Append()
         {
             int rank = Candidates.Count + 1;
-            foreach (var (c, sim) in more.Take(max))
+            foreach (var (c, sim) in offer)
             {
                 if (Candidates.Any(x => x.Card.Id == c.Id)) continue;
-                var vm = new CandidateViewModel(new Candidate(c, 0, sim, true, false, false), rank++, this);
+                var vm = new CandidateViewModel(new Candidate(c, 0, Math.Max(0, sim), true, false, false), rank++, this);
                 Candidates.Add(vm);
                 if (PrintingMatches(vm.Card, PrintingFilter)) Others.Add(vm);
                 added.Add(vm);
@@ -325,7 +339,7 @@ public partial class ResultItemViewModel : ObservableObject
             try
             {
                 vm.ImagePath ??= await _owner.Thumbs.GetPathAsync(vm.Card);
-                vm.Thumbnail ??= Images.SmallFromFile(vm.ImagePath, 360);
+                await UnpackAsync();
             }
             catch (Exception ex) { Log.Error($"Printing picture {vm.Card.Id}", ex); }
         }
@@ -337,7 +351,7 @@ public partial class ResultItemViewModel : ObservableObject
         }
         var paths = new Dictionary<string, string>();
         foreach (var c in Candidates.Where(c => c.ImagePath is not null && c.Card.Name == name)) paths[c.Card.Id] = c.ImagePath!;
-        foreach (var (id, path) in await Task.WhenAll(more.Take(max).Select(async m => (m.Card.Id, Path: await _owner.Thumbs.GetPathAsync(m.Card)))))
+        foreach (var (id, path) in await Task.WhenAll(offer.Select(async m => (m.Card.Id, Path: await _owner.Thumbs.GetPathAsync(m.Card)))))
             if (path is not null) paths[id] = path;
         var close = await Task.Run(() => DetailCompare.Score(picture, paths.Select(p => (p.Key, p.Value))).ToDictionary(x => x.Id, x => x.Score));
         var sims = more.ToDictionary(m => m.Card.Id, m => (double)m.Similarity);
@@ -396,7 +410,6 @@ public partial class ResultItemViewModel : ObservableObject
         Result = result;
         Photo = string.IsNullOrEmpty(result.Folder) ? result.Source : $"{result.Folder} / {result.Source}";
         _cardJpeg = result.CardImageJpeg;
-        CardImage = Images.Small(_cardJpeg, 420);
         int rank = 1;
         foreach (var c in result.Candidates)
         {
@@ -431,12 +444,12 @@ public partial class ResultItemViewModel : ObservableObject
         if (SelectedCard is not { } card) return;
         var keep = _finishByUser ? SelectedFinish?.Key : null;
         bool? foilMark = Result?.FoilFromCollector ?? _markFoil;
-        var (key, reason, sure) = Finish.Detect(card, foilMark, Result is null || _saved ? null : Math.Max(Result.ShootingStarScore, _starScore));
+        var (key, reason, sure) = Finish.Detect(card, foilMark, Result is null || _saved ? null : Math.Max(Result.ShootingStarScore, _starScore), _newerStar, _shimmer);
         if (_markFoil is { } m && Result?.FoilFromCollector is null && sure)
             reason = m ? "★ found in the photo" : "• found in the photo";
         var options = Finish.OptionsFor(card);
         _photoUnsure = !sure && options.Count > 1;
-        if (_photoUnsure && _owner.AssumeNonFoil && options.Any(o => o.Key == "nonfoil"))
+        if (_photoUnsure && !_shimmer && _owner.AssumeNonFoil && options.Any(o => o.Key == "nonfoil"))
         {
             key = "nonfoil"; reason = "assumed non-foil (setting)"; sure = true;
         }
@@ -448,6 +461,7 @@ public partial class ResultItemViewModel : ObservableObject
         FinishUnsure = !sure && FinishOptions.Count > 1 && !_finishByUser;
         FinishNote = FinishOptions.Count <= 1 ? $"({reason})" : sure ? $"detected: {reason}" : reason;
         OnPropertyChanged(nameof(HasFinishChoice));
+        foreach (var c in Candidates) c.FinishChanged();                      // the mark may have been read meanwhile
     }
 
     /// <summary>The finish picked on the phone while scanning: counts like one you set here.</summary>
@@ -521,6 +535,7 @@ public partial class ResultItemViewModel : ObservableObject
 
     partial void OnSelectedFinishChanged(Finish.Option? value)
     {
+        foreach (var c in Candidates) c.FinishChanged();                      // the price shown is that finish's
         if (_settingFinish || value is null) return;
         _finishByUser = true;
         FinishUnsure = false;
@@ -546,7 +561,7 @@ public partial class ResultItemViewModel : ObservableObject
     {
         ResultItemViewModel item;
         if (c.Card is not { } card)
-            item = new ResultItemViewModel($"Scan {c.Scan:0000}", "This card couldn't be read.", owner) { _cardJpeg = picture, CardImage = Images.Small(picture, 420), PhotoFile = photo };
+            item = new ResultItemViewModel($"Scan {c.Scan:0000}", "This card couldn't be read.", owner) { _cardJpeg = picture, PhotoFile = photo };
         else
         {
             bool finishOnly = c.Why == IdentifyViewModel.FoilOrNot;
@@ -562,12 +577,14 @@ public partial class ResultItemViewModel : ObservableObject
         item.ScanNumber = c.Scan;
         item.From = (c.FromSession, c.FromScan);
         item.Looked = c.Looked;
+        item._keptRead = c.Read;
         (item.CropFile, item.Committed, item.NeedsLook, item.Copy) = (cropFile, c.Committed, c.Flagged, c.Copy);
         (item.Condition, item.Altered, item.Misprint, item.Signed, item.SignedBy) = (c.Condition, c.Altered, c.Misprint, c.Signed, c.SignedBy);
         if (item.Result is not null)
         {
             var (verdict, rank) = c.Verdict switch { "ok" => (Verdict.TopCorrect, 1), "picked" => (Verdict.LowerCorrect, 1), "notlisted" => (Verdict.NameOnly, -1), "wrong" => (Verdict.NotListed, 0), _ => (Verdict.None, 0) };
             item.Restore(new Answer(verdict, rank == 1 ? item.Top : null, rank, null, c.Finish, c.Why != IdentifyViewModel.FoilOrNot));
+            if (item._finishByUser && item.HasFinishChoice) item.FinishNote = "as it was saved";              // by the scanner or by you: that isn't kept
         }
         item._opening = false;
         return item;
@@ -586,15 +603,23 @@ public partial class ResultItemViewModel : ObservableObject
         foreach (var c in Candidates.ToList())
         {
             c.ImagePath = await cache.GetPathAsync(c.Card);
-            c.Thumbnail = Images.SmallFromFile(c.ImagePath, 360);
+            _ = UnpackAsync();
         }
-        if (_saved) { if (!IsPinned) _ = OfferPrintingsAsync(); return; }
+        if (_saved)
+        {
+            try { await StraightenSavedAsync(); }
+            catch (Exception ex) { Log.Error($"Straighten {Photo}", ex); }
+            if (!IsPinned) _ = OfferPrintingsAsync();
+            return;
+        }
         try { await StraightenAsync(); }
         catch (Exception ex) { Log.Error($"Straighten {Photo}", ex); }
         try { await CheckStarAsync(); }
         catch (Exception ex) { Log.Error($"Star check {Photo}", ex); }
         try { await RunDetailCheckAsync(); }
         catch (Exception ex) { Log.Error($"Detail check {Photo}", ex); }
+        try { await CheckShimmerAsync(); }
+        catch (Exception ex) { Log.Error($"Shimmer check {Photo}", ex); }
         _ = OfferPrintingsAsync();                                            // (sorting doesn't wait for it)
         if (!Trial) _ = CheckSignedAsync();                                   // only a hint: sorting doesn't wait for it
     }
@@ -607,10 +632,38 @@ public partial class ResultItemViewModel : ObservableObject
         var jpeg = _cardJpeg ?? Result.CardImageJpeg;
         if (jpeg.Length == 0) return;
         var score = await Task.Run(() => StarMark.Score(jpeg));
-        if (StarMark.Read(score) is not { } foil) return;
+        if (StarMark.Read(score, Result.Collector.MaybeDot || _secondLook?.Collector.MaybeDot == true,
+                Result.Collector.MaybeStar || _secondLook?.Collector.MaybeStar == true) is not { } foil) return;
         _markFoil = foil;
         RefreshFinish();
         _owner.ApplyFilter();
+    }
+
+    /// <summary>No mark could be read: strong rainbow colors in the photo make foil the likely answer. You still get asked.</summary>
+    private async Task CheckShimmerAsync()
+    {
+        if (Result is null || !_photoUnsure || _shimmer || !Straightened || _cardJpeg is not { } jpeg || Top?.ImagePath is not { } print) return;
+        if (await Task.Run(() => Shimmer.Score(jpeg, print)) < Shimmer.FoilAt) return;
+        _shimmer = true;
+        RefreshFinish();
+        _owner.ApplyFilter();
+    }
+
+    /// <summary>A saved card whose crop was never straightened (it was too far off for the version it was scanned with). Only the
+    /// picture changes. Not when the answer was that none of the printings is right: there's nothing to line it up with.</summary>
+    private async Task StraightenSavedAsync()
+    {
+        if (CropFile is not { } crop || crop.EndsWith("_straightened.jpg", StringComparison.OrdinalIgnoreCase) || Verdict is Verdict.NotListed or Verdict.NameOnly) return;
+        if (PhotoPath is not { } photo || !File.Exists(photo) || (Chosen ?? Top)?.ImagePath is not { } print) return;
+        if (await Task.Run(() => CardScanner.Core.Recognition.Recognizer.StraightenPicture(photo, print)) is { } jpeg && _owner.Results.Contains(this)) ShowStraightened(jpeg);
+    }
+
+    private void ShowStraightened(byte[] jpeg)
+    {
+        _cardJpeg = jpeg;
+        Straightened = true;
+        PhotoChanged();
+        _owner.SaveStraightenedCrop(this, jpeg);
     }
 
     /// <summary>Line the photo up with the top match's catalog image to get a properly square crop.</summary>
@@ -621,15 +674,15 @@ public partial class ResultItemViewModel : ObservableObject
         var done = await Task.Run(() => _owner.Straighten(r, refPath));
         if (done is not var (jpeg, look, stamp)) return;
         _stamp = stamp;
-        _cardJpeg = jpeg;
-        _fullImage = null;
-        CardImage = Images.Small(jpeg, 420);
-        Straightened = true;
-        OnPropertyChanged(nameof(FullImage));
-        _owner.SaveStraightenedCrop(this, jpeg);
+        ShowStraightened(jpeg);
         if (Top is { } t && Finish.HasShootingStarEra(t.Card))
         {
             _starScore = await Task.Run(() => ShootingStar.Score(jpeg));
+            RefreshFinish();
+        }
+        else if (Top is { } newer && Finish.HasNewerStar(newer.Card))
+        {
+            _newerStar = await Task.Run(() => ShootingStar.NewerScore(jpeg)) >= ShootingStar.NewerFoilAt;
             RefreshFinish();
         }
         if (look is not null) ApplySecondLook(look);
@@ -776,13 +829,33 @@ public partial class CandidateViewModel(Candidate candidate, int rank, ResultIte
         {
             var parts = new List<string>();
             if (Card.IsListReprint) parts.Add("The List");
-            if (!string.IsNullOrEmpty(Card.SpecialFoil)) parts.Add(Card.SpecialFoil);
+            if (FinishKey != "nonfoil" && !string.IsNullOrEmpty(Card.SpecialFoil)) parts.Add(Card.SpecialFoil);
             if (Card.PromoTypes.Contains("prerelease")) parts.Add("Prerelease");
             if (Card.PromoTypes.Contains("promopack")) parts.Add("Promo pack");
-            parts.Add(Card.BestPriceText ?? "no price");
+            parts.Add(FinishKey switch
+            {
+                "foil" when Card.PriceUsdFoil is { } f => $"${f:0.00} foil",
+                "etched" when Card.PriceUsdEtched is { } e => $"${e:0.00} etched",
+                "nonfoil" when Card.PriceUsd is { } p => $"${p:0.00}",
+                "nonfoil" => Card.BestPriceText ?? "no price",
+                var k => Card.PriceUsd is { } p ? $"no {k} price, ${p:0.00} non-foil" : Card.BestPriceText ?? "no price",
+            });
             return string.Join(" · ", parts);
         }
     }
+    /// <summary>The finish set for the card, or the first one this printing was made in.</summary>
+    private string FinishKey
+    {
+        get
+        {
+            var made = Finish.OptionsFor(Card);
+            return Owner.SelectedFinish is { } f && made.Any(o => o.Key == f.Key) ? f.Key : made.FirstOrDefault()?.Key ?? "nonfoil";
+        }
+    }
+    internal void FinishChanged() { OnPropertyChanged(nameof(Extra)); OnPropertyChanged(nameof(ReadBack)); }
+
+    /// <summary>What was read off your card, line for line next to this printing. Null when nothing was kept.</summary>
+    public ReadBack? ReadBack => ReadBack.Of(Owner.Read, Card, FinishKey, Owner.IsSetCode);
     public string ScoreText
     {
         get
@@ -798,7 +871,7 @@ public partial class CandidateViewModel(Candidate candidate, int rank, ResultIte
     }
 
     public string? ImagePath { get; set; }
-    public Bitmap? FullImage => _fullImage ??= Images.FullFromFile(ImagePath);
+    public Bitmap? FullImage { get { _fullImage ??= Images.FullFromFile(ImagePath); Images.Keep(this, () => _fullImage = null, _fullImage); return _fullImage; } }
 
     [ObservableProperty] private Bitmap? _thumbnail;
     [ObservableProperty] private bool _isChosen;
@@ -810,6 +883,38 @@ public partial class CandidateViewModel(Candidate candidate, int rank, ResultIte
 /// <summary>Helpers for decoding images at the right size.</summary>
 internal static class Images
 {
+    internal static long Size(Bitmap? b) => b is null ? 0 : 4L * b.PixelSize.Width * b.PixelSize.Height;
+
+    // ---- the big pictures: only the last few looked at stay unpacked
+    private const int Big = 12;
+    private static readonly List<(object Of, Action Forget, long Size)> Recent = [];
+
+    /// <summary>This one was just looked at; the one looked at longest ago is let go. (UI thread.)</summary>
+    internal static void Keep(object of, Action forget, Bitmap? full)
+    {
+        if (full is null) return;
+        int i = Recent.FindIndex(r => ReferenceEquals(r.Of, of));
+        if (i >= 0) Recent.RemoveAt(i);
+        Recent.Add((of, forget, Size(full)));
+        if (Recent.Count <= Big) return;
+        var old = Recent[0];
+        Recent.RemoveAt(0);
+        old.Forget();
+        Dropped(old.Size);
+    }
+
+    // ---- pictures nobody shows any more: .NET doesn't see how big they are, so it would leave them in memory for a long time
+    private const long Much = 128L << 20;
+    private static long _dropped;
+
+    internal static void Dropped(long bytes)
+    {
+        if (bytes == 0 || Interlocked.Add(ref _dropped, bytes) < Much) return;
+        Interlocked.Exchange(ref _dropped, 0);
+        // a moment later, when the page has let go of them
+        _ = Task.Delay(500).ContinueWith(_ => GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: false), TaskScheduler.Default);
+    }
+
     public static Bitmap? Small(byte[]? bytes, int width)
     {
         if (bytes is null) return null;

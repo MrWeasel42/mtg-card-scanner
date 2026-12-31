@@ -9,7 +9,7 @@ namespace CardScanner.App.ViewModels;
 public partial class IdentifyViewModel
 {
     /// <summary>Goes up when the scanner learns something worth looking at saved cards again for.</summary>
-    internal const int LookVersion = 1;
+    internal const int LookVersion = 2;
 
     [ObservableProperty] private string _lookAgainText = "";
 
@@ -71,6 +71,7 @@ public partial class IdentifyViewModel
             // the same printing, but this time the photo shows a foil (or that it isn't one)
             if (now is { FinishUnsure: false } && now.ShownCard?.Id == was?.Id && now.HasFinishChoice && now.SelectedFinish is { } f && old.SelectedFinish is { } g && f.Key != g.Key)
                 old.DoubtFinish($"saved as {g.Label.ToLowerInvariant()}, but looked at again: {now.FinishReason}");
+            if (now?.Read is { HasAny: true } read) old.TakeRead(read);
             SessionCardsChanged();
             return SessionCards.Look.Keep;
         }
