@@ -6,7 +6,7 @@ const cut = (a, b) => { const i = ui.indexOf(a), j = ui.indexOf(b, i); assert(i 
 function load(phone = false) {
   const body = { innerHTML: "" }, ctx = { console: { error() {}, warn() {} }, document: { body, activeElement: null }, window: { scrollTo() {} }, location: { hash: "", reload() { ctx.reloads++; } },
     sessionStorage: { m: {}, getItem(k) { return this.m[k] ?? null; }, setItem(k, v) { this.m[k] = String(v); } }, fetch: async () => ({ ok: true }),
-    Sync: { user: { id: "u" } }, PHONE: phone, WINAPP: false, icon: () => "", esc: s => s, $: () => null, closeViewer() {}, reloads: 0 };
+    Sync: { user: { id: "u" } }, PHONE: phone, WEBCAM: false, WINAPP: false, icon: () => "", esc: s => s, $: () => null, closeViewer() {}, reloads: 0 };
   vm.createContext(ctx);
   vm.runInContext(cut("const V = {};", "// phone status bar") + ";globalThis.V=V;globalThis.lit=()=>/class=\"on\" onclick=\"go\\('(\\w+)'/.exec(document.body.innerHTML)?.[1];", ctx);
   for (const v of ["home", "search", "collection", "decks", "import", "settings", "scan", "extras"]) ctx.V[v] = () => "page " + v;
