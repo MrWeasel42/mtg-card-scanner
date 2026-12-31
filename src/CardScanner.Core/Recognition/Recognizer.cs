@@ -166,7 +166,8 @@ public sealed partial class Recognizer : IDisposable
         SecondLook? look = null;
         // The stamp is judged again too: on the lined-up card it's exactly where it belongs.
         bool? stamp = reader is not null && result.Best is { } b && PromoTwin.Matters(b.Card, [.. result.Candidates.Select(c => c.Card)])
-            ? PromoStamp.Read(card, PromoStamp.IsOddLayout(b.Card.Layout)) : null;
+            ? PromoTwin.IsStamped(b.Card) ? PromoStamp.Read(card, PromoStamp.IsOddLayout(b.Card.Layout))
+                : PromoStamp.Read(card, reference, PromoStamp.IsOddLayout(b.Card.Layout)) : null;
         if (reader is not null) look = SecondLook.ByStamp(result, stamp);
         if (look is null && reader is not null && SecondLook.Wanted(result))
         {

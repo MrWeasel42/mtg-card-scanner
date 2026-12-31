@@ -37,6 +37,19 @@ public static class PromoStamp
         : s.Usual < AbsentBelow && s.Anywhere < AbsentAnywhereBelow ? false
         : null;
 
+    /// <summary>The same, compared with the clean picture of the version without a stamp: a picture that looks like the symbol by itself
+    /// (0.52 on Emeritus of Conflict) does so there too, and a faint stamp doesn't. Of 138 cards Eric checked (Dec 31, 2026) the stamped
+    /// ones score 0.42 or more higher on the photo, the others 0.03 at most.</summary>
+    public static bool? Decide((double Usual, double Anywhere) s, (double Usual, double Anywhere) unstamped)
+    {
+        double usual = s.Usual - unstamped.Usual, anywhere = s.Anywhere - unstamped.Anywhere;
+        return s.Usual >= AbsentBelow && usual >= 0.25 ? true
+            : usual < 0.12 && anywhere < 0.12 ? false
+            : Decide(s);
+    }
+
+    public static bool? Read(Mat card, Mat unstampedPicture, bool oddLayout = false) => Decide(Score(card, oddLayout), Score(unstampedPicture, oddLayout));
+
     public static (double Usual, double Anywhere) Score(Mat card, bool oddLayout = false)
     {
         using var gray = new Mat();

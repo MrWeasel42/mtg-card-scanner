@@ -252,15 +252,22 @@ class PromoStamp:
         return best(self.USUAL), best(self.WHOLE if odd_layout else self.RIGHT_SIDE)
 
     @staticmethod
-    def decide(s) -> bool | None:
+    def decide(s, unstamped=None) -> bool | None:
+        """unstamped: the same scores on the clean picture of the version without a stamp (PromoStamp.Decide)."""
         usual, anywhere = s
+        if unstamped is not None:
+            more, more_anywhere = usual - unstamped[0], anywhere - unstamped[1]
+            if usual >= STAMP_ABSENT_BELOW and more >= 0.25:
+                return True
+            if more < 0.12 and more_anywhere < 0.12:
+                return False
         if usual >= STAMP_SEEN_AT or anywhere >= STAMP_SEEN_ANYWHERE_AT:
             return True
         return False if usual < STAMP_ABSENT_BELOW and anywhere < STAMP_ABSENT_ANYWHERE_BELOW else None
 
-    def read(self, card, odd_layout=False) -> bool | None:
-        """True = stamped, False = not, None = can't tell."""
-        return self.decide(self.score(card, odd_layout))
+    def read(self, card, odd_layout=False, unstamped=None) -> bool | None:
+        """True = stamped, False = not, None = can't tell. unstamped: the clean picture of the version without one."""
+        return self.decide(self.score(card, odd_layout), None if unstamped is None else self.score(unstamped, odd_layout))
 
 
 def odd_layout(layout) -> bool:

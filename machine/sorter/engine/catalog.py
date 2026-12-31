@@ -126,6 +126,10 @@ class CardInfo:
         return self.extra.get("layout")
 
     @property
+    def border_color(self) -> str:
+        return self.extra.get("borderColor") or ""
+
+    @property
     def language_name(self) -> str:
         return LANGUAGE_NAMES.get(self.lang, self.lang)
 

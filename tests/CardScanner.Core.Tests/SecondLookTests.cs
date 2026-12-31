@@ -131,6 +131,9 @@ public class SecondLookTests
         Assert.True(PromoStamp.Decide((.6, .3)));
         Assert.False(PromoStamp.Decide((.3, .4)));
         Assert.Null(PromoStamp.Decide((.5, .5)));
+        Assert.True(PromoStamp.Decide((.48, .48), (.06, .2)));         // a faint stamp over busy art
+        Assert.False(PromoStamp.Decide((.52, .52), (.52, .52)));       // the picture itself looks like one
+        Assert.False(PromoStamp.Decide((.36, .36), (.35, .35)));
     }
 
     [Fact]

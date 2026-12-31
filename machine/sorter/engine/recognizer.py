@@ -226,7 +226,7 @@ class Recognizer:
         if reader is not None:
             b = result.best
             if b is not None and promo.matters(b.card, [c.card for c in result.candidates]):
-                stamp = reader.marks.promo.read(card, vision.odd_layout(b.card.layout))
+                stamp = reader.marks.promo.read(card, vision.odd_layout(b.card.layout), None if promo.is_stamped(b.card) else reference)
             look = second_look_by_stamp(result, stamp)
         if look is None and reader is not None and second_look_wanted(result):
             sharp = detector.warp(photo, better, HI_W * 2, HI_H * 2)

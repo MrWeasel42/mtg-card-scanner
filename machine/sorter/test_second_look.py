@@ -4,6 +4,7 @@ import numpy as np
 from types import SimpleNamespace as NS
 
 from engine import promo, vision
+from engine.catalog import CardInfo
 from engine.collector import CollectorLine
 from engine.recognizer import second_look, second_look_again, second_look_by_stamp
 
@@ -40,6 +41,9 @@ for star, dot, foil in ((.934, .881, True), (.919, .888, True), (.919, .903, Non
 assert CollectorLine.parse("R 0016 SLC.EN").maybe_dot and not CollectorLine.parse("R 0016 SLC•EN").maybe_dot
 for star, dot, foil in ((.924, .881, True), (.90, .925, False), (.91, .92, None), (.547, .711, None)):
     assert vision.star_mark_read((star, dot), True) is foil
+for seen, clean, stamp in (((.48, .48), (.06, .2), True), ((.52, .52), (.52, .52), False), ((.36, .36), (.35, .35), False), ((.5, .5), None, None)):
+    assert vision.PromoStamp.decide(seen, clean) is stamp
+assert CardInfo(*[""] * 7, "nonfoil", *[""] * 2, None, None, None, "", extra={"borderColor": "white"}).border_color == "white"      # by_look needs it
 side = np.full((1360, 976, 3), (170, 215, 231), np.uint8)        # scan 0512: warm light, left border cut off
 side[60:-60, :-60] = (40, 60, 200)
 side[:, :60] = (40, 60, 200)

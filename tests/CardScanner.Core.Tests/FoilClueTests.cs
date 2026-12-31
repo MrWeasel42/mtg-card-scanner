@@ -65,7 +65,7 @@ public class FoilClueTests
     [Fact]
     public void The_clues_only_ever_speak_for_foil()
     {
-        var card = new CardInfo { Id = "x", Name = "Mesmeric Orb", SetCode = "brr", CollectorNumber = "31", Frame = "1997", ReleasedAt = "2022-11-18", Finishes = "nonfoil,foil" };
+        var card = new CardInfo("x", "Mesmeric Orb", "brr", "", "31", "2022-11-18", "1997", "nonfoil,foil", "", "", null, null, null, "");
         Assert.Equal(("foil", true), Short(Finish.Detect(card, null, null, newerStar: true)));
         Assert.Equal(("foil", false), Short(Finish.Detect(card, null, null, shimmer: true)));            // still a question
         Assert.Equal(("nonfoil", true), Short(Finish.Detect(card, false, null, shimmer: true)));         // a readable • wins
