@@ -399,6 +399,41 @@ public class ReopenSessionTests
     }
 
     [AvaloniaFact]
+    public async Task Scrolling_a_page_shows_every_card_and_builds_only_the_ones_in_sight()
+    {
+        var first = await PhoneSession("Opt");
+        Finish(first);
+        var s = Only(first);
+        // cards of very different heights
+        SessionCards.Save(s.Folder, [.. Enumerable.Range(1, 130).Select(i => new SessionCard { Scan = i, Card = Card(string.Join(" ", Enumerable.Repeat($"Card {i}", 1 + i % 4 * 60)), i.ToString()), Finish = "nonfoil" })]);
+        var scan = NewScan(first.AppPaths.Root);
+        Assert.Null(await scan.ReopenAsync(s));
+        scan.Filter = ReviewFilter.All;
+        var page = new IdentifyView { DataContext = scan };
+        var w = new Window { Width = 1400, Height = 900, Content = page };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        var list = page.FindControl<ScrollViewer>("List")!; var cards = page.FindControl<ItemsControl>("Cards")!;
+        var seen = new List<int>(); int most = 0;
+        for (int step = 0; step < 2000 && list.Offset.Y < list.Extent.Height - list.Viewport.Height - 1; step++)
+        {
+            list.Offset = list.Offset.WithY(list.Offset.Y + 300);
+            Dispatcher.UIThread.RunJobs();
+            var at = cards.GetRealizedContainers().Select(cards.IndexFromContainer).Order().ToList();
+            most = Math.Max(most, at.Count);
+            foreach (var i in at) if (!seen.Contains(i)) seen.Add(i);
+        }
+        Assert.Equal(Enumerable.Range(0, 100), seen);                     // none skipped, none out of order
+        Assert.InRange(most, 2, 12);
+        Assert.InRange(scan.Results.Count(r => r.InView), 2, 18);
+        scan.NextPageCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, list.Offset.Y);
+        Assert.Contains(0, cards.GetRealizedContainers().Select(cards.IndexFromContainer));
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public async Task The_page_shows_it()
     {
         var scan = await PhoneSession("Opt", "Shock", "Shock");
