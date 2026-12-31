@@ -882,3 +882,11 @@ nav.tabs .pill { position: relative; } .nb { position: absolute; top: 0; right: 
 /* language and sort on the search page: a long name is shortened instead of making the page wider than the phone */
 .srow { margin-top: 16px; gap: 12px; } .srow .drop-btn { min-width: 0; } .srow .drop-btn > span:not(.caret) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .srow .caret { flex: none; }
 @media (max-width: 480px) { .srow { gap: 8px; } .srow .drop-btn { padding: 0 11px; gap: 7px; } .srow > .grow { flex: 1 1 0; } .srow > .ib { margin-right: -10px; } }
+
+/* A card you added is on the wishlist in another printing (wish_got.js) */
+#wishbar { position: fixed; z-index: 95; top: calc(var(--sat) + 8px); left: 50%; transform: translateX(-50%); width: min(560px, calc(100vw - 16px - var(--sal) - var(--sar))); display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; background: var(--sheet); border: 1.5px solid var(--teal); border-radius: 16px; box-shadow: 0 10px 34px #000b; font-size: 15px; }
+#wishbar .grow, .wlrow .grow, .wlpair div { min-width: 0; } #wishbar .row, .wlrow .grow .row { gap: 8px; margin-top: 10px; flex-wrap: wrap; } #wishbar .thumb { width: 48px; } #wishbar .small { margin-top: 3px; color: var(--soft); }
+.wlrow { display: flex; align-items: center; gap: 18px; padding: 12px 0; } .wlpair { display: flex; gap: 14px; flex: 0 1 440px; } .wlpair > div { display: flex; gap: 10px; align-items: center; flex: 1 1 0; font-size: 14px; }
+@media (max-width: 700px) { .wlrow { flex-direction: column; align-items: stretch; gap: 10px; } .wlpair { flex: none; } }
+@media print { #wishbar { display: none; } }
+#wishbar .btn { padding-left: 14px; padding-right: 14px; }

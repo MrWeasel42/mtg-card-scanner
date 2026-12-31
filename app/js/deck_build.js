@@ -64,7 +64,7 @@ function buildRun(id, lines, P, { condition = "Near Mint", acquired_at = null, w
   const names = new Set(lines.map(l => l.c.name)), d = Store.get("decks", id), had = d.box_id && Store.get("folders", d.box_id);
   const undo = { deck: d, names, rows: { items: new Map(), deck_cards: new Map(deckCards(id).map(c => [c.id, c])) } };
   for (const n of names) for (const i of Store.byName(n)) undo.rows.items.set(i.id, i);
-  const box = deckBox(d), out = { added: 0, pulled: 0, none: 0, proxy: 0, box, undo }; if (!had) undo.newBox = box.id;
+  const at = window.wishMark?.(), box = deckBox(d), out = { added: 0, pulled: 0, none: 0, proxy: 0, box, undo }; if (!had) undo.newBox = box.id;
   for (const l of lines) {
     const p = P.get(l.c.id), fresh = buildNew(P, l), at = Store.get("deck_cards", l.c.id);
     if (at && proxOf(at) !== p.proxy) Store.save("deck_cards", { ...at, proxies: p.proxy });       // first, so a printing switch below only moves real copies
@@ -78,7 +78,7 @@ function buildRun(id, lines, P, { condition = "Near Mint", acquired_at = null, w
     if (fresh > 0) { addCopies(l.card, { qty: fresh, finish: l.fin, condition, folder_id: box.id, acquired_at }); out.added += fresh; }
     if (p.none > 0) { out.none += p.none; if (wish && l.card) addCopies(l.card, { qty: p.none, finish: l.fin, folder_id: wishFolder() }); }
   }
-  Store.save("decks", { ...Store.get("decks", id), built: true });
+  Store.save("decks", { ...Store.get("decks", id), built: true }); undo.wish = window.wishSince?.(at);
   return out;
 }
 function buildUndo(u) {
@@ -87,6 +87,7 @@ function buildUndo(u) {
   for (const t of ["items", "deck_cards"]) for (const [id, was] of u.rows[t]) if (Store.data[t].get(id) !== was) Store.save(t, { ...(t === "items" ? { prev_folder_id: null } : { proxies: null }), ...was, deleted: false });
   Store.save("decks", { ...Store.get("decks", u.deck.id), built: !!u.deck.built, box_id: u.newBox ? null : u.deck.box_id });
   if (u.newBox) Store.remove("folders", u.newBox);
+  if (u.wish) wishBack(u.wish, true);
 }
 
 /** The screen. Opens for a deck that isn't built yet, and again later to add cards to a built one. */

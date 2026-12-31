@@ -213,18 +213,15 @@ async function ftrDone(id) {
   const rec = (l, k, took) => ({ ...(took && lots[k]?.length ? { lots: lots[k] } : {}), card_id: l.i.card_id, name: l.i.name, set: l.i.set_code.toUpperCase(), number: l.i.number, finish: l.i.finish, condition: l.i.condition, qty: l.qty, price: l.i.price });
   const cash = [+t.cash[me] || 0, ftrSum(t.people.filter(p => p.id !== me), p => +t.cash[p.id] || 0)];
   const log = Store.save("logs", { kind: "trade", day: localDay(), data: { at: nowIso(), names: ["You give", ftrOthers(t)], give: give.map((l, k) => rec(l, k, true)), get: get.map((l, k) => rec(l, k)), cash, src: "tcg", give_total: ftrSum(give, ftrVal) + cash[0], get_total: ftrSum(get, ftrVal) + cash[1] } });
+  const at = wishMark();
   for (const l of get) {
     if (v === "update") { const c = cards.get(l.i.card_id), worth = l.i.price ?? copyPrice(c, l.i.finish, l.i.condition); addCopies(c, { qty: l.qty, finish: l.i.finish, condition: l.i.condition, lang: l.i.lang, tags: ["traded"], acquired_at: localDay(), marks: { signed: l.i.signed, altered: l.i.altered, misprint: l.i.misprint, ...(l.i.grade ? { grade: { ...l.i.grade, cert: "", my: null } } : {}) }, got: { acquired_how: "traded", acquired_ref: log.id, ...(worth != null ? { purchase_price: worth } : {}) } }); }
     if (friendOf(l.from)) friendRpc("friend_want", { friend: l.from, item: l.i.id, want: false }).catch(() => {});      // no longer wanted
   }
+  const took = wishSince(at).some(x => x.row) ? " What you wanted is off your wishlist." : "";
   if (v === "update") snapValue(); const short = v === "update" ? give.filter((l, k) => ftrSum(lots[k], o => o.qty) < l.qty) : [];
   FM.at = 0; await Sync.settled(); await ftrLoad(true); redraw();
-  const wished = Store.rows("items").filter(i => isWish(i) && get.some(l => l.i.name === i.name));
-  if (wished.length && await confirmBox("Off your wishlist?", `You got ${ftrAnd([...new Set(wished.map(i => i.name))])}. Take ${wished.length === 1 ? "it" : "them"} off your wishlist?`, "Take off")) {
-    const left = new Map(); for (const l of get) left.set(l.i.name, (left.get(l.i.name) || 0) + l.qty);
-    for (const i of wished) { const n = Math.min(i.qty, left.get(i.name)); if (!n) continue; left.set(i.name, left.get(i.name) - n); n < i.qty ? Store.save("items", { ...i, qty: i.qty - n }) : Store.remove("items", i.id); } redraw();
-  }
-  toast(short.length ? `Done, but you didn't have ${ftrAnd(short.map(l => l.i.name))} anymore, so nothing was removed for ${short.length === 1 ? "it" : "them"}.` : v === "update" ? "Your collection is up to date." : "Saved to your trade history.");
+  toast((short.length ? `Done, but you didn't have ${ftrAnd(short.map(l => l.i.name))} anymore, so nothing was removed for ${short.length === 1 ? "it" : "them"}.` : v === "update" ? "Your collection is up to date." : "Saved to your trade history.") + took);
 }
 
 // ------------------------------------------------------------------------------------------------ making one
