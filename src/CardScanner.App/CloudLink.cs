@@ -64,7 +64,7 @@ public sealed partial class CloudLink : ObservableObject
         _saved = Read();
         var token = Secret.Reveal(_saved.TokenLocked);
         var login = token.Length > 0 ? new CloudLogin(_saved.Email, _saved.UserId, token) : null;
-        Account = new CloudAccount(http ?? new HttpClient { Timeout = TimeSpan.FromSeconds(60) }, login, Keep);
+        Account = new CloudAccount(http ?? new HttpClient(new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(60) }, login, Keep);
         _sync = new CloudSync(Account, paths.Inventory) { Lookup = Look };
         _share = new DeviceShare(Account, Environment.MachineName);
         _soon.Tick += (_, _) => { _soon.Stop(); _ = SyncAsync(); };

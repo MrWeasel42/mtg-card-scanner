@@ -46,3 +46,18 @@ test("Waiting for the sync waits for one that was already going", async () => {
   const web = device(sb); web("Sync.run()"); await web("Sync.settled()");
   assert.equal(web("Sync.busy"), false); assert.equal(web(`Store.rows("items").length`), 1);
 });
+/* On Dec 30 2026 every open app downloaded the last import (887 lines) again every minute, all night: 1 GB in a day. */
+test("Lines already downloaded aren't downloaded again every minute, and a late one still arrives", async () => {
+  const sb = cloud(); for (let i = 0; i < 50; i++) sb.put("items", { id: "i" + i, name: "n", qty: 1 });
+  let sent = 0; const from = sb.from; sb.from = n => { const q0 = from(n); return { ...q0, select: (...a) => { const q = q0.select(...a), range = q.range;
+    q.range = async (...r) => { const x = await range(...r); if (n === "items") sent += x.data.length; return x; }; return q; } }; };
+  const web = device(sb), later = ms => web(`{ const now = Date.now.bind(Date), t = now() + ${ms}; Date.now = () => t; }`);
+  await web("Sync.run()"); assert.equal(sent, 50);
+  later(30e3); await web("Sync.run()"); assert.equal(sent, 100);                 // still looking back
+  const newest = sb.tables.items.get("i49").updated_at;                         // saved late, with an earlier time than the newest
+  sb.tables.items.set("late", { id: "late", name: "late", qty: 1, deleted: false, updated_at: new Date(Date.parse(newest) - 500).toISOString() });
+  later(600e3); await web("Sync.run()"); assert.equal(sent, 151); assert.equal(web(`Store.rows("items").length`), 51);
+  later(60e3); await web("Sync.run()"); await web("Sync.run()"); assert.equal(sent, 151);   // settled: nothing sent
+  sb.put("items", { id: "new", name: "new", qty: 1 }); await web("Sync.run()");
+  assert.equal(sent, 152); assert.equal(web(`Store.rows("items").length`), 52);
+});
