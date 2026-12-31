@@ -171,7 +171,7 @@ function ibSelHtml() {
   if (!IB.sel) return "";
   const rows = ibRows(IB.key), all = rows.length && rows.every(i => IB.sel.has(i.id));
   return `<div id="selbar"><button class="ib" onclick="IB.sel=null;redraw()" title="Stop selecting">${icon("close")}</button><span class="n grow">${IB.sel.size.toLocaleString()} selected</span>
-    <button class="btn text" onclick="ibSelAll()" title="${all ? "Unselect every card" : "Select every card here"}">${all ? "None" : `All ${rows.length.toLocaleString()}`}</button><button class="ib" onclick="ibSelMove()" title="Move to a binder">${icon("folder")}</button><button class="ib danger" onclick="ibSelDelete()" title="Delete">${icon("trash")}</button></div>`;
+    <button class="btn text" onclick="ibSelAll()" title="${all ? "Unselect every card" : "Select every card here"}">${all ? "None" : `All ${rows.length.toLocaleString()}`}</button><button class="ib" onclick="ibSelTrade()" title="Put up for trade, or take off the list">${icon("swap")}</button><button class="ib" onclick="ibSelMove()" title="Move to a binder">${icon("folder")}</button><button class="ib danger" onclick="ibSelDelete()" title="Delete">${icon("trash")}</button></div>`;
 }
 /** A few cards picked, some with several copies: one of each, or every copy? True = one of each, null = cancelled. */
 async function ibSelOne(ids, verb) {

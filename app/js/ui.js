@@ -52,6 +52,7 @@ const IC = {
   exmore: "M16.59 8.59 12 13.17 7.41 8.59 6 10l6 6 6-6z", exless: "M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z",
   unfold: "M12 5.83 15.17 9l1.41-1.41L12 3 7.41 7.59 8.83 9 12 5.83zm0 12.34L8.83 15l-1.41 1.41L12 21l4.59-4.59L15.17 15 12 18.17z",
   history: "M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.954 8.954 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z",
+  people: "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z",
   checkc: "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z",
   flash: "M7 2v11h3v9l7-12h-4l4-8z",
   sets: "M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z",
@@ -71,7 +72,7 @@ function go(v, arg = null, push = true) {
 }
 function back() { const r = history_.pop(); if (r) { route = r; location.hash = r.arg ? `${r.v}/${encodeURIComponent(r.arg)}` : r.v; draw(); } else go("home", null, false); }
 function draw() {
-  if (!Sync.user && !["login", "shared"].includes(route.v)) return drawShell(V.login(), "login");
+  if (!Sync.user && !OPEN_VIEWS.includes(route.v)) return drawShell(V.login(), "login");
   let html;
   try { html = V[route.v] ? V[route.v](route.arg) : V.home(); }
   catch (e) { console.error(e); drawShell(brokenHtml(), route.v); if (e instanceof ReferenceError) mendApp(); return; }
@@ -104,8 +105,9 @@ const NAV = () => PHONE
   : [["home", "home", "Home"], ["search", "search", "Search"], ["collection", "inbox", "Collection"], ["decks", "decks", "Decks"], ["import", "upload", "Import"], ["settings", "settings", "Account"]];
 const TITLES = { home: "Schmidt TCG", collection: "Collection", decks: "Decks", scan: "Scan", life: "Life", rules: "Rules",
   trade: "Trade", settings: "Settings", import: "Import / export" };
-const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home" };
+const NAV_OF = { card: "search", set: "search", folder: "collection", cfilter: "collection", deck: "decks", shared: "decks", deckfolder: "decks", dsearch: "decks", life: "home", rules: "home", trade: "home", settings: "home", import: "collection", extras: "collection", packs: "collection", opened: "collection", label: "collection", trades: "home", games: "home", friends: "collection", friend: "collection", flib: "collection" };
 const NO_BAR = ["search", "card", "login", "scan", "home"];        // views with their own top (search bar, card art)
+const OPEN_VIEWS = ["login", "shared", "friend"];                      // pages that work without signing in
 const syncBad = () => `<span class="bad" title="${esc(`Couldn't sync: ${Sync.error}. Click to try again`)}">${icon("sync", "s")}</span>`;
 function drawShell(body, v) {
   const navKey = NAV().some(([k]) => k === v) ? v : NAV_OF[v] || v;      // Import and Account have their own buttons on the web
@@ -380,6 +382,11 @@ const signedText = i => i.signed_by ? "Signed by " + i.signed_by : "Signed";
 /** The Signed / Altered / Misprint chips, plus who signed it. */
 const marksHtml = st => `<div class="chips center" style="margin-top:10px">${MARKS.map(([k, l]) => `<button class="chip ${st[k] ? "on" : ""}" data-mark="${k}">${k === "signed" ? icon("edit", "s") + " " : ""}${l}</button>`).join("")}</div>
   ${st.signed ? `<label class="f" style="margin-top:10px"><span>Signed by</span><div class="row" style="gap:8px"><input id="mk_by" class="grow" value="${esc(st.signed_by || "")}" placeholder="The artist, an actor…"><button class="btn tonal" data-mark="artist">The artist</button></div></label>` : ""}`;
+/** Up for trade: copies you put on the list (for_trade, on their own line like signed ones; they stay where they are), and everything
+    in a trade binder. The same rule is in the cloud: friend_library in supabase/migrations/20261231050000_friends.sql. */
+const inTradeBinder = i => !!i.folder_id && Store.get("folders", i.folder_id)?.kind === "trade";
+const isUpTrade = i => !isWant(i) && (!!i.for_trade || inTradeBinder(i));
+const tradeHtml = st => st.folder_id && isWant(st) ? "" : `<div class="chips center" style="margin-top:10px">${inTradeBinder(st) ? `<span class="muted small">${icon("swap", "s")} Up for trade, because it's in a trade binder</span>` : `<button class="chip ${st.for_trade ? "on" : ""}" data-uptrade="1" title="${st.for_trade ? "Take it off your Up for trade list" : "Put it on your Up for trade list. It stays where it is."}">${icon("swap", "s")} Up for trade</button>`}</div>`;
 /** Reads the "signed by" box back before the sheet is redrawn or saved. */
 function marksRead(st) { const e = $("#mk_by"); if (e) st.signed_by = e.value.trim(); }
 /** A tap on one of those chips. "The artist" looks up who drew this printing (only their name goes in the box). */
@@ -397,12 +404,12 @@ async function artistOf(cardId) {
 }
 /** Adds copies to the line they belong to, or to a new one. Copies you got on another day or another way keep their own line, and so
     do copies with another price (when got says what they cost), language, note, tags or price alert than the line has. */
-function addCopies(c, { pocket = null, qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {}, lang = "", note = "", alert_price = null } = {}) {
-  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && (i.acquired_how || null) === (got.acquired_how || null) && (i.acquired_ref || null) === (got.acquired_ref || null) && sameMarks(i, marks)
+function addCopies(c, { pocket = null, qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {}, lang = "", note = "", alert_price = null, for_trade = false } = {}) {
+  const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && (i.acquired_how || null) === (got.acquired_how || null) && (i.acquired_ref || null) === (got.acquired_ref || null) && sameMarks(i, marks) && !!i.for_trade === !!for_trade
     && (!("purchase_price" in got) || (i.purchase_price ?? null) === (got.purchase_price ?? null)) && (!lang || (i.lang || "en") === lang) && (!note || (i.note || "") === note)
     && (!tags.length || tags.join() === (i.tags || []).join()) && (alert_price == null || i.alert_price === alert_price) && (!pocket || i.pocket === pocket));
   if (same) return Store.save("items", { ...same, qty: same.qty + qty });
-  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...(lang ? { lang } : {}), ...(note ? { note } : {}), ...(alert_price != null ? { alert_price } : {}), ...(pocket ? { pocket } : {}), ...marksOf(marks), ...(marks.grade ? { grade: marks.grade, price: linePrice({ finish, lang: lang || c.lang, grade: marks.grade }, c) ?? null } : {}) }));
+  return Store.save("items", itemFromCard(c, { qty, finish, condition, folder_id, source, tags, ...(acquired_at ? { acquired_at } : {}), ...got, ...(lang ? { lang } : {}), ...(note ? { note } : {}), ...(alert_price != null ? { alert_price } : {}), ...(pocket ? { pocket } : {}), ...(for_trade ? { for_trade } : {}), ...marksOf(marks), ...(marks.grade ? { grade: marks.grade, price: linePrice({ finish, lang: lang || c.lang, grade: marks.grade }, c) ?? null } : {}) }));
 }
 // ---- one copy at a time: changing a card never changes the other copies on its line
 /** The binder pocket (from 0) a line was put in. It only counts in the binder it was picked for. */
@@ -412,7 +419,7 @@ const pkSlot = i => { const [f, s] = String(i.pocket || "").split(":"); return f
 function itemTwin(a, b) {
   const v = (x, k) => x[k] ?? "";
   return ["card_id", "finish", "condition", "folder_id", "prev_folder_id", "acquired_at", "acquired_how", "acquired_ref", "acquired_value", "purchase_price", "alert_price", "note"].every(k => String(v(a, k)) === String(v(b, k)))
-    && (a.lang || "en") === (b.lang || "en") && (a.tags || []).join() === (b.tags || []).join() && pkSlot(a) === pkSlot(b) && sameMarks(a, b);
+    && (a.lang || "en") === (b.lang || "en") && (a.tags || []).join() === (b.tags || []).join() && pkSlot(a) === pkSlot(b) && !!a.for_trade === !!b.for_trade && sameMarks(a, b);
 }
 /** Change n copies of a collection line; the rest stay as they are. Copies that end up the same share a line.
     Returns the line the changed copies are on. */
@@ -473,7 +480,7 @@ function cardForm(st, o) {
     ${cfCountHtml(st, o, fins, mine && !!st.grade)}
     ${o.copies > 1 && !(mine && st.grade) ? `<div class="seg copies"><button class="${o.all ? "" : "on"}" data-copies="1">Change just 1 copy</button><button class="${o.all ? "on" : ""}" data-copies="all">Change all ${o.copies}</button></div>` : ""}${o.say ? `<div class="muted small" style="text-align:center;margin-top:12px">${o.say}</div>` : ""}
     ${o.cond && !(mine && st.grade) ? `<div class="row center" style="margin-top:14px"><div class="seg">${CONDITIONS.map(x => `<button class="${st.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${COND_SHORT[x]}</button>`).join("")}</div></div>` : ""}
-    ${mine ? marksHtml(st) + gradeHtml(st) : ""}
+    ${mine ? marksHtml(st) + tradeHtml(st) + gradeHtml(st) : ""}
     ${o.dest === "line" ? `<div class="f" style="margin:16px 0 14px"><span>Part of the deck</span><div class="chips" style="margin-top:6px">${o.boards.map(([k, l]) => `<button class="chip ${st.board === k ? "on" : ""}" data-board="${k}">${l}</button>`).join("")}</div></div>
       <label class="f"><span>Tags (comma separated)</span><input id="ei_t" value="${esc((st.tags || []).join(", "))}"></label>` : ""}
     ${o.dest === "deck" ? `<label class="f" style="margin-top:14px"><span>Deck</span><select id="ei_d" onchange="$('#sheet')?._moved?.()">${o.decks.map(d => `<option value="${d.id}" ${st.deck === d.id ? "selected" : ""}>${esc(d.name)}</option>`).join("")}<option value="new" ${st.deck === "new" ? "selected" : ""}>＋ New deck…</option></select></label>` : ""}
@@ -568,9 +575,9 @@ function cfCount(e, was) { const now = cfAdding(e), { st, row: i } = e; if (i &&
 const cfAddSay = e => { const have = cfBase(e), n = e.st.qty - have; return cfAdding(e) ? `Adding ${n} more. What you change below goes on the new ${n > 1 ? "copies" : "copy"} only; the ${have > 1 ? `${have} you have stay` : "one you have stays"} the same.` : ""; };
 /** The taps every screen shares: condition, marks, how you got it. (− + and the finish: cfStep, cfGo.) True when it was one of them. */
 async function cardFormTap(t, st, cardId) {
-  const { cond, how, mark, board, grade, gco } = t.dataset; if (!cond && !how && !mark && !board && !grade && !gco) return false;
+  const { cond, how, mark, board, grade, gco, uptrade } = t.dataset; if (!cond && !how && !mark && !board && !grade && !gco && !uptrade) return false;
   cardFormRead(st);
-  if (grade || gco) { gradeTap(t, st); if (st.grade && !st.qty) st.qty = 1; } else if (cond) st.condition = cond; else if (board) st.board = board; else if (how) st.acquired_how = st.acquired_how === how ? null : how;
+  if (uptrade) st.for_trade = !st.for_trade; else if (grade || gco) { gradeTap(t, st); if (st.grade && !st.qty) st.qty = 1; } else if (cond) st.condition = cond; else if (board) st.board = board; else if (how) st.acquired_how = st.acquired_how === how ? null : how;
   else { await marksTap(mark, st, cardId); if ($("#mk_by")) cardFormRead(st); }
   return true;
 }
@@ -610,7 +617,7 @@ function addSheet(c, preset = {}) {
   const okFin = (c, f) => f && (!c.finishes?.length || c.finishes.includes(f)) ? f : quickFinish(c), edit = !!preset.rows;
   const blank = (c, finish) => ({ c, card_id: c.id, number: c.number, set_code: c.setCode, qty: 0, finish: okFin(c, finish), condition: preset.condition || "Near Mint", dest: preset.dest || "collection", folder_id: preset.folder || null, deck: preset.deck || "",
     pocket: preset.folder && preset.pocket != null ? pkVal(preset.folder, preset.pocket) : null,
-    grade: null, tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null });
+    grade: null, tags: [], lang: c.lang || "en", purchase_price: null, acquired_how: null, acquired_at: null, note: "", alert_price: null, for_trade: !!preset.for_trade });
   const es = edit ? preset.rows.map(r => cfDraft(r, { ...blank(r.c, r.finish), qty: r.qty })) : [cfDraft(null, { ...blank(c, preset.finish), grade: preset.grade || null, qty: preset.grade ? 1 : 0 })];
   let e = es[0], st = e.st, prints = null; Cards.printings(c).then(p => { prints = p; }).catch(() => {});
   const SHARED = ["dest", "folder_id", "deck", "pocket"], put = n => { if (n !== e) for (const k of SHARED) n.st[k] = st[k]; e = n; st = n.st; };
@@ -659,7 +666,7 @@ function addSheet(c, preset = {}) {
       closeSheet(); const fid = st.folder_id || (wish ? wishFolder() : null); let line;
       for (const x of adds) {
         line = addCopies(x.c, { pocket: pkPut(itemFromCard(x.c, { folder_id: fid, pocket: st.pocket })), qty: x.grade && !wish ? 1 : x.qty, finish: x.finish, condition: x.condition, folder_id: fid, lang: x.lang, note: x.note.trim(), tags: x.tags,
-          ...(wish ? { alert_price: x.alert_price } : { marks: x, acquired_at: x.acquired_at, got: { acquired_how: x.acquired_how, purchase_price: x.acquired_how === "gift" ? null : x.purchase_price } }) });
+          ...(wish ? { alert_price: x.alert_price } : { marks: x, for_trade: x.for_trade, acquired_at: x.acquired_at, got: { acquired_how: x.acquired_how, purchase_price: x.acquired_how === "gift" ? null : x.purchase_price } }) });
         if (line.grade) gradedRefresh([line.id]);
       }
       toast(`Added ${adds.map(x => `${x.grade && !wish ? `${gradeText(x.grade)} ` : `${x.qty}× `}${x.c.name}${adds.length > 1 ? ` (${ownFinName(x.finish)})` : ""}`).join(", ")}${fid ? " to " + folderName(fid) : ""}`);

@@ -206,8 +206,9 @@ V.extras = () => {
 V.extras.title = () => "Extras to sell or trade";
 async function extrasMenu() {
   const rows = extrasRows(); if (!rows.length) return toast("No extras with these settings.");
-  const k = await menu("", [["move", "swap", "Move them to a trade binder"], ["tcg", "cart", "Copy TCGplayer Mass Entry list"], ["csv", "download", "Export CSV (ManaBox format)"]]);
+  const k = await menu("", [["list", "swap", "Put them on my Up for trade list"], ["move", "folder", "Move them to a trade binder"], ["tcg", "cart", "Copy TCGplayer Mass Entry list"], ["csv", "download", "Export CSV (ManaBox format)"]]);
   if (k === "tcg") { navigator.clipboard?.writeText(rows.map(r => `${r.qty} ${r.i.name.split(" // ")[0]} [${(r.i.set_code || "").toUpperCase()}]`).join("\n")); toast("Copied: paste it at tcgplayer.com/massentry"); }
+  else if (k === "list") { let n = 0; for (const r of rows) { const cur = Store.get("items", r.i.id); if (cur && !isUpTrade(cur)) { const q = Math.min(r.qty, cur.qty); itemSet(cur, { for_trade: true }, q); n += q; } } toast(`Put ${n.toLocaleString()} card${n === 1 ? "" : "s"} up for trade.`); go("folder", "uptrade"); }
   else if (k === "csv") exportRows(rows.map(r => ({ ...r.i, qty: r.qty })), "Extras");
   else if (k === "move") {
     const tb = folders("trade"), v = await pick("Move to", [...tb.map(f => [f.id, esc(f.name), icon("swap")]), ["_new", "New trade binder", icon("add")]], ""); if (!v) return;

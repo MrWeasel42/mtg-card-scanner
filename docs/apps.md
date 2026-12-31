@@ -91,6 +91,8 @@ in the session's folder; sessions from before that can't be added to the collect
 
 **A scan session into a deck.** "Finish and put in a deck" (Scan page) and "Put in a deck" (Session history) hand the cards to the web app's own Add to deck sheet (`IdentifyViewModel.Deck.cs` → `#fromscan/…` → `scanFrom` in `scan_deck.js`). When they also go in the collection there, the page tells the Windows app, so it doesn't add them twice. The phone finds the PC by itself: the Windows app saves its address to the account (`DeviceShare.cs`, table `devices`), else the phone looks around the Wi-Fi (`PcLink.find`), also past a VPN where that VPN allows it.
 
+**Friends and sharing** (web pages, so also the phone app and the Windows app's web pages; not the sorter). A friend is added with a one-time link. Two switches, each off, all friends, or chosen friends: the full library, and what's up for trade (copies marked `items.for_trade`, plus everything in a trade binder). Friends look through it in `app/js/friends.js` and mark what they want. Who may see what is decided by the `friend_*` functions in Supabase (checked by `tools/app-check/friends.sql`).
+
 **Systems check.** One screen testing software, storage, Pi temperature, card reader, PC link, motor board, servo and beam boards, level sensors, camera and lights (hardware is skipped while sorting).
 
 **Alerts.** Beeps and toasts for stoppages, valuable cards, watch-list hits, completed lots and finished sessions, plus optional phone push (ntfy topic) and email (SMTP) for the same events.
