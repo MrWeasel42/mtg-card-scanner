@@ -1,19 +1,22 @@
 /* Schmidt TCG: "card table at night", shared with the Windows app (src/CardScanner.App/App.axaml): navy surfaces with a
    thin edge, teal scan-beam accent, gold highlights. The layout stays app-like: big card art, rounded search
    bars, underline tabs, a bottom bar with a pill highlight, square-ish FABs, card art everywhere.
-   --sat / --sab are the phone's status bar and gesture bar heights (set by the Android app); on the web they're 0. */
+   --sat / --sab are the heights of the phone's status bar and gesture bar, --sal / --sar the notch at the sides when the
+   phone is held sideways. An iPhone (app saved to the Home Screen) fills them in through env(), the Android app through
+   setInsets(), and they're 0 in a normal browser tab. Anything fixed to a screen edge has to keep clear of them.
+   --sab is 10px short of the real height: the menu and the popups already keep 10px free at the bottom. */
 :root {
   --bg: #0f1528; --s1: #141c34; --s2: #18213a; --s3: #243050; --s4: #33415f; --sheet: #121a30; --line: #28344f; --line2: #42527a;
   --text: #eef2f8; --soft: #c5cfde; --muted: #97a5bb;
   --teal: #2dd4bf; --teal2: #17403f; --teal3: #a7f0e4; --tealtext: #06231f; --gold: #f5b942; --red: #f87171; --green: #4ade80; --blue: #7da2ff;
   --header: linear-gradient(90deg, #1b2547 0%, #121a33 60%, #0f2a33 100%);
-  --r: 14px; --sat: 0px; --sab: 0px; --nav: 76px;
+  --r: 14px; --sat: env(safe-area-inset-top, 0px); --sab: max(0px, env(safe-area-inset-bottom, 0px) - 10px); --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); --nav: 76px;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { scrollbar-color: var(--s4) transparent; }                      /* no white scrollbars; inherited by popups and lists */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scrollbar-color: var(--s4) transparent; }                      /* no white scrollbars; inherited by popups and lists */
 #sheet .box { scrollbar-width: thin; }
 html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.35 Roboto, "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
-body { padding-top: var(--sat); padding-bottom: calc(var(--nav) + var(--sab)); overscroll-behavior-y: none; }
+body { padding: var(--sat) var(--sar) calc(var(--nav) + var(--sab)) var(--sal); overscroll-behavior-y: none; }
 a { color: var(--teal); text-decoration: none; }
 button { font: inherit; color: inherit; }
 svg.i { width: 24px; height: 24px; fill: currentColor; flex: none; }
@@ -36,13 +39,13 @@ body::before { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 
 main { padding: 0 12px 16px; max-width: 1100px; margin: 0 auto; }
 
 /* ---- bottom navigation (rail on wide screens) */
-nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; background: var(--s1); padding: 8px 0 calc(10px + var(--sab)); }
+nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; background: var(--s1); padding: 8px var(--sar) calc(10px + var(--sab)) var(--sal); }
 nav.tabs button { flex: 1; background: none; border: 0; color: var(--soft); display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; cursor: pointer; }
 nav.tabs button .pill { width: 64px; height: 34px; border-radius: 17px; display: flex; align-items: center; justify-content: center; transition: background .2s; }
 nav.tabs button.on { color: var(--teal); } nav.tabs button.on .pill { background: var(--teal2); }
 @media (min-width: 900px) {
-  body { padding-bottom: 0; padding-left: 96px; }
-  nav.tabs { top: 0; right: auto; width: 96px; flex-direction: column; justify-content: flex-start; gap: 16px; padding-top: 90px; }
+  body { padding-bottom: 0; padding-left: calc(96px + var(--sal)); }
+  nav.tabs { top: 0; right: auto; width: calc(96px + var(--sal)); padding-right: 0; flex-direction: column; justify-content: flex-start; gap: 16px; padding-top: 90px; }
   nav.tabs button { flex: none; }
   .fab, .fabs { bottom: 24px !important; }
 }
@@ -123,13 +126,13 @@ label.f { display: block; margin-bottom: 12px; } label.f > span { display: block
 .count { color: var(--muted); font-size: 16px; margin: 8px 2px; }
 
 /* ---- FABs */
-.fabs { position: fixed; right: 18px; bottom: calc(var(--nav) + var(--sab) + 18px); z-index: 25; display: flex; align-items: flex-end; gap: 12px; }
+.fabs { position: fixed; right: calc(18px + var(--sar)); bottom: calc(var(--nav) + var(--sab) + 18px); z-index: 25; display: flex; align-items: flex-end; gap: 12px; }
 .fab { width: 72px; height: 72px; border-radius: 22px; border: 0; background: var(--teal); color: var(--tealtext); display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px #0009; cursor: pointer; }
 .fab svg { width: 30px; height: 30px; }
 .fab.mini { width: 54px; height: 54px; border-radius: 16px; background: var(--teal2); color: var(--teal3); margin-bottom: 9px; }
 .fab.wide { width: auto; padding: 0 26px; gap: 14px; font-size: 18px; font-weight: 600; }
 .fabmenu { position: fixed; inset: 0; z-index: 24; background: #0008; }
-.fabmenu .items { position: fixed; right: 26px; bottom: calc(var(--nav) + var(--sab) + 104px); display: flex; flex-direction: column; gap: 18px; align-items: flex-end; }
+.fabmenu .items { position: fixed; right: calc(26px + var(--sar)); bottom: calc(var(--nav) + var(--sab) + 104px); display: flex; flex-direction: column; gap: 18px; align-items: flex-end; }
 .fabmenu .it { display: flex; align-items: center; gap: 16px; cursor: pointer; }
 .fabmenu .it span { background: var(--teal2); color: var(--teal3); border-radius: 8px; padding: 8px 18px; font-size: 18px; font-weight: 500; }
 .fabmenu .it b { width: 60px; height: 60px; border-radius: 30px; background: var(--teal2); display: flex; align-items: center; justify-content: center; color: var(--teal3); }
@@ -195,7 +198,7 @@ label.f { display: block; margin-bottom: 12px; } label.f > span { display: block
 .legal { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; } .legal div { display: flex; justify-content: space-between; font-size: 14px; }
 
 /* full card viewer */
-#viewer { position: fixed; inset: 0; z-index: 70; background: #000d; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 20px; }
+#viewer { position: fixed; inset: 0; z-index: 70; background: #000d; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: calc(20px + var(--sat)) 20px calc(20px + var(--sab)); }
 #viewer .pop { background: var(--s2); border-radius: 18px; padding: 12px 20px; text-align: center; min-width: 240px; }
 #viewer .pop .n { font-weight: 600; font-size: 17px; } #viewer .pop .m { color: var(--blue); font-weight: 600; } #viewer .pop .acts { display: flex; justify-content: space-around; margin-top: 8px; }
 .flip { position: relative; perspective: 1400px; width: min(82vw, 380px); aspect-ratio: 488/680; }
@@ -321,7 +324,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; } table.t td,
 .hscroll > * { flex: none; } .hscroll .gc { width: 108px; } .hscroll .dtile { width: 220px; }
 
 /* ---- life counter */
-.life { position: fixed; inset: 0; z-index: 50; background: #000; display: grid; gap: 5px; padding: calc(5px + var(--sat)) 5px calc(5px + var(--sab)); user-select: none; }
+.life { position: fixed; inset: 0; z-index: 50; background: #000; display: grid; gap: 5px; padding: calc(5px + var(--sat)) calc(5px + var(--sar)) calc(5px + var(--sab)) calc(5px + var(--sal)); user-select: none; }
 .life .p { position: relative; border-radius: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; }
 .life .p .v { font-size: 24vmin; font-weight: 500; line-height: 1; color: #fff; }
 .life .p .nm { position: absolute; top: 10px; font-weight: 500; color: #fffd; }
@@ -352,7 +355,7 @@ table.t { width: 100%; border-collapse: collapse; font-size: 14px; } table.t td,
 .trmid { display: flex; flex-direction: column; align-items: center; gap: 6px; } .trmid .dv { font-size: 22px; font-weight: 700; }
 
 /* ---- life counter (Lifetap style) */
-.life.lt { gap: 4px; padding: calc(4px + var(--sat)) 4px calc(4px + var(--sab)); }
+.life.lt { gap: 4px; padding: calc(4px + var(--sat)) calc(4px + var(--sar)) calc(4px + var(--sab)) calc(4px + var(--sal)); }
 .life.lt .p { position: relative; border-radius: 18px; overflow: hidden; background: var(--pc); box-shadow: inset 0 0 0 3px transparent; }
 .life.lt .p.turn { box-shadow: inset 0 0 0 4px #fff; }
 .life.lt .pi { position: absolute; left: 50%; top: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; }
@@ -444,7 +447,7 @@ main:has(.bk) > .sbar { max-width: 1076px; margin-left: auto; margin-right: auto
 .ppr { flex: none; font-size: 15px; font-weight: 600; }
 
 /* life counter, Lifetap style */
-.life.lt2 { gap: 6px; padding: calc(6px + var(--sat)) 6px calc(6px + var(--sab)); background: #000; }
+.life.lt2 { gap: 6px; padding: calc(6px + var(--sat)) calc(6px + var(--sar)) calc(6px + var(--sab)) calc(6px + var(--sal)); background: #000; }
 .life.lt2 .p { border-radius: 26px; background: linear-gradient(160deg, color-mix(in srgb, var(--pc) 78%, #fff 22%), color-mix(in srgb, var(--pc) 62%, #000 38%)); box-shadow: none; }
 .life.lt2 .p.turn { box-shadow: inset 0 0 0 3px #fff; }
 .life.lt2 .bg { opacity: .45; }
@@ -552,7 +555,7 @@ main:has(.bk) > .sbar { max-width: 1076px; margin-left: auto; margin-right: auto
 .pk-flip .i { fill: #fff; }
 .ib.danger .i, .pk-acts .danger .i { fill: var(--red); }
 /* select many */
-#selbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 6px; background: var(--teal2); border-radius: 14px; padding: 6px 8px; margin: 8px 0; }
+#selbar { position: sticky; top: var(--sat); z-index: 20; display: flex; align-items: center; gap: 6px; background: var(--teal2); border-radius: 14px; padding: 6px 8px; margin: 8px 0; }
 #selbar .n { font-weight: 600; font-size: 17px; padding-left: 4px; }
 .picked { outline: 3px solid var(--teal); outline-offset: -3px; border-radius: 10px; position: relative; } .cp.picked { position: absolute; }
 .icard.picked .img::after, .li.picked::after, .cp.picked::after { content: "✓"; position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: 50%; background: var(--teal); color: var(--tealtext); font-weight: 700; display: grid; place-items: center; z-index: 2; }
@@ -648,7 +651,7 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .pk-leaf.out { animation: pkout .3s ease-in forwards; } .pk-leaf.in { animation: pkin2 .3s ease-out forwards; }
 @keyframes pkout { to { transform: rotateY(-90deg); filter: brightness(.45); } }
 @keyframes pkin2 { from { transform: rotateY(-90deg); filter: brightness(.45); } }
-@media (min-width: 900px) { :root { --nav: 0px; } .peek { left: 96px; } html.winapp .peek { left: 0; } }
+@media (min-width: 900px) { :root { --nav: 0px; } .peek { left: calc(96px + var(--sal)); } html.winapp .peek { left: 0; } }
 
 /* ---- deck legality: problems first, a legal deck gets one quiet line */
 .legbad { border-color: var(--red); } .legbad .t { display: flex; align-items: center; justify-content: center; gap: 8px; }
@@ -778,7 +781,7 @@ button.swb { color: inherit; font: inherit; cursor: pointer; width: 100%; } butt
 /* What this deck is about: the theme picks and the text box (deckgoals.js) */
 .goalrow { display: flex; gap: 12px; margin-top: 12px; align-items: flex-start; } .goalrow .gl { flex: 0 0 92px; padding-top: 8px; font-size: 14.5px; }
 .chip.add { border-style: dashed; color: var(--teal); } .chip.off { color: var(--muted); text-decoration: line-through; }
-.goalsay { display: flex; gap: 10px; align-items: flex-end; margin-top: 16px; } .goalsay textarea { flex: 1; font-size: 15.5px; padding: 12px 14px; resize: vertical; }
+.goalsay { display: flex; gap: 10px; align-items: flex-end; margin-top: 16px; } .goalsay textarea { flex: 1; font-size: 16px; padding: 12px 14px; resize: vertical; }
 .goalgot { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--s3); }
 @media (max-width: 640px) { .goalrow { flex-direction: column; gap: 4px; } .goalrow .gl { flex: none; padding: 0; } .goalsay { flex-direction: column; align-items: stretch; } .goalsay textarea { flex: none; height: 118px; } }
 /* what else you can do with the card, and the arrows to the next one */
@@ -827,3 +830,20 @@ body:has(#sheet.tray) .pk.aim { box-shadow: 0 0 0 3px var(--teal), 0 0 16px var(
 .cfnote { text-align: center; min-height: 20px; }
 /* a friend's cards: the filter boxes share a line or two */
 .flsel { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin-bottom: 10px; } .flsel > * { padding: 10px 8px; font-size: 15px; min-width: 0; }
+
+/* ---- the web app on a phone. The Android app lays its pages out wider and shrinks them (UI_SCALE), so the same sizes came
+   out much bigger here: the floating buttons covered what was under them, and six menu labels ran into the rounded corners. */
+@media (max-width: 899px) {
+  html.web nav.tabs { padding-left: max(8px, var(--sal)); padding-right: max(8px, var(--sar)); }
+  html.web nav.tabs button { min-width: 0; padding: 0; font-size: 12px; } html.web nav.tabs button .pill { width: min(56px, 100%); height: 32px; }
+  html.web .fab { width: 56px; height: 56px; } html.web .fab svg { width: 26px; height: 26px; }
+  html.web .fab.mini { width: 46px; height: 46px; margin-bottom: 5px; }
+  html.web .fab.wide { width: auto; height: 50px; padding: 0 20px; gap: 10px; font-size: 16px; }
+  html.web .fab.wide.mini { height: 46px; margin-bottom: 5px !important; font-size: 15px; }
+  html.web .fabs { right: calc(14px + var(--sar)); bottom: calc(var(--nav) + var(--sab) + 12px); }
+  html.web .fabmenu .items { bottom: calc(var(--nav) + var(--sab) + 84px); }
+  html.web main:has(.fabs) { padding-bottom: 80px; }      /* the end of the page scrolls clear of them */
+}
+/* language and sort on the search page: a long name is shortened instead of making the page wider than the phone */
+.srow { margin-top: 16px; gap: 12px; } .srow .drop-btn { min-width: 0; } .srow .drop-btn > span:not(.caret) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .srow .caret { flex: none; }
+@media (max-width: 480px) { .srow { gap: 8px; } .srow .drop-btn { padding: 0 11px; gap: 7px; } .srow > .grow { flex: 1 1 0; } .srow > .ib { margin-right: -10px; } }
