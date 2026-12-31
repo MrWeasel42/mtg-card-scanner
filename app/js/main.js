@@ -19,7 +19,7 @@
   // back from the email link that finishes a sign-up: on to the shared deck they came for
   const wait = Sync.user && !["shared", "deck"].includes(route.v) ? shareWaiting() : null; if (wait) { route = { v: "shared", arg: wait }; location.hash = "shared/" + wait; }
   const inv = Sync.user && !["shared", "friend"].includes(route.v) ? friendWaiting() : null; if (inv) { route = { v: "friend", arg: inv }; location.hash = "friend/" + inv; }
-  draw();
+  draw(); WebCat.start();
   // Prices and today's value only once this device has caught up: an old copy of the library would count, and send back, cards deleted elsewhere
   if (Sync.user) Sync.settled().finally(() => setTimeout(() => { refreshPrices(); snapValue(); }, 2000));
   else setTimeout(() => Sync.user && Sync.settled().finally(() => refreshPrices()), 5000);

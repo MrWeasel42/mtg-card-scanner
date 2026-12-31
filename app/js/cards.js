@@ -3,7 +3,7 @@
    phone has the catalog) it comes from Scryfall's API. Every card is the same shape either way.
    Inside the Windows app it comes from the card database on that PC (PCCAT). That one is a week old at most times, so on
    the PC Scryfall is still asked for what the database can't know: cards newer than it, searches it can't do (understood),
-   and the once-a-day prices of the collection. */
+   and the once-a-day prices of the collection. The website works the same way once its copy has been downloaded (webcat.js). */
 "use strict";
 
 const SCRY = "https://api.scryfall.com";
@@ -153,6 +153,7 @@ const Cards = {
     return this.online(q, { unique, limit, sort, dir, live });
   },
   async online(q, { unique = true, limit = 175, sort = "name", dir = "asc", live = null } = {}) {
+    if (typeof WebCat !== "undefined") WebCat.start();                   // signed in after the page opened, or its download failed
     const few = this.narrow(q, [unique, sort, dir].join()); if (few) return few.slice(0, limit);
     const asked = q; q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
     const order = sort === "set" ? "set" : sort;
@@ -468,7 +469,7 @@ const Cards = {
     return this._sets;
   },
   async rulings(card) {
-    if (this.offline() && card.oracleId) { try { return this.sql("SELECT published AS date, comment AS text FROM rulings WHERE oracle_id = ? ORDER BY published", [card.oracleId]); } catch { /* old catalog */ } }
+    if (this.offline() && !PCCAT?.noRulings && card.oracleId) { try { return this.sql("SELECT published AS date, comment AS text FROM rulings WHERE oracle_id = ? ORDER BY published", [card.oracleId]); } catch { /* old catalog */ } }
     const d = await this.api(`/cards/${card.id}/rulings`).catch(() => null);
     return (d?.data || []).map(r => ({ date: r.published_at, text: r.comment }));
   },

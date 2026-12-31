@@ -420,6 +420,7 @@ async function artistOf(cardId) {
 /** Adds copies to the line they belong to, or to a new one. Copies you got on another day or another way keep their own line, and so
     do copies with another price (when got says what they cost), language, note, tags or price alert than the line has. */
 function addCopies(c, { pocket = null, qty = 1, finish = "nonfoil", condition = "Near Mint", folder_id = null, source = PHONE ? "phone" : "web", tags = [], marks = {}, acquired_at = null, got = {}, lang = "", note = "", alert_price = null, for_trade = false } = {}) {
+  if (typeof WebCat !== "undefined") WebCat.today(c);
   const same = Store.byName(c.name).find(i => i.card_id === c.id && i.finish === finish && i.condition === condition && (i.folder_id || null) === (folder_id || null) && (i.acquired_at || null) === acquired_at && (i.acquired_how || null) === (got.acquired_how || null) && (i.acquired_ref || null) === (got.acquired_ref || null) && sameMarks(i, marks) && !!i.for_trade === !!for_trade
     && (!("purchase_price" in got) || (i.purchase_price ?? null) === (got.purchase_price ?? null)) && (!lang || (i.lang || "en") === lang) && (!note || (i.note || "") === note)
     && (!tags.length || tags.join() === (i.tags || []).join()) && (alert_price == null || i.alert_price === alert_price) && (!pocket || i.pocket === pocket));
