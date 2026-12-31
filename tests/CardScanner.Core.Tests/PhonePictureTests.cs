@@ -22,8 +22,8 @@ public class PhonePictureTests
     [Fact]
     public void The_same_print_is_known_by_its_picture_even_half_of_it()
     {
-        string dir = Path.Combine(AppContext.BaseDirectory, "Fixtures", "cards");
-        byte[] card = File.ReadAllBytes(Path.Combine(dir, "")), other = File.ReadAllBytes(Path.Combine(dir, ""));
+        string dir = Path.Combine(AppContext.BaseDirectory, "Fixtures", "stand");
+        byte[] card = File.ReadAllBytes(Path.Combine(dir, "blacksmiths_talent_blb_125_foil.jpg")), other = File.ReadAllBytes(Path.Combine(dir, "hydroelectric_mh3_240_foil.jpg"));
         using var whole = Cv2.ImDecode(card, ImreadModes.Color);
         using var top = new Mat(whole, new Rect(0, 0, whole.Width, whole.Height * 11 / 20));
         using var lying = new Mat();
