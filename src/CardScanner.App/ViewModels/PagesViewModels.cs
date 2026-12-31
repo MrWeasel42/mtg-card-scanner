@@ -183,6 +183,8 @@ public partial class SettingsViewModel : ObservableObject
     private readonly MainViewModel _main;
     public IdentifyViewModel Scan { get; }
     public CloudLink Cloud => _main.Cloud;
+    /// <summary>The app updates card.</summary>
+    public MainViewModel Main => _main;
     [RelayCommand] private void OpenBadges() => _main.ShowWeb("badges", "Badges");
 
     public static readonly string[] ThemeList = ["Dark", "Light", "System"];

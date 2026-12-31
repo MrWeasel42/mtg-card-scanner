@@ -24,6 +24,25 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _updateAvailable;
     [ObservableProperty] private string? _appUpdateText;
     private AppUpdater.Update? _appUpdate;
+    /// <summary>The big banner under the top bar (not over the page: the web pages would cover it): "" (closed), offer, busy, later or error.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(BannerShown), nameof(BannerTitle), nameof(BannerText), nameof(BannerOffer), nameof(BannerLater))]
+    private string _banner = "";
+    public bool BannerShown => Banner != "";
+    public bool BannerOffer => Banner is "offer" or "error";
+    public bool BannerLater => Banner == "later";
+    public string BannerTitle => Banner switch { "offer" => "Update available", "busy" => "Updating…", "error" => "The update didn't download", _ => "OK, not now" };
+    public string BannerText => Banner switch
+    {
+        "offer" => $"Version {_appUpdate?.Version} is ready (you have {AppVersion}). It downloads, installs and opens the app again. Your cards and settings stay put.",
+        "busy" => AppUpdateText + ". The app closes and opens again when it's done.",
+        "error" => "Check your internet connection and try again.",
+        _ => "When you're ready, go to Settings > App updates and click Update.",
+    };
+    /// <summary>What Settings > App updates says.</summary>
+    public string UpdateNote => _updateNote ?? (_appUpdate is { } u ? $"Version {u.Version} is ready. You have {AppVersion}." : $"This is version {AppVersion}.");
+    private string? _updateNote;
+    public bool HasAppUpdate => _appUpdate is not null;
+    partial void OnAppUpdateTextChanged(string? value) => OnPropertyChanged(nameof(BannerText));
 
     public SetupViewModel Setup { get; }
     public IdentifyViewModel? Scan { get; private set; }
@@ -195,7 +214,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public async Task StartAsync()
     {
-        _ = CheckForAppUpdateAsync();
+        _ = KeepCheckingForAppUpdatesAsync();
         Cloud.Start();
         _ = Badges.UpdateAsync();
         if (Web.SkipSignIn) { ShowWeb("home", "Library"); return; }
@@ -286,19 +305,61 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private Task UpdateCatalog() => DownloadCatalogAsync();
 
-    private async Task CheckForAppUpdateAsync()
+    /// <summary>At the start and every 3 hours: the app can stay open for days.</summary>
+    private async Task KeepCheckingForAppUpdatesAsync()
+    {
+        while (true)
+        {
+            try { if (await AppUpdater.CheckAsync(AppVersion) is { } update) Dispatcher.UIThread.Post(() => OfferUpdate(update)); }
+            catch { /* offline is fine */ }
+            await Task.Delay(TimeSpan.FromHours(3));
+        }
+    }
+
+    /// <summary>A new version is out: the button in the top right, and the banner unless "Not now" was pressed for this one.</summary>
+    internal void OfferUpdate(AppUpdater.Update update, bool asked = false)
+    {
+        if (InstallAppUpdateCommand.IsRunning) return;
+        bool same = _appUpdate?.Version == update.Version;
+        SetUpdate(update);
+        if (asked || (!same && Settings.SkippedUpdate != update.Version)) { Banner = ""; Banner = "offer"; }
+    }
+
+    private void SetUpdate(AppUpdater.Update? update, string? note = null)
+    {
+        _appUpdate = update;
+        _updateNote = note;
+        AppUpdateText = update is null ? null : $"Update to v{update.Version}";
+        OnPropertyChanged(nameof(UpdateNote));
+        OnPropertyChanged(nameof(HasAppUpdate));
+    }
+
+    private UiSettings Settings => Scan?.Settings ?? UiSettings.Load(Paths);
+
+    /// <summary>Not now: says where the update is, and doesn't bring this version up again by itself.</summary>
+    [RelayCommand]
+    private void SkipUpdate()
+    {
+        if (_appUpdate is null) return;
+        var s = Settings;
+        s.SkippedUpdate = _appUpdate.Version;
+        s.Save();
+        Banner = "later";
+    }
+
+    [RelayCommand] private void CloseBanner() => Banner = "";
+    [RelayCommand] private void ShowUpdateSettings() { Banner = ""; ShowSettings(); }
+
+    /// <summary>Settings > App updates > Check for an update.</summary>
+    [RelayCommand]
+    private async Task CheckAppUpdate()
     {
         try
         {
-            var update = await AppUpdater.CheckAsync(AppVersion);
-            if (update is null) return;
-            Dispatcher.UIThread.Post(() =>
-            {
-                _appUpdate = update;
-                AppUpdateText = $"Update to v{update.Version}";
-            });
+            if (await AppUpdater.CheckAsync(AppVersion) is { } update) OfferUpdate(update, asked: true);
+            else SetUpdate(null, $"The app is up to date (version {AppVersion}).");
         }
-        catch { /* offline is fine */ }
+        catch { _updateNote = "Couldn't check. Is the internet on?"; OnPropertyChanged(nameof(UpdateNote)); }
     }
 
     [RelayCommand]
@@ -308,6 +369,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             AppUpdateText = "Downloading...";
+            Banner = "busy";
             await AppUpdater.DownloadAndRunAsync(_appUpdate,
                 new Progress<double>(p => AppUpdateText = $"Downloading {p * 100:0}%"));
             if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime d)
@@ -317,6 +379,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             Log.Error("App update", ex);
             AppUpdateText = "Update failed — try again";
+            Banner = "error";
         }
     }
 

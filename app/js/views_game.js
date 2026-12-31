@@ -15,7 +15,8 @@ window.onNative = (ev, data) => {
   else if (ev === "update") onUpdateEvent(data);
   else if (ev === "ask") { RU.answer = data; RU.asking = false; redraw(); }
   else if (ev === "back") {
-    if ($("#sheet")) sheetBack();
+    if ($("#updbox")) updBack();
+    else if ($("#sheet")) sheetBack();
     else if ($(".peek")) cardPopClose();
     else if (route.v === "deck" && (DV.q || "").trim()) { DV.q = ""; DV.res = null; DV.board = DV.board === "commander" ? "main" : DV.board; redraw(); window.scrollTo(0, 0); }
     else if ($(".life")) { $(".life").remove(); LF.open = false; lifeSave(); go("life"); }

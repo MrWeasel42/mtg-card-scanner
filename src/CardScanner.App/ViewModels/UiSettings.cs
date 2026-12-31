@@ -42,6 +42,9 @@ public sealed class UiSettings
     /// <summary>Set locks typed on the Card sorter page and not used yet, by mode. The machine keeps the last one used.</summary>
     public Dictionary<string, string> SorterSetLocks { get; set; } = [];
 
+    /// <summary>The version "Not now" was pressed for: it isn't offered in the big banner again, the next one is.</summary>
+    public string SkippedUpdate { get; set; } = "";
+
     /// <summary>The Collection page as a list instead of card pictures.</summary>
     public bool CollectionAsList { get; set; }
 
