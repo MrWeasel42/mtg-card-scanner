@@ -79,6 +79,15 @@ test("What the cloud adds to a new row, or changes in a slab, comes back", async
   web(`Store.save("items", { id: "n", name: "n", qty: 1, price: 1 }); Store.save("items", { ...Store.get("items", "a"), grade: { co: "PSA" } })`); await web("Sync.run()");
   assert.equal(sb.got.rows, 2); assert.equal(web(`"restored_at" in Store.get("items", "n")`), true);
 });
+test("Once it's all here, one question a minute tells if anything is new", async () => {
+  const sb = cloud(); let marks = 0; sb.put("items", line("a")); sb.put("decks", { id: "d" });
+  sb.rpc = async () => { marks++; const data = {}; for (const t of ["folders", "items", "decks", "deck_cards", "logs"]) data[t] = [...(sb.tables[t] || new Map()).values()].map(r => r.updated_at).sort().pop() ?? null; return { data }; };
+  const web = device(sb); await web("Sync.run()"); assert.equal(marks, 0); assert.ok(sb.got.asks >= 5);
+  web(`for (const t of CONFIG.tables) Store.meta["seen_" + t].at -= 200e3`); await web("Sync.run()"); marks = sb.got.asks = 0;
+  await web("Sync.run()"); assert.equal(marks, 1); assert.equal(sb.got.asks, 0);
+  sb.put("items", line("a", { qty: 3 })); await web("Sync.run()"); assert.equal(web(`Store.get("items", "a").qty`), 3);
+  sb.put("logs", { id: "l" }); sb.rpc = async () => { throw new Error("no such function"); }; await web("Sync.run()"); assert.equal(web(`Store.rows("logs").length`), 1);   // then the tables are asked as before
+});
 /* On Dec 30 2026 every open app downloaded the last import (887 lines) again every minute, all night: 1 GB in a day. */
 test("Lines already downloaded aren't downloaded again every minute, and a late one still arrives", async () => {
   const sb = cloud(); for (let i = 0; i < 50; i++) sb.put("items", { id: "i" + i, name: "n", qty: 1 });

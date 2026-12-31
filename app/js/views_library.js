@@ -22,7 +22,7 @@ async function doLogin(create) {
 V.home = () => {
   const coll = Store.rows("items").filter(i => !isWant(i));
   const cards = coll.reduce((t, i) => t + i.qty, 0), value = coll.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
-  const recent = [...coll].sort((a, b) => (b.created_at || b.updated_at || "").localeCompare(a.created_at || a.updated_at || "")).slice(0, 12);
+  const when = i => i.created_at || i.updated_at || "", recent = [...coll].sort((a, b) => { const x = when(a), y = when(b); return x < y ? 1 : x > y ? -1 : 0; }).slice(0, 12);
   const decks = Store.rows("decks").sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || "")).slice(0, 8);
   const tiles = (CANSCAN ? [["scan", "camera", "Scan"], ["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"]]
     : [["life", "heart", "Life"], ["rules", "gavel", "Rules"], ["trade", "swap", "Trade"], ["search", "search", "Search"]]).filter(t => !(WINAPP && t[0] === "life"));   // no life counter in the Windows app

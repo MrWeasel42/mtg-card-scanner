@@ -71,7 +71,11 @@ function go(v, arg = null, push = true) {
   closeViewer(); draw(); window.scrollTo(0, 0);
 }
 function back() { const r = history_.pop(); if (r) { route = r; location.hash = r.arg ? `${r.v}/${encodeURIComponent(r.arg)}` : r.v; draw(); } else go("home", null, false); }
+/** What the page on screen was drawn from. A sync that brought nothing new (nearly all of them) leaves the page alone. */
+let DRAWN = "";
+const drawnFrom = () => [Store.ver, Sync.busy, Sync.error, Sync.partial?.(), new Date().toDateString()].join();
 function draw() {
+  DRAWN = drawnFrom();
   if (!Sync.user && !OPEN_VIEWS.includes(route.v)) return drawShell(V.login(), "login");
   let html;
   try { html = V[route.v] ? V[route.v](route.arg) : V.home(); }
@@ -137,7 +141,7 @@ if (!PHONE && !WINAPP) document.documentElement?.classList?.add("web");      // 
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
   const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? syncBad() : "";
-  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "shared", "opened"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim())) redraw();
+  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "shared", "opened"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim()) && drawnFrom() !== DRAWN) redraw();
 });
 window.addEventListener("hashchange", () => {
   const [v, a] = location.hash.slice(1).split("/"); const arg = a ? decodeURIComponent(a) : null;
@@ -871,3 +875,31 @@ document.addEventListener("focusin", e => {
   const fn = inp.closest(".sug")?.dataset.onpick; inp.blur();
   cardFind({ title: inp.placeholder || "Find a card", onPick: c => window[fn]?.(c.name, c) });
 });
+
+/* ------------------------------------------------------------------------------------------------ card pictures */
+/** Pictures in long lists load when they're about to be on screen: a page of 150 cards used to download all of them, about
+    13 MB. app.css hides a picture (html.lazy) until it gets .on here. Small ones use Scryfall's small size, a seventh of the data. */
+const Pics = {
+  SEL: ".thumb, .pthumb, .swart, .dtile, .gc > .img, .dline .art", ready: new Map(), io: null,
+  /** The same picture in the same kind of spot. */
+  key: e => e.classList[0] + e.style.backgroundImage,
+  start() {
+    if (!window.IntersectionObserver || !window.MutationObserver) return;
+    this.io = new IntersectionObserver(es => { for (const x of es) if (x.isIntersecting) { this.io.unobserve(x.target); this.show(x.target, x.boundingClientRect.width); } }, { rootMargin: "500px 0px", scrollMargin: "500px 0px" });
+    new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches(this.SEL)) this.add(n); for (const e of n.querySelectorAll(this.SEL)) this.add(e); } }).observe(document.documentElement, { childList: true, subtree: true });
+    addEventListener("beforeprint", () => { for (const e of $$(this.SEL)) e.classList.add("on"); });
+    document.documentElement.classList.add("lazy");
+  },
+  /** New on the page: shown at once if it was on screen before (a page that's drawn again doesn't blink), otherwise when it comes near. */
+  add(e) {
+    if (!e.style.backgroundImage) return e.classList.add("on");
+    const small = this.ready.get(this.key(e)); if (small == null) this.io.observe(e); else this.on(e, small);
+  },
+  show(e, width) {
+    const k = this.key(e), small = width > 0 && width * (window.devicePixelRatio || 1) <= (e.matches(".gc > .img") ? 150 : 175) && k.includes("cards.scryfall.io/normal/");      // the small size is 146 pixels wide
+    if (this.ready.size > 5000) this.ready.clear();
+    this.ready.set(k, small); this.on(e, small);
+  },
+  on(e, small) { if (small) e.style.backgroundImage = e.style.backgroundImage.replace("/normal/", "/small/"); e.classList.add("on"); },
+};
+Pics.start();

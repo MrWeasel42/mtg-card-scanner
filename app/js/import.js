@@ -127,16 +127,31 @@ async function imAsk(path, opts) {
     try { return await Cards.api(path, opts); } catch (e) { if (go >= 3 || navigator.onLine === false) throw e; }
   }
 }
+const IM_REAL = "lang = 'en' AND (layout IS NULL OR layout NOT IN ('token_back','art_series'))";
+/** Lower case name, whole or only its front side, to the names in the card database that it can mean. Asking the database about
+    each line went through every card once per line: minutes for a long list. */
+function imNameMap() {
+  const m = new Map(), add = (k, n) => { const e = m.get(k); if (!e) m.set(k, [n]); else if (!e.includes(n)) e.push(n); };
+  try { for (const { name } of Cards.sql(`SELECT DISTINCT name FROM cards WHERE ${IM_REAL}`)) { const k = name.toLowerCase(); add(k, name); for (let i = k.indexOf(" //"); i > 0; i = k.indexOf(" //", i + 1)) add(k.slice(0, i), name); } } catch { /* ask Scryfall */ }
+  return m;
+}
 /** Many cards by {id}, {set, collector_number}, {name, set} or {name}: the card database on this device first, then Scryfall. */
 async function imBatch(idents, tick = () => {}) {
   const seen = new Set(), out = []; let need = idents.filter(x => { const k = JSON.stringify(x); return !seen.has(k) && seen.add(k); }); const all = need.length;
-  if (Cards.offline()) need = need.filter(x => {
-    let r = null; try {
-      r = x.id ? Cards.sql("SELECT * FROM cards WHERE id = ?", [x.id])[0]
-        : x.collector_number ? Cards.sql("SELECT * FROM cards WHERE set_code = ? AND (collector_number = ? OR ltrim(collector_number,'0') = ?) LIMIT 1", [x.set, x.collector_number, x.collector_number])[0]
-        : Cards.sql(`SELECT * FROM cards WHERE (name = ? COLLATE NOCASE OR name LIKE ?) AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('token_back','art_series')) ${x.set ? "AND set_code = ?" : ""} ORDER BY released_at DESC LIMIT 1`, [x.name, x.name + " //%", ...(x.set ? [x.set] : [])])[0];
-    } catch { /* ask Scryfall */ }
-    if (r) out.push(Cards.fromRow(r)); return !r; });
+  if (Cards.offline()) {
+    const rest = [], byName = need.some(x => !x.id && !x.collector_number && !x.set) ? imNameMap() : null;
+    for (const [i, x] of need.entries()) {
+      if (i % 200 === 199) { tick(i, all); await new Promise(ok => setTimeout(ok)); }      // the page can show how far it is
+      let r = null; try {
+        r = x.id ? Cards.sql("SELECT * FROM cards WHERE id = ?", [x.id])[0]
+          : x.collector_number ? Cards.sql("SELECT * FROM cards WHERE set_code = ? AND (collector_number = ? OR ltrim(collector_number,'0') = ?) LIMIT 1", [x.set, x.collector_number, x.collector_number])[0]
+          : x.set ? Cards.sql(`SELECT * FROM cards WHERE (name = ? COLLATE NOCASE OR name LIKE ?) AND ${IM_REAL} AND set_code = ? ORDER BY released_at DESC LIMIT 1`, [x.name, x.name + " //%", x.set])[0]
+          : (ns => ns && Cards.sql(`SELECT * FROM cards WHERE name IN (${ns.map(() => "?").join(",")}) AND ${IM_REAL} ORDER BY released_at DESC LIMIT 1`, ns)[0])(byName.get(x.name.toLowerCase()));
+      } catch { /* ask Scryfall */ }
+      if (r) out.push(Cards.fromRow(r)); else rest.push(x);
+    }
+    need = rest;
+  }
   for (let i = 0; i < need.length; i += 75) {
     tick(all - need.length + i, all);
     const d = await imAsk("/cards/collection", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ identifiers: need.slice(i, i + 75) }) });
@@ -178,8 +193,11 @@ async function importFind(read, say = () => {}) {
   }
   // TCGplayer's own number for the printing
   const tcg = [...new Set(left().map(x => x.tcg).filter(Boolean))], byTcg = new Map();
+  if (Cards.offline()) for (let i = 0; i < tcg.length; i += 400) {
+    const part = tcg.slice(i, i + 400).map(Number); try { for (const r of Cards.sql(`SELECT * FROM cards WHERE tcgplayer_id IN (${part.map(() => "?").join(",")})`, part)) if (!byTcg.has(String(r.tcgplayer_id))) byTcg.set(String(r.tcgplayer_id), Cards.fromRow(r)); } catch { /* ask Scryfall */ }
+  }
   for (const [i, t] of tcg.entries()) {
-    let c = null; if (Cards.offline()) try { const r = Cards.sql("SELECT * FROM cards WHERE tcgplayer_id = ? LIMIT 1", [+t])[0]; c = r ? Cards.fromRow(r) : null; } catch { /* ask Scryfall */ }
+    let c = byTcg.get(t) || byTcg.get(String(+t));
     if (!c) { if (i % 10 === 0) tick("printings")(i, tcg.length); const d = await imAsk("/cards/tcgplayer/" + t); c = d ? Cards.fromScryfall(d) : null; await new Promise(r => setTimeout(r, 110)); }
     if (c) byTcg.set(t, c);
   }

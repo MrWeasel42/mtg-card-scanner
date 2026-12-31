@@ -199,7 +199,9 @@ const Sync = {
   /** Pull: everything changed anywhere since this device last looked (full = everything). Pull format 2 fixed rows
       skipped at page edges, so a device on an older format re-downloads everything once. */
   async pull(full) {
+    const marks = full ? null : await this.marks();
     for (const t of CONFIG.tables) {
+      if (marks && (marks[t] ?? EPOCH) === Store.meta["since_" + t] && this.sure(t)) continue;      // nothing new there
       const last = full ? null : Store.meta["since_" + t], seen = Store.meta["seen_" + t], began = Date.now();
       // Nothing here yet: old deletes don't matter, and there can be several times more of them than live rows.
       const newest = !last && !Store.data[t].size ? await this.pullAll(t) : await this.pullNew(t, last, full);
@@ -210,6 +212,13 @@ const Sync = {
       if (t === "items") this.progress = null;
     }
     if (full) Store.setMeta("pullV", 2);
+  },
+  /** Everything up to the newest change this device knows in t is here (see pull). */
+  sure(t) { const seen = Store.meta["seen_" + t]; return !!seen?.ok && seen.v === Store.meta["since_" + t]; },
+  /** The newest change in each table, in one request: most of the time there's nothing new, and asking all five every minute was most of the traffic. */
+  async marks() {
+    if (CONFIG.tables.filter(t => this.sure(t)).length < 2) return null;
+    try { const { data, error } = await this.sb.rpc("sync_marks"); return error ? null : data; } catch { return null; }      // null: ask the tables
   },
   async ask(t, q) {
     const { data, error, count } = await q; if (error) throw new Error(`${t}: ${error.message}`);

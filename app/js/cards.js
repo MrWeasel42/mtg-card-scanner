@@ -338,7 +338,10 @@ const Cards = {
   },
   async autocomplete(q) {
     q = (q || "").trim(); if (q.length < 2) return [];
-    if (this.offline()) return this.sql("SELECT DISTINCT name FROM cards WHERE name LIKE ? AND lang = 'en' AND (layout IS NULL OR layout NOT IN ('token','double_faced_token','token_back','emblem','art_series')) ORDER BY (name LIKE ?) DESC, length(name) LIMIT 12", [`%${q}%`, `${q}%`]).map(r => oneName(r.name)).filter((n, i, all) => all.indexOf(n) === i);
+    if (this.offline()) {                                                // the list of names is in memory already
+      const k = q.toLowerCase(), hits = (await this.names()).map(n => [n.toLowerCase().indexOf(k), n]).filter(x => x[0] >= 0);
+      return hits.sort((a, b) => !!a[0] - !!b[0] || a[1].length - b[1].length).slice(0, 12).map(x => x[1]);
+    }
     const d = await this.api(`/cards/autocomplete?q=${encodeURIComponent(q)}`);
     return d?.data || [];
   },

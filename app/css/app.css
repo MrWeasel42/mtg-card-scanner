@@ -890,3 +890,6 @@ nav.tabs .pill { position: relative; } .nb { position: absolute; top: 0; right: 
 @media (max-width: 700px) { .wlrow { flex-direction: column; align-items: stretch; gap: 10px; } .wlpair { flex: none; } }
 @media print { #wishbar { display: none; } }
 #wishbar .btn { padding-left: 14px; padding-right: 14px; }
+
+/* ---- pictures wait until they're near the screen (Pics in ui.js) */
+@media screen { html.lazy :is(.thumb, .pthumb, .swart, .dtile, .gc > .img, .dline .art):not(.on) { background-image: none !important; } }
