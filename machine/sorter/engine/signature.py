@@ -5,8 +5,13 @@ Whatever is clearly darker, lighter or a different color than anything the print
 shine, frame lines, fingers and the card's edge are sorted out by shape, and what's left is scored by how much it looks
 like one hand-written mark. It's a hint ("looks signed?"), never an answer: the person confirms it.
 
-Same as SignatureHint.cs in the Windows app: change both together. Tried on 13 signed cards (all found) and 176 of
-Eric's normal photos (1 false alarm, a blown-out glare spot). Thin or small ink over dark art is often missed."""
+Shine fades in and out where ink has a crisp edge, a finger is cut out with some room around it, and the print is made as
+soft as the photo, because smeared letters look like ink.
+
+Same as SignatureHint.cs in the Windows app: change both together. Tried on 131 of Eric's normal photos, many of them foils:
+1 false alarm (a price sticker), 10 before the rules about shine, fingers and smeared letters. Pen drawn onto those same
+photos is found on about 3 in 4. The 13 real signed cards were only tried before those rules. Thin or small ink over dark
+art is often missed."""
 from __future__ import annotations
 
 import cv2
@@ -15,6 +20,7 @@ import numpy as np
 W, H = 488, 680
 LOOKS_SIGNED = 55.0                 # normal cards: nearly all below 40; signed cards: 85 and up
 NOT_JUDGED = {"judged": False, "signed": False, "score": None, "box": None}
+CRISP = .3                          # a pen mark's rim: at least this share is a sharp edge the print doesn't have
 MIN_MATCHES = 50                    # fewer matching spots: not lined up well enough to compare
 
 
@@ -46,28 +52,76 @@ def _u8(x):
     return np.clip(x, 0, 255).astype(np.uint8)
 
 
+def _same_light(p, r0, v):
+    """The print's Lab channels in the photo's light."""
+    r, q = np.empty_like(p), np.linspace(1, 99, 25)
+    for c in range(3):
+        r[..., c] = np.interp(r0[..., c], np.percentile(r0[..., c][v], q) + np.arange(25) * 1e-3, np.percentile(p[..., c][v], q))
+    return r
+
+
+def _finger(card, ref, valid):
+    """Where a finger lies on the card, with some room around it: wide, skin colored, not in the print, in from the edge."""
+    p, r = (cv2.cvtColor(x, cv2.COLOR_BGR2LAB).astype(np.float32) for x in (card, ref))
+    r = _same_light(p, r, valid > 0)
+    p, r = (cv2.GaussianBlur(x, (13, 13), 2) for x in (p, r))
+    l, a, b = p[..., 0], p[..., 1], p[..., 2]
+    skin = (l > 75) & (a > 136) & (a < 170) & (b > 132) & (b < 165)
+    other = np.linalg.norm((p - r) * np.float32([.6, 1, 1]), axis=2) > 18
+    m = cv2.morphologyEx((skin & other & (valid > 0)).astype(np.uint8), cv2.MORPH_OPEN, _k(31))    # pens are far thinner
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(m, connectivity=8)
+    out = np.zeros_like(m)
+    for i in range(1, n):
+        x, y, w, h, area = (int(t) for t in stats[i])
+        if area > 2500 and (x < 12 or y < 12 or x + w > W - 12 or y + h > H - 12):
+            out[lab == i] = 1
+    return cv2.dilate(out, _k(61)) > 0
+
+
+def _steps(x):
+    """How sharply the picture changes at each spot."""
+    x = cv2.GaussianBlur(x, (7, 7), 1)
+    return cv2.magnitude(cv2.Sobel(x, cv2.CV_32F, 1, 0), cv2.Sobel(x, cv2.CV_32F, 0, 1)) / 8
+
+
+def _as_soft(r, p, v):
+    """The print as soft as the photo: smeared letters are thicker than printed ones and would look like ink."""
+    detail = lambda x: float(np.abs(cv2.Laplacian(x, cv2.CV_32F))[v].mean())
+    want = detail(p)
+    for sigma in (.6, .9, 1.2, 1.6, 2, 2.5, 3):
+        if detail(r) <= want:
+            break
+        soft = cv2.GaussianBlur(r, (19, 19), sigma)
+        if detail(soft) <= want or sigma == 3:
+            return soft
+    return r
+
+
 def _difference(card, ref, valid):
-    """(photo in Lab, how far each pixel is outside what the clean print has nearby: 1 = just noticeable)."""
+    """(photo in Lab, how far each pixel is outside what the clean print has nearby: 1 = just noticeable, where the photo
+    has a crisp edge that the print doesn't have nearby)."""
     p = cv2.cvtColor(card, cv2.COLOR_BGR2LAB).astype(np.float32)
     r0 = cv2.cvtColor(ref, cv2.COLOR_BGR2LAB).astype(np.float32)
-    v, r = valid > 0, np.empty_like(p)
-    q = np.linspace(1, 99, 25)
-    for c in range(3):              # the print in the photo's light: overall first, then slowly varying over the card
-        r[..., c] = np.interp(r0[..., c], np.percentile(r0[..., c][v], q) + np.arange(25) * 1e-3, np.percentile(p[..., c][v], q))
+    v = valid > 0
+    r = _same_light(p, r0, v)       # the print in the photo's light: overall first, then slowly varying over the card
     d = _u8(p - r + 128)
     d[~v] = 128
     r += cv2.blur(cv2.medianBlur(d, 61), (31, 31)).astype(np.float32) - 128
     near, thin = _k(9), _k(5)       # "nearby" allows for a small misfit; the 5 px steps take thin printed letters out
     pl, rl = p[..., 0], r[..., 0]
-    dark = cv2.erode(cv2.morphologyEx(rl, cv2.MORPH_CLOSE, thin), near) - cv2.morphologyEx(pl, cv2.MORPH_CLOSE, thin)
-    light = cv2.morphologyEx(pl, cv2.MORPH_OPEN, thin) - cv2.dilate(cv2.morphologyEx(rl, cv2.MORPH_OPEN, thin), near)
-    s = np.maximum(dark / 22, light / 30)
+    soft = _as_soft(rl, pl, v)
+    pc, rc, sc = (cv2.morphologyEx(x, cv2.MORPH_CLOSE, thin) for x in (pl, rl, soft))
+    po, ro, so = (cv2.morphologyEx(x, cv2.MORPH_OPEN, thin) for x in (pl, rl, soft))
+    s = np.maximum((cv2.erode(np.minimum(rc, sc), near) - pc) / 22, (po - cv2.dilate(np.maximum(ro, so), near)) / 30)
+    crisp = np.maximum(_steps(pc) - cv2.dilate(np.maximum(_steps(rc), _steps(sc)), near),
+                       _steps(po) - cv2.dilate(np.maximum(_steps(ro), _steps(so)), near))
     for c in (1, 2):
         a, b = (cv2.medianBlur(_u8(x[..., c]), 5).astype(np.float32) for x in (p, r))
         s = np.maximum(s, np.maximum(a - cv2.dilate(b, near), cv2.erode(b, near) - a) / 13)
+        crisp = np.maximum(crisp, 1.6 * (_steps(a) - cv2.dilate(_steps(b), near)))
     s = np.maximum(s, 0)
     s[~v] = 0
-    return p, s
+    return p, s, cv2.dilate((crisp > 5).astype(np.uint8), _k(3)) > 0
 
 
 def _strokes(s, valid):
@@ -102,9 +156,10 @@ def _strokes(s, valid):
     return keep
 
 
-def _score(p, s, keep) -> tuple[float, tuple[int, int, int, int] | None]:
+def _score(p, s, crisp, keep) -> tuple[float, tuple[int, int, int, int] | None]:
     """The mark that looks most like handwriting: (score, its box)."""
     n, lab = cv2.connectedComponents(cv2.dilate(keep, _k(25)))
+    rim = cv2.dilate(keep, _k(3)) - cv2.erode(keep, _k(3))
     best, where = 0.0, None
     for i in range(1, n):
         m = (lab == i) & (keep > 0)
@@ -115,6 +170,8 @@ def _score(p, s, keep) -> tuple[float, tuple[int, int, int, int] | None]:
         w, h = int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1
         if area < .1 * w * h:
             continue
+        if np.mean(crisp[m & (rim > 0)]) < CRISP:
+            continue                                                            # fades in and out: foil shine or a shadow
         ink, strength = p[m], float(np.median(s[m]))
         same = float(np.mean(np.linalg.norm((ink - np.median(ink, axis=0)) * np.float32([.6, 1, 1]), axis=1) < 16))
         if strength >= 2.5:
@@ -146,9 +203,11 @@ def signature_hint(card_bgr: np.ndarray, reference_bgr: np.ndarray) -> dict:
     m0 = int(W * .045)
     frame = np.zeros((H, W), np.uint8)
     frame[m0:H - m0, m0:W - m0] = 255
-    valid = cv2.erode(valid, _k(11)) & frame
+    valid = cv2.erode(valid, _k(11))
+    valid[_finger(card, ref, valid)] = 0
+    valid &= frame
     if cv2.countNonZero(valid) < W * H // 4:
         return dict(NOT_JUDGED)
-    p, s = _difference(card, ref, valid)
-    score, box = _score(p, s, _strokes(s, valid))
+    p, s, crisp = _difference(card, ref, valid)
+    score, box = _score(p, s, crisp, _strokes(s, valid))
     return {"judged": True, "signed": score >= LOOKS_SIGNED, "score": round(score, 1), "box": box}
