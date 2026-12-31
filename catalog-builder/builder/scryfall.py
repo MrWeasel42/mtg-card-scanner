@@ -213,6 +213,23 @@ def alt_name(card: dict) -> str:
     return " // ".join(dict.fromkeys(f.get("flavor_name") or f.get("name", "") for f in faces))
 
 
+def one_card(card: dict) -> dict:
+    """The same card on both sides (the Lorwyn Eclipsed borderless shock lands, some Secret Lairs): Scryfall names it
+    "Overgrown Tomb // Overgrown Tomb" and keeps its rules on the sides. We store it as Overgrown Tomb, a printing like
+    any other, so it's listed and counted with the rest. Same as oneCard in app/js/cards.js."""
+    parts = card["name"].split(" // ")
+    if card.get("layout") != "reversible_card" or len(parts) < 2 or parts[-1] != parts[0]:
+        return card
+    faces = list({f.get("name"): f for f in reversed(card.get("card_faces") or [])}.values())[::-1]
+
+    def both(key: str, by: str) -> str:
+        return card[key] if card.get(key) is not None else by.join(f.get(key) or "" for f in faces)
+
+    cmc = card.get("cmc")
+    return {**card, "name": " // ".join(parts[:-1]), "type_line": both("type_line", " // "), "mana_cost": both("mana_cost", " // "),
+            "oracle_text": both("oracle_text", "\n//\n"), "cmc": cmc if cmc is not None else (faces[0].get("cmc") if faces else None)}
+
+
 def to_record(card: dict, languages: set[str] = LANGUAGES, english_sets: set[str] | None = None) -> dict | None:
     """Convert a raw Scryfall card into the record we store. Returns None to skip it.
     Other-language printings are kept when they belong to a set with English printings: default_cards only
@@ -227,6 +244,7 @@ def to_record(card: dict, languages: set[str] = LANGUAGES, english_sets: set[str
     if card.get("layout") in SKIP_LAYOUTS:
         return None
 
+    card = one_card(card)
     faces = card.get("card_faces") or []
     front = faces[0] if faces else {}
 

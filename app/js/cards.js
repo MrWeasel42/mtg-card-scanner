@@ -66,7 +66,15 @@ const Cards = {
       legal: [...list(r.legal), ...list(r.legal_more)], legalPart: r.legal_more === undefined, banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
       reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: promoTypes(r.promo_types), edhrecRank: r.edhrec_rank, artist: r.artist, at: this.dbAt(), altName: r.flavor_name || "" };
   },
+  /** The same card on both sides (the Lorwyn Eclipsed borderless shock lands, some Secret Lairs): Scryfall names it "Overgrown Tomb //
+      Overgrown Tomb" and keeps its rules on the sides. Here it's Overgrown Tomb, a printing like any other. = one_card in catalog-builder. */
+  oneCard(c) {
+    const parts = c.name.split(" // "); if (c.layout !== "reversible_card" || parts.length < 2 || parts.at(-1) !== parts[0]) return c;
+    const fs = (c.card_faces || []).filter((f, i, all) => all.findIndex(x => x.name === f.name) === i), f0 = fs[0] || {}, all = (k, by) => fs.map(f => f[k] || "").join(by);
+    return { ...c, name: parts.slice(0, -1).join(" // "), type_line: c.type_line || all("type_line", " // "), mana_cost: c.mana_cost ?? all("mana_cost", " // "), oracle_text: c.oracle_text ?? all("oracle_text", "\n//\n"), cmc: c.cmc ?? f0.cmc };
+  },
   fromScryfall(c) {
+    c = this.oneCard(c);
     const f0 = (c.card_faces || [])[0] || {}, f1 = (c.card_faces || [])[1] || {};
     const img = (c.image_uris || f0.image_uris || {}).normal || "";
     const p = c.prices || {};

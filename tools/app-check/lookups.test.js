@@ -25,3 +25,13 @@ test("Half-typed names don't cost an extra lookup once the name list is here", a
   const { run, sent } = app(() => ({ data: [{ id: "x", name: "Street Wraith" }] }));
   await run(`Cards._names = ["Street Wraith"]; Cards._alts = []; Cards.sets = async () => []; cardNameSearch("street wr", 40, "commander", "id<=ubr")`); assert.equal(sent.length, 1);
 });
+test("A printing with the same card on both sides (borderless Overgrown Tomb) is listed with the others", async () => {
+  const side = { name: "Overgrown Tomb", oracle_id: "o", type_line: "Land — Swamp Forest", mana_cost: "", oracle_text: "Pay 2 life.", cmc: 0 };
+  const { run } = app(() => ({ data: [{ id: "a", oracle_id: "o", name: "Overgrown Tomb", set: "ecl", collector_number: "266" },
+    { id: "b", layout: "reversible_card", name: "Overgrown Tomb // Overgrown Tomb", set: "ecl", collector_number: "350", card_faces: [side, side] }] }));
+  const ps = JSON.parse(await run(`Cards.printings({ name: "Overgrown Tomb", oracleId: "o" }).then(JSON.stringify)`));
+  assert.deepEqual(ps.map(c => [c.name, c.number]), [["Overgrown Tomb", "266"], ["Overgrown Tomb", "350"]]);
+  assert.deepEqual([ps[1].typeLine, ps[1].oracleText, ps[1].manaCost, ps[1].manaValue], ["Land — Swamp Forest", "Pay 2 life.", "", 0]);
+  const omen = JSON.parse(run(`JSON.stringify(Cards.fromScryfall({ layout: "reversible_card", name: "Bloomvine Regent // Claim Territory // Bloomvine Regent", card_faces: [{ name: "Bloomvine Regent", mana_cost: "{3}{G}{G}", cmc: 5 }, { name: "Claim Territory", mana_cost: "{2}{G}" }] }))`));
+  assert.deepEqual([omen.name, omen.manaCost, omen.manaValue], ["Bloomvine Regent // Claim Territory", "{3}{G}{G} // {2}{G}", 5]);
+});

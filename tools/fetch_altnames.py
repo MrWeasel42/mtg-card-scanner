@@ -7,6 +7,12 @@ UA = {"User-Agent": "SchmidtTCG alternate name fetcher", "Accept": "application/
 OUT = os.path.join(os.path.dirname(__file__), "..", "app", "data", "altnames.json")
 
 
+def own_name(c):
+    """"Birds of Paradise // Birds of Paradise" (the same card on both sides) is Birds of Paradise, as in oneCard in app/js/cards.js."""
+    parts = c["name"].split(" // ")
+    return " // ".join(parts[:-1]) if c.get("layout") == "reversible_card" and len(parts) > 1 and parts[-1] == parts[0] else c["name"]
+
+
 def alt_name(c):
     """The name printed on this printing when it isn't the card's own name, else "". Same as alt_name in catalog-builder."""
     if c.get("flavor_name"):
@@ -23,7 +29,7 @@ def main():
     while url:
         with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
             d = json.load(r)
-        rows += [[alt, c["name"], c["set"].upper(), c["collector_number"], c["id"]] for c in d["data"] if (alt := alt_name(c))]
+        rows += [[alt, own_name(c), c["set"].upper(), c["collector_number"], c["id"]] for c in d["data"] if (alt := alt_name(c))]
         url = d.get("next_page") if d.get("has_more") else None
         time.sleep(0.6)
     if len(rows) < 500:

@@ -169,3 +169,17 @@ def test_double_faced_token_back_row():
     assert back["layout"] == "token_back" and back["image_url"] == "http://x/back.jpg" and back["set_code"] == "f17"
     card["layout"] = "token"
     assert scryfall.to_back_record(card, front) is None
+
+
+def test_same_card_on_both_sides_is_one_name():
+    from builder import scryfall
+    side = {"name": "Overgrown Tomb", "oracle_id": "o", "type_line": "Land — Swamp Forest", "mana_cost": "", "oracle_text": "Pay 2 life.", "cmc": 0.0,
+            "colors": [], "image_uris": {"normal": "u"}}
+    card = {"id": "x", "name": "Overgrown Tomb // Overgrown Tomb", "set": "ecl", "collector_number": "350", "lang": "en", "games": ["paper"],
+            "layout": "reversible_card", "card_faces": [side, side]}
+    r = scryfall.to_record(card)
+    assert (r["name"], r["oracle_id"], r["type_line"], r["oracle_text"], r["cmc"]) == ("Overgrown Tomb", "o", "Land — Swamp Forest", "Pay 2 life.", 0.0)
+    omen = dict(side, name="Bloomvine Regent", mana_cost="{3}{G}{G}", cmc=5.0), dict(side, name="Claim Territory", mana_cost="{2}{G}")
+    r = scryfall.to_record(dict(card, name="Bloomvine Regent // Claim Territory // Bloomvine Regent", card_faces=list(omen)))
+    assert (r["name"], r["mana_cost"], r["cmc"]) == ("Bloomvine Regent // Claim Territory", "{3}{G}{G} // {2}{G}", 5.0)
+    assert scryfall.to_record(dict(card, layout="transform", name="A // B"))["name"] == "A // B"
