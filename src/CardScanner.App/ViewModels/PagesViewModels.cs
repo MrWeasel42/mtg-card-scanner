@@ -46,11 +46,16 @@ public partial class HomeViewModel : ObservableObject
     }
 
     public bool SessionRunning => Scan.SessionActive;
+    /// <summary>The newest session, when the app was closed before it was finished.</summary>
+    private PastSession? _leftOpen;
+    public bool CanContinue => Scan.SessionActive || _leftOpen is not null;
 
     private void UpdateContinue()
     {
         OnPropertyChanged(nameof(SessionRunning));
-        ContinueText = !Scan.SessionActive ? "No session running. Start one, or the phone / machine starts one with the default setup."
+        OnPropertyChanged(nameof(CanContinue));
+        ContinueText = !Scan.SessionActive && _leftOpen is { } s ? $"{s.Name} · {s.Record.Cards} cards, not finished. The next cards join it."
+                     : !Scan.SessionActive ? "No session running. Start one, or the phone / machine starts one with the default setup."
                      : Scan.SessionReviewing ? $"{Scan.SessionTitle} · stopped, waiting for review and Finish"
                      : $"{Scan.SessionTitle} · {Scan.SessionStats}";
     }
@@ -58,9 +63,10 @@ public partial class HomeViewModel : ObservableObject
     /// <summary>Called each time the page is shown.</summary>
     public void Refresh()
     {
-        UpdateContinue();
         Recent.Clear();
         foreach (var s in PastSession.All(Scan.ExportFolder).Take(6)) Recent.Add(s);
+        _leftOpen = Recent.FirstOrDefault() is { Finished: false, Record.Cards: > 0 } s0 && CardScanner.Core.Collection.SessionCards.Exists(s0.Folder) ? s0 : null;
+        UpdateContinue();
         HasRecent = Recent.Count > 0;
         LoadCollection();
     }
@@ -124,7 +130,12 @@ public partial class HomeViewModel : ObservableObject
         if (!Scan.SessionActive) Scan.OpenSessionSetupCommand.Execute(null);
     }
 
-    [RelayCommand] private void ContinueSession() => _main.ShowScan();
+    [RelayCommand]
+    private async Task ContinueSession()
+    {
+        if (Scan.SessionActive || _leftOpen is not { } s) _main.ShowScan();
+        else RecentNote = await _main.GoOnWith(s) ?? "";
+    }
     [RelayCommand] private void OpenScanPage() => _main.ShowScan();
     [RelayCommand] private void OpenSettings() => _main.ShowSettings();
 
@@ -134,6 +145,11 @@ public partial class HomeViewModel : ObservableObject
     [RelayCommand] private void OpenLogsFolder() => OpenFolder(Scan.AppPaths.LogsDir);
     [RelayCommand] private void OpenPhonePhotosFolder() => OpenFolder(Scan.AppPaths.PhonePhotosDir);
     public string DataFolderText => Scan.AppPaths.Root;
+    [RelayCommand]
+    private async Task OpenCards(PastSession? s)
+    {
+        if (s is not null) RecentNote = await _main.OpenSession(s) ?? "";
+    }
     [RelayCommand] private void OpenRecent(PastSession? s) { if (s is not null) OpenFolder(s.Folder); }
     [RelayCommand] private void OpenMachine() => _main.ShowMachine();
 

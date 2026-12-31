@@ -47,6 +47,8 @@ fingers on the 7″ touchscreen.
 | A–Z sort planner | Home, or a session in Session history (`SortPlanner.cs`) | A session (`planner.py`) |
 | Box labels with a QR code | Session history → a session | A session |
 | Packs & lots (random packs as a pick list CSV) | Collection → 🎁 Packs & lots | 🎁 Packs & lots |
+| Remove a scanned card (undo, "Twice in a row" tab), open a saved session's cards again (`IdentifyViewModel.Reopen.cs`) | Identify page → 🗑 Remove; 🕘 Past sessions → 🔍 Open its cards | |
+| Keep scanning into a stopped or saved session | Scan page → ▶ Keep scanning; Session history → ▶ Keep scanning into it; Home → Continue session (newest one, not finished) | see Continue |
 | History: filters, run again, mark pinned up to a price, add to collection | Session history | Sessions |
 | Systems check | Systems check (this PC, plus the machine's own check) | Systems check |
 | Assume non-foil when the photo can't tell | ✓ | ✓ |
@@ -87,7 +89,7 @@ in the session's folder; sessions from before that can't be added to the collect
 
 **History.** Filter sessions by name, mode, state and date; "Run again with these settings"; "Mark pinned correct" with an optional price ceiling.
 
-**Phone camera for the PC.** The phone's scan screen has a Phone / PC switch. On PC (`PcSender.kt`), the phone reads nothing: it takes a picture as soon as a card lies still and looks different from the last one (`CardLook.kt`), and the picture goes to the Windows app's phone link (`PhoneLink.cs`, `AddPhoneScanAsync`), which reads it and lists it for review on the Identify page. A repeat of the last card is held (`same=hold`) until "another copy" is asked for. Each extra copy is a new picture. Phone scans have no bins, whatever the bin setup says; only the sorter's own do. The picture arrives with the card laid flat and 8% around it, so the PC starts from those corners (`PhoneCorners`) and only searches for the edges itself when that doesn't settle the card. Photos with no card go to "No card found" in that day's folder. The next picture goes out while the PC is still reading the last (`scan-queue`).
+**Phone camera for the PC.** The phone's scan screen has a Phone / PC switch. On PC (`PcSender.kt`), the phone reads nothing: it takes a picture as soon as a card lies still and looks different from the last one (`CardLook.kt`), and the picture goes to the Windows app's phone link (`PhoneLink.cs`, `AddPhoneScanAsync`), which reads it and lists it for review on the Identify page. An outline lying on its side has to stay longer before it's taken, as half a card looks like that. The PC also holds a repeat when either of the two pictures left it unsure of the printing. A repeat of the last card is held (`same=hold`) until "another copy" is asked for. Each extra copy is a new picture. Phone scans have no bins, whatever the bin setup says; only the sorter's own do. The picture arrives with the card laid flat and 8% around it, so the PC starts from those corners (`PhoneCorners`) and only searches for the edges itself when that doesn't settle the card. Photos with no card go to "No card found" in that day's folder. The next picture goes out while the PC is still reading the last (`scan-queue`).
 
 **Scanning on the phone itself.** The name is read from the card (`NameIndex.kt`). When the small print can't be read, the card is compared with Scryfall's pictures of its printings (`PrintingLook.kt`), while the next card is scanned.
 

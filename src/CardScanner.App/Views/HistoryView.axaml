@@ -81,7 +81,11 @@
                 <Button Grid.Column="2" Content="Rename" Command="{Binding RenameCommand}" />
               </Grid>
               <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding Details}" />
-              <Button Classes="accent" Content="↻ Run again with these settings" Command="{Binding RunAgainCommand}"
+              <Button Classes="accent" Content="🔍 Open its cards" Command="{Binding OpenCardsCommand}" IsVisible="{Binding CanMark}"
+                      ToolTip.Tip="Puts its cards back on the Scan page, to check, fix or remove them" />
+              <Button Content="▶ Keep scanning into it" Command="{Binding KeepScanningCommand}" IsVisible="{Binding CanMark}"
+                      ToolTip.Tip="The next cards from the phone or the machine join this session, also after closing or updating the app" />
+              <Button Content="↻ Run again with these settings" Command="{Binding RunAgainCommand}"
                       ToolTip.Tip="Opens the start panel filled in with this session's name, mode, bins, run options and set lock." />
               <WrapPanel>
                 <Button Content="📁 Open folder" Command="{Binding OpenFolderCommand}" Margin="0,0,8,0" ToolTip.Tip="Its CSVs, summary and card crops" />

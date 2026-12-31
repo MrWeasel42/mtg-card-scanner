@@ -1,0 +1,232 @@
+using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using CardScanner.App.ViewModels;
+using CardScanner.App.Views;
+using CardScanner.Core;
+using CardScanner.Core.Catalog;
+using CardScanner.Core.Collection;
+using CardScanner.Core.Recognition;
+using Xunit;
+
+namespace CardScanner.App.Tests;
+
+/// <summary>Taking a card out of a scan, and opening a saved session again.</summary>
+public class ReopenSessionTests
+{
+    private static IdentifyViewModel NewScan(string? root = null)
+    {
+        var scan = new IdentifyViewModel(null!, new AppPaths(root ?? Path.Combine(Path.GetTempPath(), "mtgscan-ui-test-" + Guid.NewGuid().ToString("N"))));
+        scan.Settings.AlertSound = false;
+        return scan;
+    }
+
+    private static CardInfo Card(string name, string number = "1", string type = "Instant", string finishes = "nonfoil,foil") =>
+        new($"{name}-{number}", name, "m10", "Magic 2010", number, "2009-07-17", "2003", finishes, "", "", 2, 3, null, "", "common", "R", type);
+
+    private static ResultItemViewModel Scanned(IdentifyViewModel owner, string name, bool pinned = true, string number = "1", string type = "Instant") => new(new RecognitionResult
+    {
+        Source = name + ".jpg", CardImageJpeg = [], CardOutlineFound = true, UpsideDown = false, Elapsed = TimeSpan.FromSeconds(1), Pinned = pinned,
+        PinReason = pinned ? "name + set + number agree" : null, NameRead = name,
+        Candidates = [new Candidate(Card(name, number, type), 1, 1, true, true, true)],
+    }, owner);
+
+    private static async Task<JsonElement> Send(IdentifyViewModel scan, ResultItemViewModel item, string query = "same=hold&finish=nonfoil") => JsonSerializer.SerializeToElement(
+        (await scan.AddPhoneScanAsync(item, "none.jpg", new PhoneLink.Request("POST", "/api/scan", new Dictionary<string, string>(), [], "phone", query))).Item2);
+
+    private static async Task<IdentifyViewModel> PhoneSession(params string[] cards)
+    {
+        var scan = NewScan();
+        await scan.HandlePhoneRequestAsync(new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone"));
+        foreach (var c in cards) await Send(scan, Scanned(scan, c), "same=add&finish=nonfoil");
+        return scan;
+    }
+
+    private static void Finish(IdentifyViewModel scan) { scan.StopSessionCommand.Execute(null); scan.FinishSessionCommand.Execute(null); }
+    private static PastSession Only(IdentifyViewModel scan) => Assert.Single(PastSession.All(scan.ExportFolder));
+    private static string[] Saved(IdentifyViewModel scan) => [.. SessionCards.Load(Only(scan).Folder)!.Select(c => c.Card!.Name)];
+
+    [AvaloniaFact]
+    public async Task A_card_scanned_twice_is_removed_and_put_back()
+    {
+        var scan = await PhoneSession("Opt", "Shock", "Shock", "Duress");
+        Assert.True(scan.HasTwice);
+        Assert.Equal("👯 Twice in a row (2)", scan.TwiceLabel);
+        var extra = scan.Results[1];
+        Assert.Equal("Same card as Scan 0002, right before it", extra.TwinText);
+        scan.OpenCompare(extra, extra.Top!);
+        extra.RemoveCommand.Execute(null);
+        Assert.NotEqual(extra, scan.Compare?.Item);
+        Assert.False(scan.HasTwice);
+        Assert.Equal(["Opt", "Shock", "Duress"], Saved(scan));
+        Assert.Equal(3, Only(scan).Record.Cards);
+        Assert.Equal("↶ Put back (Shock)", scan.UndoText);
+        scan.UndoCommand.Execute(null);
+        Assert.Equal(["Opt", "Shock", "Shock", "Duress"], Saved(scan));
+        Assert.Equal(extra, scan.Results[1]);
+        foreach (var r in scan.Results.ToList()) r.RemoveCommand.Execute(null);
+        Assert.Empty(Saved(scan));                                      // also when none is left
+    }
+
+    [AvaloniaFact]
+    public async Task Removed_after_Finish_it_is_gone_from_the_CSV_and_the_collection_too()
+    {
+        var scan = await PhoneSession("Opt", "Shock", "Shock");
+        Finish(scan);
+        scan.Results[0].RemoveCommand.Execute(null);
+        var s = Only(scan);
+        Assert.Equal(2, s.Record.Cards);
+        Assert.Contains(s.Record.Exports, f => File.ReadAllText(f).Contains("Shock") && !File.ReadAllText(f).Contains(",2,,Shock"));
+        Assert.Equal(2, scan.AddToCollection(s.Folder, s.Record, "", "", "")!.Added);
+        Assert.True(scan.Results.All(r => r.Committed && !r.CanRemove));
+        scan.Results[0].RemoveCommand.Execute(null);                    // it's in the collection: removed there, not here
+        Assert.Equal(2, scan.Results.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task A_saved_session_opens_again_as_it_was_left()
+    {
+        var first = await PhoneSession("Opt");
+        await Send(first, Scanned(first, "Shock", pinned: false));
+        await Send(first, Scanned(first, "Duress"));
+        await Send(first, Scanned(first, "Ponder"));
+        first.Results.Single(r => r.ShownCard!.Name == "Duress").MarkTopCorrectCommand.Execute(null);
+        first.Results.Single(r => r.ShownCard!.Name == "Ponder").MarkNotListedCommand.Execute(null);
+        var opt = first.Results.Single(r => r.ShownCard!.Name == "Opt");
+        opt.Condition = "Lightly Played"; opt.Signed = true; opt.SignedBy = "Tyler"; opt.SelectedFinish = opt.FinishOptions.Single(o => o.Key == "foil");
+        Finish(first);
+        var s = Only(first);
+        var ended = s.Record.Ended;
+        var before = File.ReadAllText(Path.Combine(s.Folder, "cards.json"));
+
+        // the app was closed and started again
+        var scan = NewScan(first.AppPaths.Root);
+        Assert.Null(await scan.ReopenAsync(s));
+        Assert.True(scan is { SessionActive: true, SessionReviewing: true, SessionHasBins: false });
+        Assert.Equal(["Ponder", "Duress", "Shock", "Opt"], scan.Results.Select(r => r.ShownCard!.Name));
+        Assert.Equal(ReviewFilter.Queue, scan.Filter);
+        Assert.Equal("Shock", Assert.Single(scan.Shown).ShownCard!.Name);
+        scan.FinishSessionCommand.Execute(null);
+        Assert.Equal(before, File.ReadAllText(Path.Combine(s.Folder, "cards.json")));                  // only looking changes nothing
+        Assert.Equal(ended, Only(scan).Record.Ended);
+
+        // add it, open it again, fix and remove: nothing is added twice
+        Assert.Equal(2, scan.AddToCollection(s.Folder, s.Record, "", "", "")!.Added);
+        var later = NewScan(first.AppPaths.Root);
+        Assert.Null(await later.ReopenAsync(Only(later)));
+        Assert.Equal(2, later.Results.Count(r => r.Committed));
+        later.Results.Single(r => r.ShownCard!.Name == "Shock").MarkTopCorrectCommand.Execute(null);
+        later.Results.Single(r => r.ShownCard!.Name == "Ponder").RemoveCommand.Execute(null);
+        later.FinishSessionCommand.Execute(null);
+        Assert.Equal(["Opt", "Shock", "Duress"], Saved(later));
+        Assert.Equal(1, later.AddToCollection(s.Folder, s.Record, "", "", "")!.Added);
+        Assert.Equal(0, later.AddToCollection(s.Folder, s.Record, "", "", "")!.Added);
+    }
+
+    [AvaloniaFact]
+    public async Task Another_session_isnt_mixed_in_and_the_phone_can_go_on()
+    {
+        var scan = await PhoneSession("Opt");
+        await Send(scan, Scanned(scan, "Shock", pinned: false));
+        Finish(scan);
+        var s = Only(scan);
+        await scan.HandlePhoneRequestAsync(new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone"));
+        Assert.Empty(scan.Results);
+        Assert.Contains("1 card of", scan.ExportText);
+        Assert.NotNull(await scan.ReopenAsync(s));                        // one is open
+        await Send(scan, Scanned(scan, "Duress"));
+        Finish(scan);
+        Assert.Null(await scan.ReopenAsync(s));
+        Assert.Equal(2, scan.Results.Count);
+        await scan.HandlePhoneRequestAsync(new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone"));
+        Assert.True(scan.SessionRunning);
+        Assert.Equal(2, SessionCards.Load(s.Folder)!.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Scanning_goes_on_in_an_old_session_after_the_app_was_closed()
+    {
+        var start = new PhoneLink.Request("POST", "/api/session/start", new Dictionary<string, string>(), [], "phone");
+        var first = await PhoneSession("Opt", "Shock");                    // closed without Finish
+        first.FlushSessionCards();
+        var scan = NewScan(first.AppPaths.Root);
+        Assert.False(Only(scan).Finished);
+        Assert.Null(await scan.GoOnAsync(Only(scan)));
+        Assert.True(scan.SessionRunning);
+        await scan.HandlePhoneRequestAsync(start);                         // the phone joins it
+        Assert.True((await Send(scan, Scanned(scan, "Shock"))).GetProperty("held").GetBoolean());                      // the last card, held up again
+        var next = await Send(scan, Scanned(scan, "Duress"));
+        Assert.Equal((3, "Scan 0003"), (next.GetProperty("count").GetInt32(), next.GetProperty("scan").GetString()));
+        Finish(scan);
+        Assert.Equal(["Opt", "Shock", "Duress"], Saved(scan));
+        Assert.Equal(3, scan.AddToCollection(Only(scan).Folder, Only(scan).Record, "", "", "")!.Added);
+
+        var later = NewScan(first.AppPaths.Root);                          // finished and added: more cards can still join
+        Assert.Null(await later.GoOnAsync(Only(later)));
+        Assert.False(Only(later).Finished);
+        await Send(later, Scanned(later, "Ponder"));
+        later.StopSessionCommand.Execute(null);
+        later.KeepScanningCommand.Execute(null);                           // stopped too early
+        Assert.True((await Send(later, Scanned(later, "Brainstorm"))).GetProperty("ok").GetBoolean());
+        Finish(later);
+        Assert.Equal(["Opt", "Shock", "Duress", "Ponder", "Brainstorm"], Saved(later));
+        Assert.True(Only(later).Finished);
+        Assert.Equal(2, later.AddToCollection(Only(later).Folder, Only(later).Record, "", "", "")!.Added);
+    }
+
+    [AvaloniaFact]
+    public async Task Pictures_of_an_older_session_are_found_by_their_order()
+    {
+        var scan = await PhoneSession("Opt", "Shock");
+        Finish(scan);
+        var s = Only(scan);
+        var crops = Directory.CreateDirectory(Path.Combine(s.Folder, "Crops")).FullName;
+        var photos = Directory.CreateDirectory(Path.Combine(scan.AppPaths.PhonePhotosDir, "2026-12-31")).FullName;
+        File.WriteAllLines(Path.Combine(crops, "crops.csv"), ["time,photo,outline_method", "t,2026-12-31 / a.jpg,x", "t,2026-12-31 / desk.jpg,x", "t,\"2026-12-31 / b.jpg\",x"]);
+        foreach (var n in "a b desk".Split(' ')) File.WriteAllText(Path.Combine(crops, $"2026-12-31_{n}.jpg"), n);
+        foreach (var n in "a b".Split(' ')) File.WriteAllText(Path.Combine(photos, n + ".jpg"), n);
+        var cards = SessionCards.Load(s.Folder)!;
+        foreach (var c in cards) c.Photo = c.File = "";
+        Assert.Equal(["2026-12-31_a.jpg", "2026-12-31_b.jpg"], scan.PhotosOf(s.Folder, cards).Select(p => Path.GetFileName(p.Crop)));
+        Assert.All(scan.PhotosOf(s.Folder, [cards[0]]), p => Assert.Null(p.Crop));                      // doesn't add up: no guessing
+    }
+
+    [AvaloniaFact]
+    public async Task Half_a_card_then_the_whole_card_is_one_card()
+    {
+        var scan = await PhoneSession("Opt");
+        Assert.True((await Send(scan, Scanned(scan, "Shock", pinned: false, number: "9"))).GetProperty("ok").GetBoolean());
+        var whole = await Send(scan, Scanned(scan, "Shock"));
+        Assert.True(whole.GetProperty("held").GetBoolean());               // the phone offers "another copy"
+        Assert.Equal(2, scan.Results.Count);
+        Assert.Equal(("Shock-1", true), (scan.Results[0].ShownCard!.Id, scan.Results[0].IsPinned));       // the clear picture counts
+        Assert.True((await Send(scan, Scanned(scan, "Shock", pinned: false, number: "7"))).GetProperty("held").GetBoolean());
+        Assert.Equal("Shock-1", scan.Results[0].ShownCard!.Id);
+        Assert.True((await Send(scan, Scanned(scan, "Shock", number: "3"))).GetProperty("ok").GetBoolean());                // another printing, read for sure
+        Assert.True((await Send(scan, Scanned(scan, "Shock", pinned: false, number: "5"), "same=add&finish=nonfoil")).GetProperty("ok").GetBoolean());
+        await Send(scan, Scanned(scan, "Forest", number: "1", type: "Basic Land — Forest"));
+        Assert.True((await Send(scan, Scanned(scan, "Forest", pinned: false, number: "2", type: "Basic Land — Forest"))).GetProperty("ok").GetBoolean());
+        Assert.Equal(6, scan.Results.Count);
+        scan.FlushSessionCards();
+        Assert.Equal(6, SessionCards.Load(Only(scan).Folder)!.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task The_page_shows_it()
+    {
+        var scan = await PhoneSession("Opt", "Shock", "Shock");
+        Finish(scan);
+        Assert.Null(await scan.ReopenAsync(Only(scan)));
+        scan.Filter = ReviewFilter.Twice;
+        var page = new IdentifyView { DataContext = scan };
+        var w = new Window { Width = 1400, Height = 900, Content = page };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        var texts = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(page).OfType<Button>().Where(b => b.IsEffectivelyVisible).Select(b => b.Content as string).ToList();
+        Assert.Equal(2, texts.Count(t => t == "🗑 Remove"));
+        Assert.Contains("👯 Twice in a row (2)", texts);
+        Assert.Contains("🕘 Past sessions", texts);
+        w.Close();
+    }
+}

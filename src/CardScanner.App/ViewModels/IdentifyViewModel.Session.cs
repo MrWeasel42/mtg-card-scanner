@@ -159,6 +159,7 @@ public partial class IdentifyViewModel
     {
         bins = WithDecks(bins);
         FlushSessionCards();                     // the last session's late review answers
+        var left = LeaveList();
         if (_recognizer is not null) _recognizer.SetLock = setLock is { Count: > 0 } ? new HashSet<string>(setLock) : null;
         _session = new SessionRecord
         {
@@ -167,22 +168,33 @@ public partial class IdentifyViewModel
         };
         var safe = string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c)).Trim();
         _sessionDir = Path.Combine(ExportRoot, $"{DateTime.Now:yyyy-MM-dd HHmm} {safe}");
+        for (int n = 2; Directory.Exists(_sessionDir); n++)          // a second one in the same minute gets its own folder
+            _sessionDir = Path.Combine(ExportRoot, $"{DateTime.Now:yyyy-MM-dd HHmm} {safe} ({n})");
         try { Directory.CreateDirectory(_sessionDir); } catch (Exception ex) { Log.Error("Session folder", ex); }
         _sessionItems.Clear();
         _phoneItems.Clear();
         _stopRequested = false;
+        _reopened = false;
+        _goneOn = null;
         _lastCardId = null;
-        BinTiles.Clear();
-        var labels = BinSorter.BinLabels(bins);
-        for (int b = 1; b <= BinSetup.MaxBins; b++)
-            BinTiles.Add(new BinTile { Bin = b, Label = labels[b - 1], IsFlaggedBin = b == bins.FlaggedBin, IsOff = b > bins.BinsInUse });
+        _lastItem = null;
+        ApplyFilter();
+        ShowBinTiles(bins);
         SessionPaused = false;
         SessionReviewing = false;
         SessionActive = true;
         SessionHasBins = true;
-        ExportText = "";
+        ExportText = left;
         SaveSession();
         UpdateSessionText();
+    }
+
+    private void ShowBinTiles(BinSetup bins)
+    {
+        BinTiles.Clear();
+        var labels = BinSorter.BinLabels(bins);
+        for (int b = 1; b <= BinSetup.MaxBins; b++)
+            BinTiles.Add(new BinTile { Bin = b, Label = labels[b - 1], IsFlaggedBin = b == bins.FlaggedBin, IsOff = b > bins.BinsInUse });
     }
 
     /// <summary>The phone's camera is not the sorter: its session has no bins, whatever the bin setup says.</summary>
@@ -273,7 +285,8 @@ public partial class IdentifyViewModel
     private static string? FlagWhy(ResultItemViewModel item, bool catalog) =>
         !item.IsPinned ? "not sure of the printing"
         : item.ShownCard is { IsListReprint: true } && item.Price is null ? "List card with no price"
-        : catalog && item.FinishUnsure ? "foil or not?" : null;
+        : catalog && item.FinishUnsure ? FoilOrNot : null;
+    internal const string FoilOrNot = "foil or not?";
 
     private BinChoice ChooseBin(ResultItemViewModel item)
     {
@@ -350,16 +363,17 @@ public partial class IdentifyViewModel
     private void UpdateSessionText()
     {
         if (_session is null) return;
-        var mins = Math.Max(0.5, (DateTime.Now - _session.Started).TotalMinutes);
+        var mins = Math.Max(0.5, (DateTime.Now - (_goneOn?.At ?? _session.Started)).TotalMinutes);
         int n = _sessionItems.Count;
         int open = _sessionItems.Count(i => i.NeedsLook && i.Verdict == Verdict.None);
         SessionTitle = $"{(_session.Catalog ? "📋 Catalog" : "🗂 Sort")} · {_session.Name}" +
             (_session.SetLock.Count > 0 ? $" · 🔒 {string.Join(", ", _session.SetLock.Select(x => x.ToUpperInvariant()))}" : "") + (_session.Bins.ScanOnly && !_session.Phone ? " · scan only" : "") + (SessionPaused ? " · paused" : "") +
-                       (SessionReviewing ? " · stopped" : "");
-        SessionStats = $"{n} card{(n == 1 ? "" : "s")} · {n / mins:0.0} per minute" +
+                       (_reopened ? " · opened again" : SessionReviewing ? " · stopped" : "");
+        SessionStats = $"{n} card{(n == 1 ? "" : "s")}" + (_reopened ? "" : $" · {Math.Max(0, n - (_goneOn?.Cards ?? 0)) / mins:0.0} per minute") +
                        (_session.NoCardPhotos > 0 ? $" · {_session.NoCardPhotos} photo{(_session.NoCardPhotos == 1 ? "" : "s")} with no card skipped" : "");
         FlaggedLabel = $"⚑ Review flagged ({open})";
-        ReviewBanner = open == 0 ? "All flagged cards are reviewed. Finish to save the session" + (_session.Catalog ? " and write the CSVs." : ".")
+        ReviewBanner = _reopened ? (open == 0 ? "" : $"{open} flagged card{(open == 1 ? "" : "s")} to review. ") + "Check, fix or remove cards, then Finish" + (_session.Catalog ? " to write the CSVs again." : ".")
+                     : open == 0 ? "All flagged cards are reviewed. Finish to save the session" + (_session.Catalog ? " and write the CSVs." : ".")
                                  : $"{open} flagged card{(open == 1 ? "" : "s")} to review. Mark each one, then Finish" + (_session.Catalog ? " to write the CSVs." : ".");
     }
 
@@ -393,23 +407,24 @@ public partial class IdentifyViewModel
         UpdateSessionText();
     }
 
-    [RelayCommand] private void FinishSession() => Finish(showFolder: true);
+    [RelayCommand] private void FinishSession() => Finish(showFolder: !_reopened);
 
     private void Finish(bool showFolder)
     {
         if (_session is null) return;
-        _session.Ended = DateTime.Now;
+        _session.Ended = _reopened ? _session.Ended ?? DateTime.Now : DateTime.Now;
         if (_session.Catalog) WriteExports(_sessionItems, _sessionDir, _session);
         else ExportText = $"Sort session saved: {_sessionItems.Count} cards.";
         SaveSession();
-        SessionCardsChanged();
-        FlushSessionCards();
-        Notices.Raise(_settings, "done", $"Session finished: {_session.Name} ({_sessionItems.Count} cards)", _session.Name);
+        SaveSessionCards();
+        if (!_reopened) Notices.Raise(_settings, "done", $"Session finished: {_session.Name} ({_sessionItems.Count} cards)", _session.Name);
         try { if (showFolder) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{_sessionDir}\"") { UseShellExecute = true }); }
         catch (Exception ex) { Log.Error("Open session folder", ex); }
         SessionActive = false;
         SessionReviewing = false;
         _lastCatalog = _session.Catalog;
+        _finished = _session;
+        _reopened = false;
         _session = null;
         if (_recognizer is not null) _recognizer.SetLock = null;
         _stopRequested = false;
@@ -597,9 +612,23 @@ public partial class IdentifyViewModel
         var finish = req.Arg("finish");
         var last = card.Id + "|" + finish;             // foil after non-foil is another copy, not the same one again
         bool repeat = last == _lastCardId;
+        // the same name right after, and one of the two wasn't read for sure: a card half in the picture, or with the next one
+        // coming in. Two printings that were both read are two cards; so may be two basic lands.
+        var before = _lastItem;
+        bool blurry = !repeat && item.FromPhone && before is not null && _lastCardId is { } b4 && b4[(b4.IndexOf('|') + 1)..] == finish && Results.Contains(before)
+                      && before.ShownCard?.Name == card.Name && !IsBasic(card) && !(before.IsPinned && item.IsPinned);
+        if (blurry && req.Arg("same") == "hold")
+        {
+            repeat = true;
+            if (item.IsPinned && !before!.IsPinned && before.Verdict == Verdict.None && !before.Committed)
+            {
+                BetterPicture(before, item, file);
+                _lastCardId = last;
+            }
+        }
         if (repeat && req.Arg("same") == "hold")
         {
-            try { File.Delete(file); } catch { }
+            if (!ReferenceEquals(_lastItem, item)) try { File.Delete(file); } catch { }
             return (200, new
             {
                 ok = false, held = true, name = card.Name, set = card.SetName, setCode = card.SetCode.ToUpperInvariant(), number = card.CollectorNumber,
@@ -611,6 +640,7 @@ public partial class IdentifyViewModel
         item.PhoneCondition = ResultItemViewModel.ConditionList.FirstOrDefault(c => ResultItemViewModel.ConditionCode(c) == req.Arg("condition"));
         Insert(item);
         _lastCardId = last;
+        _lastItem = item;
         _phoneItems[item.ScanLabel] = (item, file);
         var b = item.Bin;
         return (200, new
@@ -675,13 +705,8 @@ public partial class IdentifyViewModel
         if (!_phoneItems.TryGetValue(scan, out var e)) return (404, new { ok = false, error = "That scan isn't on the PC list." });
         if (e.Item.Committed) return (409, new { ok = false, error = "Already in your collection; change it there." });
         if (e.Item.Verdict != Verdict.None) return (409, new { ok = false, error = "Already reviewed on the PC; change it there." });
-        Results.Remove(e.Item);
-        _sessionItems.Remove(e.Item);
-        _phoneItems.Remove(scan);
-        _lastCardId = null;
+        TakeOut(e.Item);
         try { File.Delete(e.File); } catch { }
-        if (_session is not null) _session.Cards = _sessionItems.Count;
-        Recount();
         return (200, new { ok = true, scan });
     }
 }

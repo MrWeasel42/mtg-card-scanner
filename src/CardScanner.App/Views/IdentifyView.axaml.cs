@@ -47,6 +47,7 @@ public partial class IdentifyView : UserControl
             case Key.Escape when c.ShowKeys: c.ShowKeys = false; e.Handled = true; break;
             case Key.Escape when c.ShowText: c.ShowText = false; e.Handled = true; break;
             case Key.Escape: c.CloseCommand.Execute(null); e.Handled = true; break;
+            case Key.Delete when e.Source is not TextBox: c.Item.RemoveCommand.Execute(null); e.Handled = true; break;
             case Key.U: Vm!.UndoCommand.Execute(null); e.Handled = true; break;
             case Key.R: c.ToggleTextCommand.Execute(null); e.Handled = true; break;
             case Key.OemQuestion or Key.F1: c.ToggleKeysCommand.Execute(null); e.Handled = true; break;
