@@ -140,6 +140,7 @@ V.collection = () => {
     ${legend(parts.slice(0, 10).map(p => ({ ...p, v: CH.wheel === "color" || CH.wheel === "rarity" || CH.wheel === "type" ? p.v.toLocaleString() : moneyK(p.v) })))}
     ${wantMovers ? moverLists(movers) : ""}
     ${!lists && coll.length ? valueChart() : ""}
+    ${WINAPP && !lists ? badgeHome() : ""}
     <div class="tabbar"><button class="${!lists ? "on" : ""}" onclick="CH.tab='collection';redraw()">${icon("inbox")} Collection</button><button class="${lists ? "on" : ""}" onclick="CH.tab='lists';redraw()">${icon("wish")} Lists</button></div>
     ${!lists ? `<button class="allbtn" onclick="go('folder','all')">${icon("inbox")} View entire collection</button>${slabButton()}${tradeButton()}<button class="allbtn" onclick="go('opened')">${icon("box")} Opened packs and boxes</button>${(() => { const tk = Store.rows("items").filter(i => isToken(i) && !isWish(i)); return tk.length || !tokensWithCards() ? `<button class="allbtn" onclick="go('folder','tokens')">${icon("copy")} Tokens <span class="muted" style="margin-left:6px">${tk.reduce((t, i) => t + i.qty, 0).toLocaleString()}</span></button>` : ""; })()}` : `<button class="allbtn" onclick="go('folder',wishFolder())">${icon("wish")} Wishlist</button>`}
     <div class="searchbar" style="margin-bottom:14px">${icon("search")}<input id="chq" placeholder="Search ${lists ? "lists" : "binders"}" value="${esc(CH.q)}" autocomplete="off"></div>

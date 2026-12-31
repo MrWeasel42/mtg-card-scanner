@@ -4,7 +4,8 @@
      show     showcase frames      special   posters and special foils      serial   every serialized card
    Which cards each one needs comes from data/setbadges.json (tools/fetch_setbadges.py, refreshed weekly). Only the exact
    printing counts (set + number, any language). A card never printed in foil counts in normal for a foil badge. Serialized
-   cards are never needed for any other badge. Wishlists and lists don't count. */
+   cards are never needed for any other badge. The Windows app's Home counts the same way from the same data: SetBadges.cs,
+   change together (shared cases: tools/app-check/badge_cases.json). Wishlists and lists don't count. */
 "use strict";
 
 const BADGES = { serial: ["Serialized", "Every serialized card"], artf: ["Extended & full art, foil", "Every extended, borderless and full art card, in foil"], mainf: ["Main set, foil", "Every main numbered card, in foil"],
@@ -68,17 +69,17 @@ const Badges = {
   },
   /** Every badge of every set you own a card from. */
   all() { const own = this.own(); return this._all = this._all || [...own.keys()].flatMap(c => this.of(c)); },
-  earned() { return this.all().filter(b => b.done).sort((a, b) => BADGE_RANK.indexOf(a.key) - BADGE_RANK.indexOf(b.key) || b.of - a.of); },
+  earned() { return this.all().filter(b => b.done).sort((a, b) => BADGE_RANK.indexOf(a.key) - BADGE_RANK.indexOf(b.key) || b.of - a.of || (a.code < b.code ? -1 : 1)); },
   /** The ones nearest to done, one per set. */
   next(n = 12) {
     const sets = new Set();
-    return this.all().filter(b => !b.done && !b.soon && b.have).sort((a, b) => b.have / b.of - a.have / a.of || a.miss.length - b.miss.length).filter(b => !sets.has(b.code) && sets.add(b.code)).slice(0, n);
+    return this.all().filter(b => !b.done && !b.soon && b.have).sort((a, b) => b.have / b.of - a.have / a.of || a.miss.length - b.miss.length || (a.code < b.code ? -1 : a.code > b.code ? 1 : BADGE_ORDER.indexOf(a.key) - BADGE_ORDER.indexOf(b.key))).filter(b => !sets.has(b.code) && sets.add(b.code)).slice(0, n);
   },
 };
 /** Data here yet? Asks for it if not, then draws the page again. */
 function badgesReady() {
   if (Badges.data) return true;
-  if (!Badges._busy) Badges.load().then(d => { if (d && ["home", "badges", "set", "search", "settings"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet")) redraw(); });
+  if (!Badges._busy) Badges.load().then(d => { if (d && ["home", "collection", "badges", "set", "search", "settings"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet")) redraw(); });
   return false;
 }
 
@@ -110,7 +111,11 @@ function badgeFilter(code, list) {
 /** The badges a set has already earned, small, for lists of sets. */
 const badgeMini = code => Sync.partial() || !Badges.data || !Badges.own().has(code) ? "" : Badges.of(code).filter(b => b.done).map(b => `<span title="${esc(badgeTip(b))}">${medal(b)}</span>`).join("");
 
-/** Home: what you've earned, else what's nearest. */
+/** #badge/LTR~mainf: a badge clicked on the Windows app's own Home page. */
+V.badge = () => `<div class="empty"><span class="spinner"></span></div>`;
+V.badge.after = arg => { const [code, key] = (arg || "").split("~"); BADGE_WANT = { code, key }; go("set", code, false); };
+
+/** Home (and the Library in the Windows app, which has its own Home): what you've earned, else what's nearest. */
 function badgeHome() {
   if (Sync.partial() || !Store.data.items.size || !badgesReady()) return "";
   const won = Badges.earned(), xs = [...won.slice(0, 12), ...Badges.next(won.length ? 4 : 8)]; if (!xs.length) return "";

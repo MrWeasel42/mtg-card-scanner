@@ -74,6 +74,7 @@ public partial class HomeViewModel : ObservableObject
             var page = inv.Query(new(), "added", descending: true, limit: 14);
             CollectionValue = Numbers.Dollars(page.Value);
             CollectionCount = page.Cards == 0 ? "No cards yet. Add some from Session history." : $"{page.Cards:N0} cards · {page.Lines:N0} line{(page.Lines == 1 ? "" : "s")}";
+            LoadBadges(inv);
             if (page.Items.Select(i => i.Id).SequenceEqual(NewCards.Select(r => r.Item.Id))) return;
             NewCards.Clear();
             foreach (var i in page.Items) NewCards.Add(new CollectionRow(i, () => { }, Scan.Thumbs));
@@ -81,6 +82,29 @@ public partial class HomeViewModel : ObservableObject
         }
         catch (Exception ex) { Log.Error("Home: collection", ex); }
     }
+
+    // ---- set badges: the same ones, in the same order, as the web app's Home (badgeHome in app/js/badges.js)
+    public ObservableCollection<BadgeTile> Badges { get; } = [];
+    [ObservableProperty] private bool _hasBadges;
+    [ObservableProperty] private string _badgeNote = "";
+
+    private void LoadBadges(CardScanner.Core.Collection.Inventory inv)
+    {
+        var all = _main.Badges.Rules.All(inv.OwnedPrints(), DateTime.Now.ToString("yyyy-MM-dd"));
+        var won = CardScanner.Core.Collection.SetBadges.Earned(all);
+        var show = won.Take(12).Concat(CardScanner.Core.Collection.SetBadges.Next(all, won.Count > 0 ? 4 : 8)).ToList();
+        var names = inv.SetNames();
+        BadgeNote = won.Count > 0 ? $"{won.Count:N0} earned" : "closest to finishing";
+        HasBadges = show.Count > 0;
+        var tiles = show.Select(b => new BadgeTile(b, names.GetValueOrDefault(b.Code, b.Code))).ToList();
+        if (tiles.Select(t => (t.Id, t.Count, t.SetName)).SequenceEqual(Badges.Select(t => (t.Id, t.Count, t.SetName)))) return;
+        Badges.Clear();
+        foreach (var t in tiles) Badges.Add(t);
+    }
+
+    [RelayCommand] private void OpenBadges() => _main.ShowWeb("badges", "Badges");
+    /// <summary>The set's page, showing what this badge still needs.</summary>
+    [RelayCommand] private void OpenBadge(BadgeTile? b) { if (b is not null) _main.ShowWeb("badge/" + Uri.EscapeDataString(b.Id), b.SetName); }
 
     [RelayCommand] private void OpenHistory() => _main.ShowHistory();
     [RelayCommand] private void OpenCollection() => _main.ShowCollection();
@@ -161,6 +185,7 @@ public partial class SettingsViewModel : ObservableObject
     public CloudLink Cloud => _main.Cloud;
     /// <summary>The app updates card.</summary>
     public MainViewModel Main => _main;
+    [RelayCommand] private void OpenBadges() => _main.ShowWeb("badges", "Badges");
 
     public static readonly string[] ThemeList = ["Dark", "Light", "System"];
     public static readonly string[] LayoutList = ["Panel on the left", "Panel on the right", "Tags on top"];

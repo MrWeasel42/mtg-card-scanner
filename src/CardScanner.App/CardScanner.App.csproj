@@ -21,7 +21,7 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.*" />
   </ItemGroup>
   <ItemGroup>
-    <AvaloniaResource Include="Assets\**\*.png;Assets\**\*.ico" />
+    <AvaloniaResource Include="Assets\**\*.png;Assets\**\*.ico;Assets\**\*.ttf;Assets\keyrune.txt" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CardScanner.App.Tests" />
