@@ -22,6 +22,7 @@
         <StackPanel Spacing="12">
           <TextBlock Classes="section" Text="Account and sync" />
           <views:AccountView DataContext="{Binding Cloud}" />
+          <Button Content="🏅 See my badges" HorizontalAlignment="Left" Command="{Binding OpenBadgesCommand}" ToolTip.Tip="The badges you've earned for finishing sets, and the ones you're closest to" />
         </StackPanel>
       </Border>
 

@@ -67,3 +67,9 @@ test("a 20,000 card collection is counted in well under a second", () => {
   const { run } = app();
   run(`for (const c of Object.keys(Badges.data).slice(0, 200)) add(c, span(1, 100));`); const t = Date.now(); run(`Badges.earned(); Badges.next()`); assert.ok(Date.now() - t < 1500, `${Date.now() - t} ms`);
 });
+test("the cases the Windows app runs too", () => {
+  const { run, js } = app(), c = JSON.parse(fs.readFileSync(path.join(__dirname, "badge_cases.json"), "utf8"));
+  run(`Badges.use(${JSON.stringify(c.data)}); for (const [s, n, f] of ${JSON.stringify(c.own)}) add(s, [n], f);`);
+  assert.deepEqual(js(`Object.keys(Badges.data).flatMap(c => Badges.of(c)).map(b => b.code + " " + b.key + " " + b.have + "/" + b.of + (b.done ? " done" : ""))`).sort(), [...c.want].sort());
+  assert.deepEqual(js(`Badges.earned().map(b => b.code + " " + b.key)`), c.earned); assert.deepEqual(js(`Badges.next().map(b => b.code + " " + b.key)`), c.next);
+});

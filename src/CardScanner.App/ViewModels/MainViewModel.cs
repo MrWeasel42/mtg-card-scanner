@@ -38,6 +38,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public SystemsCheckViewModel? ChecksPage { get; private set; }
     /// <summary>The account: collection sync and the web app's pages.</summary>
     public CloudLink Cloud { get; }
+    /// <summary>What each set badge needs.</summary>
+    public BadgeData Badges { get; }
     /// <summary>The web app's pages. Not a normal page: it stays in the window and is shown over the others.</summary>
     public WebAppViewModel Web { get; }
     public bool WebOpen => ReferenceEquals(CurrentPage, Web);
@@ -58,6 +60,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         Setup = new SetupViewModel(this);
         DataMigration.Run(Paths);
         Cloud = new CloudLink(Paths);
+        Badges = new BadgeData(Paths);
+        Badges.Updated += () => (CurrentPage as HomeViewModel)?.LoadCollection();
         Web = new WebAppViewModel(this, Cloud) { SkipSignIn = Environment.GetCommandLineArgs().Contains("--show-web-pages") };
         Cloud.Synced += () => { Scan?.LoadDecks(); (CurrentPage as HistoryViewModel)?.CheckBoxes(); };
         Cloud.Received += () => { if (CurrentPage is CollectionViewModel c) c.CloudChanged(); else if (CurrentPage is HomeViewModel h) h.LoadCollection(); };
@@ -119,7 +123,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public string NavKey => CurrentPage switch
     {
         IdentifyViewModel or TokensViewModel or PlannerViewModel => "scan", MachineViewModel => "sorter", CollectionViewModel or PacksViewModel => "collection", SettingsViewModel => "settings",
-        WebAppViewModel w => w.Route is "collection" or "opened" ? "library" : w.Route.StartsWith("fromscan/") ? "decks" : w.Route, _ => "home",
+        WebAppViewModel w => w.Route is "collection" or "opened" ? "library" : w.Route.StartsWith("fromscan/") ? "decks" : w.Route.StartsWith("badge") ? "home" : w.Route, _ => "home",
     };
     /// <summary>The name in the bar on top; blank for a page that has its own heading.</summary>
     public string PageTitle => CurrentPage switch
@@ -193,6 +197,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         _ = CheckForAppUpdateAsync();
         Cloud.Start();
+        _ = Badges.UpdateAsync();
         if (Web.SkipSignIn) { ShowWeb("home", "Library"); return; }
         if (_updater.HasCatalog)
         {
