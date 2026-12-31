@@ -35,3 +35,14 @@ test("A printing with the same card on both sides (borderless Overgrown Tomb) is
   const omen = JSON.parse(run(`JSON.stringify(Cards.fromScryfall({ layout: "reversible_card", name: "Bloomvine Regent // Claim Territory // Bloomvine Regent", card_faces: [{ name: "Bloomvine Regent", mana_cost: "{3}{G}{G}", cmc: 5 }, { name: "Claim Territory", mana_cost: "{2}{G}" }] }))`));
   assert.deepEqual([omen.name, omen.manaCost, omen.manaValue], ["Bloomvine Regent // Claim Territory", "{3}{G}{G} // {2}{G}", 5]);
 });
+test("Typing on is answered from the cards already found, when those were all of them", async () => {
+  const names = ["Overgrown Tomb", "Overgrown Estate", "Overgrown Armasaur"].map(name => ({ id: name, name }));
+  const { run, sent } = app(() => ({ data: names })), find = async q => JSON.parse(await run(`Cards.search(${JSON.stringify(q)}).then(r => JSON.stringify(r.map(c => c.name)))`));
+  assert.equal((await find("overgrown")).length, 3); assert.deepEqual(await find("overgrown tom"), ["Overgrown Tomb"]); assert.deepEqual(await find("overgrown tomb"), ["Overgrown Tomb"]); assert.equal(sent.length, 1);
+  await find("overgrown t:land"); assert.equal(sent.length, 2);          // other filters: ask
+  await find("overgrown zz"); assert.equal(sent.length, 3);              // nothing left: ask
+});
+test("When there were more cards than fit, typing on asks again", async () => {
+  const { run, sent } = app(() => ({ data: [{ id: "a", name: "Sol Ring" }, { id: "b", name: "Solemn" }], has_more: true, next_page: "https://api.scryfall.com/cards/search?page=2" }));
+  await run(`Cards.search("sol", { limit: 2 })`); await run(`Cards.search("sol ring", { limit: 2 })`); assert.equal(sent.length, 2);
+});

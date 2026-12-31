@@ -101,29 +101,42 @@ const Cards = {
       altName: c.flavor_name || ((c.card_faces || []).some(f => f.flavor_name) ? [...new Set(c.card_faces.map(f => f.flavor_name || f.name))].join(" // ") : "") };
   },
   /** Scryfall allows 2 requests a second for searches and card lists, and shuts an app out for 30 seconds after a 429. */
-  _next: 0, _blocked: 0, _line: [], _pump: null, _fails: 0,
+  _next: 0, _blocked: 0, _line: [], _pump: null, _fails: 0, _post: 0,
+  /** The limit counts everything from this browser, so open tabs take turns: the next free turn and the end of a shut-out are shared. */
+  tabs(save = false) {
+    try {
+      if (save) return localStorage.setItem("scryTurn", JSON.stringify([this._next, this._blocked]));
+      const [n, b] = JSON.parse(localStorage.getItem("scryTurn") || "[0,0]"), now = Date.now();
+      if (n < now + 5e3) this._next = Math.max(this._next, n); if (b < now + 6e4) this._blocked = Math.max(this._blocked, b);      // further off than that: the clock was changed
+    } catch { /* private window: this tab only */ }
+  },
   /** Wait for a turn. What you're typing goes first (live: a function that says if it's still wanted), background lookups
       (low) last. A search for text that has been typed over is dropped without being sent. */
   turn({ live = null, low = false } = {}) {
     return new Promise((ok, no) => { this._line.push({ ok, no, live, rank: live ? 0 : low ? 2 : 1 }); this.pump(); });
   },
   pump() {
-    if (this._pump) return;
+    if (this._pump) return; this.tabs();
     const wait = this._next - Date.now(); if (wait > 0) { this._pump = setTimeout(() => { this._pump = null; this.pump(); }, wait); return; }
     this._line = this._line.filter(x => !x.live || x.live() || (x.no(new Error("typed over")), false));
     if (!this._line.length) return;
     const x = this._line.reduce((a, b) => b.rank < a.rank ? b : a); this._line.splice(this._line.indexOf(x), 1);
     if (this._blocked > Date.now()) x.no(new Error("Scryfall: 429"));        // still shut out: asking again only makes it longer
-    else { this._next = Date.now() + 520; x.ok(); }
+    else { this._next = Date.now() + 600; this.tabs(true); x.ok(); }
     if (this._line.length) this.pump();
   },
   async api(path, opts, turn) {
     const limited = /^\/cards\/(search|named|random|collection)\b/.test(path); if (limited) await this.turn(turn);
-    let r; try { r = await fetch(SCRY + path, opts); } catch (e) {          // no connection, or a refusal the browser hides from us: ease off
-      if (limited) this._blocked = Math.max(this._blocked, Date.now() + Math.min(30, 2 ** ++this._fails) * 1e3); throw e; }
+    if (limited && opts?.method === "POST" && Date.now() - this._post > 24e4) { this._post = Date.now(); this._next = Date.now() + 1200; this.tabs(true); }      // the browser asks permission first (kept 5 minutes): that counts as a request too
+    let r; try { r = await fetch(SCRY + path, opts); } catch (e) {
+      // A 429 from Scryfall lacks the header browsers want, so it looks just like no connection. If Scryfall answers something
+      // that isn't limited, it was a 429: asking again within its 30 seconds only gets refused too.
+      if (limited) { const shut = await fetch(SCRY + "/catalog/supertypes").then(x => x.ok, () => false);
+        this._blocked = Math.max(this._blocked, Date.now() + (shut ? 31e3 : Math.min(30, 2 ** ++this._fails) * 1e3)); this.tabs(true); }
+      throw e; }
     if (limited && r.status !== 429) this._fails = 0;
     if (r.status === 404) return null;
-    if (r.status === 429) this._blocked = Date.now() + 31e3;
+    if (r.status === 429) { this._blocked = Date.now() + 31e3; this.tabs(true); }
     if (!r.ok) throw new Error("Scryfall: " + r.status);
     return r.json();
   },
@@ -140,7 +153,8 @@ const Cards = {
     return this.online(q, { unique, limit, sort, dir, live });
   },
   async online(q, { unique = true, limit = 175, sort = "name", dir = "asc", live = null } = {}) {
-    q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
+    const few = this.narrow(q, [unique, sort, dir].join()); if (few) return few.slice(0, limit);
+    const asked = q; q = q.replace(/\bis:legal\b/g, "-t:token -is:funny -layout:art_series -t:emblem");
     const order = sort === "set" ? "set" : sort;
     const out = [];
     // paper printings unless the search says otherwise: an online-only one has no price (and Summer Magic isn't what anyone means)
@@ -156,9 +170,24 @@ const Cards = {
       }
       out.push(...pg.cards); url = pg.next;
     }
+    if (!url && out.length <= limit) this.keepAll(asked, [unique, sort, dir].join(), out);
     return out.slice(0, limit);
   },
-  _pages: new Map(),
+  _pages: new Map(), _all: [],
+  /** The typed words and the filters of a search, or null when it's more than a plain name with filters. */
+  plainParts(q) {
+    if (/[()]/.test(q)) return null; const ws = q.match(SEARCH_WORD) || [], isF = w => /^-?\w+(:|<=|>=|!=|=|<|>)/.test(w), words = ws.filter(w => !isF(w));
+    return words.length && words.every(w => /^[^-"!][^"]*$/.test(w) && !/^(or|and|not)$/i.test(w) && normName(w)) ? { words: words.map(w => tightName(w)), rest: ws.filter(isF).join(" ") } : null;
+  },
+  keepAll(q, key, cards) { const p = this.plainParts(q); if (p && cards.length) { this._all.unshift({ ...p, key, cards, t: Date.now() }); this._all.length = Math.min(this._all.length, 12); } },
+  /** Typing on ("overgrown to" -> "overgrown tomb") can only leave fewer of the cards already found, if those were all of them:
+      pick them out here, no lookup. null = ask. */
+  narrow(q, key) {
+    const p = this.plainParts(q); if (!p) return null;
+    const had = this._all.find(a => a.key === key && a.rest === p.rest && Date.now() - a.t < 6e5 && a.words.every(o => p.words.some(w => w.includes(o)))); if (!had) return null;
+    const cs = had.cards.filter(c => { const n = tightName(c.name) + " " + normName(c.name) + " " + tightName(c.altName); return p.words.every(w => n.includes(w)); });
+    return cs.length ? cs : null;
+  },
   /** Should this search use the card database kept on the device? */
   local(q) { return this.offline() && (!PCCAT || this.understood(q)); },
   /** Can the card database do this search the way Scryfall would? If not, the PC asks Scryfall. */
@@ -610,9 +639,13 @@ async function closeCards(q, rest = "", opts = {}) {
 /** A search that couldn't be looked up (Scryfall said to slow down, no connection) isn't "0 cards": say so, and ask again
     by itself, less often each time. LOST.is(lost, again) after every search; again() has to check that it's still wanted. */
 const LOST = { t: null, n: 0,
+  /** Above results kept on screen while a newer search couldn't be looked up. */
+  note: q => `<div class="count closenote">Couldn't look up "${esc((q || "").trim())}" just now. Trying again by itself; these are from your last search.</div>`,
   is(lost, again) { clearTimeout(this.t); if (!lost) { this.n = 0; return; }
     const wait = [3, 6, 12, 35][this.n++] || 60; this.t = setTimeout(again, Math.max(wait * 1e3, Cards._blocked - Date.now() + 500)); },
   html: retry => `<div class="empty">${icon("warn")}Couldn't look that up just now. It'll try again by itself.<div style="margin-top:14px"><button class="btn tonal small" onclick="LOST.n=0;${retry}">Try again</button></div></div>` };
+/** How long typing has to pause before a search. Longer when Scryfall has to be asked: it only allows a few searches. */
+const typeWait = () => Cards.offline() ? 260 : 600;
 /** Where a card or line stands in a list of close names, by its real or alternate name. */
 const closeAt = (names, x) => Math.min(...[x.name, altOf(x)].map(n => names.indexOf(n)).filter(i => i >= 0), 999);
 /** Said above results that only almost match what was typed. */

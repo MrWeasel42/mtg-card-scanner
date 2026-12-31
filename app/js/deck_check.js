@@ -218,7 +218,7 @@ function deckResults(d) {
   const r = SR.res; if (!r) return `<div class="empty"><span class="spinner"></span></div>`;
   if (!r.length) return SR.lost ? LOST.html("runSearch()") : `<div class="empty">${icon("search")}No cards found.</div>`;
   const inDeck = new Map(); for (const c of deckCards(d.id)) inDeck.set(c.name, (inDeck.get(c.name) || 0) + c.qty);
-  return r.map(c => { const n = inDeck.get(c.name);
+  return (SR.lost ? LOST.note(SR.q) : "") + r.map(c => { const n = inDeck.get(c.name);
     return `<div class="dline" onclick="resView('${c.id}')">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}
       <div class="info"><div class="n">${esc(c.name)}</div><div style="margin-top:4px">${mana(c.manaCost)}</div>${copyTag(c.name, c)}${resPrint(c)}${n ? `<div class="muted small indeck" style="margin-top:4px">${icon("decks", "s")} ${n} in this deck</div>` : ""}</div>
       <div class="qc">${resCtl(c, d.id)}</div></div>`; }).join("");
