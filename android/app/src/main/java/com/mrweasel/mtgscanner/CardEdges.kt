@@ -294,10 +294,17 @@ object CardEdges {
         var b = c.maxByOrNull { it.score } ?: return null
         // the card's printed frame, or the card in a sleeve: step out to the next outline around it, if there's a good one
         while (true) b = c.filter { it.area > b.area * 1.02f && it.area < b.area * 1.5f && it.score > b.score - 0.17f && around(it, b) }.minByOrNull { it.area } ?: break
-        // or one half of the card (the picture, or the text box): the whole card is about twice the size
-        c.filter { it.area > b.area * 1.7f && it.area < b.area * 2.4f && it.score > b.score - 0.3f && around(it, b) }.maxByOrNull { it.score }?.let { b = it }
+        // or one half of the card (the picture, or the text box): the whole card is about twice the size, and such a half lies
+        // across it. One the same way up isn't half a card but a whole one, on a mat whose edges happen to have the shape of a card.
+        c.filter { it.area > b.area * 1.7f && it.area < b.area * 2.4f && it.score > b.score - 0.3f && turn(lengthwise(it), lengthwise(b)) > 0.8f && around(it, b) }.maxByOrNull { it.score }?.let { b = it }
         if (b.score < SURE) return null
         return Found(upright(b), b.score)
+    }
+
+    /** The direction its long sides run in. */
+    private fun lengthwise(q: Cand): Float {
+        val i = if (hypot(q.x[1] - q.x[0], q.y[1] - q.y[0]) > hypot(q.x[2] - q.x[1], q.y[2] - q.y[1])) 0 else 1
+        val a = atan2(q.y[i + 1] - q.y[i], q.x[i + 1] - q.x[i]); return if (a < 0) a + PI.toFloat() else a
     }
 
     private fun cross(a: Line, b: Line, x: FloatArray, y: FloatArray, i: Int): Boolean {
