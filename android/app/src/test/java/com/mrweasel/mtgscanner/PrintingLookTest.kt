@@ -37,9 +37,10 @@ class PrintingLookTest {
     private fun jpeg(b: Bitmap) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
     private val app: Context = RuntimeEnvironment.getApplication()
     private val was = CardMatcher.pictures
-    @After fun done() { CardMatcher.pictures = was; CardMatcher.reset() }
+    @After fun done() { CardMatcher.pictures = was; CardMatcher.reset(); Catalog.reset() }
 
     private fun catalog() {
+        CardMatcher.reset(); Catalog.reset()
         val f = app.filesDir.resolve("catalog.sqlite"); f.delete()
         SQLiteDatabase.openOrCreateDatabase(f, null).use { d ->
             d.execSQL("CREATE TABLE cards (id, name, set_code, collector_number, price_usd, price_usd_foil, price_usd_etched, finishes, promo_types, image_url, lang, layout, released_at)")
@@ -61,14 +62,14 @@ class PrintingLookTest {
     }
 
     @Test fun aCardThatLooksLikeNoneOfThemStaysUnsure() {
-        catalog(); val m = CardMatcher.get(app); val first = m.match(listOf("Lightning Bolt"))!!
+        catalog(); val m = CardMatcher.get(app); val first = m.match(listOf("Lightning Bolt"))!!; assertEquals("STA", first.set)
         assertEquals(first, m.closer(first, look(card(9, 9, 288, 402))))
     }
 
     @Test fun withoutPicturesNothingChanges() {
         catalog(); CardMatcher.pictures = { throw java.io.IOException("offline") }
         app.cacheDir.resolve("printings").deleteRecursively()
-        val m = CardMatcher.get(app); val first = m.match(listOf("Lightning Bolt"))!!
+        val m = CardMatcher.get(app); val first = m.match(listOf("Lightning Bolt"))!!; assertEquals("STA", first.set)
         assertEquals(first, m.closer(first, look(card(1, 2, 288, 402))))
     }
 }
