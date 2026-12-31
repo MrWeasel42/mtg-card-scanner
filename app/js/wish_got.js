@@ -31,7 +31,7 @@ function wlFlush() {
   if (m.size) Store.save("logs", { kind: "wishask", day: localDay(), data: { cards: [...m.values()] } });
   if (took.length) { const names = new Set(took.map(([x]) => x.name)), n = took.reduce((t, [, k]) => t + k, 0), x = Store.get("items", took.at(-1)[0].id);
     wlSay(names.size > 1 ? `Took ${n} cards off your wishlist.` : `Took ${n > 1 ? `${n}× ` : ""}${took[0][0].name} off your wishlist${x ? ` (${x.qty} still on it)` : ""}.`); }
-  if (took.length || m.size) { if (route.v === "folder" && isWish({ folder_id: route.arg })) redrawBehind(); wlBar(); }
+  if (took.length || m.size) { if (route.v === "wishcheck" || (route.v === "folder" && isWish({ folder_id: route.arg }))) redrawBehind(); wlBar(); }
 }
 /** Goes behind the message that says what was added, when there is one. */
 function wlSay(t) { const el = $("#toast"); if (!el || el.hidden || el.classList.contains("out") || !el.textContent) return toast(t); const b = el.querySelector(".tact"), s = document.createTextNode((/[.!?]$/.test(b ? "" : el.textContent) ? " " : ". ") + t); b ? el.insertBefore(s, b) : el.append(s); }

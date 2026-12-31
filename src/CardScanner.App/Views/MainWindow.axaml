@@ -202,6 +202,16 @@
     </Panel>
   </DockPanel>
 
+  <!-- added cards that were on the wishlist: stays until it's answered or closed -->
+  <Border IsVisible="{Binding WishSaid}" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="20,14,20,0" Padding="18,12" CornerRadius="12"
+          Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource TealBrush}" BorderThickness="2" BoxShadow="0 6 18 0 #80000000">
+    <StackPanel Orientation="Horizontal" Spacing="14">
+      <TextBlock Text="{Binding WishText}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="560" VerticalAlignment="Center" />
+      <Button Classes="accent" Content="Go through them" Command="{Binding OpenWishCommand}" IsVisible="{Binding WishAsks}" ToolTip.Tip="Take each one off your wishlist, or keep it on" />
+      <Button Content="{Binding WishClose}" Command="{Binding CloseWishCommand}" ToolTip.Tip="Close this message. Cards still to answer stay on your wishlist page" />
+    </StackPanel>
+  </Border>
+
   <!-- alerts: a few seconds over whatever page is open -->
   <ItemsControl ItemsSource="{Binding Notices}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="20,0,20,24" IsHitTestVisible="False">
     <ItemsControl.ItemTemplate>
