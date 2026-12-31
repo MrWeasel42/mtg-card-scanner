@@ -173,6 +173,7 @@ public sealed partial class Inventory : IDisposable
                                   "AND store = $5 AND location = $6 AND altered = $7 AND misprint = $8 " +
                                   "AND COALESCE(signed, 0) = $9 AND COALESCE(signed_by, '') = $10 COLLATE NOCASE " +
                                   "AND grade IS NULL " +                                  // a card in a slab is its own line
+                                  "AND COALESCE(for_trade, 0) = 0 " +                     // nor does a new card go up for trade by itself
                                   // copies you got another way (a trade, a box) keep their own line, with what they cost
                                   "AND COALESCE(acquired_ref, '') = $11 AND ($11 <> '' OR (acquired_at IS NULL AND acquired_how IS NULL))",
                    [card.Id, c.Finish, c.Condition, card.Lang, store, location, c.Altered ? 1 : 0, c.Misprint ? 1 : 0, c.Signed ? 1 : 0, c.Signed ? c.SignedBy.Trim() : "", from?.Id ?? ""], tx))

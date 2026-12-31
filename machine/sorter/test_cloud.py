@@ -212,3 +212,24 @@ def test_a_graded_card_comes_in_keeps_its_price_and_never_joins_a_plain_copy():
     assert cloud.grade_text({"co": "BGS", "g": "10", "tier": "black"}) == "BGS 10 Black Label" and cloud.grade_text(None) is None
     assert cloud.grade_text({"co": "TAG", "g": "10", "est": {"v": 9}}) == "TAG 10 (est. price)" and cloud.grade_text({"co": "TAG", "g": "10", "est": {"v": 9}, "my": 5}) == "TAG 10"
     assert cloud.grade_text({"co": "PSA", "g": "A"}) == "PSA Authentic"
+
+
+def test_a_scanned_copy_never_joins_a_line_that_is_up_for_trade():
+    srv = FakeServer(); cloud._call = srv
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        settings = {}; c = cloud.Cloud(settings, lambda: None, log=lambda t: None)
+        c.sign_in("e@x", "pw"); c.relink(inv)
+        inv.commit_session(_session_with_cards(d), "", "", []); c.push(inv)
+        bolts = lambda: sorted((r["qty"], bool(r.get("for_trade"))) for r in srv.tables["items"].values() if r["name"] == "Lightning Bolt")
+        bolt = next(r for r in srv.tables["items"].values() if r["name"] == "Lightning Bolt")
+        bolt.update(for_trade=True, updated_at=srv.stamp())
+        settings["cloudPullV"] = 4; c.push(inv)                                  # an older machine takes everything once more
+        inv.commit_session(_session_with_cards(d), "", "", []); c.push(inv)
+        assert bolts() == [(2, False), (2, True)]
+        inv.bulk_edit({"q": "Lightning Bolt"}, {"condition": "Damaged", "every": False}); c.push(inv)     # one copy of each
+        assert bolts() == [(1, False), (1, False), (1, True), (1, True)]
+        for r in srv.tables["items"].values():
+            r.update(for_trade=False, updated_at=srv.stamp())
+        c.push(inv); inv.commit_session(_session_with_cards(d), "", "", []); c.push(inv)
+        assert bolts() == [(1, False), (1, False), (1, False), (3, False)]       # off the list again: scans join it like before
