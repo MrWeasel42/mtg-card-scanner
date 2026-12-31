@@ -50,6 +50,10 @@ public partial class HistoryViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<FromChoice> _boxes = [NoBox];
     [ObservableProperty] private FromChoice? _cameFrom = NoBox;
     public bool HasSelected => Selected is not null;
+    /// <summary>Two or more are ticked.</summary>
+    [ObservableProperty] private bool _canCombine;
+    [ObservableProperty] private string _combineText = "";
+    [ObservableProperty] private bool _isCombined;
 
     // ---- a friend's session
     [ObservableProperty] private string _friendText = "";
@@ -75,7 +79,14 @@ public partial class HistoryViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(CollectionShown));
         Scan.FlushSessionCards();
+        var ticked = _all.Where(s => s.IsPicked).Select(s => s.Folder).ToHashSet();
         _all = [.. PastSession.All(Scan.ExportFolder)];
+        foreach (var s in _all)
+        {
+            s.IsPicked = ticked.Contains(s.Folder);
+            s.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(PastSession.IsPicked)) CountPicked(); };
+        }
+        CountPicked();
         try
         {
             using var inv = new Inventory(Scan.AppPaths.Inventory);
@@ -185,6 +196,7 @@ public partial class HistoryViewModel : ObservableObject
         }
         Details = string.Join("\n", lines);
         CanMark = cards is not null;
+        IsCombined = s.IsCombined;
         var friend = s.Record.Friend;
         CanAdd = cards is not null && s.Record.Catalog && friend is null;
         CanDeck = cards is { Count: > 0 } && friend is null;
@@ -212,6 +224,34 @@ public partial class HistoryViewModel : ObservableObject
     {
         if (Selected is not { } s) return;
         var said = s.Delete(Scan);
+        Refresh();
+        Note = said;
+    }
+
+    private void CountPicked()
+    {
+        var on = _all.Where(s => s.IsPicked).ToList();
+        CanCombine = on.Count > 1;
+        CombineText = $"🔗 Combine {on.Count} sessions and open them ({on.Sum(s => s.Record.Cards):N0} cards)";
+    }
+
+    /// <summary>The ticked sessions become one, opened on the Scan page to check.</summary>
+    [RelayCommand]
+    private async Task Combine()
+    {
+        var (made, said) = Scan.Combine([.. _all.Where(s => s.IsPicked)]);
+        if (made is null) { Note = said; return; }
+        foreach (var s in _all) s.IsPicked = false;
+        Refresh();
+        Selected = Shown.FirstOrDefault(s => s.Folder == made.Folder);
+        Note = await _main.OpenSession(made) ?? "";
+    }
+
+    [RelayCommand]
+    private void Separate()
+    {
+        if (Selected is not { } s) return;
+        var said = Scan.Separate(s);
         Refresh();
         Note = said;
     }

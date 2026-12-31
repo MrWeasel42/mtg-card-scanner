@@ -47,12 +47,18 @@
 
     <Grid Grid.Row="2" ColumnDefinitions="*,18,400">
       <Grid RowDefinitions="Auto,*">
-        <TextBlock Classes="muted" Text="{Binding CountText}" Margin="0,0,0,8" />
+        <StackPanel Spacing="8" Margin="0,0,0,8">
+          <TextBlock Classes="muted" Text="{Binding CountText}" />
+          <Button Classes="accent" Content="{Binding CombineText}" Command="{Binding CombineCommand}" IsVisible="{Binding CanCombine}"
+                  ToolTip.Tip="Check all their cards in one list and add them to the collection together. You can take them apart again." />
+        </StackPanel>
         <ScrollViewer Grid.Row="1">
           <ItemsControl ItemsSource="{Binding Shown}" Margin="0,0,10,16">
             <ItemsControl.ItemTemplate>
               <DataTemplate>
-                <Button Classes="line" Command="{Binding $parent[ItemsControl].DataContext.SelectCommand}" CommandParameter="{Binding}">
+                <Grid ColumnDefinitions="Auto,*">
+                <CheckBox IsChecked="{Binding IsPicked}" MinWidth="0" Margin="0,0,8,8" ToolTip.Tip="Tick two or more to combine them" />
+                <Button Grid.Column="1" Classes="line" Command="{Binding $parent[ItemsControl].DataContext.SelectCommand}" CommandParameter="{Binding}">
                   <StackPanel Spacing="1">
                     <StackPanel Orientation="Horizontal" Spacing="8">
                       <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
@@ -63,6 +69,7 @@
                     </TextBlock>
                   </StackPanel>
                 </Button>
+                </Grid>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
           </ItemsControl>
@@ -91,6 +98,7 @@
                 <Button Content="📁 Open folder" Command="{Binding OpenFolderCommand}" Margin="0,0,8,0" ToolTip.Tip="Its CSVs, summary and card crops" />
                 <Button Content="🔤 Plan A–Z sort" Command="{Binding PlanSortCommand}" Margin="0,0,8,0" IsVisible="{Binding CanMark}" ToolTip.Tip="Which passes put these cards in alphabetical order" />
                 <Button Content="🏷 Box labels" Command="{Binding OpenLabelsCommand}" Margin="0,0,8,0" IsVisible="{Binding CanMark}" ToolTip.Tip="A printable label per bin, with a QR code that opens that box on your phone" />
+                <Button Content="✂ Take apart" Command="{Binding SeparateCommand}" Margin="0,0,8,0" IsVisible="{Binding IsCombined}" ToolTip.Tip="Back to separate sessions, with what you checked and removed" />
                 <Button Content="🗑 Delete" Command="{Binding DeleteCommand}" ToolTip.Tip="Moves its folder to the Recycle Bin. Cards already in the collection stay there." />
               </WrapPanel>
             </StackPanel>

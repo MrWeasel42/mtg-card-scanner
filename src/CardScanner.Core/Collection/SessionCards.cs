@@ -28,6 +28,9 @@ public sealed class SessionCard
     /// <summary>The deck bin and line of its list this card filled, so scanning can go on later without filling it again. -1 = none.</summary>
     public int DeckBin { get; set; }
     public int DeckLine { get; set; } = -1;
+    /// <summary>In a combined session: the session (its folder's name) and scan number it came from.</summary>
+    public string FromSession { get; set; } = "";
+    public int FromScan { get; set; }
     /// <summary>Already added to the collection (so adding the session again skips it).</summary>
     public bool Committed { get; set; }
     /// <summary>The picture of the card (inside the session's folder), so the session can be opened again to check it.</summary>

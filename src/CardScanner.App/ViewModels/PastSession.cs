@@ -5,8 +5,13 @@ using CardScanner.Core.Collection;
 namespace CardScanner.App.ViewModels;
 
 /// <summary>A session kept on this PC (Sessions\&lt;date name&gt;), as the Home and History pages show it.</summary>
-public sealed record PastSession(SessionRecord Record, string Folder)
+public sealed partial class PastSession(SessionRecord record, string folder) : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
 {
+    public SessionRecord Record { get; } = record;
+    public string Folder { get; } = folder;
+    /// <summary>Ticked in Session history, to combine it with others.</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty] private bool _isPicked;
+    public bool IsCombined => Record.CombinedFrom.Count > 0;
     private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
 
     public string Name => Record.Name;
@@ -20,11 +25,14 @@ public sealed record PastSession(SessionRecord Record, string Folder)
     public static IEnumerable<PastSession> All(string root)
     {
         if (!Directory.Exists(root)) yield break;
-        foreach (var dir in Directory.GetDirectories(root).OrderByDescending(d => d))
-            if (Read(dir) is { } s) yield return s;
+        var all = Directory.GetDirectories(root).OrderByDescending(d => d).Select(Read).OfType<PastSession>().ToList();
+        var inside = all.SelectMany(s => s.Record.CombinedFrom).ToHashSet();
+        foreach (var s in all.Where(s => !inside.Contains(Path.GetFileName(s.Folder)))) yield return s;
     }
 
-    private static PastSession? Read(string dir)
+    internal void Save() => File.WriteAllText(Path.Combine(Folder, "session.json"), JsonSerializer.Serialize(Record, Indented));
+
+    internal static PastSession? Read(string dir)
     {
         var json = Path.Combine(dir, "session.json");
         if (!File.Exists(json)) return null;
@@ -59,16 +67,29 @@ public sealed record PastSession(SessionRecord Record, string Folder)
         catch (Exception ex) { Log.Error("Rename session", ex); return "Couldn't rename it: " + ex.Message; }
     }
 
+    private static IEnumerable<string> Inside(string folder)
+    {
+        foreach (var name in Read(folder)?.Record.CombinedFrom ?? [])
+        {
+            var dir = Path.Combine(Path.GetDirectoryName(folder)!, name);
+            if (!Directory.Exists(dir)) continue;
+            foreach (var deeper in Inside(dir)) yield return deeper;
+            yield return dir;
+        }
+    }
+
     /// <summary>Moves its folder to the Recycle Bin. Returns what to tell the user.</summary>
     public string Delete(IdentifyViewModel scan)
     {
         if (scan.IsOpenSession(Folder)) return "That session is open: finish it first.";
         try
         {
-            if (OperatingSystem.IsWindows())
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(Folder, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
-                    Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-            else Directory.Delete(Folder, recursive: true);
+            // a combined one goes with the sessions inside it, last, so they never show up again on their own
+            foreach (var dir in Inside(Folder).Append(Folder))
+                if (OperatingSystem.IsWindows())
+                    Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(dir, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                        Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                else Directory.Delete(dir, recursive: true);
             return $"“{Name}” moved to the Recycle Bin.";
         }
         catch (Exception ex) { Log.Error("Delete session", ex); return "Couldn't delete it: " + ex.Message; }
