@@ -54,11 +54,11 @@ import java.util.concurrent.Executors
  * corrected if it becomes readable while the card is still there. The same card again counts only after it has left the
  * frame, and only when the person says so: a tap on the picture or "Another copy".
  * The scan page's settings stay on the screen (OptionStrip) and can be changed between cards.
- * "On my PC" (PcSender): each card's picture goes to the Windows app, which reads it and lists it for review there. The
- * phone's own reading then only tells when a new card is there.
+ * "On my PC" (PcSender): the phone is only the camera. It takes a picture as soon as a card lies still, sends it, and the
+ * Windows app does the reading while the next card is put down. PictureTaker tells a new card from the last one by its looks.
  */
 class ScanActivity : AppCompatActivity(), PcSender.Listener {
-    companion object { const val RESULT = "cards"; const val OPTIONS = "options"; private const val MORE_READS = 12 }
+    companion object { const val RESULT = "cards"; const val OPTIONS = "options"; private const val PC_HINT = "Put a card in view. The PC reads it." }
 
     private lateinit var preview: PreviewView
     private lateinit var last: TextView
@@ -72,7 +72,6 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
     private val reader = Executors.newSingleThreadExecutor()        // reads the text, a few times a second
     private val tracker = CardTracker()
     private var flip = false                                        // the card lies upside down
-    @Volatile private var lay = false                               // which way the last card that could be read was lying
     private val ocrReader = lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
     private val matcher by lazy { CardMatcher.get(this) }
     private val beeper by lazy { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 90) }
@@ -84,12 +83,16 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
     private val found = mutableListOf<Taken>()
     private val sender by lazy { PcSender(this, lifecycleScope, this) }
     private val toPc get() = options.to == "pc"
-    /** Cards sent to the PC, as the phone read them (to know a repeat). */
-    private val sent = mutableListOf<Taken>()
-    private val taken get() = if (toPc) sent else found
-    private var unread = 0                    // times in a row a card lying still couldn't be read
-    private var unreadAt: Quad? = null
-    private var more = 0                      // another copy was asked for: a new picture of it, within this many reads
+    /** A picture for the PC, and whether the person asked for it as another copy. */
+    private class Sent(val card: PictureTaker.Card?, val copy: Boolean, val number: Int)
+    private val taker = PictureTaker()
+    private val sent = mutableListOf<Sent>()
+    private var pictures = 0
+    @Volatile private var best: Shot? = null            // the sharpest picture of the card lying there now
+    private var bestSharp = 0f
+    @Volatile private var pcReady = false     // it's connected and not behind
+    @Volatile private var whole = 0L          // no edges were found for another copy: until then a tap sends the whole picture
+    @Volatile private var wholeNow = false
     private var closing = false
     private lateinit var strip: OptionStrip
     private val where = mutableMapOf<String, MaterialButton>()
@@ -116,7 +119,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         root.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         outline = OutlineView(this)
         root.addView(outline, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        outline.setOnClickListener { if (again != null || held != null) addAnother() }
+        outline.setOnClickListener { if (toPc || again != null || held != null) addAnother() }
 
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(24, 24, 24, 24); setBackgroundColor(0x99000000.toInt()); gravity = Gravity.CENTER_VERTICAL }
         count = TextView(this).apply { setTextColor(Color.WHITE); textSize = 18f; typeface = Typeface.DEFAULT_BOLD; text = "0 cards" }
@@ -141,14 +144,20 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         row.addView(MaterialButton(this).apply { text = "Done"; setOnClickListener { finishWithResult() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = 16 })
         bottom.addView(row)
         val low = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        strip = OptionStrip(this, options) { showCount() }
+        var finish = options.finish + options.preferFoil
+        strip = OptionStrip(this, options) {
+            showCount()
+            // foil after non-foil is another copy, also with the same art
+            if (toPc && options.finish + options.preferFoil != finish) taker.last?.let(taker::forget)
+            finish = options.finish + options.preferFoil
+        }
         low.addView(strip, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         low.addView(bottom, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         root.addView(low, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
         showCount()
         setContentView(root)
         showWhere()
-        if (toPc) { hint.text = "The PC reads each card. Review them there."; sender.start() }
+        if (toPc) { hint.text = PC_HINT; sender.start() }
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
             val b = insets.getInsets(WindowInsetsCompat.Type.systemBars()); v.setPadding(b.left, b.top, b.right, b.bottom); insets
         }
@@ -201,6 +210,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         val q = tracker.update(found)
         val place = q?.map { x, y -> (x + 0.5f) / pic.w to (y + 0.5f) / pic.h }
         runOnUiThread { outline.show(place) }
+        if (toPc) { forPc(fr, found?.let(pic::full), android.os.SystemClock.elapsedRealtime()); return }
         if (busy) return
         val at = if (q == null) null else {
             // read from this picture's own edges, not the steadied outline; skip it if they disagree (one is wrong)
@@ -231,10 +241,8 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
             lines = a.map { it.first }; small = b.map { it.first }
         }
         val m = try { matcher.match(lines, small) } catch (_: Exception) { null }
-        if (m != null && at != null) lay = flip
-        val upright = if (at != null && lay) at.turned() else at        // can't be read: most likely lying like the ones before it
         if (m == null && at != null) flip = !flip          // maybe it's upside down: try the other way next time
-        runOnUiThread { try { if (!isDestroyed) onRead(m, place, Shot(fr, upright)) } finally { busy = false } }     // the picture's buffers are free again after this
+        runOnUiThread { try { if (!isDestroyed) onRead(m, place) } finally { busy = false } }
     }
 
     private fun bitmap(px: IntArray, w: Int, h: Int) = Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
@@ -243,16 +251,15 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         Tasks.await(ocrReader.value.process(InputImage.fromBitmap(b, 0))).textBlocks.flatMap { it.lines }.map { it.text to (it.boundingBox?.top ?: 0) }.sortedBy { it.second }
 
     /** What the text reader made of the last picture. */
-    internal fun onRead(m: CardMatcher.Match?, place: Quad?, shot: Shot) {
-        if (toPc && (closing || !sender.ready)) { candidate = null; unread = 0; return }      // no PC, or it's behind: nothing is taken
-        if (more > 0 && anotherCopy(m, place, shot)) return
+    internal fun onRead(m: CardMatcher.Match?, place: Quad?) {
+        if (toPc) return
         if (held != null) {                          // waiting for the last card to leave
             val was = heldAt
             when {
                 m != null && m.name == held -> {
                     goneFrames = 0; heldAt = place
                     val x = found.lastOrNull()
-                    if (!toPc && m.sure && again == null && x != null && x.card.name == m.name && !x.card.sure) {
+                    if (m.sure && again == null && x != null && x.card.name == m.name && !x.card.sure) {
                         if (sureId == m.id) { found[found.size - 1] = Taken(m, if (x.picked) x.finish else options.finishFor(m), x.condition, x.lang, x.picked); show() } else sureId = m.id
                     }
                 }
@@ -262,8 +269,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
             }
             if (held != null) return
         }
-        if (m == null) { candidate = null; if (toPc) unreadable(place, shot); return }
-        unread = 0
+        if (m == null) { candidate = null; return }
         if (candidate != m.name) { candidate = m.name; tries = 0; sureId = null }
         tries++
         val same = m.sure && sureId == m.id
@@ -271,27 +277,18 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         if (!same && tries < 4) return               // read it again, for the printing
         candidate = null; sureId = null; held = m.name; heldAt = place; goneFrames = 0
         // the card just scanned, back in the picture (or an unreadable number on the same card): don't count it again by itself
-        val x = taken.lastOrNull()?.card
+        val x = found.lastOrNull()?.card
         if (x != null && x.name == m.name && (x.id == m.id || !m.sure || !x.sure)) {
             again = if (m.sure) m else x
             last.text = "${m.name} again?"; hint.text = "Already scanned  · tap for another copy"
             return
         }
-        accept(m, shot)
+        accept(m)
     }
 
-    /** The one place a card is taken. shot is null when it's another copy the person asked for (on the phone's own list: no picture needed). */
-    private fun accept(m: CardMatcher.Match, shot: Shot?) {
+    /** The one place a card is taken. */
+    private fun accept(m: CardMatcher.Match) {
         val finish = options.finishFor(m)
-        if (toPc) {
-            if (shot == null) return
-            picture(shot, options.forPc(m))
-            sent.add(Taken(m, finish, options.condition, options.lang, false))
-            again = null; moreBtn.isEnabled = true
-            beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-            last.text = m.name; hint.text = "Sending to the PC…"
-            return
-        }
         found.add(Taken(m, finish, options.condition, options.lang, options.finish != "nonfoil" && finish == options.finish))
         again = null
         beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
@@ -300,33 +297,11 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
 
     /** One more of the last card, by the button or a tap on the picture. */
     private fun addAnother() {
-        if (toPc && !sender.ready) { hint.text = "The PC isn't ready for another one yet."; return }
-        if (toPc) {                 // each copy gets its own picture: its printing, finish and wear can differ
-            if (moreBtn.isEnabled) { more = MORE_READS; hint.text = "Hold the next copy in view…" }
-            return
-        }
-        val m = again ?: taken.lastOrNull()?.card
-        if (m != null) accept(m, null)
-    }
-
-    /** Another copy was asked for: takes a new picture as soon as a card is in view. False: it's a different card, scan it as usual. */
-    private fun anotherCopy(m: CardMatcher.Match?, place: Quad?, shot: Shot): Boolean {
-        val name = again?.name ?: sent.lastOrNull()?.card?.name
-        if (m != null && name != null && m.name != name) { more = 0; again = null; held = null; return false }
-        more--
-        // a card that can't be read this time gets another try first, then goes as it is
-        if (shot.corners == null || m == null && more > MORE_READS - 4) {
-            if (more == 0) hint.text = "No card in view. Lay the next copy down, then tap again."
-            return true
-        }
-        more = 0; unread = 0; candidate = null; again = null; goneFrames = 0
-        held = m?.name ?: held ?: ""; heldAt = place
-        val x = m ?: sent.lastOrNull()?.card
-        picture(shot, options.forPc(x), hold = false)
-        if (x != null) sent.add(Taken(x, options.finishFor(x), options.condition, options.lang, false))
-        beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-        last.text = x?.name ?: "Another copy"; hint.text = "Sending a new picture to the PC…"
-        return true
+        if (!toPc) { (again ?: found.lastOrNull()?.card)?.let { accept(it) }; return }
+        if (!sender.ready) { hint.text = "The PC isn't ready for another one yet."; return }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now < whole) { wholeNow = true; whole = 0 } else taker.ask(now)          // each copy gets its own picture: its printing, finish and wear can differ
+        hint.text = "Hold the next copy in view…"
     }
 
     // ---------------------------------------------------------------- on my PC
@@ -334,12 +309,12 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
     /** Phone or PC, also in the middle of scanning. Cards the phone already has stay with the phone. */
     private fun switchTo(k: String) {
         if (closing || options.to == k) return
-        if (toPc && sender.waiting > 0) { hint.text = "Still sending ${sender.waiting}. One moment…"; return }
+        if (toPc && sender.waiting > 0) { hint.text = "The PC is still busy with ${sender.waiting}. One moment…"; return }
         if (toPc) lifecycleScope.launch { sender.finish() }
-        options.to = k; sent.clear(); again = null; held = null; candidate = null; unread = 0; more = 0
+        options.to = k; sent.clear(); taker.reset(); best = null; again = null; held = null; candidate = null
         last.text = "Point the camera at a card"
-        hint.text = if (toPc) "The PC reads each card. Review them there." else "Reading on the phone"
-        moreBtn.isEnabled = taken.isNotEmpty()
+        hint.text = if (toPc) PC_HINT else "Reading on the phone"
+        moreBtn.isEnabled = if (toPc) sent.isNotEmpty() else found.isNotEmpty()
         showWhere(); showCount()
         if (toPc) sender.start() else if (found.isNotEmpty()) show()
     }
@@ -350,23 +325,48 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         count.textSize = if (toPc) 14f else 18f
     }
 
-    /** A card that lies still but can't be read here (foreign, worn, glare): the PC reads better, so it gets the picture. */
-    private fun unreadable(place: Quad?, shot: Shot) {
-        val was = unreadAt; unreadAt = place
-        if (place == null || shot.corners == null) { unread = 0; return }
-        unread = if (was != null && place.farthest(was) < 0.05f * place.width) unread + 1 else 1
-        if (unread < 6) return
-        unread = 0; held = ""; heldAt = place; goneFrames = 0           // "" is no card's name: held until the outline is gone
-        sent.clear(); again = null
-        picture(shot, options.forPc(null)); moreBtn.isEnabled = true
+    /** One camera picture while the PC does the reading: is there a card that lies still, and not the one before it? Its buffers are reused. */
+    internal fun forPc(fr: CameraFrame, at: Quad?, now: Long) {
+        if (closing || !pcReady) return
+        if (wholeNow) { wholeNow = false; val all = Shot(fr.copy(), null); runOnUiThread { take(all, null, true) }; return }
+        val look = at?.let { CardLook.of(fr, it) }; val sharp = at?.let { CardLook.sharpness(fr, it) } ?: 0f
+        val what = taker.see(at, look, sharp, now)
+        when (what) {
+            PictureTaker.Do.KEEP -> { best = Shot(fr.copy(), at); bestSharp = sharp }
+            PictureTaker.Do.TAKE, PictureTaker.Do.TAKE_COPY -> {
+                val shot = best?.takeIf { bestSharp > sharp } ?: Shot(fr.copy(), at)
+                best = null; bestSharp = 0f; val card = taker.last
+                runOnUiThread { take(shot, card, what == PictureTaker.Do.TAKE_COPY) }
+            }
+            PictureTaker.Do.SAME_AGAIN -> runOnUiThread { last.text = "Same card again?"; hint.text = "Already sent. Tap for another copy." }
+            PictureTaker.Do.NO_EDGES -> { whole = now + 8000; runOnUiThread { hint.text = "No card edges in view. Tap again to send the whole picture." } }
+            PictureTaker.Do.MOVING -> best = null
+            PictureTaker.Do.NOTHING -> if (at == null) best = null
+        }
+    }
+
+    /** A picture is taken: the card can go, the rest happens by itself. */
+    @SuppressLint("SetTextI18n")
+    private fun take(shot: Shot, card: PictureTaker.Card?, copy: Boolean) {
+        if (!toPc || closing || isDestroyed) return
+        val x = Sent(card, copy, ++pictures); sent.add(x)
         beeper.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-        last.text = "Card sent"; hint.text = "The phone couldn't read it. Asking the PC…"
+        last.text = "Picture ${x.number} taken"; hint.text = "Sending it to the PC…"
+        moreBtn.isEnabled = true
+        picture(shot, options.forPc(null), x)
+    }
+
+    @SuppressLint("SetTextI18n")
+    override fun pcSent(about: Any?) {
+        val x = about as? Sent ?: return
+        if (!toPc || x !== sent.lastOrNull()) return
+        last.text = "✓ Picture ${x.number} sent"; hint.text = "Put the next card down."
     }
 
     /** The card laid flat in color with a bit of the table around it, as a JPEG, on its way to the PC. */
-    private fun picture(shot: Shot, how: String, hold: Boolean = true) {
-        val fr = shot.frame.copy(); val q = shot.corners
-        sender.send(how, hold) {
+    private fun picture(shot: Shot, how: String, about: Sent) {
+        val fr = shot.frame; val q = shot.corners
+        sender.send(how, !about.copy, about) {
             val edge = if (q == null) 0f else 0.08f                 // the PC counts on this and on the shape (PhoneCorners in Recognizer.cs)
             val x = fr.width - 1f; val y = fr.height - 1f
             val on = q ?: Quad(floatArrayOf(0f, x, x, 0f), floatArrayOf(0f, 0f, y, y))
@@ -376,23 +376,25 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         }
     }
 
-    override fun pcState(text: String, ready: Boolean) { if (toPc) { count.text = text; count.setTextColor(if (ready || sender.waiting > 0) Color.WHITE else 0xFFFBBF24.toInt()) } }
+    override fun pcState(text: String, ready: Boolean) { pcReady = ready && toPc; if (toPc) { count.text = text; count.setTextColor(if (ready || sender.waiting > 0) Color.WHITE else 0xFFFBBF24.toInt()) } }
 
+    /** The PC has read a picture, maybe a few cards ago: the big line stays with the newest one, unless the person has to do something. */
     @SuppressLint("SetTextI18n")
-    override fun pcReply(r: PcLink.ScanReply) {
-        if (!toPc) return
-        val number = listOfNotNull(r.setCode, r.number?.let { "#$it" }).joinToString(" ")
+    override fun pcReply(r: PcLink.ScanReply, about: Any?) {
+        val x = about as? Sent
+        if (!toPc || x == null) return
+        val newest = x === sent.lastOrNull()
         when {
-            r.held -> { last.text = "${r.name} again?"; hint.text = "Already on the PC. Tap for another copy." }
-            r.ok -> {
-                last.text = "✓ ${r.name}  ${r.price?.let { "$%.2f".format(it) } ?: ""}"
-                hint.text = number + (if (r.finish.isNullOrEmpty()) "" else "  · ${r.finish}") +
-                    (if (!r.pinned) "  · check the printing on the PC" else if (r.finishUnsure) "  · check the finish on the PC" else "")
+            r.held -> {
+                sent.remove(x); x.card?.let(taker::repeat)
+                if (newest) { last.text = "${r.name} again?"; hint.text = "Already on the PC. Tap for another copy." } else hint.text = "Picture ${x.number} was ${r.name} again: not added twice."
             }
+            r.ok -> hint.text = "✓ ${r.name}  ${listOfNotNull(r.setCode, r.number?.let { "#$it" }).joinToString(" ")}" + (r.price?.let { "  $%.2f".format(it) } ?: "") +
+                (if (!r.pinned) "  · check the printing on the PC" else if (r.finishUnsure) "  · check the finish on the PC" else "")
             else -> {
-                sent.clear()          // not on the PC's list: showing it again is no repeat
-                last.text = if (r.noCard) "The PC found no card in that picture" else "The PC couldn't read that one"
-                hint.text = "Take the card away and show it again."
+                sent.remove(x); x.card?.let(taker::forget)          // not on the PC's list: showing it again is no repeat
+                last.text = (if (r.noCard) "No card found in picture " else "The PC couldn't read picture ") + x.number
+                hint.text = if (newest) "Take the card away and show it again." else "Scan that card again."
                 beeper.startTone(ToneGenerator.TONE_PROP_NACK, 250)
             }
         }
@@ -412,11 +414,11 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         closing = true
         lifecycleScope.launch {
             var waited = 0
-            while (sender.waiting > 0 && waited < 60_000) { hint.text = "Sending the last ${sender.waiting} to the PC…"; delay(200); waited += if (sender.connected) 200 else 1200 }
+            while (sender.waiting > 0 && waited < 60_000) { hint.text = if (sender.unsent > 0) "Sending the last ${sender.unsent} to the PC…" else "The PC is reading the last ${sender.waiting}…"; delay(200); waited += if (sender.connected) 200 else 1200 }
             val left = sender.waiting
             if (left > 0) {
                 closing = false
-                AlertDialog.Builder(this@ScanActivity).setTitle("$left card${if (left == 1) "" else "s"} not on the PC yet").setMessage("The PC isn't answering. Leave and drop ${if (left == 1) "it" else "them"}?")
+                AlertDialog.Builder(this@ScanActivity).setTitle("$left card${if (left == 1) "" else "s"} not on the PC's list yet").setMessage("The PC isn't answering. Leave and drop ${if (left == 1) "it" else "them"}?")
                     .setPositiveButton("Leave") { _, _ -> closing = true; lifecycleScope.launch { sender.finish(); handBack() } }.setNegativeButton("Keep trying", null).show()
                 return@launch
             }
@@ -451,8 +453,8 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
                 val error = sender.undo()
                 if (error != null) { hint.text = error; return@launch }
                 val x = sent.removeLastOrNull()
-                again = null; held = x?.card?.name ?: held; goneFrames = 0
-                last.text = "Removed ${x?.card?.name ?: "the last card"}"; hint.text = "Also from the list on the PC."
+                x?.card?.let(taker::forget)
+                last.text = if (x == null) "Removed the last card" else "Removed picture ${x.number}"; hint.text = "Also from the list on the PC."
             }
             return
         }

@@ -185,13 +185,14 @@ public sealed class PhoneLink
             {
                 SetStatus($"Phone link on · {Addresses()} · phone connected ({peer})");
                 await Reply(stream, 200, new { app = "Schmidt TCG Scanner & Sorter", pc = Environment.MachineName, version = ViewModels.MainViewModel.AppVersion,
-                    features = new[] { "scan", "identify", "feedback", "setup", "printings", "search", "card-image", "same-hold", "scan-finish" } });
+                    features = new[] { "scan", "identify", "feedback", "setup", "printings", "search", "card-image", "same-hold", "scan-finish", "scan-queue" } });
             }
             else if (path.StartsWith("/api/"))
             {
                 if (Handler is null) { await Reply(stream, 503, new { ok = false, error = "The PC app is still loading the card database." }); return; }
                 if (path == "/api/scan" && body.Length < 1000) { await Reply(stream, 400, new { ok = false, error = "No photo in the request." }); return; }
-                var (code, result) = await Handler(new Request(method, path, headers, body, peer, query));
+                var req = new Request(method, path, headers, body, peer, query);
+                var (code, result) = path == "/api/scan" ? await InTurn(req, Handler) : await Handler(req);
                 if (path == "/api/scan")
                 {
                     _scans++;
@@ -206,6 +207,33 @@ public sealed class PhoneLink
             Log.Error("Phone link request", ex);
             try { await Reply(stream, 500, new { ok = false, error = ex.Message }); } catch { }
         }
+    }
+
+    // The phone sends the next card while the last one is still being read ("scan-queue"): one at a time, in the order they came.
+    private readonly object _line = new();
+    private Task _lastInLine = Task.CompletedTask;
+    private readonly List<(string Id, Task<(int Code, object Body)> Answer)> _answers = [];
+
+    /// <summary>Waits for the pictures before this one. One that's sent again because its answer got lost (same "id") gets that answer.</summary>
+    internal Task<(int Code, object Body)> InTurn(Request req, Func<Request, Task<(int Code, object Body)>> handler)
+    {
+        lock (_line)
+        {
+            var id = req.Arg("id");
+            // one that was refused (paused, stopped) or went wrong wasn't listed: read it now
+            _answers.RemoveAll(a => a.Answer.IsCompleted && (!a.Answer.IsCompletedSuccessfully || a.Answer.Result.Code != 200));
+            if (id.Length > 0 && _answers.FirstOrDefault(a => a.Id == id).Answer is { } had) return had;
+            var answer = After(_lastInLine, req, handler);
+            _lastInLine = answer;
+            if (id.Length > 0) { _answers.Add((id, answer)); if (_answers.Count > 60) _answers.RemoveAt(0); }
+            return answer;
+        }
+    }
+
+    private static async Task<(int Code, object Body)> After(Task before, Request req, Func<Request, Task<(int Code, object Body)>> handler)
+    {
+        await before.ContinueWith(_ => { }, TaskScheduler.Default);       // also when that one went wrong
+        return await handler(req);
     }
 
     private const int MaxBody = 40 * 1024 * 1024;
