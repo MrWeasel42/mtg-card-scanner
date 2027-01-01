@@ -193,6 +193,9 @@ public partial class HistoryViewModel : ObservableObject
             lines.Add($"Total {Numbers.Dollars(priced.Sum(c => c.Price!.Value))}" + (top is null ? "" : $" · highest {top.Card!.Name} {Numbers.Dollars(top.Price)}"));
             int pinned = cards.Count(c => c.IsUncheckedPin), waiting = cards.Count(c => c.WaitsForReview), inCollection = cards.Count(c => c.Committed);
             lines.Add($"{pinned} pinned not marked yet · {waiting} to review · {inCollection} already in the collection");
+            var ready = cards.Where(c => c.Card is not null && !c.Committed && !c.LeftOut && !c.WaitsForReview).ToList();
+            if (s.Record.Catalog && s.Record.Friend is null && ready.Count(BasicLands.IsPlain) is > 0 and var lands)
+                lines.Add($"{ready.Count - lands:N0} cards to add to the collection (minus {BasicLands.Text(lands)}; a deck's box takes those too)");
         }
         Details = string.Join("\n", lines);
         CanMark = cards is not null;
@@ -301,7 +304,7 @@ public partial class HistoryViewModel : ObservableObject
         try
         {
             if (Scan.AddToCollection(s.Folder, s.Record, Store ?? "", Location ?? "", Tags, CameFrom?.Box) is { } r)
-                Note = $"Added {r.Added} card{(r.Added == 1 ? "" : "s")} to {CameFrom?.Box?.Name ?? "the collection"}" + (r.NeedsReview > 0 ? $" ({r.NeedsReview} still need review)." : ".")
+                Note = $"Added {r.Added} card{(r.Added == 1 ? "" : "s")} to {CameFrom?.Box?.Name ?? "the collection"}" + (r.Basics > 0 ? $" (minus {BasicLands.Text(r.Basics)})" : "") + (r.NeedsReview > 0 ? $" ({r.NeedsReview} still need review)." : ".")
                        + (CameFrom?.Box is null ? "" : " Its page shows how you did.");
         }
         catch (Exception ex) { Log.Error("Add to collection", ex); Note = "Couldn't add them: " + ex.Message; }

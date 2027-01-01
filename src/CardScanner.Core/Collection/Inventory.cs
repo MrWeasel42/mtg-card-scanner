@@ -60,7 +60,8 @@ public sealed record InventoryChanges
 public sealed record InventoryPage(List<InventoryItem> Items, int Lines, int Cards, decimal Value, bool IsClose = false);
 public sealed record InventoryFacets(List<string> Stores, List<string> Locations, List<string> Sets, List<string> Tags,
     List<string> Conditions, List<string> Finishes, List<string> Langs);
-public sealed record CommitResult(int Added, int NeedsReview);
+/// <summary>Basics: normal basic lands that were left out (see BasicLands).</summary>
+public sealed record CommitResult(int Added, int NeedsReview, int Basics = 0);
 /// <summary>A collection line ready for the export formats.</summary>
 public sealed record InventoryExportRow(CardInfo Card, string Finish, string Condition, bool Altered, bool Misprint, int Qty,
     string Location = "", string LocationKind = "box", bool Signed = false, string SignedBy = "");
@@ -90,6 +91,7 @@ public sealed partial class Inventory : IDisposable
         // not deterministic: a new catalog can bring new alternate names
         _con.CreateFunction("card_rank", (string? name, string? set, string? number, string? q) => NameSearch.CardRank(name ?? "", set, number, q ?? ""));
         _con.CreateFunction("alt_name", (string? set, string? number) => NameSearch.AltOf(set, number));
+        _con.CreateFunction("listed_basic", (string? set, string? number) => BasicLands.Listed(set, number));
         Run("""
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
@@ -139,7 +141,7 @@ public sealed partial class Inventory : IDisposable
     // ---------------------------------------------------------------- adding
     /// <summary>Adds the session's usable cards: not marked wrong or "printing not listed", not still waiting for
     /// review. Cards added before are skipped, so it is safe to run twice. Marks the added cards as committed; the
-    /// caller saves the session. A bin with a binder of its own (<paramref name="bins"/>) puts its cards there.
+    /// caller saves the session. Normal basic lands are left out, unless they go in a deck's box. A bin with a binder of its own (<paramref name="bins"/>) puts its cards there.
     /// <paramref name="from"/>: the pack or box they came out of.</summary>
     public CommitResult Commit(IReadOnlyList<SessionCard> cards, string sessionId, string sessionName, string store = "",
                                string location = "", string tags = "", CardScanner.Core.Sorting.BinSetup? bins = null,
@@ -148,7 +150,8 @@ public sealed partial class Inventory : IDisposable
         store = store.Trim();
         location = location.Trim();
         var tagList = SplitTags(tags);
-        int waiting = 0;
+        int waiting = 0, basics = 0;
+        var deckBoxes = Binders().Where(b => b.Kind == "deckbox").Select(b => b.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = new List<SessionCard>();
         using (var tx = _con.BeginTransaction())
         {
@@ -156,7 +159,9 @@ public sealed partial class Inventory : IDisposable
             {
                 if (c.Committed || c.Card is null || c.LeftOut) continue;
                 if (c.WaitsForReview) { waiting++; continue; }
-                AddOne(c, store, bins?.TargetOf(c.Bin)?.Name.Trim() ?? location, tagList, sessionId, sessionName, from, tx);
+                var place = bins?.TargetOf(c.Bin)?.Name.Trim() ?? location;
+                if (BasicLands.IsPlain(c) && !deckBoxes.Contains(place)) { basics++; continue; }
+                AddOne(c, store, place, tagList, sessionId, sessionName, from, tx);
                 added.Add(c);
             }
             QueueWished(added, tx, c => bins?.TargetOf(c.Bin)?.Name.Trim() ?? location);
@@ -164,7 +169,7 @@ public sealed partial class Inventory : IDisposable
         }
         foreach (var c in added) c.Committed = true;             // only once they're really stored
         if (added.Count > 0) Changed?.Invoke();
-        return new CommitResult(added.Count, waiting);
+        return new CommitResult(added.Count, waiting, basics);
     }
 
     private void AddOne(SessionCard c, string store, string location, List<string> tags, string sid, string sname, OpenedBox? from, SqliteTransaction tx)
@@ -201,6 +206,7 @@ public sealed partial class Inventory : IDisposable
     private (string Sql, List<object?> Args, List<string> Close) Where(InventoryFilter f, SqliteTransaction? tx = null)
     {
         var sql = new List<string> { "1=1" };
+        if (string.IsNullOrEmpty(f.Location) && f.Ids is null) sql.Add("NOT " + BasicLands.Sql);     // a deck's box or a binder still shows the ones in it
         var args = new List<object?>();
         List<string> close = [];
         string P(object? v) { args.Add(v); return "$" + args.Count; }

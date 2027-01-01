@@ -9,6 +9,7 @@
     <None Include="OcrModels\**\*" CopyToOutputDirectory="PreserveNewest" LinkBase="OcrModels" />
     <EmbeddedResource Include="Assets\shooting_star.png" LogicalName="shooting_star.png" />
     <EmbeddedResource Include="..\..\app\data\setbadges.json" LogicalName="setbadges.json" />
+    <EmbeddedResource Include="..\..\app\js\basics_list.js" LogicalName="basics_list.js" />
     <EmbeddedResource Include="Assets\list_symbol.png" LogicalName="list_symbol.png" />
     <!-- promo pack stamp: the planeswalker symbol, averaged from what 105 Scryfall pictures of stamped cards show and their regular versions do not -->
     <EmbeddedResource Include="Assets\promo_stamp.png" LogicalName="promo_stamp.png" />

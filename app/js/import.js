@@ -233,6 +233,11 @@ async function importFind(read, say = () => {}) {
 }
 
 // ------------------------------------------------------------------------------------------------ adding them
+/** Normal basic lands in the file that stay out of the collection (see offBasic). to: where cards without a binder go. */
+function imBasics(read, to) {
+  const at = new Map(folders().map(f => [f.name.toLowerCase(), f.id]));
+  return read.rows.filter(x => !(x.binder && !at.has(x.binder.toLowerCase()) && /wish|list/.test(x.btype)) && skipBasic(x.c, { finish: x.finish, condition: x.condition, lang: x.lang, marks: x.marks }, x.binder ? at.get(x.binder.toLowerCase()) : to));
+}
 let IM_LAST = null;       // the last import on this screen: { lines: Map(row id -> copies added), folders, key }
 /** Every copy goes on a line of its own kind (same printing, finish, condition, language, price, day), so nothing you have is changed. */
 async function importAdd(read, folder = null, say = () => {}) {
@@ -302,6 +307,7 @@ async function importStart(text) {
     say("Reading the file…"); const read = importRead(text); read.key = imHash(text); if (read.fatal) return importReport(read);
     try { await importFind(read, say); } catch (e) { console.warn("import", e); return importReport({ fatal: "Couldn't reach Scryfall to look up the cards. Check your internet connection and try again. Nothing was imported." }); }
     if (!read.rows.length) return importReport({ ...read, added: 0, cards: 0 });
+    read.basics = imBasics(read, to); if (read.basics.length) { const out = new Set(read.basics); read.rows = read.rows.filter(x => !out.has(x)); }
     say(""); IM_BUSY = false; if (!await importPreview(read, to) || IM_BUSY) return;      // not busy while asking: leaving the page never answers
     IM_BUSY = true;
     say("Adding cards…"); const cards = await importAdd(read, to, say);
@@ -313,7 +319,7 @@ const imCount = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 const imSkips = xs => `<div style="max-height:32vh;overflow:auto;border:1px solid var(--line);border-radius:8px">${xs.slice(0, 300).map(x => `<div class="row" style="padding:7px 10px;border-bottom:1px solid var(--line);align-items:flex-start"><span class="muted small" style="min-width:58px">Line ${x.line}</span><div class="grow"><div>${esc(x.name)}</div><div class="muted small">${esc(x.reason)}</div></div></div>`).join("")}${xs.length > 300 ? `<div class="muted small" style="padding:8px 10px">+${xs.length - 300} more</div>` : ""}</div>`;
 /** What's in the file, before anything is added. Resolves true for "Add them". */
 function importPreview(read, to) {
-  const n = read.rows.reduce((t, x) => t + x.qty, 0), names = [...new Set(read.rows.map(x => x.binder).filter(Boolean))], have = Store.rows("items").filter(inColl).reduce((t, i) => t + i.qty, 0), was = imSeen(read.key);
+  const less = (read.basics || []).reduce((t, x) => t + x.qty, 0), n = read.rows.reduce((t, x) => t + x.qty, 0), names = [...new Set(read.rows.map(x => x.binder).filter(Boolean))], have = Store.rows("items").filter(inColl).reduce((t, i) => t + i.qty, 0), was = imSeen(read.key);
   const value = read.rows.reduce((t, x) => t + (copyPrice(x.c, x.finish, x.condition, x.lang || x.c.lang) || 0) * x.qty, 0), guess = read.rows.filter(x => x.guess), show = [...read.rows].sort((a, b) => (Cards.price(b.c, b.finish) || 0) - (Cards.price(a.c, a.finish) || 0)).slice(0, 12);
   return new Promise(ok => {
     const done = v => { closeSheet(); ok(v); };
@@ -322,6 +328,7 @@ function importPreview(read, to) {
       <div class="hscroll" style="margin:12px 0">${show.map(x => `<div class="gc" style="pointer-events:none"><div class="img" style="background-image:url('${esc(x.c.image)}')"></div></div>`).join("")}</div>
       ${was ? `<p class="warn" style="font-weight:600">You already imported this file on ${new Date(was).toLocaleDateString()}. Adding it again gives you every card twice.</p>` : ""}
       <p class="small">${names.length ? `They go into ${names.length === 1 ? `the binder ${esc(names[0])}` : `${names.length} binders: ${esc(names.slice(0, 6).join(", "))}${names.length > 6 ? "…" : ""}`}.` : to ? `They go into ${esc(folderName(to))}.` : "They go into your collection."}${have ? ` They're added to the ${imCount(have, "card")} you already have here.` : ""}</p>
+      ${less ? `<p class="small">Minus ${basicsText(less)}: normal basics stay out of your collection. Full art, foil and $1 or more basics are added. To bring them all in, turn on "Count normal basic lands" in Settings first.</p>` : ""}
       ${guess.length ? `<details style="margin:10px 0"><summary class="warn">${imCount(guess.length, "line")} didn't match an exact printing</summary><p class="muted small">These get a normal printing of the card. You can pick the right one later by tapping the card.</p><div class="small" style="max-height:22vh;overflow:auto">${guess.slice(0, 300).map(x => `<div>${esc(x.c.name)} <span class="muted">→ ${esc(x.c.setCode)} #${esc(x.c.number)}</span></div>`).join("")}</div></details>` : ""}
       ${read.skipped.length ? `<details style="margin:10px 0"><summary class="warn">${imCount(read.skipped.length, "line")} can't be imported</summary><div style="margin-top:8px">${imSkips(read.skipped)}</div></details>` : ""}
       <div class="row" style="margin-top:16px;gap:10px"><button class="btn grow" data-back>Cancel</button><button class="btn primary grow" data-a="go">Add ${imCount(n, "card")}</button></div>`,
@@ -329,9 +336,9 @@ function importPreview(read, to) {
   });
 }
 /** The end-of-import dialog: what came in, every line that didn't with the reason (also as a CSV), and an undo. */
-function importReport({ added = 0, cards = 0, skipped = [], header = [], fatal }) {
+function importReport({ added = 0, cards = 0, skipped = [], header = [], basics = [], fatal }) {
   sheet(`<div class="shead" style="margin:-14px -18px 12px">${fatal || !added ? "Import failed" : skipped.length ? "Import finished, with skips" : "Import finished"}</div>
-    ${fatal ? `<div class="bad" style="font-size:16px">${esc(fatal)}</div>` : added ? `<div style="font-size:18px;font-weight:600" class="good">✓ ${imCount(cards, "card")} added</div>` : `<div class="bad" style="font-size:16px">None of the cards in that file could be found, so nothing was imported.</div>`}
+    ${fatal ? `<div class="bad" style="font-size:16px">${esc(fatal)}</div>` : added ? `<div style="font-size:18px;font-weight:600" class="good">✓ ${imCount(cards, "card")} added</div>` : `<div class="bad" style="font-size:16px">${basics.length ? "Only normal basic lands were found, and those stay out of your collection, so nothing was imported." : "None of the cards in that file could be found, so nothing was imported."}</div>`}
     ${skipped.length ? `<div class="warn" style="margin:12px 0 6px;font-weight:600">${imCount(skipped.length, "line")} couldn't be imported:</div>${imSkips(skipped)}<button class="btn text" data-a="dl">${icon("download")} Download these lines (CSV)</button>` : ""}
     <div class="row" style="margin-top:16px;gap:10px">${added ? `<button class="btn outline grow" data-a="undo">Undo</button><button class="btn primary grow" data-a="go">View collection</button>` : `<button class="btn primary grow" data-a="x">Close</button>`}</div>`,
   e => { const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return;
