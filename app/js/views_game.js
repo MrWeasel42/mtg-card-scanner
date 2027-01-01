@@ -173,12 +173,13 @@ function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, car
       : SC.dest === "trade" ? `<div class="seg">${TR.names.map((nm, k) => `<button class="${TR.active === k ? "on" : ""}" data-side="${k}">${esc(nm)}</button>`).join("")}</div>` : `<p class="muted">They go on your wishlist.</p>`}
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-x="1">Cancel</button>${SC.dest === "deck" ? (w => `<button class="btn primary" data-go="1" ${w ? "disabled" : ""}>${w || `${icon("check")} ${scanOwn() ? "Add to collection and deck" : "Add to deck list"}`}</button>`)(scanDeckWait(st.cards.get(scanDeck()?.id))) : `<button class="btn primary" data-go="1">${icon("check")} Add</button>`}</div>`;
   const d = sheet(body(), e => {
-    const t = e.target.closest("[data-d],[data-side],[data-x],[data-go],[data-own],[data-again],[data-mine],[data-fresh],[data-fix],[data-ok],[data-okall]"); if (!t || t.disabled) return;
+    const t = e.target.closest("[data-d],[data-side],[data-x],[data-go],[data-own],[data-again],[data-all],[data-mine],[data-fresh],[data-fix],[data-ok],[data-okall]"); if (!t || t.disabled) return;
     scanDeckRead(st); SC.folder = $("#scf")?.value ?? SC.folder; SC.box = $("#scb")?.value ?? SC.box;
     if (t.dataset.x) return closeSheet();
     if (t.dataset.d) SC.dest = t.dataset.d; else if (t.dataset.side) TR.active = +t.dataset.side;
     else if (t.dataset.own) SC.own = { ...SC.own, [scanDeck()?.id || "new"]: !scanOwn() };
     else if (t.dataset.again) st.again = !st.again;
+    else if (t.dataset.all) scanAllOwn(st.cards.get(scanDeck()?.id), st, t.dataset.all === "new");
     else if (t.dataset.mine) st.fresh.delete(SC.list[+t.dataset.mine]); else if (t.dataset.fresh) st.fresh.add(SC.list[+t.dataset.fresh]);
     else if (t.dataset.fix) return scanFix(+t.dataset.fix, () => scanCommitSheet(st));
     else if (t.dataset.ok) SC.list[+t.dataset.ok].sure = true; else if (t.dataset.okall) scanUnsure().forEach(x => { x.sure = true; });

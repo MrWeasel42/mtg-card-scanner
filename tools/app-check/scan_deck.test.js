@@ -39,6 +39,15 @@ test("A loose copy of the same printing moves in, unless you say it's new; other
   const b = app(...args); assert.deepEqual(b.j("go_({ fresh: new Set(SC.list) })"), [1, 0, 0]); assert.ok(b.j("state()").includes("Sol Ring|C-1|nonfoil|2|Land box"));
   const c = app([["Sol Ring", "C-1", 1]], [["Sol Ring", "C-1", 1, "obox"], ["Sol Ring", "C-1", 1, "wish"], ["Sol Ring", "Z-9", 1]], [["Sol Ring", "C-1"]]); assert.deepEqual(c.j("go_()"), [1, 0, 0]);
 });
+test("Add all new and Use all mine answer for every card you own at once", () => {
+  const { run, j } = dress(app([], [["Opt", "X-1", 1, "land"], ["Sol Ring", "C-1", 1]], [["Opt", "X-1"], ["Sol Ring", "C-1"], ["Badlands", "3ED-282"]]));
+  const on = () => j(`[...scanDeckHtml(undefined, ST).matchAll(/class="on" data-(all="\\w+|mine|fresh)/g)].map(m => m[1])`);
+  assert.deepEqual(on(), ['all="mine', "mine", "mine"]);
+  run("scanAllOwn(undefined, ST, true)"); assert.deepEqual(on(), ['all="new', "fresh", "fresh"]); assert.equal(run("ST.fresh.size"), 2);
+  run("ST.fresh.delete(SC.list[0])"); assert.deepEqual(on(), ["mine", "fresh"]);                       // mixed: neither "all" button is lit
+  run("scanAllOwn(undefined, ST, false)"); assert.deepEqual(on(), ['all="mine', "mine", "mine"]);
+  run("scanAllOwn(undefined, ST, true); scanDeckGo(undefined, ST)"); assert.deepEqual(j("state()"), ["Badlands|3ED-282|nonfoil|1|Scanned deck", "Opt|X-1|nonfoil|1|Land box", "Opt|X-1|nonfoil|1|Scanned deck", "Sol Ring|C-1|nonfoil|1|", "Sol Ring|C-1|nonfoil|1|Scanned deck"]);
+});
 test("Two scans of one card never use the same loose copy", () => {
   const { j } = app([["Island", "A-1", 3]], [["Island", "A-1", 1]], [["Island", "A-1"], ["Island", "A-1", 2]]);
   assert.deepEqual(j("go_()"), [2, 1, 0]); assert.deepEqual(j("state()"), ["Island|A-1|nonfoil|3|Sauron"]); assert.deepEqual(j("list()"), ["Island|A-1||3|main"]);
