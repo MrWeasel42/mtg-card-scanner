@@ -502,4 +502,57 @@ public class ReopenSessionTests
         Assert.Empty(looked);
         Assert.Contains("pinned as", later.Results.Single(r => r.ShownCard!.Name == "Duress").FlagReason);
     }
+
+    // ---- the same card again, not asked for: shown with its photo, never dropped silently ----
+    private static async Task<JsonElement> SendPhoto(IdentifyViewModel scan, ResultItemViewModel item, string file, string query)
+    {
+        File.WriteAllBytes(file, [1, 2, 3]);
+        return JsonSerializer.SerializeToElement((await scan.AddPhoneScanAsync(item, file, new PhoneLink.Request("POST", "/api/scan", new Dictionary<string, string>(), [], "phone", query))).Item2);
+    }
+
+    [AvaloniaFact]
+    public async Task A_land_left_out_is_shown_and_can_be_added()
+    {
+        var scan = await PhoneSession("Opt");
+        string Photo(int n) => Path.Combine(scan.ExportFolder, $"p{n}.jpg");
+        ResultItemViewModel Wastes() => Scanned(scan, "Wastes", type: "Basic Land");
+        Assert.False(scan.HasLeftOut);
+        await SendPhoto(scan, Wastes(), Photo(1), "same=hold");
+        Assert.True((await SendPhoto(scan, Wastes(), Photo(2), "same=hold&finish=&condition=LP")).GetProperty("held").GetBoolean());
+        var row = Assert.Single(scan.LeftOut);
+        Assert.Equal(("Wastes", "M10 #1 · right after Scan 0002"), (row.Name, row.Where));
+        Assert.True(File.Exists(Photo(2)));
+
+        // another copy asked for: a new picture, so the one left out was that one
+        Assert.True((await SendPhoto(scan, Wastes(), Photo(3), "same=add")).GetProperty("ok").GetBoolean());
+        Assert.False(scan.HasLeftOut);
+        Assert.False(File.Exists(Photo(2)));
+
+        await SendPhoto(scan, Wastes(), Photo(4), "same=hold");
+        await SendPhoto(scan, Wastes(), Photo(5), "same=hold");
+        var status = JsonSerializer.SerializeToElement((await scan.HandlePhoneRequestAsync(new PhoneLink.Request("GET", "/api/status", new Dictionary<string, string>(), [], "phone"))).Item2);
+        Assert.Equal((3, 2), (status.GetProperty("count").GetInt32(), status.GetProperty("leftOut").GetInt32()));
+        scan.ReadLeftOut = _ => Task.FromResult(Wastes());
+        scan.StopSessionCommand.Execute(null);                                 // also while reviewing
+        await scan.AddLeftOutCommand.ExecuteAsync(scan.LeftOut[0]);
+        Assert.Equal(4, scan.Results.Count);
+        Assert.False(scan.HasTwice);
+        scan.FinishSessionCommand.Execute(null);
+        Assert.False(scan.HasLeftOut);
+
+        // it's still there when the session is opened again
+        Assert.Null(await scan.ReopenAsync(Only(scan)));
+        Assert.Equal(4, scan.Results.Count);
+        scan.DismissLeftOutCommand.Execute(Assert.Single(scan.LeftOut));
+        Assert.Empty(Only(scan).Record.LeftOut);
+        Assert.True(File.Exists(Photo(5)));
+    }
+
+    [AvaloniaFact]
+    public async Task Different_art_of_a_land_is_another_card()
+    {
+        var scan = await PhoneSession();
+        foreach (var n in new[] { "313", "315", "314" }) Assert.True((await Send(scan, Scanned(scan, "Plains", number: n, type: "Basic Land"), "same=hold")).GetProperty("ok").GetBoolean());
+        Assert.False(scan.HasLeftOut);
+    }
 }

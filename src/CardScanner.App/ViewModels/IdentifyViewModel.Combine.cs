@@ -46,6 +46,7 @@ public partial class IdentifyViewModel
                 Id = DateTime.Now.ToString("yyyyMMdd_HHmmss_fff"), Name = name, Catalog = true, Started = from[0].Record.Started, Ended = DateTime.Now,
                 Bins = bins ?? new BinSetup { ScanOnly = true }, Phone = bins is null || from.All(s => s.Record.Phone), SetLock = [.. locks],
                 Cards = all.Count, Flagged = all.Count(c => c.Flagged), NoCardPhotos = from.Sum(s => s.Record.NoCardPhotos),
+                LeftOut = [.. from.SelectMany(s => s.Record.LeftOut)],
                 CombinedFrom = [.. from.Select(s => Path.GetFileName(s.Folder))],
             };
             var folder = Path.Combine(ExportRoot, $"{DateTime.Now:yyyy-MM-dd HHmm} {name}");
@@ -74,6 +75,7 @@ public partial class IdentifyViewModel
             FlushSessionCards();
             var now = SessionCards.Load(s.Folder) ?? [];
             var parts = s.Record.CombinedFrom.Select(n => Path.Combine(ExportRoot, n)).Where(Directory.Exists).ToList();
+            var theirs = new HashSet<string>();
             foreach (var folder in parts)
             {
                 if (PastSession.Read(folder) is not { } part || SessionCards.Load(folder) is not { } was) return $"Couldn't read “{Path.GetFileName(folder)}”, so nothing was changed.";
@@ -95,6 +97,8 @@ public partial class IdentifyViewModel
                 SessionCards.Save(folder, cards);
                 part.Record.Cards = cards.Count;
                 part.Record.Flagged = cards.Count(c => c.Flagged);
+                theirs.UnionWith(part.Record.LeftOut.Select(c => c.File));
+                part.Record.LeftOut.RemoveAll(c => s.Record.LeftOut.All(x => x.File != c.File));          // added or dismissed since
                 part.Save();
             }
             var names = parts.Select(p => Path.GetFileName(p)!).ToHashSet();
@@ -104,6 +108,7 @@ public partial class IdentifyViewModel
             {
                 SessionCards.Save(s.Folder, later);
                 s.Record.CombinedFrom = [];
+                s.Record.LeftOut.RemoveAll(c => theirs.Contains(c.File));
                 s.Record.Cards = later.Count;
                 s.Record.Flagged = later.Count(c => c.Flagged);
                 s.Save();
