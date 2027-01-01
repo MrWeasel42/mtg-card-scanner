@@ -351,6 +351,16 @@ public partial class IdentifyViewModel : ObservableObject
     }
 
     internal bool HasReader => _recognizer is not null;
+    /// <summary>Told when what reads the cards can't be loaded.</summary>
+    internal Action<Exception>? LoadingFailed { get; init; }
+
+    /// <summary>A card is likely to come: load what reads them, so the first one doesn't wait for it.</summary>
+    internal async Task GetReadyAsync()
+    {
+        if (_recognizer is null) return;
+        try { await _recognizer.WarmUp(); }
+        catch (Exception ex) { Log.Error("Load the card reader", ex); Avalonia.Threading.Dispatcher.UIThread.Post(() => LoadingFailed?.Invoke(ex)); }
+    }
 
     /// <summary>Work with the card reader: one thing at a time, off the UI thread.</summary>
     internal async Task<T> WithReader<T>(Func<Recognizer, T> work)

@@ -220,6 +220,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnCurrentPageChanged(object? oldValue, object? newValue)
     {
+        if (newValue is IdentifyViewModel or TokensViewModel or MachineViewModel) _ = Scan?.GetReadyAsync();
         if (oldValue is MachineViewModel m && newValue is not MachineViewModel) m.Hide();
         // edits made in the web pages are in the cloud a moment later
         if (ReferenceEquals(oldValue, Web)) _ = Cloud.SyncAsync();
@@ -297,7 +298,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CatalogText = $"App v{AppVersion} · Database {_recognizer.Manifest.CatalogVersion} · {_recognizer.Manifest.Cards:N0} printings";
             bool wasHome = Scan is null || CurrentPage is HomeViewModel || CurrentPage is SetupViewModel;
             Scan?.FlushSessionCards();
-            Scan = new IdentifyViewModel(_recognizer, Paths) { RequestSettings = ShowSettings, RequestHistory = ShowHistory, RequestWeb = ShowWeb };
+            Scan = new IdentifyViewModel(_recognizer, Paths) { LoadingFailed = ReaderFailed, RequestSettings = ShowSettings, RequestHistory = ShowHistory, RequestWeb = ShowWeb };
             Home = new HomeViewModel(this, Scan);
             SettingsPage = new SettingsViewModel(this, Scan);
             MachinePage = new MachineViewModel(this, Scan);
@@ -316,6 +317,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
             Log.Error("Catalog load", ex);
             Setup.Fail("The card database on this computer looks damaged. Click Retry to download it again.\n\n" + ex.Message);
         }
+    }
+
+    /// <summary>What reads the cards didn't load (it's only loaded once it's needed).</summary>
+    private void ReaderFailed(Exception ex)
+    {
+        CurrentPage = Setup;
+        Setup.Fail("The card database on this computer looks damaged. Click Retry to download it again.\n\n" + ex.Message);
     }
 
     private async Task CheckForCatalogUpdateAsync()

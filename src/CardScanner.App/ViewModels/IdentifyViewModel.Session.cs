@@ -528,6 +528,7 @@ public partial class IdentifyViewModel
     internal async Task<(int, object)> HandlePhoneRequestAsync(PhoneLink.Request req)
     {
         var ui = Avalonia.Threading.Dispatcher.UIThread;
+        _ = GetReadyAsync();
         if (await HandleMachineRequestAsync(req) is { } machineReply) return machineReply;
         if (await HandleTokenRequestAsync(req) is { } tokenReply) return tokenReply;
         switch (req.Path)
