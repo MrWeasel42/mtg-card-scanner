@@ -72,13 +72,15 @@ function deckPower(d, cs) {
     if (!land && lifeOf((cd.oracleText || "").toLowerCase()) >= 0.5) n.life += q;
     if (gcCategory(c.name)) n.gc += q;
     if ((r.counter || r.removal) && (cd.manaValue || 0) <= 2) n.cheapInt += q; }
-  const two = combos.filter(c => c.twoCard), maybe2 = combos.filter(c => !c.twoCard && c.arguablyTwoCard), more = combos.filter(c => !c.twoCard && !c.arguablyTwoCard && c.cards.length >= 3);
+  const e = bracketEstimate(d, cs, sb), two = e.two, maybe2 = e.maybeTwo, more = [...e.three, ...e.four];
+  // how fast a two-card combo can come down, 2–5: what its cards cost together (Commander Spellbook stopped sending a speed)
+  const mvOf = new Map(play.map(c => [c.name.split(" // ")[0], get(c).manaValue || 0]));
+  const speedOf = c => { if (c.speed) return c.speed; const mv = c.cards.reduce((t, x) => t + (mvOf.get(x.split(" // ")[0]) ?? 3), 0); return mv <= 4 ? 5 : mv <= 6 ? 4 : mv <= 9 ? 3 : 2; };
   const pieces = new Set(combos.flatMap(c => c.cards)).size, avgMv = nonland ? mvTotal / nonland : 0;
-  const fastest = Math.max(0, ...two.map(c => c.speed || 3), ...maybe2.map(c => (c.speed || 3) - 1));
+  const fastest = Math.max(0, ...two.map(speedOf), ...maybe2.map(c => speedOf(c) - 1));
 
   // 1. Bracket (Draftsim / Playgroup): the official floor as 1–10
-  const e = bracketEstimate(d, cs, sb);
-  const bracket = Math.min(10, ({ 1: 3.5, 3: 5.5, 4: 7.5, 5: 9 }[e.b] ?? 3.5) + (two.some(c => (c.speed || 0) >= 4) ? 0.7 : 0) + Math.min(0.6, n.fast * 0.1));
+  const bracket = Math.min(10, ({ 1: 3.5, 3: 5.5, 4: 7.5, 5: 9 }[e.b] ?? 3.5) + (two.some(c => speedOf(c) >= 4) ? 0.7 : 0) + Math.min(0.6, n.fast * 0.1));
   // 2. Deck stats (CardsRealm): counts against its recommended ranges (an unfinished deck is scaled up to 100 cards)
   const size = play.reduce((t, c) => t + (c.qty || 1), 0), k = size < 90 ? 100 / Math.max(size, 20) : 1, sc = v => v * k;
   const W = [[inRange(sc(n.ramp + n.fast), 12, 23), 1.2], [inRange(sc(n.draw), 12, 20), 1.2], [inRange(sc(n.tutor), 5, 10), 1.5], [inRange(sc(n.removal + n.wipe), 5, 15), 1], [inRange(sc(n.counter), 0, 10), 0.8],

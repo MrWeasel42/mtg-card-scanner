@@ -1,5 +1,5 @@
-// Deck check for the Schmidt TCG app: asks Commander Spellbook (1) its bracket estimator, for Game Changers / mass land
-// denial / extra turns and the two-card combos it judges, and (2) "Find My Combos", for every combo in the deck of any
+// Deck check for the Schmidt TCG app: asks Commander Spellbook (1) its bracket estimator, for mass land denial, extra
+// turns, locks and the two-card combos it judges, and (2) "Find My Combos", for every combo in the deck of any
 // size (3-card, 4-card…). Returns them compactly; the app applies Wizards' bracket rules itself.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
@@ -42,8 +42,32 @@ async function post(path: string, main: string[], commanders: string[]) {
 
 const name = (c: any) => c?.card?.name ?? c?.name ?? "";
 const shape = (v: any) => ({ id: v.id, cards: (v.uses || []).map(name), needs: (v.requires || []).map((t: any) => t?.template?.name).filter(Boolean),
-  results: results(v), tag: v.bracketTag ?? null,
+  results: results(v), setup: String(v.notablePrerequisites || "").slice(0, 300) || null,
+  tag: v.bracket >= 5 ? "R" : v.bracket === 4 ? "P" : null,      // competitive / powerful, for the app's combo suggestions
   salt: typeof v.salt === "number" ? Math.round(v.salt * 100) / 100 : null });
+
+const NO_FLAGS = { twoCard: false, arguablyTwoCard: false, speed: null, mld: false, maybeMld: false, extraTurn: false, lock: false, skipTurns: false };
+/* The estimator answers with reasons: { rule, notAllowed: [brackets], judgementCall: [brackets], cards: [names], variants: [combo ids] }.
+   (Until the end of December 2026 it sent every card and combo with its own yes/no flags. When that changed, the app read
+   the missing flags as "no": nothing was ever a two-card combo or land denial. So an answer without reasons is an error now.) */
+const RULE: Record<string, Any> = { two_card_combo: { twoCard: true }, contextual_two_card_combo: { arguablyTwoCard: true }, lock: { lock: true }, control_all_opponents: { lock: true },
+  mass_land_denial: { mld: true }, unlikely_mass_land_denial: { maybeMld: true }, infinite_extra_turns: { extraTurn: true }, skip_turns: { skipTurns: true } };
+const CARD_RULE: Record<string, Any> = { mass_land_denial: { mld: true }, unlikely_mass_land_denial: { maybeMld: true }, extra_turn_cards: { extraTurn: true }, unlikely_extra_turns: { extraTurn: true }, banned_cards: { banned: true } };
+function comboFlags(est: Any) {
+  const by = new Map<string, Any>();
+  for (const r of est.reasons) if (RULE[r.rule]) for (const id of r.variants || []) by.set(id, { ...by.get(id), ...RULE[r.rule] });
+  return by;
+}
+function judge(est: Any, included: Any[]) {
+  if (!Array.isArray(est?.reasons)) throw new Error("Commander Spellbook changed how it answers, so the bracket can't be checked right now.");
+  const byCard = new Map<string, Any>();
+  for (const r of est.reasons) { const gc = /game_changers$/.test(r.rule) ? { gc: true } : CARD_RULE[r.rule];
+    if (gc) for (const n of r.cards || []) byCard.set(n, { ...byCard.get(n), ...gc }); }
+  const cards = [...byCard].map(([name, f]) => ({ name, gc: false, mld: false, maybeMld: false, extraTurn: false, banned: false, ...f }));
+  const flags = comboFlags(est), seen = new Set<string>();
+  const combos = included.filter(v => !seen.has(v.id) && seen.add(v.id)).map(v => ({ ...shape(v), ...NO_FLAGS, ...flags.get(v.id) }));
+  return { cards, combos };
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -52,25 +76,18 @@ Deno.serve(async (req: Request) => {
     if (!Array.isArray(main) || main.length > 400) return json({ error: "Send { main: [card names], commanders: [card names] }" }, 400);
     const m = main.map(String), c = commanders.map(String);
     const [est, fmc] = await Promise.all([post("/estimate-bracket/", m, c), findCombos(m, c).catch(e => ({ error: String(e?.message || e) } as Any))]);
-    const cards = (est.cards || []).filter((x: any) => x.gameChanger || x.massLandDenial || x.extraTurn || x.banned)
-      .map((x: any) => ({ name: name(x), gc: !!x.gameChanger, mld: !!x.massLandDenial, extraTurn: !!x.extraTurn, banned: !!x.banned }));
-    const combos = (est.combos || []).map((x: any) => ({ ...shape(x.combo || {}),
-      twoCard: !!x.definitelyTwoCard, arguablyTwoCard: !!x.arguablyTwoCard, speed: x.speed ?? null, relevant: !!x.relevant,
-      mld: !!x.massLandDenial, extraTurn: !!x.extraTurn, lock: !!x.lock, skipTurns: !!x.skipTurns }));
-    const seen = new Set(combos.map((x: any) => x.id));
-    for (const v of fmc?.results?.included || []) {                // every other combo in the deck (3, 4+ cards…)
-      if (seen.has(v.id)) continue; seen.add(v.id);
-      combos.push({ ...shape(v), twoCard: false, arguablyTwoCard: false, speed: null, relevant: false, mld: false, extraTurn: false, lock: false, skipTurns: false });
-    }
-    // the estimator's combos have no salt: take it from Find My Combos
-    const saltById = new Map((fmc?.results?.included || []).map((v: any) => [v.id, typeof v.salt === "number" ? Math.round(v.salt * 100) / 100 : null]));
-    for (const x of combos) if (x.salt == null && saltById.has(x.id)) x.salt = saltById.get(x.id);
+    const { cards, combos } = judge(est, fmc?.results?.included || []);
+    // a combo the estimator flags that Find My Combos didn't return (or that search failed): look it up
+    const have0 = new Set(combos.map((x: any) => x.id)), flags = comboFlags(est);
+    const lost = [...flags.keys()].filter(id => !have0.has(id)).slice(0, 12);
+    for (const v of await Promise.all(lost.map(id => fetch(`${BASE}/variants/${encodeURIComponent(id)}/`, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).catch(() => null))))
+      if (v?.uses) combos.push({ ...shape(v), ...NO_FLAGS, ...flags.get(v.id) });
     // combos one card away (inside the deck's colors), most played first, for the app's suggestions
     const have = new Set(m.concat(c).map(n => n.toLowerCase()));
     const almost = (fmc?.results?.almostIncluded || []).slice().sort((a: any, b: any) => (b.popularity || 0) - (a.popularity || 0)).slice(0, 60)
       .map((v: any) => { const s = shape(v); return { ...s, missing: s.cards.filter((n: string) => !have.has(n.toLowerCase()) && !have.has(n.split(" // ")[0].toLowerCase())), popularity: v.popularity ?? 0 }; })
       .filter((x: any) => x.missing.length === 1);
-    return json({ spellbookTag: est.bracketTag ?? null, cards, combos, almost, comboSearch: fmc?.error ? "failed" : fmc?.partial ? "partial" : "ok", checkedAt: new Date().toISOString() });
+    return json({ spellbookBracket: est.bracket ?? null, cards, combos, almost, comboSearch: fmc?.error ? "failed" : fmc?.partial ? "partial" : "ok", checkedAt: new Date().toISOString() });
   } catch (e) {
     return json({ error: String((e as Error).message || e) }, 502);
   }

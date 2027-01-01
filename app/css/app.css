@@ -587,6 +587,10 @@ main [data-item] { -webkit-user-select: none; user-select: none; -webkit-touch-c
 .bsec .bn { font-size: 13px; font-weight: 700; min-width: 24px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-grid; place-items: center; background: currentColor; }
 .bsec .bn { color: var(--bg) !important; } .bsec.red .bn { background: var(--red); } .bsec.gold .bn { background: var(--gold); } .bsec.teal .bn { background: var(--teal); } .bsec.blue .bn { background: var(--blue); } .bsec.gray .bn { background: var(--muted); }
 .bsec.red { color: var(--red); } .bsec.gold { color: var(--gold); } .bsec.teal { color: var(--teal); } .bsec.blue { color: var(--blue); } .bsec.gray { color: var(--soft); }
+.bkr { border: 1px solid var(--line); border-radius: 12px; margin: 0 0 8px; overflow: hidden; }
+.bkr > div { display: flex; align-items: center; gap: 12px; padding: 8px 12px; } .bkr > div + div { border-top: 1px solid var(--line); }
+.bkr b { min-width: 22px; text-align: center; font-size: 17px; } .bkr span { flex: 1; min-width: 0; font-size: 14.5px; } .bkr small { display: block; color: var(--muted); font-size: 12.5px; }
+.bkr i { font-style: normal; font-size: 13px; color: var(--muted); white-space: nowrap; } .bkr .up b, .bkr .up i { color: var(--gold); } .bkr .top b, .bkr .top i { color: var(--red); font-weight: 700; }
 .bsec .bsub { flex-basis: 100%; font-size: 13.5px; font-weight: 400; color: var(--muted); margin-top: -4px; }
 .bnote { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }
 .bfoot { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; }

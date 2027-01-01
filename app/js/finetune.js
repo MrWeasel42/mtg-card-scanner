@@ -401,7 +401,7 @@ async function ftRun(d, cs) {
 async function ftCombos(d, cs) {
   let sb = BK.cache[d.id]; if (!sb || sb.sig !== deckSig(cs)) sb = await bracketCheck(d, cs);
   if (!sb || sb.error || !sb.almost) { FT.combos = { list: [], hidden: 0, have: sb?.combos?.length || 0, err: sb?.error || (sb && !sb.almost ? "old" : "") }; return ftRedraw(); }
-  const G = ftGoal(d, cs), Bk = ftBracket(d, cs, G), ok = x => G.tags.includes(x.tag || "E") && !(Bk <= 3 && x.cards.length <= 2 && x.results.some(r => /infinite/i.test(r)));
+  const G = ftGoal(d, cs), Bk = ftBracket(d, cs, G), ok = x => G.tags.includes(x.tag || "E") && !(Bk <= 3 && x.cards.length <= 2 && bkTwoCard(x) === "yes");
   const fits = sb.almost.filter(ok), hidden = sb.almost.length - fits.length;
   fits.sort((a, b) => (G.tags.indexOf(a.tag || "E") - G.tags.indexOf(b.tag || "E")) * (G.combo ? 3 : 0.5) + Math.log10((b.popularity || 1) + 1) - Math.log10((a.popularity || 1) + 1));
   const top = fits.slice(0, 16), names = [...new Set(top.map(x => x.missing[0]))];

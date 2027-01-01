@@ -13,7 +13,9 @@ const CP_HARD_WIN = /win the game|infinite damage|infinite life ?loss|infinite l
 const CP_SOFT = /infinite [^,]*(etb|ltb|landfall|enter|leave|sacrifice|death|token|lifegain|life\b|blink|untap|turns|combat)|near-infinite/i;
 /** Loops that most decks can turn into a win. The rest (self-mill, discard, lifegain…) need a lot more help. */
 const CP_STRONG = /infinite [^,]*(mana|card draw|turns|combat|tokens?|creature etb|creature ltb|death|storm|magecraft|landfall)/i;
-const cpWorth = w => w.hard ? 1 : w.results.some(r => CP_STRONG.test(r)) ? 0.6 : 0.2;
+/** A lock doesn't kill anyone, but the others stop playing (Maralen + Opposition Agent): nearly a win. */
+const CP_LOCK = /^lock\b|\block$/i, cpLock = w => !!w.lock || w.results.some(r => CP_LOCK.test(r));
+const cpWorth = w => w.hard ? 1 : cpLock(w) ? 0.8 : w.results.some(r => CP_STRONG.test(r)) ? 0.6 : 0.2;
 const cpShort = n => n.split(" // ")[0].split(",")[0];
 const cpType = cd => { const tl = (cd?.typeLine || "").split(" // ")[0]; return ["Instant", "Sorcery", "Artifact", "Creature", "Enchantment", "Planeswalker", "Land"].filter(x => tl.includes(x)).map(x => x.toLowerCase()); };
 
@@ -110,7 +112,7 @@ function cpWins(d, cs) {
     // returning every land over and over, with a land that hurts someone when it enters, is a kill
     // (only when the loop also sacrifices its lands: otherwise that land comes in once and stays)
     if (!hard && ping && x.cards.some(n => back.has(n)) && x.cards.some(n => landSac.has(n) || landSac.has(deckNames.get(n)?.c.name)) && results.some(r => /infinite [^,]*(etb|landfall)/i.test(r))) { hard = true; results = [`Infinite damage with ${cpShort(ping.c.name)}`, ...results]; }
-    if (!hard && !results.some(r => CP_WIN.test(r) || CP_SOFT.test(r))) continue;
+    if (!hard && !cpLock(x) && !results.some(r => CP_WIN.test(r) || CP_SOFT.test(r))) continue;
     seen.add(key(x.cards)); wins.push({ ...x, results, hard });
   }
   for (const x of [...cpOwnLoops(rows), ...cpArtifactLoops(rows.map(r => r.cd))]) if (!seen.has(key(x.cards))) { seen.add(key(x.cards)); wins.push({ ...x, hard: x.results.some(r => CP_HARD_WIN.test(r)) }); }
@@ -121,7 +123,7 @@ function cpWins(d, cs) {
    never shows up, while a deck with ten interchangeable pieces has one most games. So this deals 1,500 hands from the real
    list, looks at the cards seen by turn 6 (7 + 6 draws + a few more for card draw), and counts the games where some combo is
    complete, using up to two tutors for missing pieces. The commander is always available. Combos that only loop, without a
-   win of their own, count for 60%, and weak loops (self-mill, lifegain) for 20%. The dealing is seeded, so the same list always gets the same number.
+   win of their own, count for 60%, locks 80%, and weak loops (self-mill, lifegain) for 20%. The dealing is seeded, so the same list always gets the same number.
    { odds: 0–1 (weighted, for the score), any: 0–1 (games with any of them, for showing), wins, hard, score: 1–10, salt } */
 const CP_DENSE = 0.3;
 const CP_ODDS = { sig: "", v: null };
