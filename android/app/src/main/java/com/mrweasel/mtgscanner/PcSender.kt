@@ -69,6 +69,8 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
     /** The screen isn't showing: once everything is sent, it stops asking after the PC. */
     var away = false
     val connected get() = pc != null
+    /** The PC keeps a card it doesn't add, with its picture: then it also decides whether it really is the same one. */
+    val keepsRepeats get() = pc?.keeps == true
     /** Paused or stopped on the PC: [resume] carries on. */
     val halted get() = pc != null && status?.let { !it.active || it.paused || it.stop } == true
 
@@ -150,7 +152,11 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
         if (queue.any { it.onIt && (!target.queues || !it.gone) }) return false       // one at a time on the way, so they arrive in order
         p.onIt = true
         val jpeg = p.jpeg.await()
-        if (jpeg.isEmpty()) { queue.remove(p); tell(); return true }
+        if (jpeg.isEmpty()) {               // never quietly: that card has to be shown again
+            queue.remove(p); tell()
+            if (!p.unwanted) ui.pcReply(PcLink.ScanReply(false, "", null, null, null, null, null, false, false, null, null, "The picture was lost", false, false, count, false, false), p.about)
+            return true
+        }
         val options = listOf("same=" + if (p.hold) "hold" else "add", "id=" + p.id, p.options).filter { it.isNotEmpty() }.joinToString("&")
         scope.launch {
             var r = io { link.send(target, jpeg, options) { scope.launch { if (p.onIt && p in queue) { p.gone = true; told(p); tell() } } } }.getOrNull()
@@ -176,7 +182,7 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
             return tell()
         }
         if (r.ok) scans.addLast(r.scan)
-        status = status?.let { it.copy(count = if (r.ok || r.held) r.count else it.count, session = r.session ?: it.session) }
+        status = status?.let { it.copy(count = if (r.ok || r.held) r.count else it.count, leftOut = if (r.held) r.leftOut else it.leftOut, session = r.session ?: it.session) }
         tell()
         if (!p.unwanted) ui.pcReply(r, p.about)
     }
@@ -192,7 +198,7 @@ class PcSender(ctx: Context, private val scope: CoroutineScope, private val ui: 
             st == null -> "Connecting to ${p.name}…"
             st.stop || !st.active -> "Stopped on ${p.name}. Tap to start again."
             st.paused -> "Paused on ${p.name}. Tap to carry on."
-            else -> "${p.name} · ${st.count} card${if (st.count == 1) "" else "s"}" +
+            else -> "${p.name} · ${st.count} card${if (st.count == 1) "" else "s"}" + (if (st.leftOut > 0) " · ${st.leftOut} not added" else "") +
                 (if (unsent > 0) " · sending $unsent" else "") + if (waiting > unsent) " · reading ${waiting - unsent}" else ""
         }
         ui.pcState(text, ready)

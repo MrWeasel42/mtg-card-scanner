@@ -144,6 +144,36 @@
             </StackPanel>
           </StackPanel>
         </Border>
+        <!-- Cards the phone scanned that aren't on the list: the same one twice in a row -->
+        <Border Name="LeftOutStrip" Classes="card" Padding="14,10" Margin="0,8,0,0" IsVisible="{Binding HasLeftOut}" HorizontalAlignment="Left" BorderBrush="#F59E0B">
+          <StackPanel Spacing="8">
+            <TextBlock Text="{Binding LeftOutText, StringFormat='👯 {0}'}" FontWeight="SemiBold" Foreground="{DynamicResource WarnTextBrush}" TextWrapping="Wrap" />
+            <ScrollViewer MaxHeight="250">
+              <ItemsControl ItemsSource="{Binding LeftOut}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <StackPanel Orientation="Horizontal" Spacing="10" Margin="0,0,20,8">
+                      <Image Source="{Binding Photo}" Width="76" Height="106" />
+                      <StackPanel Spacing="4" VerticalAlignment="Center" MaxWidth="190">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Classes="muted" FontSize="12" Text="{Binding Where}" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <Button Content="＋ Add it" Command="{Binding $parent[ItemsControl].DataContext.AddLeftOutCommand}" CommandParameter="{Binding}" IsEnabled="{Binding CanAdd}"
+                                  ToolTip.Tip="You have another copy: put it on the list as its own card" />
+                          <Button Content="Leave out" Command="{Binding $parent[ItemsControl].DataContext.DismissLeftOutCommand}" CommandParameter="{Binding}" IsEnabled="{Binding CanAdd}"
+                                  ToolTip.Tip="It was the same card seen twice" />
+                        </StackPanel>
+                      </StackPanel>
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding ExportText}" IsVisible="{Binding ExportText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding LookAgainText}" IsVisible="{Binding LookAgainText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       </StackPanel>

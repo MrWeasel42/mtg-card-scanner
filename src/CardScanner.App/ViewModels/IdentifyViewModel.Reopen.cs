@@ -272,6 +272,7 @@ public partial class IdentifyViewModel
         _sessionDir = s.Folder;
         _session = s.Record;
         _session.Cards = items.Count;
+        ShowLeftOut();
         _scanCount = Math.Max(_scanCount, items.Max(i => i.ScanNumber));
         _reopened = true;
         _goneOn = null;
