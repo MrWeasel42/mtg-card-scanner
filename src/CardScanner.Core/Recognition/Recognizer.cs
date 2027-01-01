@@ -102,40 +102,58 @@ public sealed partial class Recognizer : IDisposable
     private const double MinNameScore = 0.85;
     private const double MinFallbackNameScore = 0.90;
     private const float MinImageSimilarity = 0.50f;
+    private const float SureSimilarity = 0.70f;     // a name read in full and a picture this close: no need to try the card the other way up
 
     private const int HiW = CardDetector.Width * 2, HiH = CardDetector.Height * 2;
 
     private readonly CardCatalog _catalog;
-    private readonly FingerprintIndex _index;
-    private readonly Fingerprinter _fingerprinter;
-    private readonly CardIndex _cards;
-    private readonly CardTextReader _ocr;
+    // The heavy parts (about 400 MB) are only loaded when a card is going to be read: see WarmUp
+    private readonly Lazy<FingerprintIndex> _indexPart;
+    private readonly Lazy<Fingerprinter> _fingerprinterPart;
+    private readonly Lazy<CardIndex> _cardsPart;
+    private readonly Lazy<CardTextReader> _ocrPart;
+    private FingerprintIndex _index => _indexPart.Value;
+    private Fingerprinter _fingerprinter => _fingerprinterPart.Value;
+    private CardIndex _cards => _cardsPart.Value;
+    private CardTextReader _ocr => _ocrPart.Value;
+    private Task? _warm;
+    private bool _disposed;
     private readonly CLAHE _clahe = Cv2.CreateCLAHE(2.5, new Size(8, 8));
 
     public CatalogManifest Manifest { get; }
     public CardCatalog Catalog => _catalog;
 
-    private Recognizer(CatalogManifest manifest, CardCatalog catalog, FingerprintIndex index, Fingerprinter fp, CardIndex cards, CardTextReader ocr)
+    private Recognizer(AppPaths paths, CatalogManifest manifest, CardCatalog catalog, string ocrModelDir)
     {
         Manifest = manifest;
         _catalog = catalog;
-        _index = index;
-        _fingerprinter = fp;
-        _cards = cards;
-        _ocr = ocr;
+        Part(out _indexPart, () => FingerprintIndex.Load(paths.Fingerprints, paths.FingerprintIds, manifest.Model.Dim));
+        Part(out _fingerprinterPart, () => new Fingerprinter(paths.Model, manifest.Model));
+        Part(out _cardsPart, () => new CardIndex(paths.Database));
+        Part(out _ocrPart, () => new CardTextReader(ocrModelDir));
     }
 
+    private void Part<T>(out Lazy<T> part, Func<T> load) =>
+        part = new Lazy<T>(() => _disposed ? throw new ObjectDisposedException(nameof(Recognizer)) : load());
+
+    /// <summary>Opens the card database. What reads the cards comes later, with <see cref="WarmUp"/> or the first card:
+    /// whoever only looks at their library or decks doesn't need it in memory.</summary>
     public static Recognizer Load(AppPaths paths, string? ocrModelDir = null)
     {
         var manifest = CatalogManifest.TryLoad(paths.Manifest)
             ?? throw new FileNotFoundException("The card catalog hasn't been downloaded yet.");
-        // Side by side: they don't need each other, and one after the other took about twice as long
-        var fp = Task.Run(() => new Fingerprinter(paths.Model, manifest.Model));
-        var ocr = Task.Run(() => new CardTextReader(ocrModelDir ?? CardTextReader.DefaultModelDir));
-        var index = Task.Run(() => FingerprintIndex.Load(paths.Fingerprints, paths.FingerprintIds, manifest.Model.Dim));
-        var cards = Task.Run(() => new CardIndex(paths.Database));
-        var catalog = new CardCatalog(paths.Database);
-        return new Recognizer(manifest, catalog, index.GetAwaiter().GetResult(), fp.GetAwaiter().GetResult(), cards.GetAwaiter().GetResult(), ocr.GetAwaiter().GetResult());
+        foreach (var f in new[] { paths.Model, paths.Fingerprints, paths.FingerprintIds })
+            if (new FileInfo(f) is not { Exists: true, Length: > 0 }) throw new FileNotFoundException("A part of the card database is missing.", f);
+        return new Recognizer(paths, manifest, new CardCatalog(paths.Database), ocrModelDir ?? CardTextReader.DefaultModelDir);
+    }
+
+    /// <summary>Loads what reads the cards, in the background. Call it when a card is likely to come; once is enough.</summary>
+    public Task WarmUp()
+    {
+        lock (_indexPart)
+            // Side by side: they don't need each other, and one after the other took about twice as long
+            return _disposed ? Task.CompletedTask : _warm ??= Task.WhenAll(Task.Run(() => _fingerprinterPart.Value), Task.Run(() => _ocrPart.Value),
+                Task.Run(() => _indexPart.Value), Task.Run(() => _cardsPart.Value));
     }
 
     /// <summary>
@@ -280,15 +298,27 @@ public sealed partial class Recognizer : IDisposable
         var hi = new[] { hiUp, hiDown };
         using var smallUp = Resize(hiUp, CardDetector.Width, CardDetector.Height);
         using var smallDown = Resize(hiDown, CardDetector.Width, CardDetector.Height);
-        var vecs = _fingerprinter.EmbedBatch([smallUp, smallDown]);
+        var vecs = new float[2][];
+        float[] Vec(int v) => vecs[v] ??= _fingerprinter.Embed(v == 0 ? smallUp : smallDown);
+        var collectors = new CollectorLine?[2];
+        CollectorLine Collector(int v) => collectors[v] ??= ReadCollectorTwice(hi[v], () => _cards.ById(_index.Search(Vec(v), 1)[0].Id) is { Frame: "2015" });
 
         int[] views = forceUpsideDown switch { true => [1], false => [0], null => [0, 1] };
 
         // 1. Read the name from the top of the card, both ways up.
         var hits = new List<NameHit>();
-        foreach (var v in views) hits.AddRange(ReadNames(hi[v], v, topOnly: true, minScore: MinNameScore));
+        foreach (var v in views)
+        {
+            hits.AddRange(ReadNames(hi[v], v, topOnly: true, minScore: MinNameScore));
+            // A whole name, and the card looks like it: it's this way up. Most cards end here, for half the work.
+            if (views.Length == 2 && hits.Any(h => h.View == v && h.Score >= 0.9 && h.Key.Length >= 4 && BestSimilarity(h.Key, Vec(v)) >= SureSimilarity)) { views = [v]; break; }
+        }
         if (!hits.Any(h => h.Score >= 0.9))
-            foreach (var v in views) hits.AddRange(ReadNames(Enhance(hi[v]), v, topOnly: true, minScore: MinNameScore));
+            foreach (var v in views)
+            {
+                using var clearer = Enhance(hi[v]);
+                hits.AddRange(ReadNames(clearer, v, topOnly: true, minScore: MinNameScore));
+            }
         // Borderless / showcase cards can have the name somewhere else: read the whole card.
         if (hits.Count == 0)
             foreach (var v in views)
@@ -303,8 +333,8 @@ public sealed partial class Recognizer : IDisposable
         if (views.Length == 2)
         {
             double Best(int v) => hits.Where(h => h.View == v)
-                .Select(h => h.Score + ImageWeight * BestSimilarity(h.Key, vecs[v]))
-                .DefaultIfEmpty(ImageWeight * _index.Search(vecs[v], 1)[0].Score)
+                .Select(h => h.Score + ImageWeight * BestSimilarity(h.Key, Vec(v)))
+                .DefaultIfEmpty(ImageWeight * _index.Search(Vec(v), 1)[0].Score)
                 .Max();
             view = Best(1) > Best(0) ? 1 : 0;
             // The collector line ("R 2279 SLD • EN") only reads the right way up. If exactly one way gives a
@@ -313,7 +343,7 @@ public sealed partial class Recognizer : IDisposable
             // Corridor), and stray rules-text words read as names ("library").
             bool Readable(int v)
             {
-                var c = ReadCollector(hi[v]);
+                var c = Collector(v);
                 return c.SetCodes.Any(sc => c.Numbers.Any(n => _cards.PrintingsAt(sc, n).Count > 0));
             }
             bool up = Readable(0), down = Readable(1);
@@ -324,14 +354,14 @@ public sealed partial class Recognizer : IDisposable
                 if (!strongNameOtherWay) view = readable;
             }
         }
-        var vec = vecs[view];
+        var vec = Vec(view);
         var viewHits = hits.Where(h => h.View == view).ToList();
         // "Dead" is a card name too (Dead // Gone), but if "Kjeldoran Dead" was read, it's part of that.
         viewHits = viewHits.Where(h => !viewHits.Any(o => o.Key != h.Key && o.Score >= 0.9
             && (" " + o.Key + " ").Contains(" " + h.Key + " "))).ToList();
 
         // 3. Collector line (bottom-left small print) and border colour.
-        var collector = ReadCollector(hi[view]);
+        var collector = Collector(view);
         // Set code read but no printing has any of the numbers read ("HOB★EN" with the number row missed,
         // "L.0278"): read the small print again from a sharper, 2x-resolution straightening.
         // Same when the set code reads but the ★/• (foil / non-foil) between it and the language didn't.
@@ -760,15 +790,25 @@ public sealed partial class Recognizer : IDisposable
             yield return string.Join(" ", row.OrderBy(l => l.Left).Select(l => l.Text));
     }
 
+    /// <summary>Once, and blown up further when no set code was found on a card that looks like one that has it: a soft picture needs that,
+    /// but it's twice the work, and most cards don't.</summary>
+    private CollectorLine ReadCollectorTwice(Mat card, Func<bool> hasSetCode)
+    {
+        var first = ReadCollector(card);
+        if (first.SetCodes.Count > 0 || !hasSetCode()) return first;
+        var again = ReadCollector(card, limit: 736);
+        return again.SetCodes.Count > 0 ? again : first;
+    }
+
     /// <summary>Modern collector line, bottom-left: "R 0381 DSK • EN", "147/269 R / ELD • EN".</summary>
-    private CollectorLine ReadCollector(Mat card, double upscale = 2)
+    private CollectorLine ReadCollector(Mat card, double upscale = 2, int limit = CardTextReader.Blown)
     {
         int y0 = (int)(card.Rows * 0.88);
         using var bottom = new Mat(card, new Rect(0, y0, (int)(card.Cols * 0.62), card.Rows - y0));
         using var big = new Mat();
         if (upscale > 1) Cv2.Resize(bottom, big, new Size(0, 0), upscale, upscale, InterpolationFlags.Cubic);
         else bottom.CopyTo(big);
-        var lines = _ocr.Read(big).OrderBy(l => l.Top).Select(l => l.Text);
+        var lines = _ocr.Read(big, limit: limit).OrderBy(l => l.Top).Select(l => l.Text);
         return CollectorLine.Parse(string.Join(" ", lines));
     }
 
@@ -807,10 +847,13 @@ public sealed partial class Recognizer : IDisposable
 
     public void Dispose()
     {
-        _fingerprinter.Dispose();
+        Task? warm;
+        lock (_indexPart) { _disposed = true; warm = _warm; }
+        try { warm?.Wait(); } catch { /* it failed to load, and whoever asked for it was told */ }
+        if (_fingerprinterPart.IsValueCreated) _fingerprinter.Dispose();
         _catalog.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        _ocr.Dispose();
+        if (_ocrPart.IsValueCreated) _ocr.Dispose();
         _clahe.Dispose();
     }
 }

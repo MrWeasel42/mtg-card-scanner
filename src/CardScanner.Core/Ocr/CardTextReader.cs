@@ -28,12 +28,7 @@ public sealed class CardTextReader : IDisposable
 
     public CardTextReader(string modelDir)
     {
-        var opts = new SessionOptions
-        {
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
-            EnableMemoryPattern = false,                          // every line of text is another size: remembered patterns only take memory
-        };
+        using var opts = Engine.Options();
         _det = new InferenceSession(Path.Combine(modelDir, "text_det.onnx"), opts);
         _rec = new InferenceSession(Path.Combine(modelDir, "text_rec.onnx"), opts);
         _detInput = _det.InputMetadata.Keys.First();
@@ -46,10 +41,10 @@ public sealed class CardTextReader : IDisposable
     public static string DefaultModelDir => Path.Combine(AppContext.BaseDirectory, "OcrModels");
 
     /// <summary>Finds and reads every text line in a BGR image, top to bottom.</summary>
-    public List<TextLine> Read(Mat bgr, float minConfidence = 0.5f)
+    public List<TextLine> Read(Mat bgr, float minConfidence = 0.5f, int limit = Blown)
     {
         var lines = new List<TextLine>();
-        foreach (var box in Detect(bgr))
+        foreach (var box in Detect(bgr, limit))
         {
             using var crop = Crop(bgr, box);
             var (text, conf) = Recognize(crop);
@@ -62,7 +57,9 @@ public sealed class CardTextReader : IDisposable
 
     // ---------------- Detection ----------------
 
-    public List<Point2f[]> Detect(Mat bgr, int limit = 736, float thresh = 0.3f, float boxThresh = 0.5f, float unclip = 1.6f)
+    internal const int Blown = 480;
+    /// <param name="limit">Smaller pictures are blown up to this many pixels first. The models' own 736 found the same lines on cards, for more than twice the work.</param>
+    public List<Point2f[]> Detect(Mat bgr, int limit = Blown, float thresh = 0.3f, float boxThresh = 0.5f, float unclip = 1.6f)
     {
         int h = bgr.Rows, w = bgr.Cols;
         double r = Math.Min(h, w) < limit ? (double)limit / Math.Min(h, w) : 1.0;
@@ -71,14 +68,14 @@ public sealed class CardTextReader : IDisposable
 
         using var resized = new Mat();
         Cv2.Resize(bgr, resized, new Size(rw, rh));
-        var input = new DenseTensor<float>([1, 3, rh, rw]);
+        using var room = Engine.Rent(3 * rh * rw);
+        var input = new DenseTensor<float>(room.Memory, [1, 3, rh, rw]);
         // Same channel order as the reference (image as loaded, i.e. B,G,R).
         Pixels.Fill(input.Buffer.Span, resized, rw, rh, rw, DetScale);
 
         using var results = _det.Run([NamedOnnxValue.CreateFromTensor(_detInput, input)]);
         using var pred = new Mat(rh, rw, MatType.CV_32FC1);
-        var buf = Pixels.Values(results.First().AsTensor<float>())[..(rh * rw)].ToArray();
-        pred.SetArray(buf);
+        Pixels.Values(results.First().AsTensor<float>())[..(rh * rw)].CopyTo(Pixels.Of<float>(pred));
 
         using var bitmap = new Mat();
         Cv2.Threshold(pred, bitmap, thresh, 255, ThresholdTypes.Binary);
@@ -155,7 +152,9 @@ public sealed class CardTextReader : IDisposable
         int rw = Math.Min(imgW, (int)Math.Ceiling(48 * ratio));
         using var resized = new Mat();
         Cv2.Resize(line, resized, new Size(rw, 48));
-        var input = new DenseTensor<float>([1, 3, 48, imgW]); // zero-padded on the right
+        using var room = Engine.Rent(3 * 48 * imgW);
+        room.Memory.Span.Clear();                               // zero-padded on the right
+        var input = new DenseTensor<float>(room.Memory, [1, 3, 48, imgW]);
         Pixels.Fill(input.Buffer.Span, resized, rw, 48, imgW, RecScale);
 
         using var results = _rec.Run([NamedOnnxValue.CreateFromTensor(_recInput, input)]);

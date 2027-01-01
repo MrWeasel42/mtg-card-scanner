@@ -175,7 +175,13 @@ public sealed class WebPages(WebAppViewModel vm) : NativeControlHost
         if (vm.Cloud.TakePagesSession().Clear) await web.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllSite);
     }
 
-    public void SetShown(bool shown) { if (_controller is { } c) c.IsVisible = shown; }
+    public void SetShown(bool shown)
+    {
+        if (_controller is not { } c) return;
+        c.IsVisible = shown;
+        // Behind another page (while you scan, say) it gives back the memory it can; it goes on running, so nothing waits to be saved
+        c.CoreWebView2.MemoryUsageTargetLevel = shown ? CoreWebView2MemoryUsageTargetLevel.Normal : CoreWebView2MemoryUsageTargetLevel.Low;
+    }
 
     /// <summary>The pages fill this control; WebView2 counts in screen pixels.</summary>
     public void Fit()

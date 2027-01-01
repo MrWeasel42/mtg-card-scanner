@@ -22,6 +22,7 @@ from rapidfuzz.process import cdist
 
 import namesearch
 from . import promo
+from .ocr import lighter
 
 F32 = np.float32
 RELEASE_BASE = "https://github.com/MrWeasel42/mtg-card-scanner/releases/download"
@@ -509,6 +510,7 @@ class Fingerprinter:
         o = ort.SessionOptions()
         o.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
         o.intra_op_num_threads = threads
+        lighter(o)
         self._s = ort.InferenceSession(model_path, o, providers=["CPUExecutionProvider"])
         self.w, self.h = int(info.get("width", 224)), int(info.get("height", 308))
         self.mean = np.array(info.get("mean", [0.485, 0.456, 0.406]), F32)

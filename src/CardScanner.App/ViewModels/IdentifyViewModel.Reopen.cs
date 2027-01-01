@@ -217,6 +217,7 @@ public partial class IdentifyViewModel
             var versions = new Dictionary<string, List<string>>();
             if (_recognizer is { } reader)
             {
+                await GetReadyAsync();
                 foreach (var c in cards.Select(c => c.Card).OfType<CardInfo>()) versions.TryAdd(c.Id, reader.VersionsOf(c));
                 foreach (var ids in cards.SelectMany(c => c.Others ?? []).Concat(versions.Values.SelectMany(v => v)).Distinct().Chunk(400))
                     foreach (var (id, card) in reader.Catalog.GetMany(ids)) known[id] = card;

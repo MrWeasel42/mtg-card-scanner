@@ -23,11 +23,7 @@ public sealed class Fingerprinter : IDisposable
     {
         _info = info;
         _scale = Pixels.Scale([.. info.Mean], [.. info.Std]);
-        var opts = new SessionOptions
-        {
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
-        };
+        using var opts = Engine.Options();
         _session = new InferenceSession(modelPath, opts);
     }
 

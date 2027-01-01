@@ -33,6 +33,7 @@ MIN_PIN_SIMILARITY = 0.65
 BORDER_PENALTY, YEAR_BONUS, SIZE_BONUS = 0.40, 0.25, 0.25
 MIN_NAME_SCORE, MIN_FALLBACK_NAME_SCORE = 0.85, 0.90
 MIN_IMAGE_SIMILARITY = 0.50
+SURE_SIMILARITY = 0.70            # a name read and a picture this close: no need to try the card the other way up
 HI_W, HI_H = detector.WIDTH * 2, detector.HEIGHT * 2
 
 RULES_WORDS = {"flying", "trample", "haste", "vigilance", "reach", "deathtouch", "lifelink", "first strike",
@@ -245,7 +246,13 @@ class Recognizer:
         hi = [hi_up, hi_down]
         small_up = _resize(hi_up, detector.WIDTH, detector.HEIGHT)
         small_down = _resize(hi_down, detector.WIDTH, detector.HEIGHT)
-        vecs = self.fp.embed_batch([small_up, small_down])
+        vec_cache: dict = {}
+
+        def vec_of(v):
+            if v not in vec_cache:
+                vec_cache[v] = self.fp.embed_batch([small_down if v else small_up])[0]
+            return vec_cache[v]
+
         views = [1] if force_upside_down is True else [0] if force_upside_down is False else [0, 1]
         cards = self.cards
         coll_cache: dict = {}
@@ -253,8 +260,14 @@ class Recognizer:
         def read_collector(v, img=None, upscale=2.0):
             key = (v, upscale) if img is None else None
             if key is not None and key in coll_cache:
-                return coll_cache[key]          # same image, same read: the C# reads it twice, the answer is the same
+                return coll_cache[key]          # same image, same read
             c = self._read_collector(hi[v] if img is None else img, upscale)
+            if img is None and not c.set_codes:
+                # blown up further when no set code was found on a card that looks like one that has it
+                like = cards.by_id_get(self.index.search(vec_of(v), 1)[0][0])
+                if like is not None and like.frame == "2015":
+                    again = self._read_collector(hi[v], upscale, 736)
+                    c = again if again.set_codes else c
             if key is not None:
                 coll_cache[key] = c
             return c
@@ -263,6 +276,11 @@ class Recognizer:
         hits = []
         for v in views:
             hits += self._read_names(hi[v], v, True, MIN_NAME_SCORE)
+            # a whole name, and the card looks like it: it's this way up. Most cards end here, for half the work
+            if len(views) == 2 and any(h[3] == v and h[1] >= 0.9 and len(h[0]) >= 4
+                                       and self._best_similarity(h[0], vec_of(v)) >= SURE_SIMILARITY for h in hits):
+                views = [v]
+                break
         if not any(h[1] >= 0.9 for h in hits):
             for v in views:
                 hits += self._read_names(self._enhance(hi[v]), v, True, MIN_NAME_SCORE)
@@ -275,8 +293,8 @@ class Recognizer:
         view = views[0]
         if len(views) == 2:
             def best_of(v):
-                vals = [h[1] + IMAGE_WEIGHT * self._best_similarity(h[0], vecs[v]) for h in hits if h[3] == v]
-                return max(vals) if vals else IMAGE_WEIGHT * self.index.search(vecs[v], 1)[0][1]
+                vals = [h[1] + IMAGE_WEIGHT * self._best_similarity(h[0], vec_of(v)) for h in hits if h[3] == v]
+                return max(vals) if vals else IMAGE_WEIGHT * self.index.search(vec_of(v), 1)[0][1]
             view = 1 if best_of(1) > best_of(0) else 0
 
             def readable(v):
@@ -288,7 +306,7 @@ class Recognizer:
                 strong_other = any(h[3] != r and h[1] >= 0.99 and len(h[2]) >= 6 for h in hits)
                 if not strong_other:
                     view = r
-        vec = vecs[view]
+        vec = vec_of(view)
         view_hits = [h for h in hits if h[3] == view]
         view_hits = [h for h in view_hits if not any(o[0] != h[0] and o[1] >= 0.9 and f" {h[0]} " in f" {o[0]} "
                                                      for o in view_hits)]
@@ -594,11 +612,11 @@ class Recognizer:
                 found.append((m[0], m[1], text, view))
         return found
 
-    def _read_collector(self, card, upscale=2.0) -> CollectorLine:
+    def _read_collector(self, card, upscale=2.0, limit=480) -> CollectorLine:
         y0 = int(card.shape[0] * 0.88)
         bottom = card[y0:, 0:int(card.shape[1] * 0.62)]
         big = cv2.resize(bottom, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC) if upscale > 1 else bottom.copy()
-        lines = sorted(self.ocr.read(big), key=lambda l: l.top)
+        lines = sorted(self.ocr.read(big, limit=limit), key=lambda l: l.top)
         return CollectorLine.parse(" ".join(l.text for l in lines))
 
     def _read_copyright_line(self, card) -> str:

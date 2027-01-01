@@ -600,11 +600,11 @@ public partial class ResultItemViewModel : ObservableObject
 
     private async Task LoadCoreAsync(ThumbnailCache cache)
     {
-        foreach (var c in Candidates.ToList())
-        {
-            c.ImagePath = await cache.GetPathAsync(c.Card);
-            _ = UnpackAsync();
-        }
+        async Task GetAsync(CandidateViewModel c) { c.ImagePath = await cache.GetPathAsync(c.Card); _ = UnpackAsync(); }
+        // The best match first: lining the photo up only needs that one, while the others are still on their way
+        var all = Candidates.Select(GetAsync).ToList();
+        if (_saved) await Task.WhenAll(all);
+        else if (all.Count > 0) await all[0];
         if (_saved)
         {
             try { await StraightenSavedAsync(); }
@@ -616,6 +616,7 @@ public partial class ResultItemViewModel : ObservableObject
         catch (Exception ex) { Log.Error($"Straighten {Photo}", ex); }
         try { await CheckStarAsync(); }
         catch (Exception ex) { Log.Error($"Star check {Photo}", ex); }
+        await Task.WhenAll(all);
         try { await RunDetailCheckAsync(); }
         catch (Exception ex) { Log.Error($"Detail check {Photo}", ex); }
         try { await CheckDateAsync(); }

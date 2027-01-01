@@ -574,6 +574,12 @@ function nameForms(name) {
     starts with it, 5 anywhere, 6 not in the name (matched on type, tag…). Apostrophes and spaces don't matter: gaeas
     finds Gaea's, witchking finds Witch-king. The same as Inventory.NameRank (Windows) and name_rank (sorter). */
 let TYPED = { t: null };                                                // the typed text's forms: the same for thousands of names in a row
+// Gets the names of a big list ready while nothing else is going on, so the first letter typed in its search box doesn't wait for 7,000 of them.
+function warmNames(names) {
+  let i = 0; const idle = window.requestIdleCallback || (f => setTimeout(() => { const end = performance.now() + 6; f({ timeRemaining: () => end - performance.now() }); }, 60));
+  const step = d => { while (i < names.length && d.timeRemaining() > 2) nameForms(names[i++]); if (i < names.length) idle(step); };
+  idle(step);
+}
 function nameRank(t, name) {
   if (TYPED.t !== t) { const tight = tightName(t); TYPED = { t, norm: normName(t), tight, run: tight.replace(/ /g, "") }; }
   const f = nameForms(name), run = TYPED.run, rank = (t, [nm, faces]) => {
