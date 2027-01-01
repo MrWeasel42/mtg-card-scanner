@@ -36,6 +36,8 @@ public sealed class SessionRecord
     public bool Phone { get; set; }
     /// <summary>Made of these sessions (their folders' names); they are out of the lists while this one is there.</summary>
     public List<string> CombinedFrom { get; set; } = [];
+    /// <summary>Cards the phone scanned that aren't on the list: the same one twice in a row, not asked for.</summary>
+    public List<LeftOutCard> LeftOut { get; set; } = [];
 }
 
 /// <summary>One bin's tile in the session panel.</summary>
@@ -181,6 +183,7 @@ public partial class IdentifyViewModel
         _lastCardId = null;
         _lastItem = null;
         ApplyFilter();
+        ShowLeftOut();
         ShowBinTiles(bins);
         SessionPaused = false;
         SessionReviewing = false;
@@ -430,6 +433,7 @@ public partial class IdentifyViewModel
         _finished = _session;
         _reopened = false;
         _session = null;
+        ShowLeftOut();
         if (_recognizer is not null) _recognizer.SetLock = null;
         _stopRequested = false;
     }
@@ -520,6 +524,7 @@ public partial class IdentifyViewModel
         session = _session?.Name ?? "",
         mode = _session is null ? "" : _session.Catalog ? "Catalog" : "Sort",
         count = _sessionItems.Count,
+        leftOut = LeftOut.Count,
         bins = _session is null || !SessionHasBins ? new List<string>() : BinSorter.BinLabels(_session.Bins),
         binsInUse = SessionHasBins ? _session?.Bins.BinsInUse ?? 0 : 0,
     };
@@ -621,6 +626,7 @@ public partial class IdentifyViewModel
         // the same name right after, and one of the two wasn't read for sure: a card half in the picture, or with the next one
         // coming in, if the photos show the same print. Two printings that were both read are two cards; so may be two basic lands.
         var before = _lastItem;
+        var replaced = _phoneItems.Values.FirstOrDefault(p => ReferenceEquals(p.Item, before)).File ?? file;
         bool blurry = !repeat && item.FromPhone && before is not null && _lastCardId is { } b4 && b4[(b4.IndexOf('|') + 1)..] == finish && Results.Contains(before)
                       && before.ShownCard?.Name == card.Name && !IsBasic(card) && !(before.IsPinned && item.IsPinned);
         bool? alike = blurry && req.Arg("same") == "hold" ? await PhotosMatchAsync(before!, item) : false;
@@ -635,16 +641,17 @@ public partial class IdentifyViewModel
         }
         if (repeat && req.Arg("same") == "hold")
         {
-            if (!ReferenceEquals(_lastItem, item)) try { File.Delete(file); } catch { }
+            LeaveOut(ReferenceEquals(_lastItem, item) ? replaced : file, card, finish, req.Arg("condition"));         // kept with its photo, so you can still add it
             return (200, new
             {
                 ok = false, held = true, name = card.Name, set = card.SetName, setCode = card.SetCode.ToUpperInvariant(), number = card.CollectorNumber,
-                sameAsLast = true, count = _sessionItems.Count, session = _session?.Name, paused = SessionPaused, stop = _stopRequested,
+                sameAsLast = true, count = _sessionItems.Count, leftOut = LeftOut.Count, session = _session?.Name, paused = SessionPaused, stop = _stopRequested,
             });
         }
         if (finish.Length > 0 && item.FinishOptions.FirstOrDefault(o => o.Key == finish) is { } picked)
             item.SetFinish(picked);
         item.PhoneCondition = ResultItemViewModel.ConditionList.FirstOrDefault(c => ResultItemViewModel.ConditionCode(c) == req.Arg("condition"));
+        if (repeat) CountedAfterAll(card.Id);
         Insert(item);
         _lastCardId = last;
         _lastItem = item;

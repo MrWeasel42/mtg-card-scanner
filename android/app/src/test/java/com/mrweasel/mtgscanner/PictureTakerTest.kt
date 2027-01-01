@@ -86,4 +86,14 @@ class PictureTakerTest {
         assertTrue(wait(1) in 58..70); wait(2); assertTrue("it knows by now", wait(3) in 8..18)
         see(null, 3); assertEquals(take, see(card(4), 10)); assertTrue("until it sees a clean one", wait(5) in 58..70)
     }
+
+    private val again = listOf(PictureTaker.Do.SAME_AGAIN)
+    @Test fun anotherCopyLaidRightOnTopIsNeverMissedQuietly() {
+        fun next() = see(card(1), 10)
+        assertEquals(take, next()); assertEquals("just lying there", none, see(card(1, 0.8f), 30))
+        see(card(7), 1); assertEquals("a hand and the same land again", again, next()); assertEquals("says so once", none, see(card(1), 30))
+        see(card(8), 2); assertEquals("and a third one", again, next())
+        t.ask(now); assertEquals("counted after all, right away", listOf(PictureTaker.Do.TAKE_COPY), see(card(1), 4))
+        assertEquals(none, see(card(1), 30)); assertEquals(take, see(card(2), 10))
+    }
 }

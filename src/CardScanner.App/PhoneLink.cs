@@ -185,7 +185,7 @@ public sealed class PhoneLink
             {
                 SetStatus($"Phone link on · {Addresses()} · phone connected ({peer})");
                 await Reply(stream, 200, new { app = "Schmidt TCG Scanner & Sorter", pc = Environment.MachineName, version = ViewModels.MainViewModel.AppVersion,
-                    features = new[] { "scan", "identify", "feedback", "setup", "printings", "search", "card-image", "same-hold", "scan-finish", "scan-queue" } });
+                    features = new[] { "scan", "identify", "feedback", "setup", "printings", "search", "card-image", "same-hold", "scan-finish", "scan-queue", "left-out" } });
             }
             else if (path.StartsWith("/api/"))
             {

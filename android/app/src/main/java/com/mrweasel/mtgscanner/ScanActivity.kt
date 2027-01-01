@@ -86,7 +86,7 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
     private val sender by lazy { PcSender(this, lifecycleScope, this) }
     private val toPc get() = options.to == "pc"
     /** A picture for the PC, and whether the person asked for it as another copy. */
-    private class Sent(val card: PictureTaker.Card?, val copy: Boolean, val number: Int)
+    private class Sent(val card: PictureTaker.Card?, val copy: Boolean, val number: Int, val again: Boolean = false)
     private val taker = PictureTaker()
     private val sent = mutableListOf<Sent>()
     private var pictures = 0
@@ -360,7 +360,12 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
                 best = null; bestSharp = 0f; val card = taker.last
                 runOnUiThread { take(shot, card, what == PictureTaker.Do.TAKE_COPY) }
             }
-            PictureTaker.Do.SAME_AGAIN -> runOnUiThread { last.text = "Same card again?"; hint.text = "Already sent. Tap for another copy." }
+            PictureTaker.Do.SAME_AGAIN -> {
+                // it may be another one that looks alike (Plains #313 and #315): the PC reads it, and keeps the picture if it doesn't add it
+                val shot = if (sender.keepsRepeats) best?.takeIf { bestSharp > sharp } ?: Shot(fr.copy(), at) else null
+                best = null; bestSharp = 0f
+                runOnUiThread { if (toPc && !closing && !isDestroyed) sameAgain(shot) }
+            }
             PictureTaker.Do.NO_EDGES -> { whole = now + 8000; runOnUiThread { hint.text = "No card edges in view. Tap again to send the whole picture." } }
             PictureTaker.Do.MOVING -> best = null
             PictureTaker.Do.FINGERS -> { best = null; runOnUiThread { hint.text = "Fingers off the card for a clean picture. Tap to take it anyway." } }
@@ -379,9 +384,19 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         picture(shot, options.forPc(null), x)
     }
 
+    /** The card from before is back, or another copy of it, which looks the same. Not counted without a tap, but never quietly. */
+    @SuppressLint("SetTextI18n")
+    private fun sameAgain(shot: Shot?) {
+        beep(ToneGenerator.TONE_PROP_BEEP2, 250)
+        last.text = "Same card again?"
+        hint.text = if (shot == null) "Already sent. Tap for another copy." else "Not counted. Tap if it's another copy."
+        if (shot != null) { val x = Sent(null, false, pictures, again = true); sent.add(x); picture(shot, options.forPc(null), x) }
+    }
+
     @SuppressLint("SetTextI18n")
     override fun pcSent(about: Any?) {
         val x = about as? Sent ?: return
+        if (x.again) return
         if (!toPc || x !== sent.lastOrNull()) return
         last.text = "✓ Picture ${x.number} sent"; hint.text = "Put the next card down."
     }
@@ -399,7 +414,14 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         }
     }
 
-    override fun pcState(text: String, ready: Boolean) { pcReady = ready && toPc; if (toPc) { count.text = text; count.setTextColor(if (ready || sender.waiting > 0) Color.WHITE else 0xFFFBBF24.toInt()) } }
+    override fun pcState(text: String, ready: Boolean) {
+        val was = pcReady; pcReady = ready && toPc
+        if (toPc && !closing && was != pcReady && sent.isNotEmpty()) {          // in the middle of a pile: a card laid down now isn't taken
+            hint.text = if (pcReady) "Ready again. Lay the card down again if there was no beep." else "Wait: no pictures are taken right now."
+            if (!pcReady) beep(ToneGenerator.TONE_PROP_NACK, 250)
+        }
+        if (toPc) { count.text = text; count.setTextColor(if (ready || sender.waiting > 0) Color.WHITE else 0xFFFBBF24.toInt()) }
+    }
 
     /** The PC has read a picture, maybe a few cards ago: the big line stays with the newest one, unless the person has to do something. */
     @SuppressLint("SetTextI18n")
@@ -410,9 +432,10 @@ class ScanActivity : AppCompatActivity(), PcSender.Listener {
         when {
             r.held -> {
                 sent.remove(x); x.card?.let(taker::repeat)
-                if (newest) { last.text = "${r.name} again?"; hint.text = "Already on the PC. Tap for another copy." } else hint.text = "Picture ${x.number} was ${r.name} again: not added twice."
+                if (newest) { last.text = "${r.name} again?"; hint.text = "Not added again. Tap for another copy." } else hint.text = "${r.name} came twice in a row: only added once. Look on the PC."
+                if (!x.again) beep(ToneGenerator.TONE_PROP_BEEP2, 250)
             }
-            r.ok -> hint.text = "✓ ${r.name}  ${listOfNotNull(r.setCode, r.number?.let { "#$it" }).joinToString(" ")}" + (r.price?.let { "  $%.2f".format(it) } ?: "") +
+            r.ok -> hint.text = (if (x.again) "Another one, added: " else "✓ ") + "${r.name}  ${listOfNotNull(r.setCode, r.number?.let { "#$it" }).joinToString(" ")}" + (r.price?.let { "  $%.2f".format(it) } ?: "") +
                 (if (!r.pinned) "  · check the printing on the PC" else if (r.finishUnsure) "  · check the finish on the PC" else "")
             else -> {
                 sent.remove(x); x.card?.let(taker::forget)          // not on the PC's list: showing it again is no repeat

@@ -32,7 +32,8 @@ import kotlin.concurrent.thread
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PcScanTest {
     /** The Windows app's phone link. old: from before it knew "same=hold" and took pictures while still reading. */
-    private class FakePc(val old: Boolean = false) {
+    private class FakePc(val old: Boolean = false, val keeps: Boolean = false) {
+        @Volatile private var out = 0
         @Volatile var reading = 0L; private val line = java.util.concurrent.locks.ReentrantLock(true); val names = CopyOnWriteArrayList<String>()
         val log = CopyOnWriteArrayList<String>(); val pictures = CopyOnWriteArrayList<ByteArray>(); val list = CopyOnWriteArrayList<String>()
         @Volatile var active = false; @Volatile var next = "Sol Ring"; private var last = ""
@@ -48,17 +49,17 @@ class PcScanTest {
             val path = target.substringBefore('?'); val q = target.substringAfter('?', "")
             if (path != "/api/status") log += "$method $target"
             val answer = when (path) {
-                "/api/hello" -> if (old) """{"pc":"ERIC-PC"}""" else """{"pc":"ERIC-PC","features":["scan","scan-queue"]}"""
+                "/api/hello" -> if (old) """{"pc":"ERIC-PC"}""" else """{"pc":"ERIC-PC","features":["scan","scan-queue"${if (keeps) ",\"left-out\"" else ""}]}"""
                 "/api/session/stop" -> { active = false; """{"ok":true}""" }
                 "/api/undo" -> { list.removeAt(list.size - 1); last = ""; """{"ok":true}""" }
                 "/api/scan" -> {
                     pictures += body; val next = names.removeFirstOrNull() ?: next
                     line.lock(); Thread.sleep(reading)
                     val same = next == last; last = next
-                    if (same && !old && "same=hold" in q) """{"ok":false,"held":true,"name":"$next","setCode":"CMR","number":"472","count":${list.size}}"""
+                    if (same && !old && "same=hold" in q) """{"ok":false,"held":true,"leftOut":${++out},"name":"$next","setCode":"CMR","number":"472","count":${list.size}}"""
                     else { list += next; """{"ok":true,"scan":"${list.size}","name":"$next","setCode":"CMR","number":"472","finish":"Non-foil","pinned":true,"price":1.25,"sameAsLast":$same,"count":${list.size},"bin":1}""" }.also { line.unlock() }
                 }
-                else -> { if (path == "/api/session/start") active = true; """{"ok":true,"active":$active,"count":${list.size},"session":"Phone scan"}""" }
+                else -> { if (path == "/api/session/start") active = true; """{"ok":true,"active":$active,"leftOut":$out,"count":${list.size},"session":"Phone scan"}""" }
             }.toByteArray()
             o.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${answer.size}\r\nConnection: close\r\n\r\n".toByteArray()); o.write(answer); o.flush()
         }
@@ -180,5 +181,18 @@ class PcScanTest {
         pc.close(); val a = open(); a.see(ring, 10)
         until("says so") { a.says("Can't reach the PC") }
         a.shoot("pc-missing"); assertEquals(0, pc.pictures.size)
+    }
+
+    @Test fun thePcDecidesWhetherItIsTheSameCard() {
+        pc.close(); pc = FakePc(keeps = true); pc.names += listOf("Plains A", "Plains B", "Plains B", "Plains B")
+        val a = open(); until("connected") { a.says("ERIC-PC") }
+        a.see(ring, 6); until("listed") { a.says("✓ Plains A") }
+        a.see(null, 3); a.see(ring, 6, light = 20); assertTrue(a.says("Same card again?"))        // it looks the same, but it's another one
+        until("added") { a.says("Another one, added: Plains B") }; assertEquals(2, pc.list.size)
+        a.see(null, 3); a.see(ring, 6); until("left out, and the phone says so") { a.says("1 not added") }
+        assertTrue(a.says("Plains B again?")); assertEquals(2, pc.list.size); a.shoot("pc-not-added")
+        a.see(ring, 20); assertEquals("one picture each time", 3, pc.pictures.size)
+        a.press("+ Another copy"); a.see(ring, 10); until("counted") { pc.list.size == 3 }
+        assertTrue(pc.log.last { "scan" in it }.contains("same=add"))
     }
 }

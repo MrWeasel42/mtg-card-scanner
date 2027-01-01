@@ -94,6 +94,8 @@ class PictureTaker {
     private var moved = true                        // or at least somewhere else or looking different
     private var settled = false                     // the card lying there is the last one: glare may change its looks, but it's still that one
     private var told = false
+    private var covered = false                     // something was over it since: maybe another one, laid right on top
+    private var stirred = false                     // it moved or changed a little since: that may have been one sliding onto it
     private var lying = false                       // the last one taken lay on its side
     private var asked = 0L                          // when another copy was asked for
     private var hand = 0L                           // since when there are fingers over a card that lies still
@@ -106,7 +108,7 @@ class PictureTaker {
     @Synchronized fun ask(now: Long) { asked = now; if (said) force = true }
     val asking get() = synchronized(this) { asked != 0L }
 
-    @Synchronized fun reset() { cards.clear(); skip = null; before = null; look = null; still = 0; moved = true; told = false; left = true; settled = false; asked = 0; lying = false; hand = 0; said = false; force = false; inVain = 0 }
+    @Synchronized fun reset() { cards.clear(); skip = null; before = null; look = null; still = 0; moved = true; told = false; covered = false; stirred = false; left = true; settled = false; asked = 0; lying = false; hand = 0; said = false; force = false; inVain = 0 }
 
     /** The person took it back, or the PC could make nothing of it: showing it again (after it's been away) counts as new. */
     @Synchronized fun forget(c: Card) { if (c === cards.lastOrNull()) skip = c; cards.remove(c); told = false; settled = false }
@@ -130,7 +132,8 @@ class PictureTaker {
         val shift = if (was == null) 1f else minOf(at.farthest(was), at.turned().farthest(was)) / at.width
         val alike = if (looked == null) 0f else seen.like(looked)
         if (shift > 0.08f || alike < CardLook.SAME) moved = true
-        if (shift > 0.035f || alike < 0.75f) { still = 1; best = 0f; settled = false; hand = 0; said = false; return Do.MOVING }
+        if (looked != null && alike < CardLook.SAME && cards.isNotEmpty() && !seen.same(looked) && !cards.last().looks.any(seen::same)) { covered = true; told = false }
+        if (shift > 0.035f || alike < 0.75f) { still = 1; best = 0f; settled = false; stirred = true; hand = 0; said = false; return Do.MOVING }
         if (fingers) {
             if (hand == 0L) hand = now
             if (!force && now - hand < (if (inVain < 2) PATIENCE else PATIENCE / 6)) {
@@ -156,7 +159,8 @@ class PictureTaker {
             if (!moved && now - asked < 2500) return hold
             return took(at, seen, if (same) Do.TAKE_COPY else Do.TAKE)
         }
-        if (same) { if (left && !told) { told = true; return Do.SAME_AGAIN }; return hold }
+        // never quietly: a second copy of a land looks just like the first one (Eric's decks came out a card or two short)
+        if (same) { if (!told && (left || still >= 5 && (covered || stirred && cards.last().looks.maxOf(seen::like) < 0.8f))) { told = true; covered = false; stirred = false; return Do.SAME_AGAIN }; return hold }
         // it never left the picture, but looks different: another card on top of it, or just a hand in the way
         if (!left && still < 5) return hold
         return took(at, seen, Do.TAKE)
@@ -170,7 +174,7 @@ class PictureTaker {
         if (cards.size > 30) cards.removeAt(0)
         inVain = if (hand == 0L) 0 else if (force) inVain else inVain + 1
         hand = 0; said = false; force = false
-        asked = 0; left = false; moved = false; told = false; still = 1; settled = true
+        asked = 0; left = false; moved = false; told = false; covered = false; stirred = false; still = 1; settled = true
         return what
     }
 

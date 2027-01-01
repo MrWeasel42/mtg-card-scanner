@@ -29,6 +29,7 @@ public static class PictureCleanup
             inside[dir] = record?.CombinedFrom ?? [];
             done[dir] = record?.Ended is { } ended && ended < cutoff && !isOpen(dir);
             if (done[dir] || Path.GetFileName(dir) == "Machine") continue;
+            keep.UnionWith((record?.LeftOut ?? []).Select(c => c.File));
             if (Photos(dir) is { } photos) keep.UnionWith(photos);
             else if (record is { Started: var since } && since != default)
                 spans.Add((since.Date, Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Select(File.GetLastWriteTime).DefaultIfEmpty(since).Max().AddDays(1)));

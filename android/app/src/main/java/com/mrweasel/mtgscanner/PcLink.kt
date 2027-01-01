@@ -19,8 +19,8 @@ import java.net.URL
  */
 class PcLink(private val context: Context) {
 
-    /** queues: it takes the next picture while it's still reading the last one. */
-    data class Pc(val host: String, val port: Int, val name: String, val queues: Boolean = false)
+    /** queues: it takes the next picture while it's still reading the last one. keeps: it shows the cards it didn't add, with their pictures. */
+    data class Pc(val host: String, val port: Int, val name: String, val queues: Boolean = false, val keeps: Boolean = false)
 
     data class ScanReply(
         val ok: Boolean, val scan: String, val name: String?, val set: String?, val setCode: String?,
@@ -32,10 +32,12 @@ class PcLink(private val context: Context) {
         val flagged: Boolean = false, val session: String? = null, val rarity: String? = null,
         /** The same card as the last scan, not added: the PC is waiting for "add another copy". */
         val held: Boolean = false,
+        /** How many it has that aren't on its list, because they were the same card again. */
+        val leftOut: Int = 0,
     )
 
     data class Status(val active: Boolean, val paused: Boolean, val stop: Boolean, val count: Int,
-                      val session: String = "", val mode: String = "", val binsInUse: Int = 0)
+                      val session: String = "", val mode: String = "", val binsInUse: Int = 0, val leftOut: Int = 0)
 
     private val cm get() = context.getSystemService(ConnectivityManager::class.java)
     /** The way to the PC that worked: null = however Android sends it, else straight over this Wi-Fi. */
@@ -136,11 +138,12 @@ class PcLink(private val context: Context) {
     /** The PC with its name, if it answers. */
     private fun hello(pc: Pc): Pc? = try {
         val j = call(pc, "GET", "/api/hello", readTimeout = 3000, connectTimeout = 1500); val can = j.optJSONArray("features")
-        pc.copy(name = j.optString("pc", "PC"), queues = can != null && (0 until can.length()).any { can.optString(it) == "scan-queue" })
+        fun does(what: String) = can != null && (0 until can.length()).any { can.optString(it) == what }
+        pc.copy(name = j.optString("pc", "PC"), queues = does("scan-queue"), keeps = does("left-out"))
     } catch (_: Exception) { null } catch (_: LinkageError) { null }
 
     private fun status(j: JSONObject) = Status(j.optBoolean("active"), j.optBoolean("paused"), j.optBoolean("stop"), j.optInt("count"),
-        j.optString("session", ""), j.optString("mode", ""), j.optInt("binsInUse"))
+        j.optString("session", ""), j.optString("mode", ""), j.optInt("binsInUse"), j.optInt("leftOut"))
 
     fun status(pc: Pc): Status = status(call(pc, "GET", "/api/status"))
     fun startSession(pc: Pc): Status = status(call(pc, "POST", "/api/session/start", ByteArray(0)))
@@ -166,7 +169,7 @@ class PcLink(private val context: Context) {
             count = j.optInt("count"), paused = j.optBoolean("paused"), stop = j.optBoolean("stop"),
             bin = j.optInt("bin"), binLabel = s("binLabel"), binWanted = j.optInt("binWanted"), binReason = s("binReason"),
             flagged = j.optBoolean("flagged"), session = s("session"), rarity = s("rarity"),
-            held = j.optBoolean("held"),
+            held = j.optBoolean("held"), leftOut = j.optInt("leftOut"),
         )
     }
 
