@@ -315,14 +315,15 @@ async function synRun(d, cs) {
 
 function deckSuggestTab(d, cs) {
   if (cs.some(c => !DV.cards?.get(c.card_id))) return `<div class="empty"><span class="spinner"></span></div>`;
-  if (SYN.deck !== d.id) { SYN.groups = null; SYN.sig = ""; SYN.open = {}; SYN.plan = null; SYN.read = null; SYN.mode = null; SYN.deck = d.id; }
+  if (SYN.deck !== d.id) { SYN.groups = null; SYN.sig = ""; SYN.open = {}; SYN.plan = null; SYN.read = null; if (SYN.deck || SYN.mode !== "own") SYN.mode = null; SYN.deck = d.id; }
   // Rough draft for a deck still being built, Fine tune once it's close to full; either is one tap away
   if (typeof cpEnsure === "function") cpEnsure(d, cs);
   const CPv = typeof comboPlan === "function" ? comboPlan(d, cs) : null;
   if (!SYN.mode) SYN.mode = CPv?.verdict === "cedh" ? "fine" : cs.filter(c => c.board === "main" || c.board === "commander").reduce((t, c) => t + (c.qty || 1), 0) < 80 ? "rough" : "fine";
-  const bar = `<div class="seg" style="display:flex;gap:6px;margin-bottom:10px">${[["rough", "Rough draft"], ["fine", "Fine tune"], ["swap", "Swaps"]].map(([m, l]) => `<button class="chip ${SYN.mode === m ? "on" : ""}" style="flex:1;justify-content:center" onclick="SYN.mode='${m}';${m === "fine" ? "FT.theme=null;FT.cands=null;" : ""}redraw()">${l}</button>`).join("")}</div>`;
+  const bar = `<div class="seg" style="display:flex;gap:6px;margin-bottom:10px">${[["rough", "Rough draft"], ["fine", "Fine tune"], ["swap", "Swaps"], ["own", "Stand\u2011ins"]].map(([m, l]) => `<button class="chip ${SYN.mode === m ? "on" : ""}" style="flex:1;justify-content:center" onclick="SYN.mode='${m}';${m === "fine" ? "FT.theme=null;FT.cands=null;" : ""}redraw()">${l}</button>`).join("")}</div>`;
   if (SYN.mode === "fine") return bar + ftTab(d, cs);
   if (SYN.mode === "swap") return bar + swTab(d, cs);
+  if (SYN.mode === "own") return bar + siTab(d, cs);
   return bar + synRough(d, cs);
 }
 function synRough(d, cs) {
