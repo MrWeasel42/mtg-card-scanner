@@ -14,7 +14,7 @@ public partial class IdentifyViewModel
     [ObservableProperty] private string _lookAgainText = "";
 
     private static bool CanLookAgain(ResultItemViewModel i) =>
-        i.Verdict == Verdict.None && !i.Committed && i.Looked < LookVersion && i.PhotoPath is { } f && File.Exists(f);
+        !i.Settled && i.Find is null && !i.Committed && i.Looked < LookVersion && i.PhotoPath is { } f && File.Exists(f);
 
     /// <summary>Identifies one photo; tests put their own here.</summary>
     internal Func<string, Task<ResultItemViewModel?>>? LookAt { get; set; }
@@ -39,7 +39,7 @@ public partial class IdentifyViewModel
             catch (Exception ex) { Log.Error($"Look again {item.ScanLabel}", ex); now = null; }
             finally { _gate.Release(); }
             // answered, removed or opened big meanwhile: leave it as it is
-            if (!Open() || !Results.Contains(item) || item.Verdict != Verdict.None) continue;
+            if (!Open() || !Results.Contains(item) || item.Settled || item.Find is not null) continue;
             if (Compare?.Item == item) { if (now is not null) item.LookedWaiting = now; continue; }
             switch (TakeLook(item, now))
             {

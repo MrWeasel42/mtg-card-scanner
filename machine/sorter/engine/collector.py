@@ -26,6 +26,25 @@ _FOREIGN = re.compile(r"(?<![A-Z0-9])([A-Z0-9]{3,5})\s*([·•★*+])\s*(KL|PH|D
 _TOTAL = re.compile(r"(?<![0-9])[0-9O]{1,4}\s*/\s*([0-9O]{2,4})(?![0-9])")
 _YEAR = re.compile(r"(?<![0-9])(19|20)[0-9]{2}(?![0-9])")
 
+_MISREAD = re.compile(r"(?<![A-Z0-9])[CURMLSTP]\s?(0[0-9OQSGBILZ]{3})(?![0-9])")
+_SECRET_LAIR = re.compile(r"SECRET\s?L[A-Z1|]{1,2}R")
+_LOOKS_LIKE = {"O": "0", "Q": "0", "S": "58", "G": "69", "B": "8", "I": "1", "L": "1", "Z": "2"}
+
+
+def _misread(up: str) -> set:
+    """Since 2023 the number is printed with four digits and zeros in front. With a letter in place of a digit it can still be
+    worked out: "P 090SSECRETLAIR" (Cryptic Command SLD #905), "R001S" (Retrofitter Foundry SLC #18)."""
+    out = set()
+    for m in _MISREAD.finditer(up):
+        read = m.group(1)
+        if sum(c.isdecimal() for c in read) < 2 or all(c.isdecimal() or c == "O" for c in read):        # mostly letters, or read fine
+            continue
+        every = [""]
+        for c in read:
+            every = [a + d for a in every for d in _LOOKS_LIKE.get(c, c)]
+        out |= {n for n in (a.lstrip("0") for a in every) if n}
+    return out
+
 
 def _fuzzy_year(up: str) -> int | None:
     if not _COPYRIGHT_TEXT.search(up):
@@ -53,6 +72,7 @@ class CollectorLine:
     set_totals: frozenset = field(default_factory=frozenset)
     maybe_star: bool = False         # read as "+": nearly always a small ★, once a •, so the picture has to agree
     maybe_dot: bool = False          # the mark was read as "." or a letter: a smeared ★ is too, so the picture has to agree
+    guesses: frozenset = frozenset()  # numbers read with a letter in them ("P 090S" is 0905 or 0908), in numbers too
 
     @property
     def foreign_language(self) -> bool:
@@ -89,7 +109,11 @@ class CollectorLine:
             n = m.group(1).replace("O", "0").lstrip("0")
             if n:
                 numbers.add(n)
+        guesses = _misread(up) - numbers
+        numbers |= guesses
         sets, foil, maybe_dot, maybe_star = set(), None, False, False
+        if _SECRET_LAIR.search(up):
+            sets.add("sld")
         for m in _SET_AND_LANGUAGE.finditer(up):
             s = m.group(1)
             if len(s) >= 3 and not _all_digits(s):
@@ -137,13 +161,13 @@ class CollectorLine:
             t = int(m.group(1).replace("O", "0"))
             if 20 <= t <= 999:
                 totals.add(t)
-        return CollectorLine(raw, frozenset(numbers), frozenset(sets), foil, year, lang, frozenset(totals), maybe_star, maybe_dot)
+        return CollectorLine(raw, frozenset(numbers), frozenset(sets), foil, year, lang, frozenset(totals), maybe_star, maybe_dot, frozenset(guesses))
 
     def merged(self, again: "CollectorLine") -> "CollectorLine":
         """A second, sharper read of the same small print added to this one."""
         return replace(self, raw=self.raw + " | " + again.raw, numbers=self.numbers | again.numbers,
                        set_codes=self.set_codes | again.set_codes, foil=self.foil if self.foil is not None else again.foil, maybe_dot=self.maybe_dot or again.maybe_dot,
-                       maybe_star=self.maybe_star or again.maybe_star)
+                       maybe_star=self.maybe_star or again.maybe_star, guesses=self.guesses | again.guesses)
 
     def with_copyright_numbers(self, line: str) -> "CollectorLine":
         nums = set(self.numbers)

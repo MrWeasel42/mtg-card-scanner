@@ -81,4 +81,10 @@ of = lambda s, n, name="Hell to Pay": NS(set_code=s, collector_number=n, name=na
 regular, dated = of("otj", "126"), of("potj", "126s")
 assert promo.dated(regular, [regular, of("potj", "125s"), dated]) is dated
 assert promo.dated(dated, [dated]) is None and promo.dated(regular, [of("potj", "126s", "Other")]) is None
+# a letter in the four-digit number: what it can be (Cryptic Command SLD #905, Retrofitter Foundry SLC #18)
+read = CollectorLine.parse("P 090SSecretLarPromo")
+assert {"905", "908"} <= read.numbers and read.guesses == {"905", "908"} and "sld" in read.set_codes
+assert "18" in CollectorLine.parse("R001S SLC★EN").numbers and CollectorLine.parse("x").merged(read).guesses == read.guesses
+plain = CollectorLine.parse("R 0381 DSK•EN")
+assert plain.numbers == {"381"} and not plain.guesses
 print("second look: all pass")

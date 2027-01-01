@@ -533,6 +533,11 @@ class Recognizer:
 
         if list_doubt:
             pinned, pin_reason = False, None
+        # "R 032S": another printing of the same card fits that guess as well (#325 and #328)
+        printed = lambda c: promo.printed(c.set_code, c.collector_number)[1].lower().lstrip("0")
+        if pinned and best is not None and printed(best.card) in collector.guesses and any(
+                c.card.name == best.card.name and c.number_matched and c.set_matched and printed(c.card) != printed(best.card) for c in candidates):
+            pinned, pin_reason = False, None
         # name, set code and number are the same on the promo pack version: without knowing about the stamp, don't pin either
         stamp_doubt = False
         if best is not None and promo.matters(best.card, [c.card for c in candidates]) and stamp != promo.is_stamped(best.card):

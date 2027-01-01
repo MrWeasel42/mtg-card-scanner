@@ -181,7 +181,7 @@ public partial class IdentifyViewModel : ObservableObject
         FindTwins();
         var close = SearchText.Trim().Length == 0 || Results.Any(r => r.MatchesSearch(SearchText)) ? []      // a misspelled name: show the closest ones
             : NameSearch.Close(SearchText, [.. Results.SelectMany(r => r.Candidates).SelectMany(c => new[] { c.Card.Name, NameSearch.AltOf(c.Card.SetCode, c.Card.CollectorNumber) }).Where(n => n.Length > 0).Distinct()]);
-        foreach (var r in Results) r.IsShown = Matches(r, Filter) && r.MatchesSearch(SearchText, close) && MatchesRarity(r) && MatchesPrice(r);
+        foreach (var r in Results) r.IsShown = r.Find is not null || (Matches(r, Filter) && r.MatchesSearch(SearchText, close) && MatchesRarity(r) && MatchesPrice(r));
         var list = Sorted(Results.Where(r => r.IsShown)).ToList();
         var look = (Filter, SearchText, RarityFilter, PriceFilter, SortOrder);
         if (look != _pagedLook) { _pagedLook = look; _page = 0; }
@@ -527,7 +527,7 @@ public partial class IdentifyViewModel : ObservableObject
     private async Task FlipInCompare(CompareViewModel from)
     {
         var replacement = await FlipAsync(from.Item);
-        if (replacement?.Top is { } top) OpenCompare(replacement, top, from.BottomOnly);
+        if (Compare == from && replacement?.Top is { } top) OpenCompare(replacement, top, from.BottomOnly);
     }
 
     // ---- Compare view (big side-by-side) ----
@@ -547,7 +547,7 @@ public partial class IdentifyViewModel : ObservableObject
 
     internal void OpenCompare(ResultItemViewModel item, CandidateViewModel candidate, bool bottomOnly = false)
     {
-        if (item.LookedWaiting is { } now && item.Verdict == Verdict.None && Results.Contains(item))        // looked at again while it was open
+        if (item.LookedWaiting is { } now && !item.Settled && Results.Contains(item))        // looked at again while it was open
         {
             item.LookedWaiting = null;
             if (TakeLook(item, now) != SessionCards.Look.Keep && now.Top is { } top) (item, candidate) = (now, top);
@@ -573,6 +573,8 @@ public partial class IdentifyViewModel : ObservableObject
     /// <summary>The rules text stays open from card to card.</summary>
     private bool _showText;
     partial void OnCompareChanging(CompareViewModel? oldValue, CompareViewModel? newValue) { if (oldValue is not null) _showText = oldValue.ShowText; }
+
+    partial void OnCompareChanged(CompareViewModel? oldValue, CompareViewModel? newValue) { oldValue?.Item.CompareMoved(); newValue?.Item.CompareMoved(); }
 
     private static bool Waiting(ResultItemViewModel r) => r.IsShown && r.Verdict == Verdict.None && r.Top is not null;
 
@@ -677,14 +679,16 @@ public partial class IdentifyViewModel : ObservableObject
             if (newFile)
                 w.WriteLine("time,folder,photo,rank_of_correct,correct_id,correct_name,correct_set,correct_number,top_id,top_name,top_set,top_number,top_score,name_margin,outline_found,upside_down,flipped_by_user,pinned,flag,name_read,collector_read,foil_read,ms,pin_reason,border,runner_up_set,runner_up_number,runner_up_score,app_version,finish,finish_detected,finish_reason,list_symbol_score,shooting_star_score,outline_method,detail_pick,detail_margin,straightened,rarity,condition,altered,misprint,image_sim,session,bin,bin_wanted,bin_label,bin_reason");
             // What you saw: the current top (after any detail-check reordering), not the first guess.
-            var top = item.Top?.Source;
-            var second = item.Candidates.Skip(1).FirstOrDefault()?.Source;
+            // A card you searched for: what the scanner had found is logged, with the right card next to it and rank 0 (not found).
+            var seen = item.ScannerList;
+            var top = seen.FirstOrDefault()?.Source;
+            var second = seen.Skip(1).FirstOrDefault()?.Source;
             // rank is the position in the list as shown (after any detail-check reordering)
             var right = rank > 0 && rank <= item.Candidates.Count ? item.Candidates[rank - 1].Source : null;
-            string rightName = right?.Card.Name ?? (rank == -1 ? top?.Card.Name ?? "" : "");
+            string rightName = right?.Card.Name ?? (rank == -1 ? item.Top?.Source.Card.Name ?? "" : "");
             string[] cols =
             [
-                DateTime.Now.ToString("s"), item.Result?.Folder ?? "", item.Photo, rank.ToString(),
+                DateTime.Now.ToString("s"), item.Result?.Folder ?? "", item.Photo, (item.Searched ? 0 : rank).ToString(),
                 right?.Card.Id ?? "", rightName, right?.Card.SetCode ?? "", right?.Card.CollectorNumber ?? "",
                 top?.Card.Id ?? "", top?.Card.Name ?? "", top?.Card.SetCode ?? "", top?.Card.CollectorNumber ?? "",
                 (top?.Score ?? 0).ToString("0.0000", CultureInfo.InvariantCulture),
@@ -716,7 +720,7 @@ public partial class IdentifyViewModel : ObservableObject
 
     private static string Csv(string s) => s.Contains(',') || s.Contains('"') ? $"\"{s.Replace("\"", "\"\"")}\"" : s;
 
-    private void UpdateScore()
+    internal void UpdateScore()
     {
         var reviewed = Results.Where(r => r.Verdict != Verdict.None).ToList();
         if (reviewed.Count == 0) { ScoreText = "Mark each result ✓ or pick the right card to track accuracy."; return; }

@@ -54,6 +54,16 @@ public partial class IdentifyView : UserControl
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (Vm?.Compare is not { } c) return;
+        if (c.Item.Find is { Choosing: true } && !c.ShowKeys && !c.ShowText)                // searching for the right card: every other key is for the search
+        {
+            if (e.Key == Key.Escape) { c.Item.CloseFind(); e.Handled = true; }
+            return;
+        }
+        if (e.Source is TextBox { IsEffectivelyVisible: true } && e.Key != Key.Escape)       // typing who signed it: Enter is done typing
+        {
+            if (e.Key == Key.Enter) { TopLevel.GetTopLevel(this)?.FocusManager?.ClearFocus(); e.Handled = true; }
+            return;
+        }
         switch (e.Key)
         {
             case Key.Escape when c.ShowKeys: c.ShowKeys = false; e.Handled = true; break;

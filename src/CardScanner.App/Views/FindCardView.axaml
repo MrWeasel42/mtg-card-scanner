@@ -1,0 +1,39 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:CardScanner.App.ViewModels"
+             x:Class="CardScanner.App.Views.FindCardView"
+             x:DataType="vm:FindCardViewModel">
+  <Border Padding="16" CornerRadius="12" MaxWidth="560" HorizontalAlignment="Stretch" Background="{DynamicResource InsetBrush}"
+          BorderBrush="{DynamicResource TealBrush}" BorderThickness="1">
+    <StackPanel Spacing="8">
+      <TextBlock Text="Which card is it?" FontSize="15" FontWeight="SemiBold" />
+      <TextBox Name="Box" Text="{Binding Text}" Watermark="Type the card's name">
+        <TextBox.KeyBindings>
+          <KeyBinding Gesture="Enter" Command="{Binding PickFirstCommand}" />
+          <KeyBinding Gesture="Escape" Command="{Binding CloseCommand}" />
+        </TextBox.KeyBindings>
+      </TextBox>
+      <ScrollViewer MaxHeight="330" IsVisible="{Binding Hits.Count}">
+        <ItemsControl ItemsSource="{Binding Hits}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:FindCardViewModel+Hit">
+              <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Padding="10,5" Margin="0,0,10,4"
+                      Command="{Binding $parent[ItemsControl].DataContext.PickCommand}" CommandParameter="{Binding}">
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="muted" Text="{Binding Line}" FontSize="11" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <TextBlock Text="{Binding Note}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      <WrapPanel>
+        <Button Content="Can't find it, mark it wrong" FontSize="12" Command="{Binding CantFindCommand}" IsVisible="{Binding Choosing}" Margin="0,0,8,0"
+                ToolTip.Tip="Marks the card as wrong, without a right one" />
+        <Button Content="{Binding Choosing, Converter={x:Static vm:FindCardViewModel.CloseLabel}}" FontSize="12" Command="{Binding CloseCommand}" />
+      </WrapPanel>
+    </StackPanel>
+  </Border>
+</UserControl>

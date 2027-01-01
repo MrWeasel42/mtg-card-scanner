@@ -147,13 +147,13 @@ public partial class ResultItemViewModel : ObservableObject
     /// <summary>The printing stands, but the finish it was saved with may be wrong: "Check finish".</summary>
     internal void DoubtFinish(string why) { FinishUnsure = true; FinishNote = why; _owner.ApplyFilter(); }
 
-    public bool IsPinned => LookNote is null && PinnedByScan;
+    public bool IsPinned => LookNote is null && !Searched && PinnedByScan;
     private bool PinnedByScan => Result?.Pinned == true || _secondLook is not null || _detailPinned;
-    public string? PinReason => LookNote is not null ? null : _secondLook is { } look ? look.Reason : Result?.Pinned == true ? Result.PinReason : _detailPinned ? "card details (set symbol, text box, artist line)" : null;
+    public string? PinReason => LookNote is not null || Searched ? null : _secondLook is { } look ? look.Reason : Result?.Pinned == true ? Result.PinReason : _detailPinned ? "card details (set symbol, text box, artist line)" : null;
     /// <summary>Pins that lean on more than a printed set code: worth a closer look when spot-checking.</summary>
     public bool IsSoftPin => IsPinned && PinReason is { } r && !r.StartsWith("name + set");
     public string PinText => IsSoftPin ? $"📌 Pinned by {PinReason}" : "📌 Pinned: name + set + number agree";
-    public string? FlagReason => LookNote ?? (_detailPinned || _secondLook is not null ? null : Result?.FlagReason);
+    public string? FlagReason => Searched ? Verdict == Verdict.None ? "pick the printing of the card you searched for" : null : LookNote ?? (_detailPinned || _secondLook is not null ? null : Result?.FlagReason);
     public bool IsFlagged => FlagReason is not null;
 
     // ---- Scan session: where the machine sends this card (decided when it was scanned) ----
@@ -183,7 +183,7 @@ public partial class ResultItemViewModel : ObservableObject
     /// </summary>
     private async Task RunDetailCheckAsync()
     {
-        if (Result is null || Top is null || Verdict != Verdict.None || _secondLook is not null) return;
+        if (Result is null || Top is null || Settled || _secondLook is not null) return;
         var group = Candidates.Where(c => c.Card.Name == Top.Card.Name && c.ImagePath is not null).ToList();
         // Versions that print the same (promo pack, prerelease) look the same up close: the stamp decides, so only one of them takes part.
         var stamp = _stamp ?? Result.Stamp;
@@ -205,7 +205,7 @@ public partial class ResultItemViewModel : ObservableObject
             var known = all.Select(c => c.Id).ToHashSet();
             if (_owner.Catalog.PrintingsOf(only.Card.Name).Any(c => !known.Contains(c.Id) && !IsRare(c))) return;
             var close = await Task.Run(() => DetailCompare.Score(jpeg, [(only.Card.Id, only.ImagePath!)]));
-            if (Verdict != Verdict.None || close is not [var one] || one.Score < DetailCompare.OnlyOneAt) return;
+            if (Settled || close is not [var one] || one.Score < DetailCompare.OnlyOneAt) return;
             if (only != Top) Rebuild([only, .. Candidates.Where(c => c.Card.Id != only.Card.Id)]);
             _detailPinned = true;
             OnPropertyChanged(string.Empty);
@@ -215,7 +215,7 @@ public partial class ResultItemViewModel : ObservableObject
         }
         if (group.Count < 2) return;
         var scores = await Task.Run(() => DetailCompare.Score(jpeg, group.Select(c => (c.Card.Id, c.ImagePath!))));
-        if (scores.Count < 2 || Verdict != Verdict.None) return;
+        if (scores.Count < 2 || Settled) return;
         var ranked = scores.OrderByDescending(x => x.Score).ToList();
         // Summer Magic is pixel-identical to Revised (and Anthologies to 5th...): a small lead for one of
         // those rare reprints is noise, so the common printing keeps the spot.
@@ -244,7 +244,7 @@ public partial class ResultItemViewModel : ObservableObject
             _detailNote = $"Close-up check preferred {pick.Card.SetCode.ToUpperInvariant()} #{pick.Card.CollectorNumber} over the picture match.";
         }
         if (clear && !Result.Pinned && await AnotherFitsAsync(name: pick.Card.Name, jpeg, ranked[0].Score)) clear = false;
-        if (Verdict != Verdict.None) return;
+        if (Settled) return;
         if (clear && !Result.Pinned && (stamp is not null || !PromoTwin.Matters(pick.Card, all))) _detailPinned = true;
         OnPropertyChanged(string.Empty);   // everything about this card may have changed
         RefreshFinish();
@@ -305,14 +305,16 @@ public partial class ResultItemViewModel : ObservableObject
     private Task? _offered;
     /// <summary>Not certain, or saved without its other choices: its other printings are listed right away, closest look first.</summary>
     internal Task OfferPrintingsAsync() =>
-        Result is null || Trial || Verdict != Verdict.None || AllPrintingsShown || !_owner.HasReader || (IsPinned && !_saved) ? Task.CompletedTask : _offered ??= AddPrintingsAsync(OfferedPrintings);
+        Result is null || Trial || Settled || AllPrintingsShown || !_owner.HasReader || (IsPinned && !_saved) ? Task.CompletedTask : _offered ??= AddPrintingsAsync(OfferedPrintings);
 
     private async Task AddPrintingsAsync(int max)
     {
         if (Top?.Card.Name is not { } name || Result is not { } r) return;
         var picture = _cardJpeg ?? r.CardImageJpeg;
         var have = Candidates.Select(c => c.Card.Id).ToHashSet();
+        var list = _list;
         var more = await Task.Run(() => _owner.ClosestPrintings(name, picture, have));
+        if (_list != list) return;                                            // another card was searched for meanwhile
         var offer = max == int.MaxValue ? more : more.Where(m => m.Similarity > CardScanner.Core.Recognition.Recognizer.OtherBorder).Take(max).ToList();
         bool all = offer.Count == more.Count;
         if (max == int.MaxValue) AllPrintingsShown = true;
@@ -356,10 +358,11 @@ public partial class ResultItemViewModel : ObservableObject
         var close = await Task.Run(() => DetailCompare.Score(picture, paths.Select(p => (p.Key, p.Value))).ToDictionary(x => x.Id, x => x.Score));
         var sims = more.ToDictionary(m => m.Card.Id, m => (double)m.Similarity);
         double Closeness(CandidateViewModel c) => close.GetValueOrDefault(c.Card.Id) + .5 * sims.GetValueOrDefault(c.Card.Id, c.Source.ImageSimilarity);
+        if (_list != list) return;
         Append();
         foreach (var vm in added) { vm.ImagePath = paths.GetValueOrDefault(vm.Card.Id); await Pictures(vm); }
         // Answered or opened big meanwhile: only the end of the list changed.
-        if (Verdict != Verdict.None || _owner.Compare?.Item == this || Top is not { } top) return;
+        if (Settled || _list != list || _owner.Compare?.Item == this || Top is not { } top) return;
         // the versions that print the same stay next to the best match
         Rebuild([top, .. Candidates.Skip(1).OrderByDescending(c => PromoTwin.Same(c.Card, top.Card)).ThenByDescending(c => c.Card.Name == name).ThenByDescending(Closeness)]);
         OnPropertyChanged(string.Empty);
@@ -397,6 +400,7 @@ public partial class ResultItemViewModel : ObservableObject
     public string VerdictText => Verdict switch
     {
         Verdict.TopCorrect => "✓ Exact printing was the top match",
+        Verdict.LowerCorrect when Searched => "✓ The card you searched for",
         Verdict.LowerCorrect when Candidates.Count > 0 && Candidates[0].IsChosen => "✓ The printing you picked",
         Verdict.LowerCorrect => $"✓ Exact printing was #{Candidates.ToList().FindIndex(c => c.IsChosen) + 1}",
         Verdict.NameOnly => "≈ Right card, wrong printing",
@@ -644,11 +648,11 @@ public partial class ResultItemViewModel : ObservableObject
     /// <summary>The prerelease version prints the same as the regular one, plus a gold date on the picture. It only comes in foil.</summary>
     private async Task CheckDateAsync()
     {
-        if (Verdict != Verdict.None || !Straightened || _cardJpeg is not { } jpeg || Top is not { ImagePath: { } regular } top) return;
+        if (Settled || !Straightened || _cardJpeg is not { } jpeg || Top is not { ImagePath: { } regular } top) return;
         if (SelectedFinish?.Key == "nonfoil" && !_photoUnsure) return;
         if (PromoTwin.Dated(top.Card, Candidates.Select(c => c.Card)) is not { } card || Candidates.First(c => c.Card.Id == card.Id) is not { ImagePath: { } dated } pick) return;
         int.TryParse(card.ReleasedAt.AsSpan(0, Math.Min(4, card.ReleasedAt.Length)), out int year);
-        if (!await Task.Run(() => DateStamp.Seen(jpeg, regular, dated, year)) || Verdict != Verdict.None || Top != top) return;
+        if (!await Task.Run(() => DateStamp.Seen(jpeg, regular, dated, year)) || Settled || Top != top) return;
         if (IsPinned || Result?.StampDoubt == true) ApplySecondLook(new SecondLook(card, _secondLook?.Collector ?? Result!.Collector) { Reason = SecondLook.PinReasonDate });
         else Rebuild([pick, .. Candidates.Where(c => c != pick)]);
         RefreshFinish();
@@ -707,7 +711,7 @@ public partial class ResultItemViewModel : ObservableObject
     /// <summary>The set code and number read this time: that printing goes on top and is pinned.</summary>
     internal void ApplySecondLook(SecondLook look)
     {
-        if (Verdict != Verdict.None || Candidates.FirstOrDefault(c => c.Card.Id == look.Card.Id) is not { } pick) return;
+        if (Settled || Candidates.FirstOrDefault(c => c.Card.Id == look.Card.Id) is not { } pick) return;
         _secondLook = look;
         if (pick != Top) Rebuild([pick, .. Candidates.Where(c => c != pick)]);
         _markFoil ??= look.Collector.Foil;
@@ -717,13 +721,15 @@ public partial class ResultItemViewModel : ObservableObject
     }
 
     /// <summary>The card's answer as it was before the last one, for Undo.</summary>
-    internal sealed record Answer(Verdict Verdict, CandidateViewModel? Chosen, int Rank, DateTime? At, string? Finish, bool FinishByUser);
+    internal sealed record Answer(Verdict Verdict, CandidateViewModel? Chosen, int Rank, DateTime? At, string? Finish, bool FinishByUser, ShownList? List = null);
 
-    internal Answer CurrentAnswer => new(Verdict, Chosen, _lastRank, VerifiedAt, SelectedFinish?.Key, _finishByUser);
+    internal Answer CurrentAnswer => new(Verdict, Chosen, _lastRank, VerifiedAt, SelectedFinish?.Key, _finishByUser, _list);
 
     /// <summary>Undo: back to an earlier answer (or to none at all, so the card waits for review again).</summary>
     internal void Restore(Answer a)
     {
+        Find = null;
+        if (a.List is { } list && list != _list) ShowList(list);
         foreach (var c in Candidates) c.IsChosen = c == a.Chosen;
         Verdict = a.Verdict;
         VerifiedAt = a.At;
@@ -787,10 +793,12 @@ public partial class ResultItemViewModel : ObservableObject
     internal void Choose(CandidateViewModel? chosen, Verdict? verdict = null)
     {
         _owner.RememberAnswer(this);
+        Find = null;
         foreach (var c in Candidates) c.IsChosen = c == chosen;
         VerifiedAt = DateTime.Now;
-        Verdict = verdict ?? (chosen is null ? Verdict.NotListed : chosen.Rank == 1 ? Verdict.TopCorrect : Verdict.LowerCorrect);
+        Verdict = verdict ?? (chosen is null ? Verdict.NotListed : chosen.Rank == 1 && !Searched ? Verdict.TopCorrect : Verdict.LowerCorrect);
         OnPropertyChanged(nameof(VerdictText));
+        if (Searched) { OnPropertyChanged(nameof(FlagReason)); OnPropertyChanged(nameof(IsFlagged)); }
         int rank = Verdict switch { Verdict.NameOnly => -1, _ => chosen?.Rank ?? 0 };
         _lastRank = rank;
         RefreshFinish();
@@ -801,7 +809,8 @@ public partial class ResultItemViewModel : ObservableObject
 
     [RelayCommand] private void MarkTopCorrect() => Choose(Top);
     [RelayCommand] private void MarkNameOnly() => Choose(null, Verdict.NameOnly);
-    [RelayCommand] private void MarkNotListed() => Choose(null);
+    /// <summary>"Wrong card": asks which card it is. Nothing is marked until you pick one, or say you can't find it.</summary>
+    [RelayCommand] private void MarkNotListed() => OpenFind();
     [RelayCommand] private void Compare() { if (Top is { } t) OpenCompare(t); }
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(FlipLabel))]

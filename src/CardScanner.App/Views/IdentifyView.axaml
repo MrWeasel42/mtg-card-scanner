@@ -4,6 +4,10 @@
              xmlns:views="using:CardScanner.App.Views"
              x:Class="CardScanner.App.Views.IdentifyView"
              DragDrop.AllowDrop="True">
+  <UserControl.DataTemplates>
+    <!-- "Wrong card": which card is it? In the list and in the big view -->
+    <DataTemplate DataType="vm:FindCardViewModel"><views:FindCardView /></DataTemplate>
+  </UserControl.DataTemplates>
   <UserControl.Resources>
     <!-- 📱 Phone camera: turn the phone link on and how to connect -->
     <Flyout x:Key="PhoneCamera" Placement="Bottom">
@@ -361,10 +365,12 @@
                     <Button Classes="accent" Content="✓ Correct printing" Command="{Binding MarkTopCorrectCommand}" />
                     <Button Content="≈ Right card, wrong printing" Command="{Binding MarkNameOnlyCommand}"
                             ToolTip.Tip="The card name is right but the set/number isn't, and the right printing isn't listed" />
-                    <Button Content="✗ Wrong card" Command="{Binding MarkNotListedCommand}" />
+                    <Button Content="✗ Wrong card" Command="{Binding MarkNotListedCommand}" ToolTip.Tip="Search for the card it really is, then pick its printing" />
                     <TextBlock Text="{Binding VerdictText}" Foreground="{Binding VerdictBrush}"
                                VerticalAlignment="Center" FontWeight="SemiBold" Margin="6,0,0,0" />
                   </StackPanel>
+
+                  <ContentControl Content="{Binding FindInList}" IsVisible="{Binding FindInList, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
                   <!-- Other candidates -->
                   <StackPanel Spacing="6" IsVisible="{Binding HasResult}">
@@ -528,7 +534,7 @@
             <Button Content="≈ Right card, printing not listed" Command="{Binding NameOnlyCommand}" FontSize="12"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
             <Button Content="✗ Wrong card" Command="{Binding WrongCardCommand}" FontSize="12"
-                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Search for the card it really is, then pick its printing" />
             <Button Content="🗑 Remove from scan" Command="{Binding Item.RemoveCommand}" IsEnabled="{Binding Item.CanRemove}" FontSize="12"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" ToolTip.Tip="Scanned by accident? Takes this card out of the scan. Undo puts it back (Delete)" />
           </StackPanel>
@@ -718,6 +724,10 @@
         </StackPanel>
       </Border>
 
+      <!-- "Wrong card": the search goes over the reference picture, so your photo stays in sight -->
+      <ContentControl Grid.Row="1" Grid.Column="1" Content="{Binding Item.Find}" Width="440" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="24,14"
+                      IsVisible="{Binding Item.Find.Choosing, FallbackValue=False}" />
+
       <!-- Buttons along the bottom ("Tags on top" layout) -->
       <StackPanel Grid.Row="2" Grid.Column="1" Spacing="10" HorizontalAlignment="Center" IsVisible="{Binding IsTopLayout}">
         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
@@ -735,7 +745,7 @@
                       IsEnabled="{Binding $parent[UserControl].DataContext.CanUndo}" FontSize="12"
                   ToolTip.Tip="Takes back your last answer and shows that card again (U)" />
           <Button Content="≈ Right card, printing not listed" Command="{Binding NameOnlyCommand}" FontSize="12" />
-          <Button Content="✗ Wrong card" Command="{Binding WrongCardCommand}" FontSize="12" />
+          <Button Content="✗ Wrong card" Command="{Binding WrongCardCommand}" FontSize="12" ToolTip.Tip="Search for the card it really is, then pick its printing" />
           <Button Content="🗑 Remove from scan" Command="{Binding Item.RemoveCommand}" IsEnabled="{Binding Item.CanRemove}" FontSize="12"
                   ToolTip.Tip="Scanned by accident? Takes this card out of the scan. Undo puts it back (Delete)" />
           <Button Content="{Binding FlipLabel}" Command="{Binding FlipCommand}" FontSize="12" IsVisible="{Binding CanFlip}"
