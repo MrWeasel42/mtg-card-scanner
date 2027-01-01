@@ -209,7 +209,7 @@ function scanLeave(from, v, arg = null, up = "collection") {
   history_ = arg ? [{ v: up, arg: null }] : []; go(v, arg, false); return true;
 }
 /** The scans that won't go into the collection: normal basic lands (see offBasic). */
-const scanBasics = () => ["collection", "opened"].includes(SC.dest) ? SC.list.filter(x => skipBasic(x.c, { finish: x.finish, condition: x.condition || SC.condition, lang: x.lang, marks: x }, SC.folder)) : [];
+const scanBasics = () => ["collection", "opened"].includes(SC.dest) ? SC.list.filter(x => !x.proxy && skipBasic(x.c, { finish: x.finish, condition: x.condition || SC.condition, lang: x.lang, marks: x }, SC.folder)) : [];
 async function scanCommit() {
   const from = SC.from, out = new Set(scanBasics()), list = SC.list.filter(x => !out.has(x));
   const n = list.reduce((t, x) => t + x.qty, 0), less = [...out].reduce((t, x) => t + x.qty, 0), minus = less ? ` (minus ${basicsText(less)})` : "";
