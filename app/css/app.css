@@ -269,7 +269,7 @@ label.f { display: block; margin-bottom: 12px; } label.f > span { display: block
 .dline .qc .q .ib { width: 40px; height: 40px; }
 .ownchip { display: inline-flex; align-items: center; gap: 4px; background: var(--s3); border-radius: 10px; padding: 2px 8px; color: var(--soft); font-size: 13px; }
 .ownchip.ok { background: var(--teal2); color: var(--teal3); }
-.ownchip.prox { color: var(--gold); } .ownchip.prox .i { width: 14px; height: 14px; }
+.ownchip.prox, .pchip.prox { color: var(--gold); } .ownchip.prox.tap { box-shadow: inset 0 0 0 1px var(--gold); white-space: nowrap; } [data-prox] .q { display: flex; align-items: center; } [data-prox] .q b { min-width: 22px; text-align: center; font-size: 17px; } .ownchip.prox .i { width: 14px; height: 14px; }
 .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 16px; margin-bottom: 8px; }
 .legend i { display: inline-block; width: 16px; height: 16px; border-radius: 50%; margin-right: 5px; vertical-align: -2px; }
 .sbars { display: flex; align-items: flex-end; justify-content: space-around; height: 260px; gap: 10px; padding: 0 4px; }
@@ -893,3 +893,6 @@ nav.tabs .pill { position: relative; } .nb { position: absolute; top: 0; right: 
 
 /* ---- pictures wait until they're near the screen (Pics in ui.js) */
 @media screen { html.lazy :is(.thumb, .pthumb, .swart, .dtile, .gc > .img, .dline .art):not(.on) { background-image: none !important; } }
+/* ---- Suggest → Stand-ins: cards you own in place of ones you don't have yet */
+.sicard.on { border-color: var(--teal); } .ownchip.stand { max-width: 100%; }
+@media (max-width: 620px) { .sibal { grid-template-columns: 1fr 1fr; } }

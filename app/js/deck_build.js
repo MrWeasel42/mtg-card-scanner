@@ -4,9 +4,9 @@
    anything else is new. Everything ends up in the deck's box, and the whole thing can be undone. */
 "use strict";
 
-const BUILD_MODES = [["match", "Match by printing", "Uses your copy when it's the same printing and finish. Everything else goes in as a new card."],
+const BUILD_MODES = [["match", "Match by printing", "Uses your copy when it's the same printing and finish, or else a spare proxy. Everything else goes in as a new card."],
   ["new", "All new cards", "Adds a new copy of every card, even ones you already own."],
-  ["mine", "Only cards I own", "Uses your copies in any printing. Nothing new is added to your collection."]];
+  ["mine", "Only cards I own", "Uses your copies in any printing, then your spare proxies. Nothing new is added to your collection."]];
 
 /** The deck's lines that still need cards in its box: { c, card, fin, mine, short, srcs }. srcs: collection lines that could
     fill it, best first: { i, exact, deck } (deck = the other deck holding it). cards: looked up cards by id. */
@@ -29,7 +29,9 @@ function buildLines(id, cards, { side = true, basics = true } = {}) {
 function buildPlan(lines, mode = "match") {
   const P = new Map(lines.map(l => [l.c.id, { use: new Map(), none: 0, proxy: Math.min(l.short, proxOf(l.c)) }]));
   if (mode !== "new") for (const exact of mode === "mine" ? [true, false] : [true]) for (const l of lines) buildFill(lines, P, l, s => !s.deck && (!exact || s.exact));
-  for (const l of lines) if (mode === "mine" || !l.card) P.get(l.c.id).none = buildNew(P, l);              // a card that can't be looked up can't be added
+  const spare = new Map();                                                   // then a spare proxy, for cards you have no free copy of
+  if (mode !== "new") for (const l of lines) { const p = P.get(l.c.id), free = spare.get(l.c.name) ?? (window.proxFree?.(l.c.name) || 0), n = l.srcs.some(s => !s.deck && !p.use.has(s.i.id) && mode === "match") ? 0 : Math.min(free, buildNew(P, l)); p.proxy += n; spare.set(l.c.name, free - n); }
+  for (const l of lines) if (mode === "mine" || !l.card || (mode === "match" && l.c.standin)) P.get(l.c.id).none = buildNew(P, l);              // a card that can't be looked up can't be added
   return P;
 }
 const buildUsed = p => [...p.use.values()].reduce((t, n) => t + n, 0);
@@ -61,10 +63,10 @@ function buildStep(lines, P, l, key, by) {
 /** Do it: your copies move into the deck's box, new ones are added there, and the deck is built. A copy in another printing
     changes the deck list to match what's really in the deck. Returns what happened, with what's needed to undo it. */
 function buildRun(id, lines, P, { condition = "Near Mint", acquired_at = null, wish = false } = {}) {
-  const names = new Set(lines.map(l => l.c.name)), d = Store.get("decks", id), had = d.box_id && Store.get("folders", d.box_id);
+  const names = new Set(lines.flatMap(l => l.c.standin ? [l.c.name, l.c.standin.name] : [l.c.name])), d = Store.get("decks", id), had = d.box_id && Store.get("folders", d.box_id);
   const undo = { deck: d, names, rows: { items: new Map(), deck_cards: new Map(deckCards(id).map(c => [c.id, c])) } };
   for (const n of names) for (const i of Store.byName(n)) undo.rows.items.set(i.id, i);
-  const at = window.wishMark?.(), box = deckBox(d), out = { added: 0, pulled: 0, none: 0, proxy: 0, box, undo }; if (!had) undo.newBox = box.id;
+  const at = window.wishMark?.(), box = deckBox(d), out = { added: 0, pulled: 0, none: 0, proxy: 0, stand: 0, box, undo }; if (!had) undo.newBox = box.id;
   for (const l of lines) {
     const p = P.get(l.c.id), fresh = buildNew(P, l), at = Store.get("deck_cards", l.c.id);
     if (at && proxOf(at) !== p.proxy) Store.save("deck_cards", { ...at, proxies: p.proxy });       // first, so a printing switch below only moves real copies
@@ -78,13 +80,17 @@ function buildRun(id, lines, P, { condition = "Near Mint", acquired_at = null, w
     if (fresh > 0) { addCopies(l.card, { qty: fresh, finish: l.fin, condition, folder_id: box.id, acquired_at }); out.added += fresh; }
     if (p.none > 0) { out.none += p.none; if (wish && l.card) addCopies(l.card, { qty: p.none, finish: l.fin, folder_id: wishFolder() }); }
   }
+  // stand-ins go in for what you don't have yet, and come out when the real card went in
+  for (const l of lines) { if (!l.c.standin) continue; const d = Store.get("decks", id), c = Store.get("deck_cards", l.c.id); if (!c?.standin) continue; const none = P.get(l.c.id).none, n = siBoxed(d, c);
+    if (none) out.stand += n + siPut(d, c, none - n, box.id); else siOut(d, c); }
   Store.save("decks", { ...Store.get("decks", id), built: true }); undo.wish = window.wishSince?.(at);
   return out;
 }
-function buildUndo(u) {
+function buildUndo(u) { return window.proxHold ? proxHold(() => buildUndoRun(u)) : buildUndoRun(u); }
+function buildUndoRun(u) {
   for (const n of u.names) for (const i of [...Store.byName(n)]) if (!u.rows.items.has(i.id)) Store.remove("items", i.id);
   for (const c of deckCards(u.deck.id)) if (!u.rows.deck_cards.has(c.id)) Store.remove("deck_cards", c.id);
-  for (const t of ["items", "deck_cards"]) for (const [id, was] of u.rows[t]) if (Store.data[t].get(id) !== was) Store.save(t, { ...(t === "items" ? { prev_folder_id: null } : { proxies: null }), ...was, deleted: false });
+  for (const t of ["items", "deck_cards"]) for (const [id, was] of u.rows[t]) if (Store.data[t].get(id) !== was) Store.save(t, { ...(t === "items" ? { prev_folder_id: null } : { proxies: null, standin: null }), ...was, deleted: false });
   Store.save("decks", { ...Store.get("decks", u.deck.id), built: !!u.deck.built, box_id: u.newBox ? null : u.deck.box_id });
   if (u.newBox) Store.remove("folders", u.newBox);
   if (u.wish) wishBack(u.wish, true);
@@ -106,7 +112,7 @@ async function deckBuild(id, mode = "match") {
     for (const s of l.srcs) { const n = p.use.get(s.i.id); if (n) bits.push(`<span class="${s.deck ? "warn" : "good"}">Using ${many ? `${n} of yours` : "yours"}: ${printOf(s.i)}, ${where(s)}${s.deck ? " (comes out of that deck)" : ""}</span>${s.exact ? "" : `<br>The deck list switches to this printing.`}`); }
     if (fresh) bits.push(`${many ? `Adding ${fresh} new` : "Adding a new one"} to your collection`);
     if (p.proxy) bits.push(`${many ? `${p.proxy} ${p.proxy === 1 ? "proxy" : "proxies"}` : "A proxy"} in the deck, not added to your collection`);
-    if (p.none) bits.push(`<span class="muted">${l.card ? `${many ? `${p.none} you don't have yet` : "You don't have it yet"}` : "Couldn't look this card up, so it can't be added"}</span>`);
+    if (p.none) bits.push(`<span class="muted">${l.card ? `${many ? `${p.none} you don't have yet` : "You don't have it yet"}${l.c.standin ? `. ${esc(l.c.standin.name)} goes in for now` : ""}` : "Couldn't look this card up, so it can't be added"}</span>`);
     return bits.join("<br>"); };
   const step = (l, key, label, n, max) => `<div class="row small bsrc"><div class="grow">${label}</div>${l.short === 1 ? `<button class="cb ${n ? "on" : ""}" data-pick="${key}" data-id="${l.c.id}" title="Use this one"></button>`
     : `<button class="ib" data-by="-1" data-key="${key}" data-id="${l.c.id}" title="One less" ${n ? "" : "disabled"}>${icon("remove")}</button><b>${n}</b><button class="ib" data-by="1" data-key="${key}" data-id="${l.c.id}" title="One more" ${n < max ? "" : "disabled"}>${icon("add")}</button>`}</div>`;
@@ -114,7 +120,7 @@ async function deckBuild(id, mode = "match") {
     const b = (how, label, title, n) => `<button class="${n === l.short ? "on" : ""}" data-set="${how}" data-id="${l.c.id}" title="${title}">${label}</button>`;
     return `<div class="bline"><div class="row"><span class="thumb" style="background-image:url('${esc(cardImg(l.c.card_id))}')"></span><div class="grow" style="min-width:0"><div class="bn">${l.short > 1 ? `${l.short}× ` : ""}${esc(l.c.name)}</div>
         ${l.card ? `${altTag(l.card)}<div class="muted small">${printOf({ set_code: l.card.setCode, number: l.card.number, finish: l.fin })} · ${money(Cards.price(l.card, l.fin))}</div>` : ""}<div class="small bsay">${says(l)}</div></div>
-      <div class="bctl"><div class="seg">${l.srcs.length ? b("mine", "Use mine", "Take a copy you already own", used) : ""}${l.card ? b("new", "Add new", "Add a new copy of this printing to your collection", fresh) : ""}${b("proxy", "Proxy", "A stand-in is in the deck. It isn't added to your collection", p.proxy)}${b("none", "Don't have", "Leave it out of the deck box for now", p.none)}</div>
+      <div class="bctl"><div class="seg">${l.srcs.length ? b("mine", "Use mine", "Take a copy you already own", used) : ""}${l.card ? b("new", "Add new", "Add a new copy of this printing to your collection", fresh) : ""}${b("proxy", "Proxy", "A proxy is in the deck. It isn't added to your collection", p.proxy)}${b("none", "Don't have", "Leave it out of the deck box for now", p.none)}</div>
         ${l.srcs.length > 1 || l.short > 1 ? `<button class="btn text small" data-open="${l.c.id}" title="Pick exactly which copies to use">${open ? "Hide" : l.srcs.length ? "Pick copies" : "Split"} ${icon("caret", "s")}</button>` : ""}</div></div>
       ${open ? `<div class="bsrcs">${l.srcs.map(s => step(l, s.i.id, `${printOf(s.i)} · ${s.i.qty > 1 ? `${s.i.qty}, ` : ""}${where(s)}${s.exact ? ` · <span class="good">same printing</span>` : ""}`, p.use.get(s.i.id) || 0, Math.min(l.short, buildFree(lines, P, l, s)))).join("")}${l.short > 1 ? (l.card ? step(l, "new", "New copies", fresh, l.short) : "") + step(l, "proxy", "Proxies", p.proxy, l.short) + step(l, "none", "Don't have yet", p.none, l.short) : ""}</div>` : ""}</div>`; };
   const tog = (k, l) => `<div class="togrow" style="font-weight:500;margin:10px 0"><span>${l}</span><button class="cb ${st[k] ? "on" : ""}" data-tog="${k}" aria-pressed="${st[k]}" title="${l}"></button></div>`;
@@ -131,7 +137,7 @@ async function deckBuild(id, mode = "match") {
     ${done.length ? `<details id="db_box" ${st.box ? "open" : ""} style="margin-top:12px"><summary class="muted">Already in the deck box (${total(l => l.mine)})</summary><div class="divs">${done.map(l => `<div class="small" style="padding:4px 0">${l.mine}× ${esc(l.c.name)}</div>`).join("")}</div></details>` : ""}
     ${none ? tog("wish", `Put the ${none} I don't have on my wishlist`) : ""}
     ${fresh ? `<details id="db_more" ${st.more ? "open" : ""} style="margin-top:12px"><summary class="muted">New cards: ${COND_SHORT[st.condition]}${st.got ? `, got ${dayText(st.got)}` : ""}</summary><div class="chips" style="margin-top:10px">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div><label class="f" style="margin-top:12px"><span>Date I got them (optional)</span><input id="db_got" type="date" style="color-scheme:dark" value="${esc(st.got)}"></label></details>` : ""}
-    <div class="row bfoot"><div class="grow small"><b>${fresh}</b> new${value ? ` <span class="muted">(${moneyK(value)})</span>` : ""} · <b>${used}</b> of mine${prox ? ` · <b>${prox}</b> prox${prox === 1 ? "y" : "ies"}` : ""}${none ? ` · <b>${none}</b> missing` : ""}</div><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1" ${d.built && !fresh && !used && same_ ? "disabled" : ""}>${icon("check")} ${d.built ? "Update deck box" : "Mark as built"}</button></div>`; };
+    <div class="row bfoot"><div class="grow small"><b>${fresh}</b> new${value ? ` <span class="muted">(${moneyK(value)})</span>` : ""} · <b>${used}</b> of mine${prox ? ` · <b>${prox}</b> prox${prox === 1 ? "y" : "ies"}` : ""}${none ? ` · <b>${none}</b> missing` : ""}</div><button class="btn text" data-x="1">Cancel</button><button class="btn primary" data-go="1" ${d.built && !fresh && !used && same_ && !lines.some(l => l.c.standin && siBoxed(d, l.c) < P.get(l.c.id).none) ? "disabled" : ""}>${icon("check")} ${d.built ? "Update deck box" : "Mark as built"}</button></div>`; };
   const sh = sheet(body(), e => {
     const t = e.target.closest("button"); if (!t || t.disabled) return; const v = t.dataset, l = v.id && lines.find(x => x.c.id === v.id);
     st.more = !!$("#db_more")?.open; st.box = !!$("#db_box")?.open;
@@ -156,7 +162,7 @@ function buildTrim(lines, P) {
 }
 function buildDone(d, r) {
   const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  sheet(`<h2 style="margin-top:0">${esc(d.name)} is ${d.built ? "updated" : "built"}</h2><p class="muted">${[r.added ? `${n(r.added, "new card", "new cards")} added to your collection.` : "", r.pulled ? `${n(r.pulled, "card", "cards")} you already had moved into the deck box.` : "", r.proxy ? `${n(r.proxy, "card is a proxy", "cards are proxies")}, not added to your collection.` : "", r.none ? `${n(r.none, "card is", "cards are")} still missing. Use "Update the deck box" on the deck's Info tab when you get ${r.none === 1 ? "it" : "them"}.` : ""].filter(Boolean).join(" ") || "Nothing had to move."}</p>
+  sheet(`<h2 style="margin-top:0">${esc(d.name)} is ${d.built ? "updated" : "built"}</h2><p class="muted">${[r.added ? `${n(r.added, "new card", "new cards")} added to your collection.` : "", r.pulled ? `${n(r.pulled, "card", "cards")} you already had moved into the deck box.` : "", r.proxy ? `${n(r.proxy, "card is a proxy", "cards are proxies")}, not added to your collection.` : "", r.none ? `${n(r.none, "card is", "cards are")} still missing. Use "Update the deck box" on the deck's Info tab when you get ${r.none === 1 ? "it" : "them"}.` : "", r.stand ? `${n(r.stand, "stand-in fills in", "stand-ins fill in")} for now.` : ""].filter(Boolean).join(" ") || "Nothing had to move."}</p>
     <div class="row" style="justify-content:flex-end"><button class="btn text" data-a="undo">Undo</button><button class="btn primary" data-a="ok">Done</button></div>`, e => {
     const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return; closeSheet();
     if (a === "undo") { buildUndo(r.undo); snapValue(); toast("Undone: your collection and the deck are back how they were."); redraw(); }
