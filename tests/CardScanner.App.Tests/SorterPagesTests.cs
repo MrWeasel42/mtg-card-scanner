@@ -95,6 +95,37 @@ public class SorterPagesTests
     }
 
     [AvaloniaFact]
+    public void A_card_ticked_as_a_proxy_stays_out_of_the_collection_and_goes_along_to_a_deck()
+    {
+        var scan = NewScan();
+        scan.Settings.ExportFormats = ["ManaBox", "Moxfield", "CardKingdomSell", "General"];
+        scan.StartSessionFromSetupCommand.Execute(null);
+        foreach (var (n, p) in new[] { ("Opt", 1m), ("Mox", 40m) }) scan.Insert(Scanned(scan, n, p, true));
+        scan.Results.Single(r => r.ShownCard!.Name == "Mox").Proxy = true;
+        scan.StopSessionCommand.Execute(null);
+        scan.FinishSessionCommand.Execute(null);
+        var h = new HistoryViewModel(new MainViewModel(), scan);
+        h.Refresh();
+        h.Selected = h.Shown[0];
+        Assert.Contains("Total $1.00", h.Details);                                // the proxy's price isn't yours
+        Assert.Contains("1 is a proxy", h.Details);
+        string File1(string part) => File.ReadAllText(Directory.GetFiles(h.Selected!.Folder).Single(f => f.EndsWith(part)));
+        Assert.Contains("\"True\"", File1("Moxfield.csv").Split('\n').Single(l => l.Contains("\"Mox\"")));
+        Assert.Contains(",true,,", File1("ManaBox.csv").Split('\n').Single(l => l.Contains("\"Mox\"")));
+        Assert.DoesNotContain("\"Mox\"", File1("Card Kingdom Sell List.csv"));
+        var details = File1("All details.csv").Split('\n');
+        Assert.All(details.Where(l => l.Length > 0), l => Assert.Equal(Columns(details[0]), Columns(l)));
+        Assert.EndsWith(",true", details.Single(l => l.Contains("\"Mox\"")));
+        var saved = CardScanner.Core.Collection.SessionCards.Load(h.Selected!.Folder)!;
+        Assert.Equal("Mox", Assert.Single(saved, c => c.Proxy).Card!.Name);
+        Assert.Contains("\"proxy\":true", Uri.UnescapeDataString(IdentifyViewModel.DeckRoute("s", saved)!));
+        h.AddToCollectionCommand.Execute(null);
+        Assert.Contains("Added 1 card to the collection. 1 proxy went to My proxies.", h.Note);
+        using var inv = new Inventory(scan.AppPaths.Inventory);
+        Assert.Equal("Opt", Assert.Single(inv.ExportRows(new InventoryFilter())).Card.Name);
+    }
+
+    [AvaloniaFact]
     public void A_session_can_go_into_a_booster_box_you_opened()
     {
         var scan = NewScan();

@@ -54,6 +54,7 @@ public sealed partial class Inventory
             CREATE INDEX IF NOT EXISTS idx_deck_cards ON cloud_deck_cards(deck_id);
             CREATE TABLE IF NOT EXISTS cloud_opened (id TEXT PRIMARY KEY, name TEXT, day TEXT, price REAL, done INTEGER);
             CREATE TABLE IF NOT EXISTS wish_queue (id TEXT PRIMARY KEY, cards TEXT);
+            CREATE TABLE IF NOT EXISTS proxy_queue (id TEXT PRIMARY KEY, cards TEXT);
             CREATE TABLE IF NOT EXISTS cloud_state (key TEXT PRIMARY KEY, value TEXT);
             CREATE TRIGGER IF NOT EXISTS items_cloud_deleted AFTER DELETE ON items WHEN OLD.cloud_id IS NOT NULL
                 BEGIN INSERT OR IGNORE INTO cloud_deleted VALUES (OLD.cloud_id); END;
@@ -83,7 +84,7 @@ public sealed partial class Inventory
         using var tx = _con.BeginTransaction();
         Run("UPDATE items SET cloud_id = NULL, cloud_at = NULL, dirty = -1", [], tx);
         Run("UPDATE items SET dirty = 1", [], tx);
-        Run("DELETE FROM cloud_deleted; DELETE FROM cloud_folders; DELETE FROM cloud_decks; DELETE FROM cloud_deck_cards; DELETE FROM cloud_opened; DELETE FROM cloud_state; DELETE FROM wish_queue", [], tx);
+        Run("DELETE FROM cloud_deleted; DELETE FROM cloud_folders; DELETE FROM cloud_decks; DELETE FROM cloud_deck_cards; DELETE FROM cloud_opened; DELETE FROM cloud_state; DELETE FROM wish_queue; DELETE FROM proxy_queue", [], tx);
         Run("INSERT INTO cloud_state VALUES ('user', $1)", [user], tx);
         tx.Commit();
     }
@@ -196,10 +197,21 @@ public sealed partial class Inventory
         if (cards.Count > 0) Run("INSERT INTO wish_queue VALUES ($1, $2)", [Guid.NewGuid().ToString(), cards.ToJsonString()], tx);
     }
 
-    /// <summary>What was added and hasn't been checked against the wishlist yet.</summary>
-    internal List<(string Id, string Cards)> WishQueue()
+    /// <summary>Scanned proxies go on the list of proxies, which only the cloud has (My proxies in the web app): they wait here for the next sync.</summary>
+    private void QueueProxies(IReadOnlyList<SessionCard> proxies, SqliteTransaction tx)
     {
-        using var c = Command("SELECT id, cards FROM wish_queue ORDER BY rowid", []);
+        if (proxies.Count == 0) return;
+        var cards = new JsonArray([.. proxies.GroupBy(c => c.Card!.Name).Select(g => (JsonNode)new JsonObject { ["name"] = g.Key, ["card_id"] = g.First().Card!.Id, ["qty"] = g.Count() })]);
+        Run("INSERT INTO proxy_queue VALUES ($1, $2)", [Guid.NewGuid().ToString(), cards.ToJsonString()], tx);
+    }
+
+    /// <summary>What was added and hasn't been checked against the wishlist yet.</summary>
+    internal List<(string Id, string Cards)> WishQueue() => Queue("wish_queue");
+    internal List<(string Id, string Cards)> ProxyQueue() => Queue("proxy_queue");
+
+    private List<(string Id, string Cards)> Queue(string table)
+    {
+        using var c = Command($"SELECT id, cards FROM {table} ORDER BY rowid", []);
         using var r = c.ExecuteReader();
         var list = new List<(string, string)>();
         while (r.Read()) list.Add((r.GetString(0), r.GetString(1)));
@@ -207,6 +219,7 @@ public sealed partial class Inventory
     }
 
     internal void WishChecked(string id) => Run("DELETE FROM wish_queue WHERE id = $1", [id]);
+    internal void ProxiesSent(string id) => Run("DELETE FROM proxy_queue WHERE id = $1", [id]);
 
     internal List<string> DeletedHere()
     {

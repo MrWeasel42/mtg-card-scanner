@@ -105,9 +105,9 @@ def _rows(cards: list[dict], setup: dict | None = None) -> list[dict]:
         t = rules.bin_target(setup, c) or {}
         k = (card["id"], c.get("finish") or "nonfoil", c.get("condition") or "Near Mint", bool(c.get("altered")),
              bool(c.get("misprint")), _unchecked(c), t.get("name", ""), t.get("kind", ""),
-             bool(c.get("signed")), (c.get("signedBy") or "") if c.get("signed") else "")
+             bool(c.get("signed")), (c.get("signedBy") or "") if c.get("signed") else "", bool(c.get("proxy")))
         g = groups.setdefault(k, {"card": card, "finish": k[1], "condition": k[2], "altered": k[3], "misprint": k[4],
-                                  "unchecked": k[5], "binder": k[6], "binderType": k[7], "signed": k[8], "signedBy": k[9], "qty": 0})
+                                  "unchecked": k[5], "binder": k[6], "binderType": k[7], "signed": k[8], "signedBy": k[9], "proxy": k[10], "qty": 0})
         g["qty"] += 1
     return sorted(groups.values(), key=lambda r: r["card"]["name"])
 
@@ -139,7 +139,7 @@ def manabox(rows) -> str:
         w.writerow([c["name"], c["setCode"].upper(), c.get("setName", ""), c["number"],
                     "normal" if r["finish"] == "nonfoil" else r["finish"], c.get("rarity", ""), r["qty"], "", c["id"],
                     "", _tf(r["misprint"]), _tf(r["altered"]), _tf(r.get("signed")), _mana_cond(r["condition"]),
-                    c.get("lang") or "en", "false", "", r.get("binder", ""), r.get("binderType", "") if r.get("binder") else "",
+                    c.get("lang") or "en", _tf(r.get("proxy")), "", r.get("binder", ""), r.get("binderType", "") if r.get("binder") else "",
                     r.get("signedBy", "")])
     return b.getvalue()
 
@@ -152,7 +152,7 @@ def moxfield(rows) -> str:
         c = r["card"]
         w.writerow([r["qty"], 0, c["name"], c["setCode"].lower(), r["condition"], _lang(c),
                     {"foil": "foil", "etched": "etched"}.get(r["finish"], ""), "needs-check" if r["unchecked"] else "",
-                    "", c["number"], "True" if r["altered"] else "False", "False", ""])
+                    "", c["number"], "True" if r["altered"] else "False", "True" if r.get("proxy") else "False", ""])
     return b.getvalue()
 
 
@@ -211,7 +211,7 @@ def general(cards: list[dict], setup: dict | None = None) -> str:
     w.writerow(["Scan", "Name", "Set code", "Set name", "Collector number", "Finish", "Rarity", "Language", "Condition",
                 "Altered", "Misprint", "Signed", "Signed by", "Price USD", "Price source", "Average USD", "TCGplayer USD", "Card Kingdom USD",
                 "Cardmarket USD", "Mana Pool USD", "Price time", "Colors", "Type", "Bin", "Bin label", "Bin reason", "Binder", "Pinned by",
-                "Flagged", "Reviewed", "Scryfall ID", "Photo"])
+                "Flagged", "Reviewed", "Scryfall ID", "Photo", "Proxy"])
     for c in sorted(cards, key=lambda c: c["n"]):
         if not _usable(c):
             continue
@@ -225,7 +225,7 @@ def general(cards: list[dict], setup: dict | None = None) -> str:
                     card.get("typeLine", ""), c.get("dropped") or c.get("bin") or "", c.get("binLabel") or "",
                     c.get("binReason") or "", (rules.bin_target(setup, c) or {}).get("name", ""), (c.get("ident") or {}).get("pinReason") or "",
                     c.get("flagReason") or "" if c.get("flagged") else "", _tf(bool(c.get("verdict"))), card["id"],
-                    f"photos/{c['n']:04d}.jpg"])
+                    f"photos/{c['n']:04d}.jpg", _tf(c.get("proxy"))])
     return b.getvalue()
 
 
@@ -244,7 +244,8 @@ def write(cards: list[dict], formats: list[str], setup: dict | None = None) -> l
     rows = _rows(cards, setup)
     if not rows:
         return []
-    make = {"ManaBox": lambda: manabox(rows), "Moxfield": lambda: moxfield(rows), "Deckbox": lambda: deckbox(rows),
-            "TCGplayer": lambda: tcgplayer(rows), "TCGplayerSeller": lambda: tcg_seller(rows),
-            "CardKingdomSell": lambda: ck_sell(rows), "SaleList": lambda: sale_list(rows), "Roca": lambda: roca(cards), "General": lambda: general(cards, setup)}
+    real = [r for r in rows if not r["proxy"]]                               # the formats with no column for a proxy leave them out
+    make = {"ManaBox": lambda: manabox(rows), "Moxfield": lambda: moxfield(rows), "Deckbox": lambda: deckbox(real),
+            "TCGplayer": lambda: tcgplayer(real), "TCGplayerSeller": lambda: tcg_seller(real),
+            "CardKingdomSell": lambda: ck_sell(real), "SaleList": lambda: sale_list(real), "Roca": lambda: roca(cards), "General": lambda: general(cards, setup)}
     return [(suffix, make[key]()) for key, _, _, suffix in FORMATS if key in formats]

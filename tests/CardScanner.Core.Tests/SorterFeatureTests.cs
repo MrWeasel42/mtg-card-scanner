@@ -189,6 +189,7 @@ public class SorterFeatureTests : IDisposable
         [
             new() { Scan = 1, Card = Card("a", "A"), Bin = 1 }, new() { Scan = 2, Card = Card("a", "A"), Bin = 1 }, new() { Scan = 3, Card = Card("b", "B"), Bin = 2 },
             new() { Scan = 4, Card = Card("c", "C"), Bin = 3, Flagged = true }, new() { Scan = 5, Card = Card("d", "D"), Bin = 3, Verdict = "wrong" },
+            new() { Scan = 6, Card = Card("e", "E"), Bin = 1, Proxy = true },          // a proxy isn't sent
         ];
         var r = await FriendSend.SendAsync(friend, "s1", cards, bins);
         Assert.Equal((3, 2, 1), (r.Cards, r.Lines, r.Skipped));

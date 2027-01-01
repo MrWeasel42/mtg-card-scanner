@@ -275,7 +275,7 @@ def test_collection_commit_filter_edit_export():
         inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
         sess = _session_with_cards(d)
         r = inv.commit_session(sess, "Main shop", "Shelf A", ["bulk", "box1"])
-        assert r == {"added": 2 + 1, "needsReview": 1, "basics": 0}                     # 2 bolts + sol ring; the unsure one waits
+        assert r == {"added": 2 + 1, "needsReview": 1, "basics": 0, "proxies": 0}                     # 2 bolts + sol ring; the unsure one waits
         assert inv.commit_session(sess, "Main shop", "Shelf A", [])["added"] == 0     # twice is safe
         q = inv.query({})
         assert q["lines"] == 2 and q["cards"] == 3 and q["value"] == 34.0

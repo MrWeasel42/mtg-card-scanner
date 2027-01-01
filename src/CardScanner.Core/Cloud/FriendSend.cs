@@ -33,7 +33,7 @@ public static class FriendSend
     public static async Task<FriendSent> SendAsync(CloudAccount friend, string sessionId, IReadOnlyList<SessionCard> cards, BinSetup bins, CancellationToken ct = default)
     {
         var user = friend.Login?.UserId ?? throw new CloudException(401, "Your friend has to sign in again to send more.");
-        var usable = cards.Where(c => c.Card is not null && !c.LeftOut).ToList();
+        var usable = cards.Where(c => c.Card is not null && !c.LeftOut && !c.Proxy).ToList();
         var rows = usable.Where(c => !c.WaitsForReview)
             .GroupBy(c => (c.Card!.Id, c.Finish, c.Condition, c.Altered, c.Misprint, Binder: bins.TargetOf(c.Bin)?.Name ?? "",
                            Signed: c.Signed ? "signed " + c.SignedBy.Trim() : ""))

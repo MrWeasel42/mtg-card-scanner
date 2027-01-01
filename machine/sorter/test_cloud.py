@@ -1,12 +1,12 @@
 """Two-way sync between the machine's collection and the cloud library, against a pretend Supabase."""
 import os, re, tempfile, urllib.parse
-import cloud, inventory
+import cloud, exports, inventory
 from test_features import _session_with_cards
 
 
 class FakeServer:
     def __init__(self):
-        self.wishes, self.down, self.old, self.asked = [], False, False, 0
+        self.proxies, self.wishes, self.down, self.old, self.asked = [], [], False, False, 0
         self.t = 0; self.tables = {"items": {}, "folders": {}, "decks": {}, "deck_cards": {}, "logs": {}}
     def stamp(self):
         self.t += 1; return f"2026-12-15T00:00:{self.t:02d}+00:00"
@@ -24,6 +24,11 @@ class FakeServer:
                 raise RuntimeError("500: down")
             self.wishes.append(body)
             return {"taken": 1, "ask": 1}
+        if table == "rpc/proxy_added":
+            if self.down:
+                raise RuntimeError("500: down")
+            self.proxies.append(body)
+            return {"added": 1}
         q = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
         rows = self.tables[table]
         if method == "POST":
@@ -89,6 +94,23 @@ def test_what_a_session_adds_is_checked_against_the_wishlist_once():
         srv.tables["folders"]["l"] = {"id": "l", "name": "Cube", "kind": "list", "deleted": False, "updated_at": srv.stamp()}; c.push(inv)
         inv.commit_session(_session_with_cards(d), "Home", "Cube", []); c.push(inv)
         assert len(srv.wishes) == 1                                               # a list isn't owned
+
+
+def test_a_scanned_proxy_goes_on_the_list_of_proxies_not_in_the_collection():
+    srv = FakeServer(); cloud._call = srv
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        c = cloud.Cloud({}, lambda: None, log=lambda t: None)
+        c.sign_in("e@x", "pw"); c.relink(inv); c.push(inv)
+        sess = _session_with_cards(d); n = next(i for i, x in enumerate(sess.cards, 1) if x["card"]["name"] == "Lightning Bolt")
+        total = sess.summary()["total"]; assert sess.review(n, None, proxy=True)["proxy"] and not sess.cards[n - 1]["verdict"] and sess.summary()["total"] < total
+        text = dict(exports.write(sess.cards, ["ManaBox", "Moxfield", "CardKingdomSell"]))
+        assert sum(",true,," in l for l in text["ManaBox.csv"].splitlines()) == 1 and '"True"' in text["Moxfield.csv"] and "Lightning Bolt\",\"" not in text["Card Kingdom Sell List.csv"]
+        r = inv.commit_session(sess, "Home", "Box 1", []); assert (r["added"], r["proxies"]) == (2, 1)
+        srv.down = True; c.push(inv); assert not srv.proxies                       # trouble: it's tried again
+        srv.down = False; c.push(inv); c.push(inv)
+        assert [(x["name"], x["qty"]) for b in srv.proxies for x in b["cards"]] == [("Lightning Bolt", 1)]
+        assert inv.commit_session(sess, "Home", "Box 1", [])["proxies"] == 0         # safe to do twice
 
 
 def test_stale_machine_resyncs_instead_of_resending_purged_lines():

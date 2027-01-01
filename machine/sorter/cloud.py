@@ -95,6 +95,7 @@ class Cloud:
             inv.con.execute("DELETE FROM cloud_deck_cards")
             inv.con.execute("DELETE FROM cloud_opened")
             inv.con.execute("DELETE FROM wish_queue")
+            inv.con.execute("DELETE FROM proxy_queue")
             inv.con.execute("UPDATE items SET dirty = 1")
             inv.con.commit()
 
@@ -159,6 +160,7 @@ class Cloud:
             con.execute("CREATE TABLE IF NOT EXISTS cloud_deck_cards (id TEXT PRIMARY KEY, deck_id TEXT, card_id TEXT, name TEXT, qty INTEGER, board TEXT)")
             con.execute("CREATE TABLE IF NOT EXISTS cloud_opened (id TEXT PRIMARY KEY, name TEXT, day TEXT, price REAL, done INTEGER)")
             con.execute("CREATE TABLE IF NOT EXISTS wish_queue (id TEXT PRIMARY KEY, cards TEXT)")
+            con.execute("CREATE TABLE IF NOT EXISTS proxy_queue (id TEXT PRIMARY KEY, cards TEXT)")
             con.execute("CREATE INDEX IF NOT EXISTS idx_deck_cards ON cloud_deck_cards(deck_id)")
             con.commit()
 
@@ -231,6 +233,7 @@ class Cloud:
                 inv.con.execute("DELETE FROM tomb2")
                 inv.con.commit()
         self._wishes(inv, tok)
+        self._proxies(inv, tok)
         pulled = {"changed": 0}
         if settled:
             self.s["cloudLastPull"] = dt.datetime.now().isoformat(timespec="seconds")
@@ -275,6 +278,21 @@ class Cloud:
                 inv.con.commit()
             if r.get("taken") or r.get("ask"):
                 self.log(f"Wishlist: {r.get('taken') or 0} cards taken off" + (f", {r['ask']} are on it in another printing (answer in the app)" if r.get("ask") else "") + ".")
+
+    def _proxies(self, inv, tok) -> None:
+        """Scanned proxies go on the list of proxies (proxy_added in supabase/migrations, SendProxiesAsync in CloudSync.cs). The cloud counts a
+        batch once. Trouble here never stops the sync."""
+        with inv.lock:
+            queue = [tuple(r) for r in inv.con.execute("SELECT id, cards FROM proxy_queue ORDER BY rowid")]
+        for batch, cards in queue:
+            try:
+                _call("POST", "/rest/v1/rpc/proxy_added", {"batch": batch, "cards": json.loads(cards)}, tok)
+            except Exception as e:                                             # noqa: BLE001
+                self.log(f"Couldn't send the proxies, trying again with the next sync: {e}")
+                return
+            with inv.lock:
+                inv.con.execute("DELETE FROM proxy_queue WHERE id = ?", (batch,))
+                inv.con.commit()
 
     def stale(self) -> bool:
         """True when the last successful pull was more than STALE_DAYS ago (a fresh link pulls everything anyway)."""

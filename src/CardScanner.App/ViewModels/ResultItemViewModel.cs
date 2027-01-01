@@ -497,12 +497,15 @@ public partial class ResultItemViewModel : ObservableObject
     internal bool NeedsLook { get; set; }
     [ObservableProperty] private bool _altered;
     [ObservableProperty] private bool _misprint;
+    /// <summary>A proxy, not the real card: it goes to My proxies, never into the collection.</summary>
+    [ObservableProperty] private bool _proxy;
     [ObservableProperty] private bool _signed;
     /// <summary>Who signed it: the artist or anyone else. Only counts while Signed is ticked.</summary>
     [ObservableProperty] private string _signedBy = "";
     partial void OnConditionChanged(string value) { RecordIfVerified(); OnPropertyChanged(nameof(HasWearSuggestion)); }
     partial void OnAlteredChanged(bool value) => RecordIfVerified();
     partial void OnMisprintChanged(bool value) => RecordIfVerified();
+    partial void OnProxyChanged(bool value) { if (!_opening) _owner.SessionCardsChanged(); }
     partial void OnSignedChanged(bool value) { if (_opening) return; _owner.SessionCardsChanged(); OnPropertyChanged(nameof(AskSigned)); }
     partial void OnSignedByChanged(string value) { if (!_opening) _owner.SessionCardsChanged(); }
     private void RecordIfVerified()
@@ -583,7 +586,7 @@ public partial class ResultItemViewModel : ObservableObject
         item.Looked = c.Looked;
         item._keptRead = c.Read;
         (item.CropFile, item.Committed, item.NeedsLook, item.Copy) = (cropFile, c.Committed, c.Flagged, c.Copy);
-        (item.Condition, item.Altered, item.Misprint, item.Signed, item.SignedBy) = (c.Condition, c.Altered, c.Misprint, c.Signed, c.SignedBy);
+        (item.Condition, item.Altered, item.Misprint, item.Proxy, item.Signed, item.SignedBy) = (c.Condition, c.Altered, c.Misprint, c.Proxy, c.Signed, c.SignedBy);
         if (item.Result is not null)
         {
             var (verdict, rank) = c.Verdict switch { "ok" => (Verdict.TopCorrect, 1), "picked" => (Verdict.LowerCorrect, 1), "notlisted" => (Verdict.NameOnly, -1), "wrong" => (Verdict.NotListed, 0), _ => (Verdict.None, 0) };

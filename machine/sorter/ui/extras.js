@@ -413,7 +413,7 @@ Object.assign(ACT, {
     });
     if (!vals) return;
     const r = await api(`sessions/${sid}/commit`, vals);
-    if (r.ok) { toast(`Added ${r.added} cards to the collection` + (r.basics ? ` (minus ${r.basics} basic land${r.basics === 1 ? "" : "s"})` : "") + (r.needsReview ? ` (${r.needsReview} still need review)` : "") + ".", 4500); COL = null; SD = null; }
+    if (r.ok) { toast(`Added ${r.added} cards to the collection` + (r.basics ? ` (minus ${r.basics} basic land${r.basics === 1 ? "" : "s"})` : "") + (r.needsReview ? ` (${r.needsReview} still need review)` : "") + "." + (r.proxies ? ` ${r.proxies} prox${r.proxies === 1 ? "y" : "ies"} went to My proxies.` : ""), 4500); COL = null; SD = null; }
     return r;
   },
   rerun: async sid => { const r = await api(`sessions/${sid}/rerun`, {}); if (r.ok) { ST = null; go("start"); } return r; },

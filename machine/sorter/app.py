@@ -835,7 +835,8 @@ class Machine:
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         self.cloud_soon()
-        self.say(f"Added {r['added']} cards to the collection" + (f" (minus {r['basics']} basic lands)" if r["basics"] else "") + (f" ({r['needsReview']} still need review)" if r["needsReview"] else "") + ".")
+        self.say(f"Added {r['added']} cards to the collection" + (f" (minus {r['basics']} basic lands)" if r["basics"] else "") + (f" ({r['needsReview']} still need review)" if r["needsReview"] else "") + "."
+                 + (f" {r['proxies']} prox{'y' if r['proxies'] == 1 else 'ies'} went to My proxies." if r["proxies"] else ""))
         return {"ok": True, **r, "collection": self.collection.stats()}
 
     def systems_check(self) -> dict:
@@ -1270,7 +1271,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and rest == ["review"]:
                 b = self.body()
                 c = s.review(int(b["n"]), b.get("verdict"), b.get("card"), b.get("finish"), b.get("note"),
-                             b.get("condition"), b.get("altered"), b.get("misprint"), b.get("signed"), b.get("signedBy"))
+                             b.get("condition"), b.get("altered"), b.get("misprint"), b.get("signed"), b.get("signedBy"), b.get("proxy"))
                 src = c.get("ident", {}).get("source") or ""
                 ident = m.local if src.startswith(m.local.label) else m.pc
                 if ident and c.get("ident", {}).get("id") and b.get("verdict"):

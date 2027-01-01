@@ -17,6 +17,7 @@ fingers on the 7″ touchscreen.
 | ✓ Correct · ≈ printing not listed · ✗ wrong · pick another printing | ✓ | ✓ |
 | Every printing of the card, search a name (or the alternate name printed on it, like Barrow-Downs) | ✓ | ✓ |
 | Finish, condition, Altered, Misprint, Signed (+ who signed it), note | ✓ | ✓ |
+| Proxy: a scanned copy that isn't the real card goes to My proxies (`app/js/proxies.js`, `proxy_added` in `supabase/migrations`) and never in the collection, and fills its spot in a deck. In the web and phone scan list: tap the card, Proxy? | ✓ | ✓ |
 | Identify again / turned around (F) | ✓ | ✓ |
 | Big side-by-side compare, bottoms only (Z) | ✓ | ✓ (tap the photo) |
 | Last card (Backspace), Skip (S), Enter = correct | ✓ | ✓ (keyboard on the web page) |

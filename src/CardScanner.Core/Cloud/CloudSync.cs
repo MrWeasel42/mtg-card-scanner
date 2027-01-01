@@ -14,6 +14,8 @@ public sealed record SyncResult(int Sent, int Deleted, int Received)
     public int Wished { get; init; }
     /// <summary>Cards a session added that are on the wishlist in another printing: the web pages ask about them (#wishcheck).</summary>
     public int WishAsks { get; init; }
+    /// <summary>Scanned proxies that went on the list of proxies.</summary>
+    public int Proxies { get; init; }
 }
 
 /// <summary>
@@ -54,6 +56,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             int sent = await PushAsync(inv, user, ct);
             int deleted = await PushDeletesAsync(inv, ct);
             var (wished, asks) = await CheckWishesAsync(inv, ct);
+            int proxies = await SendProxiesAsync(inv, ct);
             int received = 0;
             if (!same)
             {
@@ -64,7 +67,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
                 inv.SetCloudState("marks", marks is not null && Settled(inv) ? marks : "");
             }
             inv.SetCloudState("last_pull", DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
-            return new SyncResult(sent, deleted, received) { Wished = wished, WishAsks = asks };
+            return new SyncResult(sent, deleted, received) { Wished = wished, WishAsks = asks, Proxies = proxies };
         }
         finally { _one.Release(); }
     }
@@ -256,6 +259,21 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
             asks += (int?)r?["ask"] ?? 0;
         }
         return (taken, asks);
+    }
+
+    /// <summary>Scanned proxies go on the list of proxies (proxy_added in supabase/migrations). The cloud counts a batch once. Trouble here never stops the sync.</summary>
+    private async Task<int> SendProxiesAsync(Inventory inv, CancellationToken ct)
+    {
+        int sent = 0;
+        foreach (var (id, cards) in inv.ProxyQueue())
+        {
+            JsonNode? r;
+            try { r = await account.CallAsync(HttpMethod.Post, "rpc/proxy_added", new JsonObject { ["batch"] = id, ["cards"] = JsonNode.Parse(cards) }, ct: ct); }
+            catch (CloudException ex) when (ex.Status != 401) { break; }      // it stays in the queue for the next sync
+            inv.ProxiesSent(id);
+            sent += (int?)r?["added"] ?? 0;
+        }
+        return sent;
     }
 
     private async Task<int> PullItemsAsync(Inventory inv, bool full, CancellationToken ct)

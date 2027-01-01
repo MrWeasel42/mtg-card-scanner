@@ -15,6 +15,8 @@ public sealed class SessionCard
     public string Condition { get; set; } = "Near Mint";
     public bool Altered { get; set; }
     public bool Misprint { get; set; }
+    /// <summary>A proxy, not the real card: it goes on the list of proxies in the cloud, never into the collection.</summary>
+    public bool Proxy { get; set; }
     public bool Signed { get; set; }
     /// <summary>Who signed it: the artist or anyone else. Empty = not known.</summary>
     public string SignedBy { get; set; } = "";

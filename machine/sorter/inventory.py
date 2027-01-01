@@ -92,6 +92,7 @@ class Inventory:
         added = skipped = lands = 0
         deck_boxes = self._deck_boxes()
         wished: dict = {}
+        proxies: dict = {}
         box = next((b for b in self.opened() if b["id"] == opened), None) if opened else None
         if opened and not box:
             raise ValueError("That pack or box is finished or gone. Pick another one.")
@@ -102,6 +103,11 @@ class Inventory:
                     continue
                 if c.get("flagged") and not c.get("verdict"):
                     skipped += 1
+                    continue
+                if c.get("proxy"):                                              # not a real card: only the list of proxies, which the cloud has
+                    p = proxies.setdefault(card.get("name", ""), {"name": card.get("name", ""), "card_id": card["id"], "qty": 0})
+                    p["qty"] += 1
+                    c["committed"] = True
                     continue
                 tgt = rules.bin_target(getattr(session, "setup", None), c)       # the bin's binder/box, if it has one
                 place = tgt["name"] if tgt else location
@@ -120,12 +126,15 @@ class Inventory:
             if added:
                 self.con.execute("CREATE TABLE IF NOT EXISTS wish_queue (id TEXT PRIMARY KEY, cards TEXT)")
                 self.con.execute("INSERT INTO wish_queue VALUES (?, ?)", (str(uuid.uuid4()), json.dumps([{**v, "place": k[-1]} for k, v in wished.items()])))
+            if proxies:                                                         # sent by cloud._proxies
+                self.con.execute("CREATE TABLE IF NOT EXISTS proxy_queue (id TEXT PRIMARY KEY, cards TEXT)")
+                self.con.execute("INSERT INTO proxy_queue VALUES (?, ?)", (str(uuid.uuid4()), json.dumps(list(proxies.values()))))
             self.con.commit()
-            if added:
+            if added or proxies:
                 session.d["committedAt"] = _now()
                 session.d["committedTo"] = {"store": store, "location": location, "tags": tags}
             session.save()
-        return {"added": added, "needsReview": skipped, "basics": lands}
+        return {"added": added, "needsReview": skipped, "basics": lands, "proxies": sum(p["qty"] for p in proxies.values())}
 
     def _deck_boxes(self) -> set:
         """The names of the decks' boxes, lower case (none before the first sync)."""

@@ -115,7 +115,7 @@ class Session:
                  "finishes": ident.get("finishes") or [], "finish": ident.get("finish") or "nonfoil",
                  "finishUnsure": bool(ident.get("finishUnsure")), "card": ident.get("card"),
                  "verdict": "", "note": "", "condition": self.setup.get("defaultCondition") or "Near Mint",
-                 "altered": False, "misprint": False, "signed": False, "signedBy": "", "bin": None, "dropped": None, "alerts": []}
+                 "altered": False, "misprint": False, "proxy": False, "signed": False, "signedBy": "", "bin": None, "dropped": None, "alerts": []}
             # the price at the moment of scanning, from every source, kept for the CSV (and never changed afterwards)
             c["priceSnapshot"] = (price_fn or (lambda card: pricing.snapshot(card, None, None)))(ident.get("card"))
             self._decide(c, ident.get("flagReason"))
@@ -263,7 +263,7 @@ class Session:
             c = {"n": n, "time": now(), "ident": {"id": None, "source": "token reader", "pinReason": "", "error": read.get("error")},
                  "noCard": False, "offline": False, "pinned": True, "candidates": [], "finishes": [], "finish": "nonfoil",
                  "finishUnsure": False, "card": None, "verdict": "", "note": "", "condition": self.setup.get("defaultCondition") or "Near Mint",
-                 "altered": False, "misprint": False, "signed": False, "signedBy": "", "bin": b, "dropped": None, "alerts": [], "priceSnapshot": None, "price": None,
+                 "altered": False, "misprint": False, "proxy": False, "signed": False, "signedBy": "", "bin": b, "dropped": None, "alerts": [], "priceSnapshot": None, "price": None,
                  "priceAssumed": False, "flagged": False, "flagReason": None, "deckBin": None, "deckLine": -1, "wanted": b,
                  "binLabel": "Tokens", "binReason": "token mode: every token goes to the same bin", "tok": tok}
             self.cards.append(c)
@@ -337,10 +337,11 @@ class Session:
 
     def review(self, n: int, verdict: str, card: dict | None = None, finish: str | None = None,
                note: str | None = None, condition: str | None = None, altered: bool | None = None,
-               misprint: bool | None = None, signed: bool | None = None, signed_by: str | None = None) -> dict:
+               misprint: bool | None = None, signed: bool | None = None, signed_by: str | None = None,
+               proxy: bool | None = None) -> dict:
         """verdict: ok (top match right), picked (chose another printing), notlisted (right card, its printing
         isn't in the list), wrong (not the card). "" takes the answer back (the card waits for review again).
-        Condition, altered, misprint and signed (+ who signed it) can be set on their own: that doesn't count as reviewing."""
+        Condition, altered, misprint, proxy and signed (+ who signed it) can be set on their own: that doesn't count as reviewing."""
         with self.lock:
             c = self.cards[n - 1]
             if verdict is not None:
@@ -358,6 +359,8 @@ class Session:
                 c["altered"] = bool(altered)
             if misprint is not None:
                 c["misprint"] = bool(misprint)
+            if proxy is not None:
+                c["proxy"] = bool(proxy)
             if signed is not None:
                 c["signed"] = bool(signed)
             if signed_by is not None or signed is False:
@@ -415,7 +418,7 @@ class Session:
 
     def summary(self) -> dict:
         cards = self.cards
-        prices = [c["price"] for c in cards if c.get("price") is not None and c.get("card") and not c["noCard"]]
+        prices = [c["price"] for c in cards if c.get("price") is not None and c.get("card") and not c["noCard"] and not c.get("proxy")]
         counts: dict[int, int] = {}
         for c in cards:
             b = c.get("dropped") or c.get("bin")
@@ -480,7 +483,7 @@ def card_brief(c: dict | None) -> dict | None:
             "rarity": card.get("rarity", ""), "finish": c.get("finish"), "price": c.get("price"),
             "bin": c.get("dropped") or c.get("bin"), "binLabel": c.get("binLabel"), "binReason": c.get("binReason"),
             "flagged": c.get("flagged"), "flagReason": c.get("flagReason"), "verdict": c.get("verdict"),
-            "altered": bool(c.get("altered")), "misprint": bool(c.get("misprint")),
+            "altered": bool(c.get("altered")), "misprint": bool(c.get("misprint")), "proxy": bool(c.get("proxy")),
             "signed": bool(c.get("signed")), "signedBy": c.get("signedBy") or "",
             "cardId": card.get("id"), "imageUrl": card.get("imageUrl", "")}
 

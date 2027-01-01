@@ -39,12 +39,12 @@ public partial class IdentifyViewModel
     internal static string? DeckRoute(string session, IEnumerable<SessionCard> cards)
     {
         var rows = cards.Where(c => c.Card is not null && !c.LeftOut)
-            .GroupBy(c => (c.Card!.Id, c.Finish, c.Condition, Sure: !c.WaitsForReview, c.Altered, c.Misprint, c.Signed, c.SignedBy))
+            .GroupBy(c => (c.Card!.Id, c.Finish, c.Condition, Sure: !c.WaitsForReview, c.Altered, c.Misprint, c.Signed, c.SignedBy, c.Proxy))
             .Select(g =>
             {
                 var k = g.Key;
                 var row = new List<object> { k.Id, g.Count(), k.Finish, k.Condition, k.Sure ? 1 : 0 };
-                if (k.Altered || k.Misprint || k.Signed) row.Add(new { altered = k.Altered, misprint = k.Misprint, signed = k.Signed, signed_by = k.SignedBy });
+                if (k.Altered || k.Misprint || k.Signed || k.Proxy) row.Add(new { altered = k.Altered, misprint = k.Misprint, signed = k.Signed, signed_by = k.SignedBy, proxy = k.Proxy });
                 return row;
             }).ToList();
         return rows.Count == 0 ? null : "fromscan/" + Uri.EscapeDataString(JsonSerializer.Serialize(new { s = session, c = rows }));

@@ -61,7 +61,7 @@ public sealed record InventoryPage(List<InventoryItem> Items, int Lines, int Car
 public sealed record InventoryFacets(List<string> Stores, List<string> Locations, List<string> Sets, List<string> Tags,
     List<string> Conditions, List<string> Finishes, List<string> Langs);
 /// <summary>Basics: normal basic lands that were left out (see BasicLands).</summary>
-public sealed record CommitResult(int Added, int NeedsReview, int Basics = 0);
+public sealed record CommitResult(int Added, int NeedsReview, int Basics = 0, int Proxies = 0);
 /// <summary>A collection line ready for the export formats.</summary>
 public sealed record InventoryExportRow(CardInfo Card, string Finish, string Condition, bool Altered, bool Misprint, int Qty,
     string Location = "", string LocationKind = "box", bool Signed = false, string SignedBy = "");
@@ -141,7 +141,7 @@ public sealed partial class Inventory : IDisposable
     // ---------------------------------------------------------------- adding
     /// <summary>Adds the session's usable cards: not marked wrong or "printing not listed", not still waiting for
     /// review. Cards added before are skipped, so it is safe to run twice. Marks the added cards as committed; the
-    /// caller saves the session. Normal basic lands are left out, unless they go in a deck's box. A bin with a binder of its own (<paramref name="bins"/>) puts its cards there.
+    /// caller saves the session. Normal basic lands are left out, unless they go in a deck's box. Proxies only go on the list of proxies (see QueueProxies). A bin with a binder of its own (<paramref name="bins"/>) puts its cards there.
     /// <paramref name="from"/>: the pack or box they came out of.</summary>
     public CommitResult Commit(IReadOnlyList<SessionCard> cards, string sessionId, string sessionName, string store = "",
                                string location = "", string tags = "", CardScanner.Core.Sorting.BinSetup? bins = null,
@@ -153,23 +153,26 @@ public sealed partial class Inventory : IDisposable
         int waiting = 0, basics = 0;
         var deckBoxes = Binders().Where(b => b.Kind == "deckbox").Select(b => b.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var added = new List<SessionCard>();
+        var proxies = new List<SessionCard>();
         using (var tx = _con.BeginTransaction())
         {
             foreach (var c in cards)
             {
                 if (c.Committed || c.Card is null || c.LeftOut) continue;
                 if (c.WaitsForReview) { waiting++; continue; }
+                if (c.Proxy) { proxies.Add(c); continue; }
                 var place = bins?.TargetOf(c.Bin)?.Name.Trim() ?? location;
                 if (BasicLands.IsPlain(c) && !deckBoxes.Contains(place)) { basics++; continue; }
                 AddOne(c, store, place, tagList, sessionId, sessionName, from, tx);
                 added.Add(c);
             }
             QueueWished(added, tx, c => bins?.TargetOf(c.Bin)?.Name.Trim() ?? location);
+            QueueProxies(proxies, tx);
             tx.Commit();
         }
-        foreach (var c in added) c.Committed = true;             // only once they're really stored
-        if (added.Count > 0) Changed?.Invoke();
-        return new CommitResult(added.Count, waiting, basics);
+        foreach (var c in added.Concat(proxies)) c.Committed = true;             // only once they're really stored
+        if (added.Count + proxies.Count > 0) Changed?.Invoke();
+        return new CommitResult(added.Count, waiting, basics, proxies.Count);
     }
 
     private void AddOne(SessionCard c, string store, string location, List<string> tags, string sid, string sname, OpenedBox? from, SqliteTransaction tx)

@@ -56,6 +56,12 @@ public class CloudSyncTests : IDisposable
                 Wishes.Add(body!.AsObject());
                 return Json(new JsonObject { ["taken"] = 2, ["ask"] = 1 });
             }
+            if (table == "proxy_added")
+            {
+                if (FailWishes) return Json(new JsonObject { ["message"] = "down" }, HttpStatusCode.InternalServerError);
+                Proxies.Add(body!.AsObject());
+                return Json(new JsonObject { ["added"] = 3 });
+            }
             if (FailItems && table == "items") return Json(new JsonObject { ["message"] = "down" }, HttpStatusCode.InternalServerError);
             var q = HttpUtility.ParseQueryString(uri.Query);
             var rows = Tables[table];
@@ -85,6 +91,7 @@ public class CloudSyncTests : IDisposable
 
         public int ItemsSent;
         public bool FailWishes;
+        public List<JsonObject> Proxies { get; } = [];
         public List<JsonObject> Wishes { get; } = [];
         public JsonObject Item(string name) => Tables["items"].Values.Single(i => (string)i["name"]! == name && !((bool?)i["deleted"] ?? false));
     }
@@ -176,6 +183,27 @@ public class CloudSyncTests : IDisposable
         Assert.Single(_cloud.Wishes);
         Add("Ponder"); await _sync.RunAsync();
         Assert.Equal(2, _cloud.Wishes.Count);
+    }
+
+    [Fact]
+    public async Task A_scanned_proxy_goes_on_the_list_of_proxies_and_never_in_the_collection()
+    {
+        await SignIn();
+        await _sync.RunAsync();
+        SessionCard One(string name, bool proxy, string verdict = "") => new() { Card = Card(name, 2), Price = 2, Proxy = proxy, Verdict = verdict };
+        List<SessionCard> cards = [One("Mox", true), One("Mox", true), One("Opt", true), One("Opt", false), One("Bolt", true, "wrong")];
+        var r = _inv.Commit(cards, "s", "S");
+        Assert.Equal((1, 3), (r.Added, r.Proxies));
+        Assert.Equal([true, true, true, true, false], cards.Select(c => c.Committed));
+        _cloud.FailWishes = true;                                 // trouble: it's tried again
+        Assert.Equal((1, 0), (await _sync.RunAsync() is var a ? a.Sent : 0, a.Proxies));
+        _cloud.FailWishes = false;
+        Assert.Equal(3, (await _sync.RunAsync()).Proxies);
+        _inv.Commit(cards, "s", "S");                             // added before: nothing new
+        await _sync.RunAsync();
+        var sent = Assert.Single(_cloud.Proxies);
+        Assert.Equal(["Mox 2", "Opt 1"], sent["cards"]!.AsArray().Select(c => $"{c!["name"]} {c["qty"]}"));
+        Assert.Equal("Opt", (string)Assert.Single(_cloud.Tables["items"].Values)["name"]!);
     }
 
     [Fact]

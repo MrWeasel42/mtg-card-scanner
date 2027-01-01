@@ -99,7 +99,7 @@ def send(session) -> dict:
         session.save()                                            # the refreshed token
         user = g["user"]
         folders = {f["name"].lower(): f["id"] for f in _folders(tok)}
-        rows = [r for r in exports._rows(session.cards, session.setup) if not r["unchecked"]]
+        rows = [r for r in exports._rows(session.cards, session.setup) if not r["unchecked"] and not r["proxy"]]
         skipped = sum(1 for c in session.cards if c.get("card") and c.get("flagged") and not c.get("verdict"))
         new = {}
         for r in rows:                                            # a tagged bin's binder/box he doesn't have yet: make it

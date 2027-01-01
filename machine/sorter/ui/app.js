@@ -454,7 +454,7 @@ async function loadReview(show) {
   const [r, ss] = await Promise.all([api(`sessions/${RV.sid}/cards?show=${show}`), api(`sessions/${RV.sid}`)]);
   RV.cards = r.cards || []; RV.counts = ss.session; render(true);
 }
-function clearCard() { if (!RV) return; RV.extra = null; RV.finish = null; RV.condition = null; RV.altered = null; RV.misprint = null; RV.signed = null; RV.signedBy = null; }
+function clearCard() { if (!RV) return; RV.extra = null; RV.finish = null; RV.condition = null; RV.altered = null; RV.misprint = null; RV.proxy = null; RV.signed = null; RV.signedBy = null; }
 function shownCards() {
   const q = (RV.q || "").trim().toLowerCase();
   if (!q) return RV.cards;
@@ -488,6 +488,7 @@ function reviewView() {
   RV.finish = RV.finish || c.finish; RV.condition = RV.condition || c.condition || "Near Mint";
   if (RV.altered == null) RV.altered = !!c.altered;
   if (RV.misprint == null) RV.misprint = !!c.misprint;
+  if (RV.proxy == null) RV.proxy = !!c.proxy;
   if (RV.signed == null) RV.signed = !!c.signed;
   if (RV.signedBy == null) RV.signedBy = c.signedBy || "";
   const img = x => x.id ? `/api/card-image/${encodeURIComponent(x.id)}` : "";
@@ -511,7 +512,7 @@ function reviewView() {
         <div class="st">${esc((x.setCode || "").toUpperCase())} #${esc(x.number)} · ${esc(x.setName || "")}</div></button>`).join("") || `<div class="muted">No suggestions. Search a card name above.</div>`}</div>
       <div class="row" style="flex-wrap:wrap"><h3 style="margin:0">Finish</h3><span class="seg">${finishes.map(f => `<button class="${RV.finish === f.key ? "on" : ""}" data-fin="${f.key}">${esc(f.label)}</button>`).join("")}</span>
         <h3 style="margin:0">Condition</h3><span class="seg">${["Near Mint", "Lightly Played", "Moderately Played", "Heavily Played", "Damaged"].map(x => `<button class="${RV.condition === x ? "on" : ""}" data-cond="${x}" title="${x}">${x.split(" ").map(w => w[0]).join("")}</button>`).join("")}</span>
-        <span class="tags row"><button class="${RV.altered ? "on" : ""}" data-act="rv-tag" data-arg="altered">Altered</button><button class="${RV.misprint ? "on" : ""}" data-act="rv-tag" data-arg="misprint">Misprint</button><button class="${RV.signed ? "on" : ""}" data-act="rv-tag" data-arg="signed">✍ Signed</button></span>
+        <span class="tags row"><button class="${RV.altered ? "on" : ""}" data-act="rv-tag" data-arg="altered">Altered</button><button class="${RV.misprint ? "on" : ""}" data-act="rv-tag" data-arg="misprint">Misprint</button><button class="${RV.signed ? "on" : ""}" data-act="rv-tag" data-arg="signed">✍ Signed</button><button class="${RV.proxy ? "on" : ""}" data-act="rv-tag" data-arg="proxy" title="Not the real card: it goes to My proxies instead of the collection">Proxy</button></span>
         ${RV.signed ? `<input id="rvsignedby" class="input" style="min-width:220px" placeholder="Signed by: the artist, an actor…" data-kbd value="${esc(RV.signedBy)}" autocomplete="off">` : ""}</div>
       ${(() => { const x = c.card || cands[0]; return x ? `<details class="adv" id="rvtext" data-cid="${esc(x.id)}" ${RV.showText ? "open" : ""}><summary>📖 Rules text and rulings: ${esc(x.name)}</summary><div class="rvtextbody muted">Loading…</div></details>` : ""; })()}
       <div class="row"><input id="rvnote" class="input grow" placeholder="Note: how to tell these apart (optional)" data-kbd value="${esc(c.note || "")}"></div>
@@ -524,7 +525,7 @@ function rvCard() { return shownCards()[RV.i]; }
 async function reviewAnswer(body) {
   const c = rvCard();
   const r = await api(`sessions/${RV.sid}/review`, Object.assign({ n: c.n, finish: RV.finish, condition: RV.condition,
-    altered: RV.altered, misprint: RV.misprint, signed: RV.signed, signedBy: RV.signed ? $("#rvsignedby")?.value ?? RV.signedBy : "", note: $("#rvnote")?.value || "" }, body));
+    altered: RV.altered, misprint: RV.misprint, proxy: RV.proxy, signed: RV.signed, signedBy: RV.signed ? $("#rvsignedby")?.value ?? RV.signedBy : "", note: $("#rvnote")?.value || "" }, body));
   if (!r.ok) return r;
   RV.undo = { n: c.n, before: JSON.parse(JSON.stringify(c)), pos: RV.cards.indexOf(c), name: (body.card || c.card || {}).name || "card" };
   RV.counts = r.session; SD = null;
@@ -701,7 +702,7 @@ const ACT = {
     const u = RV.undo; if (!u) return;
     const b = u.before;
     const r = await api(`sessions/${RV.sid}/review`, { n: u.n, verdict: b.verdict || "", card: b.card, finish: b.finish, note: b.note || "", condition: b.condition,
-      altered: !!b.altered, misprint: !!b.misprint, signed: !!b.signed, signedBy: b.signedBy || "" });
+      altered: !!b.altered, misprint: !!b.misprint, proxy: !!b.proxy, signed: !!b.signed, signedBy: b.signedBy || "" });
     if (!r.ok) return r;
     RV.undo = null; RV.counts = r.session;
     const at = RV.cards.findIndex(x => x.n === u.n);

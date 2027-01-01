@@ -479,11 +479,12 @@
                              IsVisible="{Binding Wear, Converter={x:Static ObjectConverters.IsNotNull}}" />
                   <Button Content="{Binding WearSuggestionText}" Command="{Binding UseWearCommand}" IsVisible="{Binding HasWearSuggestion}" FontSize="12" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="14">
-                  <CheckBox Content="Altered" IsChecked="{Binding Altered}" />
-                  <CheckBox Content="Misprint" IsChecked="{Binding Misprint}" />
-                  <CheckBox Content="Signed" IsChecked="{Binding Signed}" />
-                </StackPanel>
+                <WrapPanel>
+                  <CheckBox Margin="0,0,14,0" Content="Altered" IsChecked="{Binding Altered}" />
+                  <CheckBox Margin="0,0,14,0" Content="Misprint" IsChecked="{Binding Misprint}" />
+                  <CheckBox Margin="0,0,14,0" Content="Signed" IsChecked="{Binding Signed}" />
+                  <CheckBox Margin="0,0,14,0" Content="Proxy" IsChecked="{Binding Proxy}" ToolTip.Tip="Not the real card. It goes to My proxies instead of your collection, and fills its spot when you put the scan in a deck." />
+                </WrapPanel>
                 <WrapPanel IsVisible="{Binding AskSigned}">
                   <Border Classes="pill" Background="#1AF59E0B" BorderBrush="#F59E0B" Margin="0,0,8,6"
                           ToolTip.Tip="The photo shows marks the clean print doesn't have. A hint: only you can say.">
@@ -587,11 +588,12 @@
                              IsVisible="{Binding Wear, Converter={x:Static ObjectConverters.IsNotNull}}" />
                   <Button Content="{Binding WearSuggestionText}" Command="{Binding UseWearCommand}" IsVisible="{Binding HasWearSuggestion}" FontSize="12" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="14">
-                  <CheckBox Content="Altered" IsChecked="{Binding Altered}" />
-                  <CheckBox Content="Misprint" IsChecked="{Binding Misprint}" />
-                  <CheckBox Content="Signed" IsChecked="{Binding Signed}" />
-                </StackPanel>
+                <WrapPanel>
+                  <CheckBox Margin="0,0,14,0" Content="Altered" IsChecked="{Binding Altered}" />
+                  <CheckBox Margin="0,0,14,0" Content="Misprint" IsChecked="{Binding Misprint}" />
+                  <CheckBox Margin="0,0,14,0" Content="Signed" IsChecked="{Binding Signed}" />
+                  <CheckBox Margin="0,0,14,0" Content="Proxy" IsChecked="{Binding Proxy}" ToolTip.Tip="Not the real card. It goes to My proxies instead of your collection, and fills its spot when you put the scan in a deck." />
+                </WrapPanel>
                 <WrapPanel IsVisible="{Binding AskSigned}">
                   <Border Classes="pill" Background="#1AF59E0B" BorderBrush="#F59E0B" Margin="0,0,8,6"
                           ToolTip.Tip="The photo shows marks the clean print doesn't have. A hint: only you can say.">

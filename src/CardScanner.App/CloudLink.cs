@@ -233,7 +233,7 @@ public sealed partial class CloudLink : ObservableObject
             Status = $"✓ Synced {DateTime.Now:h:mm tt}" + (what.Length > 0 ? $" ({what})" : "");
             Synced?.Invoke();
             if (r.Received > 0) Received?.Invoke();
-            if (r.Sent + r.Deleted + r.Wished + r.WishAsks > 0) Sent?.Invoke();
+            if (r.Sent + r.Deleted + r.Wished + r.WishAsks + r.Proxies > 0) Sent?.Invoke();
             if (r.Wished + r.WishAsks > 0) WishChecked?.Invoke(r.Wished, r.WishAsks);
         }
         catch (Exception ex)
