@@ -142,7 +142,7 @@ if (!PHONE && !WINAPP) document.documentElement?.classList?.add("web");      // 
 Sync.on(() => {
   if (!Sync.user || route.v === "login") return draw();
   const s = $(".appbar .sync"); if (s) s.innerHTML = Sync.busy ? `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span>` : Sync.error ? syncBad() : "";
-  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "shared", "opened"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim()) && drawnFrom() !== DRAWN) redraw();
+  if (!Sync.busy && ["home", "collection", "folder", "decks", "deck", "shared", "opened", "proxies"].includes(route.v) && !document.activeElement?.matches("input,textarea,select") && !$("#sheet") && !$("#viewer") && !$(".peek") && !(route.v === "deck" && DV.q.trim()) && drawnFrom() !== DRAWN) redraw();
 });
 window.addEventListener("hashchange", () => {
   const [v, a] = location.hash.slice(1).split("/"); const arg = a ? decodeURIComponent(a) : null;
@@ -578,7 +578,7 @@ function cfPocketRead(st) {
 /** A card in a deck: is it a proxy? With several copies, how many of them are. */
 function cfProxHtml(st) {
   if (st.board === "maybe" || !st.qty) return "";
-  const n = Math.min(st.proxies || 0, st.qty), why = `<div class="muted small" style="margin-top:6px">${n ? "It counts as in the deck, but isn't in your collection." : "A stand-in for the real card is in the deck."}</div>`;
+  const n = Math.min(st.proxies || 0, st.qty), why = `<div class="muted small" style="margin-top:6px">${n ? "It counts as in the deck, but isn't in your collection." : "A printed copy is in the deck instead of the real card."}</div>`;
   return `<div class="f" style="margin:16px 0 14px"><span>Proxy</span>${st.qty < 2 ? `<div class="chips" style="margin-top:6px"><button class="chip ${n ? "on" : ""}" data-prox="${n ? -1 : 1}" aria-pressed="${!!n}" title="${n ? "It's the real card" : "Mark it as a proxy"}">${icon("copy", "s")} This is a proxy</button></div>`
     : `<div class="row" style="gap:8px;margin-top:6px"><button class="ib" data-prox="-1" title="One proxy less" ${n ? "" : "disabled"}>${icon("remove")}</button><b style="min-width:20px;text-align:center">${n}</b><button class="ib" data-prox="1" title="One proxy more" ${n < st.qty ? "" : "disabled"}>${icon("add")}</button><span class="muted">of ${st.qty} are proxies</span></div>`}${why}</div>`;
 }

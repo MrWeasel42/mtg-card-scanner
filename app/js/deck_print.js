@@ -145,7 +145,7 @@ async function deckSwap(dcId) {
       const i = e.items[0], said = `${c.name} is now ${(i.set_code || "").toUpperCase()} #${i.number}${e.finish === "nonfoil" ? "" : `, ${finName(e.finish).toLowerCase()}`}`, to = { card_id: e.card_id, finish: e.finish };
       const was = deckCards(now.deck_id).filter(x => x.name === now.name);
       deckOne(now, to, said, afterDeckChange);
-      if (now.qty === 1) toastAct(said, "Undo", () => { was.forEach(x => Store.save("deck_cards", { finish: null, proxies: 0, deleted: false, ...x })); afterDeckChange(); });
+      if (now.qty === 1) toastAct(said, "Undo", () => { was.forEach(x => Store.save("deck_cards", { finish: null, proxies: 0, standin: null, deleted: false, ...x })); afterDeckChange(); });
       afterDeckChange();
     });
     d.querySelector(".box").classList.add("list0");
@@ -166,7 +166,7 @@ function resView(id) {
         <div class="pk-chips">${ownPop(p, resFin(x, did, p))}${copyText(p.name, p) ? popChip(copyText(p.name, p)) : ""}</div>
         <div class="pk-s">${popMoney(Cards.price(p, resFin(x, did, p)), null)}${p.prices?.usd_foil && resFin(x, did, p) === "nonfoil" && p.finishes?.includes("nonfoil") ? ` <span class="warn" style="margin-left:10px">foil ${money(p.prices.usd_foil)}</span>` : ""}</div>
         <div class="pk-add">${n ? `<span class="muted">In ${esc(to)}</span>${popQty(n)}` : `<button class="btn primary" data-a="qty" data-v="1">${icon("add")} Add to ${esc(to)}</button>`}${all > n ? `<span class="muted small">${all} ${n ? "in all" : "in the deck already"}</span>` : ""}</div>
-        ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to another deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["card", "info", "Card page: every version, rulings and prices"]])}`; },
+        ${popActs([["share", "share", "Share"], ["deck", "decks", "Add to another deck"], ["add", "libadd", "Add to collection"], ["wish", "wish", "Add to wishlist"], ["prox", "copy", "I have a proxy of this"], ["card", "info", "Card page: every version, rulings and prices"]])}`; },
     act: async (a, v, k) => { const x = byId.get(k), p = resCard(x, did);
       if (a === "qty") { const was = DV.board; await resQty(k, +v); if (was !== DV.board) return cardPopClose(); cardPopPanelRes(); }      // commander picked: back to the deck
       else if (a === "print") { await resPick(k); cardPopPanelRes(); }

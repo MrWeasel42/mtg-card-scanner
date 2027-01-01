@@ -166,10 +166,14 @@ function scanDeckHtml(cards, st) {
   return `${sw}${size(of("list", "relist"))}<div class="small" id="scplan">${bits.map(b => `<div style="padding:2px 0">${b}</div>`).join("")}</div>
     ${dups ? `<div class="togrow" style="font-weight:500;margin:12px 0 0;font-size:16px"><span>Those are extra copies<br><small>On: add the ${dups} already in the deck box again</small></span><button class="cb ${st.again ? "on" : ""}" data-again="1" aria-pressed="${st.again}" title="Add them as extra copies"></button></div>` : ""}
     ${own.length ? `<div class="hd" style="margin:14px 0 2px;font-size:16px">You already own this printing (${scanSum(own, s => s.could)})</div><p class="muted small" style="margin:0">Is the scanned card the copy you already had, or a new one?</p>
+      ${own.length > 1 ? `<div class="row wrap" style="padding:10px 0 4px;gap:8px"><b class="grow small" style="min-width:80px">All of them</b><div class="bctl" style="flex-basis:auto"><div class="seg" id="scall"><button class="${own.some(s => st.fresh.has(s.x)) ? "" : "on"}" data-all="mine" title="Use the copies you already own for every card here">Use all mine</button><button class="${own.every(s => st.fresh.has(s.x)) ? "on" : ""}" data-all="new" title="Add another copy of every card here to your collection">Add all new</button></div></div></div>` : ""}
       <div class="divs">${own.map(s => { const f = st.fresh.has(s.x), k = SC.list.indexOf(s.x), i = s.srcs[0]; return `<div class="row wrap" style="padding:8px 0;gap:8px"><div class="grow small" style="min-width:150px">${say({ ...s, n: s.could })}<br><span class="muted">${i.folder_id && Store.get("folders", i.folder_id) ? `in ${esc(folderName(i.folder_id))}` : "not in a binder"}</span></div>
         <div class="bctl" style="flex-basis:auto"><div class="seg"><button class="${f ? "" : "on"}" data-mine="${k}" title="Move the copy you already own into the deck box">Use mine</button><button class="${f ? "on" : ""}" data-fresh="${k}" title="Add another copy to your collection">Add new</button></div></div></div>`; }).join("")}</div>` : ""}
     <details id="scmore" ${st.more ? "open" : ""} style="margin-top:12px"><summary class="muted">See every card</summary>${names(["fill"], "Already on the list")}${names(["switch"], "Switches the list to this printing")}${names(["list", "relist"], "New on the list")}${names(["dup"], "Already in the deck box")}</details>`;
 }
+
+/** "Add all new" / "Use all mine": one answer for every scanned card you already own in that printing. */
+function scanAllOwn(cards, st, fresh) { st.fresh.clear(); if (fresh) for (const s of scanPlan(scanDeck()?.id, SC.list, cards, st)) if (s.could) st.fresh.add(s.x); }
 
 /** Add the scans to the deck (and its box and the collection), then say what happened. */
 function scanDeckGo(cards, st) {

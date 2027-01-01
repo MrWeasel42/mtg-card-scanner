@@ -558,10 +558,10 @@
               </StackPanel>
               <StackPanel Spacing="4" IsVisible="{Binding HasBottom}">
                 <TextBlock Text="BOTTOM EDGE" FontSize="11" FontWeight="SemiBold" LetterSpacing="1" />
-                <TextBlock Classes="muted" FontSize="11" Text="Your photo" />
-                <Image Name="BottomPhotoImg" Source="{Binding BottomPhoto}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
                 <TextBlock Classes="teal" FontSize="11" Text="Reference" />
                 <Image Source="{Binding BottomReference}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
+                <TextBlock Classes="muted" FontSize="11" Text="Your photo" />
+                <Image Name="BottomPhotoImg" Source="{Binding BottomPhoto}" Stretch="Uniform" RenderOptions.BitmapInterpolationMode="HighQuality" />
               </StackPanel>
               <Border Height="1" Background="{DynamicResource PanelEdgeBrush}" />
               <StackPanel Name="CardFacts" DataContext="{Binding Item}" Spacing="6" HorizontalAlignment="Left">
