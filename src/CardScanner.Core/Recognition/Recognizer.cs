@@ -107,36 +107,53 @@ public sealed partial class Recognizer : IDisposable
     private const int HiW = CardDetector.Width * 2, HiH = CardDetector.Height * 2;
 
     private readonly CardCatalog _catalog;
-    private readonly FingerprintIndex _index;
-    private readonly Fingerprinter _fingerprinter;
-    private readonly CardIndex _cards;
-    private readonly CardTextReader _ocr;
+    // The heavy parts (about 400 MB) are only loaded when a card is going to be read: see WarmUp
+    private readonly Lazy<FingerprintIndex> _indexPart;
+    private readonly Lazy<Fingerprinter> _fingerprinterPart;
+    private readonly Lazy<CardIndex> _cardsPart;
+    private readonly Lazy<CardTextReader> _ocrPart;
+    private FingerprintIndex _index => _indexPart.Value;
+    private Fingerprinter _fingerprinter => _fingerprinterPart.Value;
+    private CardIndex _cards => _cardsPart.Value;
+    private CardTextReader _ocr => _ocrPart.Value;
+    private Task? _warm;
+    private bool _disposed;
     private readonly CLAHE _clahe = Cv2.CreateCLAHE(2.5, new Size(8, 8));
 
     public CatalogManifest Manifest { get; }
     public CardCatalog Catalog => _catalog;
 
-    private Recognizer(CatalogManifest manifest, CardCatalog catalog, FingerprintIndex index, Fingerprinter fp, CardIndex cards, CardTextReader ocr)
+    private Recognizer(AppPaths paths, CatalogManifest manifest, CardCatalog catalog, string ocrModelDir)
     {
         Manifest = manifest;
         _catalog = catalog;
-        _index = index;
-        _fingerprinter = fp;
-        _cards = cards;
-        _ocr = ocr;
+        Part(out _indexPart, () => FingerprintIndex.Load(paths.Fingerprints, paths.FingerprintIds, manifest.Model.Dim));
+        Part(out _fingerprinterPart, () => new Fingerprinter(paths.Model, manifest.Model));
+        Part(out _cardsPart, () => new CardIndex(paths.Database));
+        Part(out _ocrPart, () => new CardTextReader(ocrModelDir));
     }
 
+    private void Part<T>(out Lazy<T> part, Func<T> load) =>
+        part = new Lazy<T>(() => _disposed ? throw new ObjectDisposedException(nameof(Recognizer)) : load());
+
+    /// <summary>Opens the card database. What reads the cards comes later, with <see cref="WarmUp"/> or the first card:
+    /// whoever only looks at their library or decks doesn't need it in memory.</summary>
     public static Recognizer Load(AppPaths paths, string? ocrModelDir = null)
     {
         var manifest = CatalogManifest.TryLoad(paths.Manifest)
             ?? throw new FileNotFoundException("The card catalog hasn't been downloaded yet.");
-        // Side by side: they don't need each other, and one after the other took about twice as long
-        var fp = Task.Run(() => new Fingerprinter(paths.Model, manifest.Model));
-        var ocr = Task.Run(() => new CardTextReader(ocrModelDir ?? CardTextReader.DefaultModelDir));
-        var index = Task.Run(() => FingerprintIndex.Load(paths.Fingerprints, paths.FingerprintIds, manifest.Model.Dim));
-        var cards = Task.Run(() => new CardIndex(paths.Database));
-        var catalog = new CardCatalog(paths.Database);
-        return new Recognizer(manifest, catalog, index.GetAwaiter().GetResult(), fp.GetAwaiter().GetResult(), cards.GetAwaiter().GetResult(), ocr.GetAwaiter().GetResult());
+        foreach (var f in new[] { paths.Model, paths.Fingerprints, paths.FingerprintIds })
+            if (new FileInfo(f) is not { Exists: true, Length: > 0 }) throw new FileNotFoundException("A part of the card database is missing.", f);
+        return new Recognizer(paths, manifest, new CardCatalog(paths.Database), ocrModelDir ?? CardTextReader.DefaultModelDir);
+    }
+
+    /// <summary>Loads what reads the cards, in the background. Call it when a card is likely to come; once is enough.</summary>
+    public Task WarmUp()
+    {
+        lock (_indexPart)
+            // Side by side: they don't need each other, and one after the other took about twice as long
+            return _disposed ? Task.CompletedTask : _warm ??= Task.WhenAll(Task.Run(() => _fingerprinterPart.Value), Task.Run(() => _ocrPart.Value),
+                Task.Run(() => _indexPart.Value), Task.Run(() => _cardsPart.Value));
     }
 
     /// <summary>
@@ -820,10 +837,13 @@ public sealed partial class Recognizer : IDisposable
 
     public void Dispose()
     {
-        _fingerprinter.Dispose();
+        Task? warm;
+        lock (_indexPart) { _disposed = true; warm = _warm; }
+        try { warm?.Wait(); } catch { /* it failed to load, and whoever asked for it was told */ }
+        if (_fingerprinterPart.IsValueCreated) _fingerprinter.Dispose();
         _catalog.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        _ocr.Dispose();
+        if (_ocrPart.IsValueCreated) _ocr.Dispose();
         _clahe.Dispose();
     }
 }
