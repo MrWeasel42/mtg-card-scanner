@@ -46,6 +46,16 @@ jobs:
         with: { name: photos, path: photos }
       - name: PC engine on the photos
         run: dotnet run --project tools/CardScanner.Parity -c Release -- photos pics pc.json
+      - name: Temporary, two processors, this version and the released one
+        shell: pwsh
+        run: |
+          dotnet publish tools/CardScanner.Parity -c Release -o new
+          git fetch origin main
+          git worktree add old-src origin/main
+          Copy-Item tools/CardScanner.Parity/Program.cs old-src/tools/CardScanner.Parity/Program.cs -Force
+          dotnet publish old-src/tools/CardScanner.Parity -c Release -o old
+          mkdir few; Get-ChildItem photos -Filter *.jpg | Select-Object -First 20 | Copy-Item -Destination few
+          foreach ($v in 'new','old') { cmd /c "start /b /wait /affinity 3 $v\CardScanner.Parity.exe few pics $v.json" }
       - uses: actions/upload-artifact@v4
         with: { name: pc, path: "pc.json\npics" }
 
