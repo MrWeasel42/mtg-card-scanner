@@ -262,6 +262,12 @@ class Recognizer:
             if key is not None and key in coll_cache:
                 return coll_cache[key]          # same image, same read
             c = self._read_collector(hi[v] if img is None else img, upscale)
+            if img is None and not c.set_codes:
+                # blown up further when no set code was found on a card that looks like one that has it
+                like = cards.by_id_get(self.index.search(vec_of(v), 1)[0][0])
+                if like is not None and like.frame == "2015":
+                    again = self._read_collector(hi[v], upscale, 736)
+                    c = again if again.set_codes else c
             if key is not None:
                 coll_cache[key] = c
             return c
@@ -606,11 +612,11 @@ class Recognizer:
                 found.append((m[0], m[1], text, view))
         return found
 
-    def _read_collector(self, card, upscale=2.0) -> CollectorLine:
+    def _read_collector(self, card, upscale=2.0, limit=480) -> CollectorLine:
         y0 = int(card.shape[0] * 0.88)
         bottom = card[y0:, 0:int(card.shape[1] * 0.62)]
         big = cv2.resize(bottom, None, fx=upscale, fy=upscale, interpolation=cv2.INTER_CUBIC) if upscale > 1 else bottom.copy()
-        lines = sorted(self.ocr.read(big), key=lambda l: l.top)
+        lines = sorted(self.ocr.read(big, limit=limit), key=lambda l: l.top)
         return CollectorLine.parse(" ".join(l.text for l in lines))
 
     def _read_copyright_line(self, card) -> str:

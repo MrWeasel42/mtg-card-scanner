@@ -69,9 +69,9 @@ class CardTextReader:
         d = self._rec.get_modelmeta().custom_metadata_map["character"]
         self._chars = [c.rstrip("\r") for c in d.split("\n")] + [" "]
 
-    def read(self, bgr: np.ndarray, min_confidence: float = 0.5) -> list[TextLine]:
+    def read(self, bgr: np.ndarray, min_confidence: float = 0.5, limit: int = 480) -> list[TextLine]:
         lines = []
-        for box in self.detect(bgr):
+        for box in self.detect(bgr, limit):
             crop = self._crop(bgr, box)
             text, conf = self.recognize(crop)
             if len(text) > 0 and conf >= min_confidence:

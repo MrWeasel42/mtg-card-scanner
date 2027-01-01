@@ -25,6 +25,10 @@
     <AvaloniaResource Include="Assets\**\*.png;Assets\**\*.ico;Assets\**\*.ttf;Assets\keyrune.txt" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Closes the gaps pictures leave behind in memory, so it goes back to Windows -->
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="5" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="CardScanner.App.Tests" />
   </ItemGroup>
   <ItemGroup>

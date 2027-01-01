@@ -9,6 +9,9 @@ internal static class Engine
     /// cores: using half of those left the rest idle while a card took twice as long.</summary>
     internal static int Threads(int processors) => processors <= 4 ? Math.Max(1, processors) : Math.Max(4, processors / 2);
 
+    /// <summary>Room for a picture on its way into a model. Dispose it to hand it to the next one.</summary>
+    internal static System.Buffers.IMemoryOwner<float> Rent(int size) => System.Buffers.MemoryPool<float>.Shared.Rent(size);
+
     internal static SessionOptions Options()
     {
         var o = new SessionOptions

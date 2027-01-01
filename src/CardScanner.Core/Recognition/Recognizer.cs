@@ -301,7 +301,7 @@ public sealed partial class Recognizer : IDisposable
         var vecs = new float[2][];
         float[] Vec(int v) => vecs[v] ??= _fingerprinter.Embed(v == 0 ? smallUp : smallDown);
         var collectors = new CollectorLine?[2];
-        CollectorLine Collector(int v) => collectors[v] ??= ReadCollector(hi[v]);
+        CollectorLine Collector(int v) => collectors[v] ??= ReadCollectorTwice(hi[v], () => _cards.ById(_index.Search(Vec(v), 1)[0].Id) is { Frame: "2015" });
 
         int[] views = forceUpsideDown switch { true => [1], false => [0], null => [0, 1] };
 
@@ -790,15 +790,25 @@ public sealed partial class Recognizer : IDisposable
             yield return string.Join(" ", row.OrderBy(l => l.Left).Select(l => l.Text));
     }
 
+    /// <summary>Once, and blown up further when no set code was found on a card that looks like one that has it: a soft picture needs that,
+    /// but it's twice the work, and most cards don't.</summary>
+    private CollectorLine ReadCollectorTwice(Mat card, Func<bool> hasSetCode)
+    {
+        var first = ReadCollector(card);
+        if (first.SetCodes.Count > 0 || !hasSetCode()) return first;
+        var again = ReadCollector(card, limit: 736);
+        return again.SetCodes.Count > 0 ? again : first;
+    }
+
     /// <summary>Modern collector line, bottom-left: "R 0381 DSK • EN", "147/269 R / ELD • EN".</summary>
-    private CollectorLine ReadCollector(Mat card, double upscale = 2)
+    private CollectorLine ReadCollector(Mat card, double upscale = 2, int limit = CardTextReader.Blown)
     {
         int y0 = (int)(card.Rows * 0.88);
         using var bottom = new Mat(card, new Rect(0, y0, (int)(card.Cols * 0.62), card.Rows - y0));
         using var big = new Mat();
         if (upscale > 1) Cv2.Resize(bottom, big, new Size(0, 0), upscale, upscale, InterpolationFlags.Cubic);
         else bottom.CopyTo(big);
-        var lines = _ocr.Read(big).OrderBy(l => l.Top).Select(l => l.Text);
+        var lines = _ocr.Read(big, limit: limit).OrderBy(l => l.Top).Select(l => l.Text);
         return CollectorLine.Parse(string.Join(" ", lines));
     }
 
