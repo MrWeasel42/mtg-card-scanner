@@ -317,7 +317,7 @@ function siWhy(a, e) {
   if (a.land) { const A = a.lo, B = b.lo, good = [...B.colors].filter(([, v]) => v >= 0.5).map(([c]) => COLOR_WORD[c]), lost = [...A.colors.keys()].filter(c => !B.colors.has(c)).map(c => COLOR_WORD[c]), less = [lost.length && `no ${siJoin(lost).replace(" and ", " or ")} mana`, B.tapped > A.tapped && (B.tapped === 1 ? "slower: it comes in tapped" : "sometimes comes in tapped"), A.big > B.big && (B.big ? "only makes two mana some of the time" : "one mana less")].filter(Boolean);
     return [B.fetch ? "Finds you a land." : good.length ? `Makes ${siJoin(good)} mana.` : B.big ? "Makes two colorless mana." : "A land to fill the spot.", less.length ? `What you lose: ${less.join(", ")}.` : ""]; }
   const main = e.same.filter(x => !SI_SMALL.has(x.id)), lost = a.do.filter(x => !b.do.includes(x) && !SI_BAD.has(x.id) && !(x.id === "refill" && b.do.some(y => y.id === "wheel"))).sort((x, y) => y.w - x.w).slice(0, 2).map(x => x.label);
-  if (e.filler || !main.length) return [`Nothing you own does the same thing, so this is just a good card to fill the spot.`, ""];
+  if (e.filler || !main.length) return [`Nothing close is left in your collection, so this is just a good card to fill the spot.`, ""];
   return [`Both: ${siJoin(main.slice(0, 2).map(x => x.label))}.`, [lost.length && `Only the real one: ${siJoin(lost)}.`, cost && `The stand-in ${cost}.`].filter(Boolean).join(" ")];
 }
 function siCard(l, d) {
