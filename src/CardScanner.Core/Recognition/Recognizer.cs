@@ -102,6 +102,7 @@ public sealed partial class Recognizer : IDisposable
     private const double MinNameScore = 0.85;
     private const double MinFallbackNameScore = 0.90;
     private const float MinImageSimilarity = 0.50f;
+    private const float SureSimilarity = 0.70f;     // a name read in full and a picture this close: no need to try the card the other way up
 
     private const int HiW = CardDetector.Width * 2, HiH = CardDetector.Height * 2;
 
@@ -280,15 +281,27 @@ public sealed partial class Recognizer : IDisposable
         var hi = new[] { hiUp, hiDown };
         using var smallUp = Resize(hiUp, CardDetector.Width, CardDetector.Height);
         using var smallDown = Resize(hiDown, CardDetector.Width, CardDetector.Height);
-        var vecs = _fingerprinter.EmbedBatch([smallUp, smallDown]);
+        var vecs = new float[2][];
+        float[] Vec(int v) => vecs[v] ??= _fingerprinter.Embed(v == 0 ? smallUp : smallDown);
+        var collectors = new CollectorLine?[2];
+        CollectorLine Collector(int v) => collectors[v] ??= ReadCollector(hi[v]);
 
         int[] views = forceUpsideDown switch { true => [1], false => [0], null => [0, 1] };
 
         // 1. Read the name from the top of the card, both ways up.
         var hits = new List<NameHit>();
-        foreach (var v in views) hits.AddRange(ReadNames(hi[v], v, topOnly: true, minScore: MinNameScore));
+        foreach (var v in views)
+        {
+            hits.AddRange(ReadNames(hi[v], v, topOnly: true, minScore: MinNameScore));
+            // A whole name, and the card looks like it: it's this way up. Most cards end here, for half the work.
+            if (views.Length == 2 && hits.Any(h => h.View == v && h.Score >= 0.9 && h.Key.Length >= 4 && BestSimilarity(h.Key, Vec(v)) >= SureSimilarity)) { views = [v]; break; }
+        }
         if (!hits.Any(h => h.Score >= 0.9))
-            foreach (var v in views) hits.AddRange(ReadNames(Enhance(hi[v]), v, topOnly: true, minScore: MinNameScore));
+            foreach (var v in views)
+            {
+                using var clearer = Enhance(hi[v]);
+                hits.AddRange(ReadNames(clearer, v, topOnly: true, minScore: MinNameScore));
+            }
         // Borderless / showcase cards can have the name somewhere else: read the whole card.
         if (hits.Count == 0)
             foreach (var v in views)
@@ -303,8 +316,8 @@ public sealed partial class Recognizer : IDisposable
         if (views.Length == 2)
         {
             double Best(int v) => hits.Where(h => h.View == v)
-                .Select(h => h.Score + ImageWeight * BestSimilarity(h.Key, vecs[v]))
-                .DefaultIfEmpty(ImageWeight * _index.Search(vecs[v], 1)[0].Score)
+                .Select(h => h.Score + ImageWeight * BestSimilarity(h.Key, Vec(v)))
+                .DefaultIfEmpty(ImageWeight * _index.Search(Vec(v), 1)[0].Score)
                 .Max();
             view = Best(1) > Best(0) ? 1 : 0;
             // The collector line ("R 2279 SLD • EN") only reads the right way up. If exactly one way gives a
@@ -313,7 +326,7 @@ public sealed partial class Recognizer : IDisposable
             // Corridor), and stray rules-text words read as names ("library").
             bool Readable(int v)
             {
-                var c = ReadCollector(hi[v]);
+                var c = Collector(v);
                 return c.SetCodes.Any(sc => c.Numbers.Any(n => _cards.PrintingsAt(sc, n).Count > 0));
             }
             bool up = Readable(0), down = Readable(1);
@@ -324,14 +337,14 @@ public sealed partial class Recognizer : IDisposable
                 if (!strongNameOtherWay) view = readable;
             }
         }
-        var vec = vecs[view];
+        var vec = Vec(view);
         var viewHits = hits.Where(h => h.View == view).ToList();
         // "Dead" is a card name too (Dead // Gone), but if "Kjeldoran Dead" was read, it's part of that.
         viewHits = viewHits.Where(h => !viewHits.Any(o => o.Key != h.Key && o.Score >= 0.9
             && (" " + o.Key + " ").Contains(" " + h.Key + " "))).ToList();
 
         // 3. Collector line (bottom-left small print) and border colour.
-        var collector = ReadCollector(hi[view]);
+        var collector = Collector(view);
         // Set code read but no printing has any of the numbers read ("HOB★EN" with the number row missed,
         // "L.0278"): read the small print again from a sharper, 2x-resolution straightening.
         // Same when the set code reads but the ★/• (foil / non-foil) between it and the language didn't.

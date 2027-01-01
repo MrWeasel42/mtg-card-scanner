@@ -28,12 +28,7 @@ public sealed class CardTextReader : IDisposable
 
     public CardTextReader(string modelDir)
     {
-        var opts = new SessionOptions
-        {
-            GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
-            IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / 2),
-            EnableMemoryPattern = false,                          // every line of text is another size: remembered patterns only take memory
-        };
+        using var opts = Engine.Options();
         _det = new InferenceSession(Path.Combine(modelDir, "text_det.onnx"), opts);
         _rec = new InferenceSession(Path.Combine(modelDir, "text_rec.onnx"), opts);
         _detInput = _det.InputMetadata.Keys.First();
@@ -62,7 +57,8 @@ public sealed class CardTextReader : IDisposable
 
     // ---------------- Detection ----------------
 
-    public List<Point2f[]> Detect(Mat bgr, int limit = 736, float thresh = 0.3f, float boxThresh = 0.5f, float unclip = 1.6f)
+    /// <param name="limit">Smaller pictures are blown up to this many pixels first. The models' own 736 found the same lines on cards, for more than twice the work.</param>
+    public List<Point2f[]> Detect(Mat bgr, int limit = 480, float thresh = 0.3f, float boxThresh = 0.5f, float unclip = 1.6f)
     {
         int h = bgr.Rows, w = bgr.Cols;
         double r = Math.Min(h, w) < limit ? (double)limit / Math.Min(h, w) : 1.0;
