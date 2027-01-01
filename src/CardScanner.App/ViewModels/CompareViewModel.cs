@@ -173,10 +173,23 @@ public partial class CompareViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void WrongCard()
+    private void WrongCard() => Item.OpenFind();
+
+    /// <summary>It's a wrong card, and the right one can't be found.</summary>
+    internal void MarkWrong()
     {
-        Item.Choose(null);
+        Item.CloseFind();
         _advance(this);
+    }
+
+    /// <summary>The card was searched for: its printings are the options now.</summary>
+    internal void ShowTop() { if (Item.Top is { } top) { Candidate = top; MoreOptions(); } }
+
+    /// <summary>Looking at an option's picture that just arrived.</summary>
+    internal void PictureCame(CandidateViewModel vm)
+    {
+        if (vm != Candidate) return;
+        foreach (var p in new[] { nameof(RightShown), nameof(SymbolReference), nameof(HasSymbol), nameof(BottomReference), nameof(HasBottom) }) OnPropertyChanged(p);
     }
 
     [ObservableProperty]
@@ -198,7 +211,7 @@ public partial class CompareViewModel : ObservableObject
 
     /// <summary>Leave this card unmarked and look at the next one.</summary>
     [RelayCommand]
-    private void Skip() => _advance(this);
+    private void Skip() { Item.CloseFind(); _advance(this); }
 
     [RelayCommand]
     private void Close() => _close();

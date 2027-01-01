@@ -378,6 +378,7 @@ public sealed partial class Recognizer : IDisposable
                 Raw = collector.Raw + " | " + again.Raw,
                 Numbers = [.. collector.Numbers, .. again.Numbers],
                 SetCodes = [.. collector.SetCodes, .. again.SetCodes],
+                Guesses = [.. collector.Guesses, .. again.Guesses],
                 Foil = collector.Foil ?? again.Foil,
                 MaybeDot = collector.MaybeDot || again.MaybeDot,
                 MaybeStar = collector.MaybeStar || again.MaybeStar,
@@ -653,6 +654,11 @@ public sealed partial class Recognizer : IDisposable
         }
 
         if (listDoubt) { pinned = false; pinReason = null; }
+        // "R 032S": another printing of the same card fits that guess as well (#325 and #328).
+        static string Printed(CardInfo c) => PromoTwin.Printed(c.SetCode, c.CollectorNumber).Number.ToLowerInvariant().TrimStart('0');
+        if (pinned && best is not null && collector.Guesses.Contains(Printed(best.Card))
+            && candidates.Any(c => c.Card.Name == best.Card.Name && c.NumberMatched && c.SetMatched && Printed(c.Card) != Printed(best.Card)))
+        { pinned = false; pinReason = null; }
         // Name, set code and number are the same on the promo pack version: without knowing about the stamp, don't pin either.
         bool stampDoubt = false;
         if (best is not null && PromoTwin.Matters(best.Card, [.. candidates.Select(c => c.Card)]) && stamp != PromoTwin.IsStamped(best.Card))

@@ -27,6 +27,20 @@ public class SecondLookTests
         Assert.Equal(("eld-157", SecondLook.PinReason, false), (look!.Card.Id, look.Reason, look.Collector.Foil));
     }
 
+    /// <summary>Cryptic Command SLD #905, Retrofitter Foundry SLC #18.</summary>
+    [Fact]
+    public void A_letter_in_the_four_digit_number_leaves_what_it_can_be()
+    {
+        var read = CollectorLine.Parse("P 090SSecretLarPromo");
+        Assert.Superset(new HashSet<string> { "905", "908" }, read.Numbers);
+        Assert.Equal(["905", "908"], read.Guesses.Order());
+        Assert.Contains("sld", read.SetCodes);
+        Assert.Contains("18", CollectorLine.Parse("R001S SLC★EN").Numbers);
+        var plain = CollectorLine.Parse("R 0381 DSK•EN");
+        Assert.Equal(["381"], plain.Numbers);
+        Assert.Empty(plain.Guesses);
+    }
+
     [Fact]
     public void Only_a_full_match_counts()
     {

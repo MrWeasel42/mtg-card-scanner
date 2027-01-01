@@ -223,7 +223,9 @@ public partial class IdentifyViewModel
 
     // ---- used by the Home and Settings pages ----
     internal UiSettings Settings => _settings;
-    internal CardScanner.Core.Catalog.CardCatalog Catalog => _recognizer.Catalog;
+    internal CardScanner.Core.Catalog.CardCatalog Catalog => TestCatalog ?? _recognizer.Catalog;
+    /// <summary>Page tests have no recognizer.</summary>
+    internal CardScanner.Core.Catalog.CardCatalog? TestCatalog { get; set; }
     internal ThumbnailCache Thumbs => _thumbs;
     internal AppPaths AppPaths => _paths;
     /// <summary>Set by the main window: the ⚙ button on this page opens the Settings page.</summary>
