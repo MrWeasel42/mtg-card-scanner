@@ -9,7 +9,7 @@ namespace CardScanner.App.ViewModels;
 public partial class IdentifyViewModel
 {
     /// <summary>Goes up when the scanner learns something worth looking at saved cards again for.</summary>
-    internal const int LookVersion = 3;
+    internal const int LookVersion = 4;
 
     [ObservableProperty] private string _lookAgainText = "";
 

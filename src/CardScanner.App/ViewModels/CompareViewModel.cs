@@ -178,7 +178,7 @@ public partial class CompareViewModel : ObservableObject
     /// <summary>It's a wrong card, and the right one can't be found.</summary>
     internal void MarkWrong()
     {
-        Item.Choose(null);
+        Item.CloseFind();
         _advance(this);
     }
 

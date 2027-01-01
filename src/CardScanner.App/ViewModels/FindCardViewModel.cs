@@ -18,7 +18,7 @@ public partial class FindCardViewModel(ResultItemViewModel item, Func<string, Li
     [ObservableProperty] private string _note = "";
     /// <summary>Still looking for the name. After that, its printings are in the list to pick from.</summary>
     [ObservableProperty] private bool _choosing = true;
-    public static readonly Avalonia.Data.Converters.IValueConverter CloseLabel = new Avalonia.Data.Converters.FuncValueConverter<bool, string>(b => b ? "Cancel" : "Close the search");
+    public static readonly Avalonia.Data.Converters.IValueConverter CloseLabel = new Avalonia.Data.Converters.FuncValueConverter<bool, string>(b => b ? "Cancel, it's not wrong" : "Close the search");
     public ObservableCollection<Hit> Hits { get; } = [];
 
     /// <summary>The last search, for tests to wait for.</summary>
@@ -96,22 +96,39 @@ public partial class ResultItemViewModel
     private ShownList _list = new(false);
     private ShownList? _scanned;
 
+    /// <summary>The answer before "Wrong card" was clicked, while the search is open and no other card was picked yet.</summary>
+    private Answer? _beforeWrong;
+
+    /// <summary>"Wrong card": it counts as wrong right away (so it's never added to the collection as that card), and the search for the right one opens.</summary>
     internal void OpenFind()
     {
-        if (HasResult) Find = new FindCardViewModel(this, text => _owner.Catalog.SearchNames(text));
+        if (!HasResult) return;
+        var before = CurrentAnswer;
+        Find = new FindCardViewModel(this, text => _owner.Catalog.SearchNames(text));
+        if (Verdict == Verdict.NotListed) { _owner.ApplyFilter(); return; }
+        Mark(null);
+        _beforeWrong = before;
     }
 
+    /// <summary>Cancel: it wasn't wrong after all. After a card was picked it only closes the search.</summary>
     internal void CloseFind()
     {
         if (Find is null) return;
+        if (_beforeWrong is { } before)
+        {
+            _owner.ForgetAnswer(this);
+            Restore(before);
+            _owner.UpdateScore();
+        }
         Find = null;
         _owner.ApplyFilter();
     }
 
     internal void MarkWrong()
     {
+        _beforeWrong = null;                                                  // it stays marked
         if (_owner.Compare is { } open && open.Item == this) open.MarkWrong();
-        else Choose(null);
+        else CloseFind();
     }
 
     /// <summary>Puts the printings of another card in the list: what the small print fits first, then the closest look. One step of Undo.</summary>
@@ -125,7 +142,8 @@ public partial class ResultItemViewModel
         var ranked = all.OrderByDescending(p => Printed(p.Card)).ToList();
         var show = ranked.Take(OfferedPrintings).ToList();
 
-        _owner.RememberAnswer(this);
+        if (_beforeWrong is null) _owner.RememberAnswer(this);                // else Undo goes back to before "Wrong card"
+        _beforeWrong = null;
         var now = new ShownList(true);
         int rank = 1;
         now.Kept = [.. show.Select(p => new CandidateViewModel(new Candidate(p.Card, 0, Math.Max(0, p.Similarity), true, false, false), rank++, this))];

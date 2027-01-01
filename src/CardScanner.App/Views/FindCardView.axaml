@@ -31,7 +31,7 @@
       <TextBlock Text="{Binding Note}" FontSize="12" TextWrapping="Wrap" IsVisible="{Binding Note, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <WrapPanel>
         <Button Content="Can't find it, mark it wrong" FontSize="12" Command="{Binding CantFindCommand}" IsVisible="{Binding Choosing}" Margin="0,0,8,0"
-                ToolTip.Tip="Marks the card as wrong, without a right one" />
+                ToolTip.Tip="Leaves the card marked as wrong, without a right one. It won't be added to your collection." />
         <Button Content="{Binding Choosing, Converter={x:Static vm:FindCardViewModel.CloseLabel}}" FontSize="12" Command="{Binding CloseCommand}" />
       </WrapPanel>
     </StackPanel>

@@ -48,6 +48,10 @@ Only 5 cards flagged. Older cards with no collector line rely on picture + borde
 ## Added Dec 31, 2026
 - **Promo pack stamp.** PTDM #118p prints TDM 118, so only the foil planeswalker symbol in the picture's corner tells them apart
   (`PromoStamp.cs`, `PromoTwin.cs`). 120 phone scans: 118 right, 2 unsure, none wrong. Unsure = flagged. Both versions are always offered.
+- **A letter in the number.** Since 2023 the number has four digits with zeros in front, so "P 090S" can only be 0905 or 0908 (Cryptic Command SLD #905).
+  Both count as read; if two printings of the same card fit the guess, it isn't pinned. "Secret Lair" printed next to it counts as SLD.
+- **Wrong card.** The search after "✗ Wrong card" lists the card you pick by what the small print fits, then by look. The log keeps what the
+  scanner had found, with rank 0 and the right card next to it.
 - **Prerelease date.** POTJ #126s prints OTJ 126, plus a gold date on the picture (`DateStamp.cs`): found on both real ones, and on no other
   card in 146 photos.
 - **"Illus." = old frame.** Newer frames print a paintbrush, so a read "Illus." rules out every printing with a newer frame (RVR #407 vs #283).

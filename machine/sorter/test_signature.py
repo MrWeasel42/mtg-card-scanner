@@ -48,6 +48,16 @@ def test_pen_marks_are_found_and_a_clean_card_isnt():
         assert 90 < x < 150 and 430 < y < 480 and 240 < w < 310, r["box"]
 
 
+def test_black_pen_over_dark_art_counts_as_one_mark():
+    """Only the pieces on the lighter parts show (Sphinx of the Final Word, scan 0006)."""
+    ref = made_up_card()
+    for x in range(150, 640, 110):
+        cv2.rectangle(ref, (x, 640), (x + 60, 900), (35, 40, 45), -1)
+    assert signature_hint(photo(ref), ref)["score"] < 20
+    r = signature_hint(photo(sign(ref.copy(), thick=18)), ref)
+    assert r["signed"] and abs(r["score"] - 132.4) < 5, r
+
+
 def test_soft_shine_isnt_a_signature():
     """Foil shine has the shape and color of ink at times, but it fades in and out."""
     ref = made_up_card()

@@ -18,7 +18,8 @@ public sealed record SignatureHintResult(bool Judged, bool Signed, double? Score
 /// Same as engine/signature.py in the machine app: change both together. Tried on 131 of Eric's normal photos, many of
 /// them foils: 1 false alarm (a price sticker), 10 before the rules about shine, fingers and smeared letters. Pen drawn
 /// onto those same photos is found on about 3 in 4. The 13 real signed cards were only tried before those rules. Thin or
-/// small ink over dark art is often missed.
+/// small ink over dark art is often missed; thick black pen over dark art shows only in pieces, which count together (a real one,
+/// 43 before and 83 now, and no false alarm on 325 normal photos).
 /// </summary>
 public static class SignatureHint
 {
@@ -29,6 +30,8 @@ public static class SignatureHint
     private const double CrispRim = .3;
     /// <summary>Fewer matching spots: not lined up well enough to compare.</summary>
     private const int MinMatches = 50;
+    /// <summary>More of the card than this is unlike the print: lined up wrong.</summary>
+    private const double MostDifferent = .15;
     private static readonly SignatureHintResult NotJudged = new(false, false, null, null);
 
     public static SignatureHintResult Of(byte[] cardJpeg, string referencePath)
@@ -57,8 +60,17 @@ public static class SignatureHint
         Cv2.BitwiseAnd(valid, frame, valid);
         if (Cv2.CountNonZero(valid) < W * H / 4) return NotJudged;
         var (photo, s, crisp) = Difference(card, reference, valid);
+        valid.GetArray(out byte[] real);
+        if (s.Where((x, i) => real[i] != 0 && x > 1).Count() > MostDifferent * real.Count(x => x != 0)) return NotJudged;
         using var keep = Strokes(s, valid);
         var (score, box) = Score(photo, s, crisp, keep);
+        // black pen over dark art shows only in pieces: what's about as dark as the darkest print counts as one mark, pieces further apart too
+        if (score < LooksSigned)
+        {
+            double black = Percentile(Array.ConvertAll(photo[0], x => (byte)x), real, 2) + 20;
+            using var dark = Strokes([.. s.Select((x, i) => photo[0][i] < black ? x : 0)], valid);
+            if (Score(photo, s, crisp, dark, 61) is var pen && pen.Score > score) (score, box) = pen;
+        }
         return new(true, score >= LooksSigned, Math.Round(score, 1), box);
     }
 
@@ -264,15 +276,18 @@ public static class SignatureHint
     private static Mat ToMat(float[] d) { var m = new Mat(H, W, MatType.CV_32FC1); m.SetArray(d); return m; }
 
     /// <summary>25 even steps from the 1st to the 99th percentile of the real pixels.</summary>
-    private static double[] Percentiles(byte[] x, byte[] valid)
+    private static double[] Percentiles(byte[] x, byte[] valid) => Percentiles(x, valid, [.. Enumerable.Range(0, 25).Select(i => 1 + i * 98 / 24.0)]);
+    private static double Percentile(byte[] x, byte[] valid, double at) => Percentiles(x, valid, [at])[0];
+
+    private static double[] Percentiles(byte[] x, byte[] valid, double[] which)
     {
         var count = new int[256];
         int n = 0;
         for (int i = 0; i < x.Length; i++) if (valid[i] != 0) { count[x[i]]++; n++; }
         int At(int k) { int c = 0; for (int i = 0; i < 256; i++) if ((c += count[i]) > k) return i; return 255; }
-        return Enumerable.Range(0, 25).Select(i =>
+        return which.Select(p =>
         {
-            double at = (1 + i * 98 / 24.0) / 100 * (n - 1);
+            double at = p / 100 * (n - 1);
             int k = (int)at, lo = At(k);
             return lo + (at - k) * (At(Math.Min(k + 1, n - 1)) - lo);
         }).ToArray();
@@ -336,10 +351,10 @@ public static class SignatureHint
     }
 
     /// <summary>The mark that looks most like handwriting: its score and box.</summary>
-    private static (double Score, Rect? Box) Score(float[][] photo, float[] s, byte[] crisp, Mat keep)
+    private static (double Score, Rect? Box) Score(float[][] photo, float[] s, byte[] crisp, Mat keep, int join = 25)
     {
         using Mat groups = new(), labels = new();
-        using (var k = Round(25)) Cv2.Dilate(keep, groups, k);
+        using (var k = Round(join)) Cv2.Dilate(keep, groups, k);
         int n = Cv2.ConnectedComponents(groups, labels);
         labels.GetArray(out int[] lab);
         keep.GetArray(out byte[] ink);

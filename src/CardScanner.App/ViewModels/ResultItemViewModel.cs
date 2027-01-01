@@ -730,6 +730,7 @@ public partial class ResultItemViewModel : ObservableObject
     internal void Restore(Answer a)
     {
         Find = null;
+        _beforeWrong = null;
         if (a.List is { } list && list != _list) ShowList(list);
         foreach (var c in Candidates) c.IsChosen = c == a.Chosen;
         Verdict = a.Verdict;
@@ -793,8 +794,14 @@ public partial class ResultItemViewModel : ObservableObject
 
     internal void Choose(CandidateViewModel? chosen, Verdict? verdict = null)
     {
-        _owner.RememberAnswer(this);
         Find = null;
+        Mark(chosen, verdict);
+    }
+
+    private void Mark(CandidateViewModel? chosen, Verdict? verdict = null)
+    {
+        _owner.RememberAnswer(this);
+        _beforeWrong = null;
         foreach (var c in Candidates) c.IsChosen = c == chosen;
         VerifiedAt = DateTime.Now;
         Verdict = verdict ?? (chosen is null ? Verdict.NotListed : chosen.Rank == 1 && !Searched ? Verdict.TopCorrect : Verdict.LowerCorrect);
@@ -810,7 +817,7 @@ public partial class ResultItemViewModel : ObservableObject
 
     [RelayCommand] private void MarkTopCorrect() => Choose(Top);
     [RelayCommand] private void MarkNameOnly() => Choose(null, Verdict.NameOnly);
-    /// <summary>"Wrong card": asks which card it is. Nothing is marked until you pick one, or say you can't find it.</summary>
+    /// <summary>"Wrong card": marked wrong, and asks which card it is.</summary>
     [RelayCommand] private void MarkNotListed() => OpenFind();
     [RelayCommand] private void Compare() { if (Top is { } t) OpenCompare(t); }
     [ObservableProperty]

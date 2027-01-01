@@ -639,6 +639,13 @@ public partial class IdentifyViewModel : ObservableObject
     /// <summary>Called just before a card gets its answer.</summary>
     internal void RememberAnswer(ResultItemViewModel item) { if (!_bulk) RememberAnswers([item]); }
 
+    /// <summary>The card's last answer was called off: nothing to undo.</summary>
+    internal void ForgetAnswer(ResultItemViewModel item)
+    {
+        if (_answers.TryPeek(out var last) && last.Answers is [var one] && one.Item == item) _answers.Pop();
+        UndoChanged();
+    }
+
     private void RememberAnswers(IReadOnlyList<ResultItemViewModel> items)
     {
         if (items.Count == 0) return;

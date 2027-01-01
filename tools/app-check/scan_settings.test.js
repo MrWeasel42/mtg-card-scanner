@@ -55,3 +55,12 @@ test("The PC's address comes from the account", async () => {
   await run("pcLookUp()"); assert.equal(run("got"), "10.0.0.7,172.20.0.1,10.0.0.9");
   run(`got = "kept"; Sync.sb = { from() { throw new Error("offline"); } }`); await run("pcLookUp()"); assert.equal(run("got"), "kept");
 });
+test("Wrong card: search for the right one, for one copy only, and its printing is asked next", () => {
+  const { run, j } = app();
+  run(`var find = null, fixed = null; cardFind = o => { find = o; }; scanFix = (i, back) => { fixed = [i, back]; };
+    SC.list = [{ c: { id: "sym", name: "Scheming Symmetry", finishes: ["nonfoil", "foil"] }, qty: 2, finish: "foil", sure: true, condition: "Near Mint" }, { c: { id: "b", name: "B", finishes: ["nonfoil"] }, qty: 1, finish: "nonfoil", sure: true }];
+    scanSwap(SC.list[0], "back"); find.onPick({ id: "cc", name: "Cryptic Command", finishes: ["nonfoil"] })`);
+  assert.match(run("find.title"), /Scheming Symmetry/);
+  assert.deepEqual(j("SC.list.map(x => [x.c.id, x.qty, x.finish, x.sure])"), [["sym", 1, "foil", true], ["cc", 1, "nonfoil", false], ["b", 1, "nonfoil", true]]);
+  assert.deepEqual(j("fixed"), [1, "back"]);
+});

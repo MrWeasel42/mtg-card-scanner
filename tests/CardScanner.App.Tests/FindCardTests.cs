@@ -59,7 +59,10 @@ public class FindCardTests
         ResultItemViewModel a = Scanned(scan, "Scheming Symmetry", "P 090SSecretLarPromo", pinned: true), b = Scanned(scan, "B");
         scan.Filter = ReviewFilter.Good;
         a.MarkNotListedCommand.Execute(null);
-        Assert.Equal((Verdict.None, true), (a.Verdict, a.Find!.Choosing));        // only asks: nothing marked yet
+        Assert.Equal((Verdict.NotListed, true, true), (a.Verdict, a.Find!.Choosing, a.IsShown));        // never added as that card, even if you stop here
+        a.Find.CloseCommand.Execute(null);
+        Assert.Equal((Verdict.None, null, false), (a.Verdict, a.Find, scan.CanUndo));
+        a.MarkNotListedCommand.Execute(null);
         a.Find.Text = "cryptic comand";                                          // misspelled
         await a.Find.Searching;
         Assert.Contains("Cryptic Command", a.Find.Hits.Select(h => h.Name));
