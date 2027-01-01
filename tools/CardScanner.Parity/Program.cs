@@ -31,9 +31,12 @@ async Task FetchAsync(CardInfo c)
         catch (Exception) { }
     }
 }
+var spent = new List<double>();
 foreach (var file in Directory.GetFiles(photosDir, "*.jpg").OrderBy(f => f, StringComparer.Ordinal))
 {
+    var clock = System.Diagnostics.Stopwatch.StartNew();
     var r = rec.IdentifyFile(file);
+    spent.Add(clock.Elapsed.TotalMilliseconds);
     var top = r.Best;
     foreach (var c in r.Candidates) await FetchAsync(c.Card);
     object? refine = null, star = null, detail = null;
@@ -83,3 +86,6 @@ foreach (var file in Directory.GetFiles(photosDir, "*.jpg").OrderBy(f => f, Stri
 }
 File.WriteAllText(outPath, JsonSerializer.Serialize(new { catalog = manifest.CatalogVersion, results },
     new JsonSerializerOptions { WriteIndented = true }));
+using var me = System.Diagnostics.Process.GetCurrentProcess();
+// (the first card also loads the models)
+Console.WriteLine($"Speed: {spent.Skip(1).DefaultIfEmpty().Average():0} ms a card on {Environment.ProcessorCount} processors, memory {me.WorkingSet64 >> 20} MB now, {me.PeakWorkingSet64 >> 20} MB at most");

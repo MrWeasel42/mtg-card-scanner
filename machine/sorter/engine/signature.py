@@ -11,7 +11,8 @@ soft as the photo, because smeared letters look like ink.
 Same as SignatureHint.cs in the Windows app: change both together. Tried on 131 of Eric's normal photos, many of them foils:
 1 false alarm (a price sticker), 10 before the rules about shine, fingers and smeared letters. Pen drawn onto those same
 photos is found on about 3 in 4. The 13 real signed cards were only tried before those rules. Thin or small ink over dark
-art is often missed."""
+art is often missed; thick black pen over dark art shows only in pieces, which count together (a real one, 43 before and 83
+now, and no false alarm on 325 normal photos)."""
 from __future__ import annotations
 
 import cv2
@@ -21,6 +22,7 @@ W, H = 488, 680
 LOOKS_SIGNED = 55.0                 # normal cards: nearly all below 40; signed cards: 85 and up
 NOT_JUDGED = {"judged": False, "signed": False, "score": None, "box": None}
 CRISP = .3                          # a pen mark's rim: at least this share is a sharp edge the print doesn't have
+MOST_DIFFERENT = .15                # more of the card than this is unlike the print: lined up wrong
 MIN_MATCHES = 50                    # fewer matching spots: not lined up well enough to compare
 
 
@@ -156,9 +158,9 @@ def _strokes(s, valid):
     return keep
 
 
-def _score(p, s, crisp, keep) -> tuple[float, tuple[int, int, int, int] | None]:
+def _score(p, s, crisp, keep, join=25) -> tuple[float, tuple[int, int, int, int] | None]:
     """The mark that looks most like handwriting: (score, its box)."""
-    n, lab = cv2.connectedComponents(cv2.dilate(keep, _k(25)))
+    n, lab = cv2.connectedComponents(cv2.dilate(keep, _k(join)))
     rim = cv2.dilate(keep, _k(3)) - cv2.erode(keep, _k(3))
     best, where = 0.0, None
     for i in range(1, n):
@@ -209,5 +211,13 @@ def signature_hint(card_bgr: np.ndarray, reference_bgr: np.ndarray) -> dict:
     if cv2.countNonZero(valid) < W * H // 4:
         return dict(NOT_JUDGED)
     p, s, crisp = _difference(card, ref, valid)
+    if np.mean(s[valid > 0] > 1) > MOST_DIFFERENT:
+        return dict(NOT_JUDGED)
     score, box = _score(p, s, crisp, _strokes(s, valid))
+    # black pen over dark art shows only in pieces: what's about as dark as the darkest print counts as one mark, pieces further apart too
+    if score < LOOKS_SIGNED:
+        light = p[..., 0]
+        black, where = _score(p, s, crisp, _strokes(np.where(light < np.percentile(light[valid > 0], 2) + 20, s, 0), valid), 61)
+        if black > score:
+            score, box = black, where
     return {"judged": True, "signed": score >= LOOKS_SIGNED, "score": round(score, 1), "box": box}

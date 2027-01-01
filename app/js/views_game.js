@@ -159,6 +159,14 @@ async function scanFix(i, back = null) {
       if (e.seen) y.sure = y.finSure = true; y.qty = e.st.qty; if (!y.qty) SC.list.splice(SC.list.indexOf(y), 1); }
     redraw(); } });
 }
+/** The scanner took it for another card: search for the right one, then its printing. One copy changes. */
+function scanSwap(x, back = null) {
+  cardFind({ title: `Not ${x.c.name}? Find the right card`, onPick: c => {
+    const i = SC.list.indexOf(x); if (i < 0) return;
+    const k = splitOne(SC.list, i), y = SC.list[k], has = c.finishes || [];
+    Object.assign(y, { c, finish: !has.length || has.includes(y.finish) ? y.finish : has[0], sure: false }); redraw(); scanFix(k, back);      // its printing still has to be looked at
+  } });
+}
 /** The pack or box scans go into, while it's still being filled. */
 const scanBox = () => { const l = openedLog(SC.box); return l && !l.data.done ? l : null; };
 function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, cards: new Map() }) {       // st: the choices for a deck (scan_deck.js)
@@ -174,7 +182,7 @@ function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, car
     ${less() ? `<p class="small" style="margin:12px 0 0"><b>Adding ${all - less()} of ${all} scanned card${all === 1 ? "" : "s"}</b> (minus ${basicsText(less())}). <span class="muted">Full art, foil and $1 or more basics are still added.</span></p>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-x="1">Cancel</button>${SC.dest === "deck" ? (w => `<button class="btn primary" data-go="1" ${w ? "disabled" : ""}>${w || `${icon("check")} ${scanOwn() ? "Add to collection and deck" : "Add to deck list"}`}</button>`)(scanDeckWait(st.cards.get(scanDeck()?.id))) : `<button class="btn primary" data-go="1">${icon("check")} ${less() ? all > less() ? `Add ${all - less()}` : "Done, nothing to add" : "Add"}</button>`}</div>`;
   const d = sheet(body(), e => {
-    const t = e.target.closest("[data-d],[data-side],[data-x],[data-go],[data-own],[data-again],[data-all],[data-mine],[data-fresh],[data-fix],[data-ok],[data-okall]"); if (!t || t.disabled) return;
+    const t = e.target.closest("[data-d],[data-side],[data-x],[data-go],[data-own],[data-again],[data-all],[data-mine],[data-fresh],[data-fix],[data-swap],[data-ok],[data-okall]"); if (!t || t.disabled) return;
     scanDeckRead(st); SC.folder = $("#scf")?.value ?? SC.folder; SC.box = $("#scb")?.value ?? SC.box;
     if (t.dataset.x) return closeSheet();
     if (t.dataset.d) SC.dest = t.dataset.d; else if (t.dataset.side) TR.active = +t.dataset.side;
@@ -183,6 +191,7 @@ function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, car
     else if (t.dataset.all) scanAllOwn(st.cards.get(scanDeck()?.id), st, t.dataset.all === "new");
     else if (t.dataset.mine) st.fresh.delete(SC.list[+t.dataset.mine]); else if (t.dataset.fresh) st.fresh.add(SC.list[+t.dataset.fresh]);
     else if (t.dataset.fix) return scanFix(+t.dataset.fix, () => scanCommitSheet(st));
+    else if (t.dataset.swap) return scanSwap(SC.list[+t.dataset.swap], () => scanCommitSheet(st));
     else if (t.dataset.ok) SC.list[+t.dataset.ok].sure = true; else if (t.dataset.okall) scanUnsure().forEach(x => { x.sure = true; });
     else if (t.dataset.go) { closeSheet(); return SC.dest === "deck" ? scanDeckGo(st.cards.get(scanDeck()?.id), st) : scanCommit(); }
     show(); load();

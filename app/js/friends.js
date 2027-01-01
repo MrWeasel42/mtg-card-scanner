@@ -2,6 +2,7 @@
    on for all friends, or on for the ones you choose: your full library, and your Up for trade list. A friend looks through it on a page
    of their own (V.flib) and marks what they want, which shows up on your Friends page. Who may see what is decided in the cloud
    (supabase/migrations/20261231050000_friends.sql), so off is off however someone asks. Nothing of a friend's is kept on the device.
+   Decks are a third thing to share: friend_decks.js.
    Friends always see each other's earned badges, and their title: one Eric gave (table friend_flair; no screen sets it), or, only if they turn it on,
    the one for what their collection is worth (RANKS). */
 "use strict";
@@ -49,7 +50,7 @@ async function friendsLoad(force = false) {
   const u = Sync.user?.id || null; if (FR.user !== u) { FR = { user: u, d: null, err: "", busy: false, at: 0 }; FL = { id: null }; }
   if (!u || FR.busy || (!force && Date.now() - FR.at < 20e3)) return; const me = FR; me.busy = true;
   try { const d = await friendRpc("friend_list"); me.d = { ...d, friends: Array.isArray(d?.friends) ? d.friends : [] }; me.err = ""; } catch (e) { me.err = e.message; }
-  me.busy = false; me.at = Date.now(); if (FR === me && ["friends", "home", "fbadges", "settings", "ftrades", "ftrade"].includes(route.v) && !$("#sheet") && !document.activeElement?.matches("input,textarea,select")) redraw();
+  me.busy = false; me.at = Date.now(); if (FR === me && ["friends", "home", "fbadges", "fdecks", "fdeck", "settings", "ftrades", "ftrade"].includes(route.v) && !$("#sheet") && !document.activeElement?.matches("input,textarea,select")) redraw();
 }
 /** The title of a friend, or mine (FR.d), or nothing. The few that were given are gold with a star. */
 const titleTag = f => typeof f?.title === "string" && f.title ? `<span class="ftitle ${f.given ? "" : "rank"}">${f.given ? icon("star") : ""}<span>${esc(f.title.slice(0, 60))}</span></span>` : "";
@@ -91,7 +92,7 @@ V.fbadges = id => {
     ${bs.length ? `<div class="bdgs">${bs.map(b => badgeTile(b, { set: true })).join("")}</div><p class="muted small">Tap one to see how close you are to it.</p>` : `<p class="muted">${esc(friendName(f))} hasn't earned a badge yet.</p>`}<div style="height:60px"></div>`;
 };
 V.fbadges.title = id => { const f = friendOf(id); return f ? `${esc(friendName(f))}<span class="sub">Badges</span>` : "Friend's badges"; };
-const SHARES = [["library", "Full library", "Every card you own. Not your wishlist or lists, except as below."], ["trades", "Up for trade", "Only the cards on your trade list and in your trade binders."]];
+const SHARES = [["library", "Full library", "Every card you own. Not your wishlist or lists, except as below."], ["trades", "Up for trade", "Only the cards on your trade list and in your trade binders."], ["decks", "Decks", "The deck lists you pick, as they are now. Built ones, ideas or both."]];
 const WHO = [["off", "Off"], ["all", "All friends"], ["some", "Chosen friends"]];
 V.friends = () => {
   friendsLoad(); const d = FR.user === Sync.user?.id ? FR.d : null;
@@ -100,10 +101,10 @@ V.friends = () => {
   const share = ([k, l, tip]) => { const now = d[k] || "off";
     return `<div class="card-s"><div style="font-size:18px;font-weight:600">${l}</div><p class="muted small" style="margin:4px 0 12px">${tip}${k === "trades" ? ` <a href="#folder/uptrade">${n ? `${n.toLocaleString()} card${n === 1 ? "" : "s"} now` : "Nothing on it yet: pick some cards"}</a>.` : ""}</p>
       <div class="seg">${WHO.map(([v, t]) => `<button class="${now === v ? "on" : ""}" onclick="friendShare('${k}','${v}')">${t}</button>`).join("")}</div>
-      ${now === "some" ? `<div class="chips" style="margin-top:12px">${d.friends.map(f => `<button class="chip ${f[k] ? "on" : ""}" onclick="friendChoose('${k}','${esc(f.id)}')" title="${f[k] ? "Can see it. Click to stop" : "Can't see it. Click to share it"}">${f[k] ? icon("check", "s") + " " : ""}${esc(friendName(f))}</button>`).join("")}</div>${d.friends.some(f => f[k]) ? "" : `<p class="warn small" style="margin:10px 0 0">Nobody chosen, so nobody sees it.</p>`}` : ""}</div>`; };
-  const row = f => { const id = esc(f.id), what = f.open === "trades" ? "their trade list" : "their library";
-    return `<div class="li" style="cursor:default;flex-wrap:wrap"><div class="grow" style="min-width:150px"><div class="t1">${esc(friendName(f))}</div>${titleTag(f)}<div class="t2" style="white-space:normal">${f.open ? `Sharing ${what} with you` : "Not sharing any cards with you right now"}</div>${flairRow(flairBadges(f), 5, `go('fbadges','${id}')`, `See the badges ${friendName(f)} has earned`)}</div>
-      ${f.wants ? `<button class="btn tonal small" onclick="friendWants('${id}')">${icon("heart", "s")} Wants ${f.wants}</button>` : ""}${f.open ? `<button class="btn primary small" onclick="go('flib','${id}')">Look through</button>` : ""}<button class="ib" onclick="friendMenu('${id}')" title="More for ${esc(friendName(f))}">${icon("more")}</button></div>`; };
+      ${now === "some" ? `<div class="chips" style="margin-top:12px">${d.friends.map(f => `<button class="chip ${f[k] ? "on" : ""}" onclick="friendChoose('${k}','${esc(f.id)}')" title="${f[k] ? "Can see it. Click to stop" : "Can't see it. Click to share it"}">${f[k] ? icon("check", "s") + " " : ""}${esc(friendName(f))}</button>`).join("")}</div>${d.friends.some(f => f[k]) ? "" : `<p class="warn small" style="margin:10px 0 0">Nobody chosen, so nobody sees it.</p>`}` : ""}${k === "decks" && now !== "off" ? fdWhich(d) : ""}</div>`; };
+  const row = f => { const id = esc(f.id), nd = +f.decks_open || 0, what = [f.open && (f.open === "trades" ? "their trade list" : "their library"), nd && `${nd} deck${nd === 1 ? "" : "s"}`].filter(Boolean).join(" and ");
+    return `<div class="li" style="cursor:default;flex-wrap:wrap"><div class="grow" style="min-width:150px"><div class="t1">${esc(friendName(f))}</div>${titleTag(f)}<div class="t2" style="white-space:normal">${what ? `Sharing ${what} with you` : "Not sharing anything with you right now"}</div>${flairRow(flairBadges(f), 5, `go('fbadges','${id}')`, `See the badges ${friendName(f)} has earned`)}</div>
+      ${f.wants ? `<button class="btn tonal small" onclick="friendWants('${id}')">${icon("heart", "s")} Wants ${f.wants}</button>` : ""}${f.open ? `<button class="btn primary small" onclick="go('flib','${id}')">Look through</button>` : ""}${nd ? `<button class="btn ${f.open ? "tonal" : "primary"} small" onclick="go('fdecks','${id}')" title="See the decks ${esc(friendName(f))} shares with you">${icon("decks", "s")} Decks</button>` : ""}<button class="ib" onclick="friendMenu('${id}')" title="More for ${esc(friendName(f))}">${icon("more")}</button></div>`; };
   const ready = !Sync.partial() && badgesReady(), mine = ready ? Badges.earned() : [];
   const me = `<div class="card-s fme"><div class="muted small">What your friends see</div><div class="fname">${d.name ? esc(d.name) : "You"}</div>${titleTag(d)}
       ${flairRow(mine, 10, "go('badges')", "See all my badges") || (ready ? `<div class="row" style="margin-top:8px"><span class="muted small grow">No badges yet. Finish part of a set to earn one.</span><button class="btn text" onclick="go('badges')">See badges</button></div>` : "")}
@@ -114,7 +115,7 @@ V.friends = () => {
     ${d.friends.length ? `<div class="list">${d.friends.map(row).join("")}</div>` : `<div class="empty" style="padding:30px 10px">${icon("people")}No friends yet. Send someone a link. Once they accept, you can share cards with each other.</div>`}
     <div class="hd">What my friends can see</div>${SHARES.map(share).join("")}
     ${d.name ? `<label class="row frank card-s" style="margin-top:0"><input type="checkbox" ${FM.tell ? "checked" : ""} onchange="wishTell(this.checked)"><span class="grow">Tell friends when they have a card on my wishlist<span class="muted small" style="display:block">Only for cards they share with you. It's also used for 3-way trades between friends. They never see the rest of your wishlist.</span></span></label>` : ""}
-    <p class="muted small">Your friends always see the badges you've earned, even with both of these off. When you share cards, they see each card's printing, finish, condition, count and market price, and whether it's in a deck. They never see what you paid, how or when you got it, notes, tags, binder names or your email. They can only look, not change anything.</p>
+    <p class="muted small">Your friends always see the badges you've earned, even with all of these off. When you share cards, they see each card's printing, finish, condition, count and market price, and whether it's in a deck. In a deck they see the list with its printings, foils and tags, but not your notes, proxies or stand-ins. They never see what you paid, how or when you got a card, tags on your cards, binder names or your email. They can only look, not change anything.</p>
     ${d.name ? `<p class="muted small">Friends know you as <b>${esc(d.name)}</b>. <button class="btn text small" onclick="friendRename()">Change</button></p>` : ""}<div style="height:60px"></div>`;
 };
 V.friends.title = () => "Friends";
@@ -131,6 +132,7 @@ async function friendRename() {
 async function friendShare(what, who) {
   if (!await friendNamed()) return; const was = FR.d[what]; FR.d[what] = who; redraw();
   try { await friendRpc("friend_share", { what, who }); } catch (e) { FR.d[what] = was; redraw(); return toast(`${e.message} Nothing changed.`); }
+  if (what === "decks") return fdSay();
   const l = what === "library" ? "Your library" : "Your trade list"; if (who !== "some") toast(who === "all" ? `${l} is open to all your friends.` : `${l} is closed to everyone.`);
 }
 async function friendChoose(what, id) {
@@ -140,7 +142,7 @@ async function friendChoose(what, id) {
 async function friendMenu(id) {
   const f = friendOf(id); if (!f) return; const k = await menu(friendName(f), [["trade", "swap", "Propose a trade"], ["del", "trash", "Remove this friend", "bad"]]);
   if (k === "trade") return ftrStart([id]);
-  if (k !== "del" || !await confirmBox(`Remove ${friendName(f)}?`, "Neither of you will be able to see the other's cards, and open trades between you are called off. To be friends again, one of you sends a new link.", "Remove")) return;
+  if (k !== "del" || !await confirmBox(`Remove ${friendName(f)}?`, "Neither of you will be able to see the other's cards and decks, and open trades between you are called off. To be friends again, one of you sends a new link.", "Remove")) return;
   if (await friendSay(friendRpc("friend_remove", { friend: id }).then(() => true))) { FL = { id: null }; toast(`Removed ${friendName(f)}.`); friendsLoad(true); FM.at = FTR.at = 0; }
 }
 /** On Home, only when there's something to look at. */
@@ -153,11 +155,11 @@ function friendHome() {
 // ------------------------------------------------------------------------------------------------ adding a friend
 async function friendAdd() {
   if (!await friendNamed()) return;
-  const code = await friendSay(friendRpc("friend_invite")); if (!code) return; const url = friendUrl(code), open = SHARES.filter(([k]) => FR.d[k] === "all").map(([, l]) => l.toLowerCase());
+  const code = await friendSay(friendRpc("friend_invite")); if (!code) return; const url = friendUrl(code), open = SHARES.filter(([k]) => FR.d[k] === "all" && (k !== "decks" || fdSeen().length)).map(([, l]) => l.toLowerCase());
   sheet(`<div class="shead" style="margin:-14px -18px 14px">Add a friend</div><p style="margin-top:0">Send this link to one friend. When they open it and accept, you're friends. It works once, for 7 days.</p>
     <div style="width:190px;margin:0 auto 14px;background:#fff;border-radius:12px;padding:6px">${qrSvg(url)}</div>
     <input id="sh_u" readonly value="${esc(url)}" onclick="this.select()" title="The friend link">
-    <p class="muted small">${open.length ? `They'll be able to see your ${open.join(" and your ")} right away, because that's on for all friends.` : "They won't see any of your cards until you turn sharing on."}</p>
+    <p class="muted small">${open.length ? `They'll be able to see your ${open.join(" and your ")} right away, because that's on for all friends.` : "They won't see any of your cards or decks until you turn sharing on."}</p>
     <div class="row wrap">${navigator.share ? `<button class="btn primary grow" data-a="send">${icon("share")} Send link</button>` : ""}<button class="btn ${navigator.share ? "" : "primary"} grow" data-a="copy">${icon("copy")} Copy link</button></div>`,
   e => { const a = e.target.closest("[data-a]")?.dataset.a; if (a === "send") navigator.share({ title: "Add me on Schmidt TCG", url }).catch(() => {}); else if (a === "copy") shareCopy(url, "Link copied."); });
 }
@@ -177,7 +179,7 @@ V.friend = code => {
   if (FI.d.mine) return `<div class="empty">${icon("people")}This is your own link. Send it to a friend, and they accept it here.${home}</div>`;
   const n = esc(String(FI.d.name).slice(0, 40)); if (FI.d.already) return `<div class="empty">${icon("people")}You and ${n} are friends already.${home}</div>`;
   return `<div class="card-s" style="text-align:center;max-width:460px;margin:30px auto">${icon("people")}<div style="font-size:22px;font-weight:700;margin:8px 0;overflow-wrap:anywhere">${n} wants to add you as a friend</div>
-    <p class="muted">Friends can let each other look through their cards. Nothing of yours is shared unless you turn it on.</p>
+    <p class="muted">Friends can let each other look through their cards and decks. Nothing of yours is shared unless you turn it on.</p>
     ${Sync.user ? `<button class="btn primary" style="width:100%" onclick="friendAccept()">${icon("check")} Accept</button>` : `<button class="btn primary" style="width:100%" onclick="friendSignIn()">Sign in to accept</button><p class="muted small" style="margin:10px 0 0">New here? You can make a free account on the next screen, then you come right back.</p>`}</div>`;
 };
 V.friend.title = () => "Friend request";

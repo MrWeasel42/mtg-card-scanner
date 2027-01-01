@@ -345,7 +345,8 @@ function ibRows(key) {
     if (key === "all") { if (!inColl(i)) return false; } else if (key === "tokens") { if (isWish(i) || !isToken(i)) return false; } else if (key === "graded") { if (!isGraded(i)) return false; } else if (key === "none") { if (i.folder_id && Store.get("folders", i.folder_id)) return false; } else if (i.folder_id !== key) return false;
     return true;
   };
-  const typed = i => !q || i.name.toLowerCase().includes(q) || nameHas(i.name, q) || nameHas(altOf(i), q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q)) || (!!i.grade && (gradeText(i.grade).toLowerCase().includes(q) || (i.grade.cert || "").toLowerCase() === q || q === "graded"));
+  const named = new Map(), has = n => { let h = named.get(n); if (h === undefined) named.set(n, h = n.toLowerCase().includes(q) || nameHas(n, q)); return h; };      // (copies of a card have the same name)
+  const typed = i => !q || has(i.name) || nameHas(altOf(i), q) || (i.set_code || "").toLowerCase() === q || (i.type_line || "").toLowerCase().includes(q) || (i.tags || []).some(t => t.toLowerCase().includes(q)) || (i.signed && signedText(i).toLowerCase().includes(q)) || (!!i.grade && (gradeText(i.grade).toLowerCase().includes(q) || (i.grade.cert || "").toLowerCase() === q || q === "graded"));
   const mine = key === "uptrade" ? upTradeRows() : Store.rows("items").filter(here); let rows = mine.filter(typed), close = null;
   if (q && !rows.length) { const at = closeNames(IB.q, [...new Set(mine.flatMap(i => [i.name, altOf(i)]).filter(Boolean))]); if (at.length) { close = at; rows = mine.filter(i => at.includes(i.name) || at.includes(altOf(i))); } }      // nothing as typed: a slip of the keys?
   rows = rows.filter(i => {
@@ -399,6 +400,7 @@ V.folder = key => {
   const f = Store.get("folders", key);
   if (!["all", "none", "tokens", "graded", "uptrade"].includes(key) && !f) return `<div class="empty">This binder was deleted.</div>`;
   let rows = ibRows(key);
+  if (rows.length > 500 && IB.warm !== key) { IB.warm = key; warmNames([...new Set(rows.map(i => i.name))]); }
   const close = IB.close;                                                // (read now: other lists on the page run ibRows too)
   if (!$("#sheet")) IB.fresh = [];
   if (IB.fresh.length && IB.mode !== "pages") {      // just added from the popup: on top while it's open, whatever the sort or filter

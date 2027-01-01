@@ -20,6 +20,10 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
     /// <summary>Set sizes read from "124/280" (the number after the slash).</summary>
     public HashSet<int> SetTotals { get; init; } = [];
 
+    /// <summary>Numbers that were read with a letter in them ("P 090S" is 0905 or 0908): also in <see cref="Numbers"/>, but two printings
+    /// of one card that both fit such a guess are not told apart by it.</summary>
+    public HashSet<string> Guesses { get; init; } = [];
+
     /// <summary>A language other than English was printed on the card.</summary>
     public bool ForeignLanguage => Language is { } l && l != "EN";
 
@@ -108,7 +112,10 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
             var n = m.Groups[1].Value.Replace('O', '0').TrimStart('0');
             if (n.Length > 0) numbers.Add(n);
         }
+        var guesses = Misread(up).Where(n => !numbers.Contains(n)).ToHashSet();
+        numbers.UnionWith(guesses);
         var sets = new HashSet<string>();
+        if (SecretLair().IsMatch(up)) sets.Add("sld");
         bool? foil = null;
         bool maybeDot = false, maybeStar = false;
         foreach (Match m in SetAndLanguage().Matches(up))
@@ -149,8 +156,33 @@ public sealed partial record CollectorLine(string Raw, HashSet<string> Numbers, 
         var totals = new HashSet<int>();
         foreach (Match m in Total().Matches(up))
             if (int.TryParse(m.Groups[1].Value.Replace('O', '0'), out var t) && t is >= 20 and <= 999) totals.Add(t);
-        return new CollectorLine(raw, numbers, sets, foil, year) { Language = lang, SetTotals = totals, MaybeDot = maybeDot, MaybeStar = maybeStar };
+        return new CollectorLine(raw, numbers, sets, foil, year) { Language = lang, SetTotals = totals, MaybeDot = maybeDot, MaybeStar = maybeStar, Guesses = guesses };
     }
+
+    /// <summary>Since 2023 the number is printed with four digits and zeros in front. With a letter in place of a digit it can still
+    /// be worked out: "P 090SSECRETLAIR" (Cryptic Command SLD #905), "R001S" (Retrofitter Foundry SLC #18).</summary>
+    private static IEnumerable<string> Misread(string up)
+    {
+        foreach (Match m in MisreadNumber().Matches(up))
+        {
+            var read = m.Groups[1].Value;
+            if (read.Count(char.IsDigit) < 2 || read.All(ch => char.IsDigit(ch) || ch == 'O')) continue;       // mostly letters, or read fine
+            var all = new List<string> { "" };
+            foreach (var ch in read)
+            {
+                string digits = ch switch { 'O' or 'Q' => "0", 'S' => "58", 'G' => "69", 'B' => "8", 'I' or 'L' => "1", 'Z' => "2", _ => ch.ToString() };
+                all = [.. all.SelectMany(a => digits.Select(d => a + d))];
+            }
+            foreach (var n in all.Select(a => a.TrimStart('0')).Where(n => n.Length > 0)) yield return n;
+        }
+    }
+
+    [GeneratedRegex(@"(?<![A-Z0-9])[CURMLSTP]\s?(0[0-9OQSGBILZ]{3})(?![0-9])")]
+    private static partial Regex MisreadNumber();
+
+    // "Secret Lair Promo", "Secret Lair x ..." next to the number, often read "SecretLarPromo"
+    [GeneratedRegex(@"SECRET\s?L[A-Z1|]{1,2}R")]
+    private static partial Regex SecretLair();
 
     /// <summary>Adds the number printed after "Wizards of the Coast" on older and retro frames.</summary>
     public CollectorLine WithCopyrightNumbers(string copyrightLine)

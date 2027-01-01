@@ -13,15 +13,25 @@ public sealed class ThumbnailCache(AppPaths paths)
     private static readonly HttpClient Http = CatalogUpdater.CreateHttpClient();
     private static readonly SemaphoreSlim Limit = new(4);
 
+    /// <summary>It's there; and its date says when it was last shown, give or take a day, so PictureCleanup knows which ones nobody looks at.</summary>
+    private static bool Have(string file)
+    {
+        var at = File.GetLastWriteTimeUtc(file);                     // the year 1601 when there's no such file
+        if (at.Year < 1700) return false;
+        if (at < DateTime.UtcNow.AddDays(-1))
+            try { File.SetLastWriteTimeUtc(file, DateTime.UtcNow); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return true;
+    }
+
     /// <summary>Local path of a smaller picture for the card grids, downloading it if needed; null if unavailable.</summary>
     public async Task<string?> GetSmallAsync(string cardId, string imageUrl)
     {
         // both come from the cloud too: only Scryfall's pictures, and only an id that is safe as a file name
         if (!Guid.TryParse(cardId, out var id) || !imageUrl.StartsWith("https://cards.scryfall.io/", StringComparison.Ordinal)) return null;
         var large = Path.Combine(paths.ThumbnailDir, id + "_large.jpg");
-        if (File.Exists(large)) return large;
+        if (Have(large)) return large;
         var file = Path.Combine(paths.ThumbnailDir, id + "_normal.jpg");
-        if (File.Exists(file)) return file;
+        if (Have(file)) return file;
         await Limit.WaitAsync();
         try
         {
@@ -40,7 +50,7 @@ public sealed class ThumbnailCache(AppPaths paths)
     {
         if (string.IsNullOrEmpty(card.ImageUrl) || !card.ImageUrl.StartsWith("https://")) return null;
         var file = Path.Combine(paths.ThumbnailDir, card.Id + "_large.jpg");
-        if (File.Exists(file)) return file;
+        if (Have(file)) return file;
         await Limit.WaitAsync();
         try
         {

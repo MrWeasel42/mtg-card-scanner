@@ -896,3 +896,4 @@ nav.tabs .pill { position: relative; } .nb { position: absolute; top: 0; right: 
 /* ---- Suggest → Stand-ins: cards you own in place of ones you don't have yet */
 .sicard.on { border-color: var(--teal); } .ownchip.stand { max-width: 100%; }
 @media (max-width: 620px) { .sibal { grid-template-columns: 1fr 1fr; } }
+.fdk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); } .fdk .grow { min-width: 130px; font-weight: 600; } .fdk .grow .small { font-weight: 400; }

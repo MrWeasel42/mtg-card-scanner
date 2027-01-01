@@ -316,7 +316,7 @@ function deckText(d, arena) {
 }
 async function deckMenu(id) {
   const d = Store.get("decks", id);
-  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ...(d.built ? [["update", "box", "Update the deck box"]] : []), ["coll", "libadd", "Add to my collection"], ["edit", "edit", "Edit"], ["share", "share", "Share a link"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["own", "swap", "Build it with cards I own"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
+  const k = await menu("", [["built", "decks", d.built ? "Take apart (not built)" : "Mark as built"], ...(d.built ? [["update", "box", "Update the deck box"]] : []), ["coll", "libadd", "Add to my collection"], ["edit", "edit", "Edit"], ["share", "share", "Share a link"], ["friends", "people", "Share with friends"], ["export", "download", "Export"], ["import", "upload", "Import (adds to the deck)"], ["label", "box", "Print a deck box label (QR)"], ["dup", "copy", "Duplicate"], ["own", "swap", "Build it with cards I own"], ["buy", "cart", "Buy missing cards"], ["del", "trash", "Delete", "bad"]]);
   const cs = deckCards(id);
   if (k === "built") return deckBuiltToggle(id);
   if (k === "update") return deckBuild(id);
@@ -325,6 +325,7 @@ async function deckMenu(id) {
   if (k === "label") return go("label", "deck:" + id);
   if (k === "edit") { const r = await deckForm("Edit deck", d, false); if (r) { Store.save("decks", { ...d, name: r.name, format: r.format, folder_id: r.folder_id }); redraw(); } }
   else if (k === "share") return deckShare(id);
+  else if (k === "friends") return fdDeckSheet(id);
   else if (k === "export") { const v = await pick("Export", [["mox", "Copy list (Moxfield / ManaBox)"], ["arena", "Copy list (Arena)"], ...(cs.some(c => siOf(d, c)) ? [["stand", "Copy list with my stand-ins"]] : []), ["file", "Download .txt"]], ""); if (v === "file") download(`${d.name}.txt`, deckText(d, false), "text/plain"); else if (v) { navigator.clipboard?.writeText(v === "stand" ? siList(d) : deckText(d, v === "arena")); toast("Copied."); } }
   else if (k === "import") { const l = await askLong("Paste a list or a deck link (Moxfield, Archidekt, ManaBox…)"); if (l && shareId(l)) { try { const s = await shareRead(shareId(l)); if (!s) return toast("That deck isn't shared anymore."); shareInto(id, s); redraw(); toast("Cards added."); } catch (e) { toast(e.message, 7000); } }
     else if (l) { const { text } = await listFromBox(l); if (text.trim()) { await importDeckList(id, text); redraw(); } } }

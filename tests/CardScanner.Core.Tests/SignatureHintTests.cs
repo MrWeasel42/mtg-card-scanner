@@ -81,6 +81,20 @@ public class SignatureHintTests
         Assert.False(SignatureHint.Of(photo, print).Signed);
     }
 
+    /// <summary>Only the pieces on the lighter parts show (Sphinx of the Final Word, scan 0006).</summary>
+    [Fact]
+    public void Black_pen_over_dark_art_counts_as_one_mark()
+    {
+        using var print = MadeUpCard();
+        for (int x = 150; x < 640; x += 110) Cv2.Rectangle(print, new Point(x, 640), new Point(x + 60, 900), new Scalar(35, 40, 45), -1);
+        using var clean = Photo(print);
+        Assert.True(SignatureHint.Of(clean, print).Score < 20);
+        using var signed = Sign(print.Clone(), new Scalar(25, 20, 20), 18);
+        using var photo = Photo(signed);
+        var r = SignatureHint.Of(photo, print);
+        Assert.True(r.Signed && Math.Abs(r.Score!.Value - 132.4) < 5, r.ToString());
+    }
+
     /// <summary>Foil shine has the shape and color of ink at times, but it fades in and out.</summary>
     [Fact]
     public void Soft_shine_isnt_a_signature()

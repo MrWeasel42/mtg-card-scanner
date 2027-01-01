@@ -33,10 +33,18 @@ class TextLine:
         return float(self.box[:, 0].min())
 
 
+def lighter(o: ort.SessionOptions) -> None:
+    """Waiting threads sleep instead of running in circles, and memory is given back (Engine.cs)."""
+    o.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    o.enable_cpu_mem_arena = False
+    o.enable_mem_pattern = False
+
+
 def session(path: str, threads: int) -> ort.InferenceSession:
     o = ort.SessionOptions()
     o.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     o.intra_op_num_threads = threads
+    lighter(o)
     return ort.InferenceSession(path, o, providers=["CPUExecutionProvider"])
 
 
@@ -61,9 +69,9 @@ class CardTextReader:
         d = self._rec.get_modelmeta().custom_metadata_map["character"]
         self._chars = [c.rstrip("\r") for c in d.split("\n")] + [" "]
 
-    def read(self, bgr: np.ndarray, min_confidence: float = 0.5) -> list[TextLine]:
+    def read(self, bgr: np.ndarray, min_confidence: float = 0.5, limit: int = 480) -> list[TextLine]:
         lines = []
-        for box in self.detect(bgr):
+        for box in self.detect(bgr, limit):
             crop = self._crop(bgr, box)
             text, conf = self.recognize(crop)
             if len(text) > 0 and conf >= min_confidence:
@@ -71,7 +79,7 @@ class CardTextReader:
         return lines
 
     # ---------------- detection
-    def detect(self, bgr, limit=736, thresh=0.3, box_thresh=0.5, unclip=1.6) -> list[np.ndarray]:
+    def detect(self, bgr, limit=480, thresh=0.3, box_thresh=0.5, unclip=1.6) -> list[np.ndarray]:
         h, w = bgr.shape[:2]
         r = limit / min(h, w) if min(h, w) < limit else 1.0
         rh = max(32, int(round(h * r / 32)) * 32)        # round() is banker's rounding, like Math.Round

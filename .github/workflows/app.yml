@@ -121,6 +121,7 @@ jobs:
           path: dist/*.exe
 
       - name: Share screenshot (ci-preview prerelease)
+        continue-on-error: true      # only screenshots: a GitHub hiccup here mustn't stop a release
         if: always()
         shell: pwsh
         run: |
