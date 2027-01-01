@@ -8,7 +8,7 @@ function app(deck, items, scans, { camera = false } = {}) {
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true, userAgent: camera ? "iPhone" : "" }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_decks", "deck_add", "deck_build", "cardpop", "views_game", "scan_deck", "scan_log"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_extra", "views_decks", "proxies", "deck_add", "deck_build", "cardpop", "opened", "views_game", "scan_deck", "scan_log"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx); Object.assign(ctx, { DECK: deck, ITEMS: items, SCANS: scans });
   run(`Sync.soon = () => {}; Store._put = () => {};
     for (const [id, name, kind] of [["box", "Sauron", "deckbox"], ["obox", "Other", "deckbox"], ["land", "Land box", "box"], ["wish", "Wishlist", "wishlist"]]) Store.save("folders", { id, name, kind });
@@ -145,4 +145,40 @@ test("Cards from the Windows app: the deck opens after adding, and undo goes bac
   a.run(`tap("undo")`); assert.deepEqual(a.j("[route.v, SC.list.length, SC.from, Store.rows('items').length]"), ["scan", 1, "S1", 0]);
   const b = dress(app([], [], [["Opt", "X-1"]], { camera: true })); prep(b, "", true); b.run("scanDeckGo(undefined, ST)");
   assert.equal(b.run("route.v"), "scan"); assert.match(b.run("HTML"), /Open the deck[^]*Keep scanning/);
+});
+const PX = { proxy: true };
+const marks = `deckCards("D").map(c => [c.name, c.card_id, c.qty, proxOf(c)].join("|")).sort()`;
+test("A scan marked as a proxy takes the open spot as a proxy: any printing, never in the collection, and Undo takes it back", () => {
+  const { run, j } = app([["Mox", "A-1", 1], ["Badlands", "3ED-282", 1], ["Sol Ring", "C-1", 1]], [["Sol Ring", "C-1", 1, "box"]], [["Mox", "B-2", 1, null, PX], ["Badlands", "3ED-282"], ["Opt", "X-1", 2, null, PX]]);
+  const was = [j("list()"), j("state()")];
+  assert.deepEqual(j("go_()"), [1, 0, 0]); assert.equal(run("R.prox"), 3);
+  assert.deepEqual(j(marks), ["Badlands|3ED-282|1|0", "Mox|A-1|1|1", "Opt|X-1|2|2", "Sol Ring|C-1|1|0"]);
+  assert.deepEqual(j("state()"), ["Badlands|3ED-282|nonfoil|1|Sauron", "Sol Ring|C-1|nonfoil|1|Sauron"]); assert.deepEqual(j(`[proxHave("Mox"), proxFree("Mox"), proxHave("Opt")]`), [1, 0, 2]);
+  run("scanUndo(R.undo, false)"); assert.deepEqual([j("list()"), j("state()")], was); assert.deepEqual(j(`[proxHave("Mox"), proxHave("Opt")]`), [0, 0]);
+});
+test("Proxies scanned again change nothing; a real card in the same scan gets the spot first", () => {
+  const a = app([["Mox", "A-1", 1]], [], [["Mox", "A-1", 1, null, PX]]); a.run("go_()"); assert.deepEqual(a.j("go_()"), [0, 0, 1]); assert.deepEqual(a.j(marks), ["Mox|A-1|1|1"]);
+  const b = app([["Forest", "A-1", 3]], [], [["Forest", "A-1", 2, null, PX], ["Forest", "A-1", 2]]); b.run("go_()"); assert.deepEqual(b.j(marks), ["Forest|A-1|4|2"]); assert.deepEqual(b.j("state()"), ["Forest|A-1|nonfoil|2|Sauron"]);
+});
+test("Only the deck list: proxies still fill their spots, marked as proxies", () => {
+  const { run, j } = app([["Mox", "A-1", 1]], [], [["Mox", "A-1", 1, null, PX], ["Opt", "X-1"]]); run(`R = scanRun("D", scanListPlan(SC.list, "D", CARDS), { own: false })`);
+  assert.deepEqual(j(marks), ["Mox|A-1|1|1", "Opt|X-1|1|0"]); assert.deepEqual(j("state()"), []);
+});
+test("Add to the collection: proxies go to My proxies, the rest to the collection; the wishlist takes both, a trade none", async () => {
+  const mk = dest => { const a = app([], [], [["Mox", "A-1", 2, null, PX], ["Opt", "X-1", 3]]); a.run(`var said = ""; go = redraw = snapValue = () => {}; toast = t => { said = t; }; ScanLog.close = () => {}; SC.dest = "${dest}"; SC.folder = null`); return a; };
+  const a = mk("collection"); assert.match(a.run("SC.list.length && scanProxSay(scanProxN(), 'collection')"), /2 are proxies. They go to My proxies/); await a.run("scanCommit()");
+  assert.deepEqual(a.j("state()"), ["Opt|X-1|nonfoil|3|"]); assert.equal(a.run(`proxFree("Mox")`), 2); assert.match(a.run("said"), /Added 3 cards\. 2 proxies went to My proxies/); assert.equal(a.run("SC.list.length"), 0);
+  const w = mk("wishlist"); await w.run("scanCommit()"); assert.deepEqual(w.j("state()"), ["Mox|A-1|nonfoil|2|Wishlist", "Opt|X-1|nonfoil|3|Wishlist"]); assert.equal(w.run(`proxHave("Mox")`), 0);
+  const t = mk("trade"); await t.run("scanCommit()"); assert.deepEqual(t.j("SC.list.map(x => x.c.name)"), ["Mox"]); assert.equal(t.run("TR.sides[TR.active].length"), 1);
+});
+test("The value on the scan page leaves proxies out, and the mark comes along from the Windows app", async () => {
+  const { run, j } = app([], [], [["Mox", "A-1", 1, null, PX], ["Opt", "X-1"]]); run("for (const x of SC.list) x.c.prices = { usd: 5 }"); assert.equal(run("scanTotal()"), 5);
+  run(`var R0 = { s: "S", c: [["A-1", 1, "nonfoil", "Near Mint", 1, { proxy: true }], ["X-1", 1, "nonfoil", "Near Mint", 1]] }; Cards.getMany = async ids => new Map(ids.map(i => [i, card(i, i)])); go = scanCommitSheet = () => {}; route = { v: "fromscan", arg: JSON.stringify(R0) }`);
+  await run("scanFrom(route.arg)"); assert.deepEqual(j("SC.list.map(x => !!x.proxy)"), [true, false]);
+});
+test("A card in the collection that's really a proxy: one copy moves to My proxies, and stays in its deck as one", () => {
+  const { run, j } = app([["Mox", "A-1", 1]], [["Mox", "A-1", 1, "box"], ["Opt", "X-1", 3]], []); run(`var undo; snapValue = redraw = () => {}; toastAct = (t, b, f) => { undo = f; }; proxFromItem(Store.get("items", "i0"))`);
+  assert.deepEqual(j("state()"), ["Opt|X-1|nonfoil|3|"]); assert.deepEqual(j(marks), ["Mox|A-1|1|1"]); assert.deepEqual(j(`[proxHave("Mox"), proxFree("Mox")]`), [1, 0]);
+  run("undo()"); assert.deepEqual(j("state()"), ["Mox|A-1|nonfoil|1|Sauron", "Opt|X-1|nonfoil|3|"]); assert.deepEqual(j(marks), ["Mox|A-1|1|0"]); assert.equal(run(`proxHave("Mox")`), 0);
+  run(`proxFromItem(Store.get("items", "i1"))`); assert.ok(j("state()").includes("Opt|X-1|nonfoil|2|")); assert.equal(run(`proxFree("Opt")`), 1);
 });

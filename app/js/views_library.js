@@ -535,7 +535,7 @@ function editItem(id, order = null, back = null) {
     return cardForm(st, { raw: gradeRaw(st), edit: true, copies: i?.qty > 1 && cfBase(e) > 1 && !cfAdding(e) ? st.qty : 1, all: e.all, say: cfAddSay(e), id: st.card_id, name: st.name, set: st.set_code, setName: st.set_name, number: st.number, img: cardImg(st.card_id), c: IBC.get(st.card_id), price: shown(), cond: true, page: true, top: cardFormNav(ids, id),
       count: cfView(es, e, { where: spot.where, label, print: x => `${(x.set_code || "").toUpperCase()} #${x.number}`, gone: wish ? "off your wishlist" : "out of your collection" }),
       info: (other() ? "" : dayChange(i) + gradeSales(st)) + (i?.acquired_ref && st.acquired_how === i.acquired_how ? `<div class="small">${gotLine(i)}</div>` : ""), own: ownPop(itemAsCard(st), st.finish, mineIds), foot: when ? `Added on ${new Date(when).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}` : "",
-      acts: [["deck", "decks", "Add to a deck"], ...(wish ? [] : [["extra", "swap", "Extra copies", "How many of this card to keep. The rest go up for trade automatically"]]), ...(spot.slot == null ? [] : [["pocket", "book", "Its pocket", "Add a card to this pocket, or move this one to another"]]), ...(route.v === "folder" ? [["sel", "checkc", "Select", "Select it, then pick more to move or delete"]] : [])],
+      acts: [["deck", "decks", "Add to a deck"], ...(wish || st.grade ? [] : [["prox", "copy", "It's a proxy", "Take one copy out of your collection and put it on My proxies"]]), ...(wish ? [] : [["extra", "swap", "Extra copies", "How many of this card to keep. The rest go up for trade automatically"]]), ...(spot.slot == null ? [] : [["pocket", "book", "Its pocket", "Add a card to this pocket, or move this one to another"]]), ...(route.v === "folder" ? [["sel", "checkc", "Select", "Select it, then pick more to move or delete"]] : [])],
       dest: wish ? "wishlist" : "collection", folderLabel: "Binder / list", noFolder: "None", folders: folders().filter(f => f.kind !== "deckfolder"),
       buttons: `${i ? `<button class="btn text danger" data-a="del">${icon("trash")} Delete</button>` : ""}<span class="grow"></span><button class="btn text" data-a="x">Cancel</button><button class="btn primary" data-a="save">Save</button>` }); };
   const finish = () => { redraw(); back?.(); };
@@ -555,6 +555,7 @@ function editItem(id, order = null, back = null) {
     if (t.dataset.step) return leave(() => editItem(t.dataset.step, ids));
     if (a === "card") return leave(() => { if (route.v !== "card" || route.arg !== st.card_id) go("card", st.card_id); else window.scrollTo(0, 0); });
     if (a === "extra") return leave(() => extraSheet(st.name, st.card_id, () => editItem(Store.get("items", at) ? at : id, ids)));
+    if (a === "prox") return leave(() => { const now = Store.get("items", at) || Store.get("items", id); if (now) proxFromItem(now); back?.(); });
     if (a === "from") return leave(() => gotFrom(e.row));
     if (a === "pocket") return leave(() => pkMenu(Store.get("items", at) ? at : id));
     if (a === "sel") return leave(() => { IB.sel = new Set([at]); redraw(); });

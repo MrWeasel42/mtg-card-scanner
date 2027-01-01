@@ -42,7 +42,8 @@ const scanName = (cards, st) => (st.name || "").trim() || scanCmd(cards, st).map
     box but no longer on the list, "dup" = already in the deck box, nothing to do.
     use: your own loose copies that move into the box (item id -> copies); the rest of n is new.
     fresh: scans to add as new even if you own that printing; again: cards already in the box are more copies, not the same ones. */
-function scanPlan(id, list, cards, { fresh = new Set(), again = false } = {}) {
+function scanPlan(id, list0, cards, { fresh = new Set(), again = false } = {}) {
+  const list = list0.filter(x => !x.proxy);
   const d = Store.get("decks", id) || { box_id: null }, lines = d.id ? buildLines(id, cards) : [], open = new Map(lines.map(l => [l, l.short])), out = [];
   const same = (a, c) => a.card_id === c.id || !!(a.set_code && a.number && c.number) && printKey(a.set_code, a.number) === printKey(c.setCode, c.number);
   const onLine = (l, c) => same({ card_id: l.c.card_id, set_code: l.card?.setCode, number: l.card?.number }, c);
@@ -68,9 +69,21 @@ function scanPlan(id, list, cards, { fresh = new Set(), again = false } = {}) {
     s.could = 0;
     for (const i of s.srcs) { const has = left.get(i.id) ?? i.qty, n = Math.min(s.n - s.could, has); if (n <= 0) continue; s.could += n; left.set(i.id, has - n); if (!fresh.has(s.x)) s.use.set(i.id, n); }
   }
+  return [...out, ...scanProxPlan(d.id, list0, cards, out)];
+}
+const scanMoves = s => !["dup", "relist", "prox", "pnew", "pdup"].includes(s.how);
+/** Scans marked as proxies: "prox" takes an open spot on the list (any printing will do), "pdup" = that spot is already marked as one, "pnew" = one more on
+    the list. Your own copies, and the real cards in this scan (P), have their spots already. They never go into the collection. */
+function scanProxPlan(id, list, cards, P = []) {
+  const px = list.filter(x => x.proxy); if (!px.length) return [];
+  const lines = id ? buildLines(id, cards || new Map()) : [], out = [], left = new Map();
+  for (const l of lines) { const real = P.reduce((t, s) => t + (["fill", "switch"].includes(s.how) && s.row === l.c.id ? s.n : 0), 0), spots = Math.max(0, l.short - real), had = Math.min(spots, proxOf(l.c)); left.set(l, { open: spots - had, had }); }
+  for (const x of px) { let n = x.qty; const put = (how, k, row) => { if (k > 0) { out.push({ x, n: k, how, fin: x.finish || "nonfoil", row, use: new Map() }); n -= k; } };
+    const mine = lines.filter(l => l.c.name === x.c.name).sort((a, b) => (b.c.card_id === x.c.id) - (a.c.card_id === x.c.id));
+    for (const [k, how] of [["open", "prox"], ["had", "pdup"]]) for (const l of mine) { const s = left.get(l), m = Math.min(n, s[k]); s[k] -= m; put(how, m, l.c.id); }
+    put("pnew", n); }
   return out;
 }
-const scanMoves = s => !["dup", "relist"].includes(s.how);
 const scanSum = (P, f) => P.reduce((t, s) => t + (f(s) || 0), 0);
 const scanUsed = s => [...s.use.values()].reduce((t, n) => t + n, 0);
 
@@ -81,12 +94,13 @@ function scanRun(id, P, { own = true, fmt = null, cmd = [], cards = new Map() } 
   for (const n of names) for (const i of Store.byName(n)) undo.rows.items.set(i.id, i);
   if (fmt && fmt !== d.format) Store.save("decks", { ...d, format: fmt });
   const box = own ? deckBox(Store.get("decks", id)) : null; if (own && !had) undo.newBox = box.id;
-  const out = { added: 0, pulled: 0, listed: scanSum(P, s => ["list", "relist"].includes(s.how) && s.n), dup: scanSum(P, s => s.how === "dup" && s.n), undo };
+  const out = { added: 0, pulled: 0, listed: scanSum(P, s => ["list", "relist"].includes(s.how) && s.n), dup: scanSum(P, s => ["dup", "pdup"].includes(s.how) && s.n), prox: scanSum(P, s => ["prox", "pnew"].includes(s.how) && s.n), undo };
   DV.cards = DV.cards || new Map(); for (const [k, c] of cards) DV.cards.set(k, c);
   for (const s of P) {
     const c = s.x.c; DV.cards.set(c.id, c);
     if (s.how === "switch") { const row = Store.get("deck_cards", s.row); if (row) deckSet(row, { card_id: c.id, finish: s.fin }, Math.min(s.n, row.qty)); }
     if (s.how === "list" || s.how === "relist") deckAdd(id, c, s.n, "main", s.fin);
+    const spot = s.how === "prox" ? Store.get("deck_cards", s.row) : s.how === "pnew" ? deckAdd(id, c, s.n, "main", s.fin) : null; if (spot) Store.save("deck_cards", { ...spot, proxies: proxOf(spot) + s.n });
     if (!own || !scanMoves(s)) continue;
     for (const [iid, n] of s.use) { const i = Store.get("items", iid); if (i) { moveQty(i, n, box.id); out.pulled += n; } }
     const fresh = s.n - scanUsed(s);
@@ -96,8 +110,8 @@ function scanRun(id, P, { own = true, fmt = null, cmd = [], cards = new Map() } 
   for (const n of cmd) { const row = deckCards(id).find(c => c.name === n && c.board === "main"); if (row) deckSet(row, { board: "commander" }, 1); }
   return out;
 }
-/** Only the list: every scan is one more on it. */
-const scanListPlan = list => list.map(x => ({ x, n: x.qty, how: "list", fin: x.finish || "nonfoil", use: new Map() }));
+/** Only the list: every scan is one more on it. Proxies take the open spots first. */
+const scanListPlan = (list, id = null, cards = null) => [...list.filter(x => !x.proxy).map(x => ({ x, n: x.qty, how: "list", fin: x.finish || "nonfoil", use: new Map() })), ...scanProxPlan(id, list, cards)];
 function scanUndo(u, isNew) {
   buildUndo(u); const d = Store.get("decks", u.deck.id); if (d.format !== u.deck.format) Store.save("decks", { ...d, format: u.deck.format });
   if (isNew) { for (const c of deckCards(u.deck.id)) Store.remove("deck_cards", c.id); Store.remove("decks", u.deck.id); }
@@ -111,7 +125,7 @@ async function scanFrom(arg) {
   if (route.v !== "fromscan" || route.arg !== arg) return;                                             // you went somewhere else meanwhile
   const got = rows.filter(r => m.has(r[0])), lost = scanSum(rows, r => m.has(r[0]) ? 0 : +r[1] || 1);
   if (!got.length) { go("decks", null, false); return toast(rows.length ? "Those cards couldn't be looked up. Check the connection and try again." : "No cards came over.", 5000); }
-  SC.list = got.map(([id, qty, finish, condition, sure, marks]) => ({ c: m.get(id), qty: Math.max(1, +qty || 1), finish: finish || "nonfoil", condition: COND_SHORT[condition] ? condition : "Near Mint", lang: "en", sure: !!sure, finSure: true, ...(marks ? marksOf(marks) : {}) }));
+  SC.list = got.map(([id, qty, finish, condition, sure, marks]) => ({ c: m.get(id), qty: Math.max(1, +qty || 1), finish: finish || "nonfoil", condition: COND_SHORT[condition] ? condition : "Near Mint", lang: "en", sure: !!sure, finSure: true, ...(marks ? { ...marksOf(marks), ...(marks.proxy ? { proxy: true } : {}) } : {}) }));
   Object.assign(SC, { from: String(o.s || ""), dest: "deck", deck: "new" });
   go("scan", null, false); scanCommitSheet();
   if (lost) toast(`${lost} card${lost === 1 ? "" : "s"} couldn't be looked up and ${lost === 1 ? "isn't" : "aren't"} on this list.`, 6000);
@@ -156,20 +170,21 @@ function scanDeckHtml(cards, st) {
   if (on && Sync.partial()) return sw + `<p class="warn small">Your library is still loading, so what you own isn't known yet. Try again in a moment.</p>`;
   if (d && !cards) return sw + `<p class="muted small"><span class="spinner" style="width:14px;height:14px;border-width:2px"></span> Checking the deck…</p>`;
   const fmt = scanFormat(st), goal = deckTarget({ format: fmt }), size = k => { const n = (d ? deckInfo(d).n : 0) + k; return ["casual", "cube"].includes(fmt) ? "" : `<div class="small muted">The deck will have ${n}${CMD_FMTS.includes(fmt) ? ` of ${goal}` : ""} cards${!CMD_FMTS.includes(fmt) && n < goal ? ` (${fmtLabel(fmt)} needs at least ${goal})` : ""}.</div>`; };
-  if (!on) return sw + size(SC.list.reduce((t, x) => t + x.qty, 0));
+  const pxSay = P => { const k = (...h) => scanSum(P, s => h.includes(s.how) && s.n), a = k("prox", "pnew"), b = k("pdup"); return a + b ? `<div class="small" id="scprox" style="padding:2px 0">${[a && `<b>${proxN(a)}</b> ${a === 1 ? "goes" : "go"} in the deck${k("prox") ? ` (${k("prox")} on spots already on the list)` : ""}, not in your collection`, b && `<b>${proxN(b)}</b> ${b === 1 ? "was" : "were"} already marked in the deck`].filter(Boolean).join(" · ")}</div>` : ""; };
+  if (!on) { const P = scanListPlan(SC.list, d?.id, cards); return sw + size(scanSum(P, s => ["list", "pnew"].includes(s.how) && s.n)) + pxSay(P); }
   const P = scanPlan(d?.id, SC.list, cards, st), num = (n, one, many) => `<b>${n}</b> ${n === 1 ? one : many}`, of = (...h) => scanSum(P, s => h.includes(s.how) && s.n);
   const say = s => `${s.n > 1 ? `${s.n}× ` : ""}${esc(s.x.c.name)} <span class="muted">${esc((s.x.c.setCode || "").toUpperCase())} #${esc(s.x.c.number || "")}${s.fin === "nonfoil" ? "" : " foil"}</span>`;
   const own = P.filter(s => s.could), dups = scanSum(scanPlan(d?.id, SC.list, cards, { fresh: st.fresh }), s => s.how === "dup" && s.n);
   const bits = [of("fill", "switch") && num(of("fill", "switch"), "fills a spot already on the list", "fill spots already on the list"), of("switch") && num(of("switch"), "of those switches the list to the printing you scanned", "of those switch the list to the printing you scanned"),
     of("list", "relist") && num(of("list", "relist"), "is new on the list", "are new on the list"), of("dup") && num(of("dup"), "is already in the deck box, so it's skipped", "are already in the deck box, so they're skipped")].filter(Boolean);
   const names = (h, title) => { const xs = P.filter(s => h.includes(s.how)); return xs.length ? `<div class="hd" style="margin:10px 0 2px;font-size:16px">${title}</div><div class="small">${xs.map(s => `<div style="padding:3px 0">${say(s)}</div>`).join("")}</div>` : ""; };
-  return `${sw}${size(of("list", "relist"))}<div class="small" id="scplan">${bits.map(b => `<div style="padding:2px 0">${b}</div>`).join("")}</div>
+  return `${sw}${size(of("list", "relist", "pnew"))}${pxSay(P)}<div class="small" id="scplan">${bits.map(b => `<div style="padding:2px 0">${b}</div>`).join("")}</div>
     ${dups ? `<div class="togrow" style="font-weight:500;margin:12px 0 0;font-size:16px"><span>Those are extra copies<br><small>On: add the ${dups} already in the deck box again</small></span><button class="cb ${st.again ? "on" : ""}" data-again="1" aria-pressed="${st.again}" title="Add them as extra copies"></button></div>` : ""}
     ${own.length ? `<div class="hd" style="margin:14px 0 2px;font-size:16px">You already own this printing (${scanSum(own, s => s.could)})</div><p class="muted small" style="margin:0">Is the scanned card the copy you already had, or a new one?</p>
       ${own.length > 1 ? `<div class="row wrap" style="padding:10px 0 4px;gap:8px"><b class="grow small" style="min-width:80px">All of them</b><div class="bctl" style="flex-basis:auto"><div class="seg" id="scall"><button class="${own.some(s => st.fresh.has(s.x)) ? "" : "on"}" data-all="mine" title="Use the copies you already own for every card here">Use all mine</button><button class="${own.every(s => st.fresh.has(s.x)) ? "on" : ""}" data-all="new" title="Add another copy of every card here to your collection">Add all new</button></div></div></div>` : ""}
       <div class="divs">${own.map(s => { const f = st.fresh.has(s.x), k = SC.list.indexOf(s.x), i = s.srcs[0]; return `<div class="row wrap" style="padding:8px 0;gap:8px"><div class="grow small" style="min-width:150px">${say({ ...s, n: s.could })}<br><span class="muted">${i.folder_id && Store.get("folders", i.folder_id) ? `in ${esc(folderName(i.folder_id))}` : "not in a binder"}</span></div>
         <div class="bctl" style="flex-basis:auto"><div class="seg"><button class="${f ? "" : "on"}" data-mine="${k}" title="Move the copy you already own into the deck box">Use mine</button><button class="${f ? "on" : ""}" data-fresh="${k}" title="Add another copy to your collection">Add new</button></div></div></div>`; }).join("")}</div>` : ""}
-    <details id="scmore" ${st.more ? "open" : ""} style="margin-top:12px"><summary class="muted">See every card</summary>${names(["fill"], "Already on the list")}${names(["switch"], "Switches the list to this printing")}${names(["list", "relist"], "New on the list")}${names(["dup"], "Already in the deck box")}</details>`;
+    <details id="scmore" ${st.more ? "open" : ""} style="margin-top:12px"><summary class="muted">See every card</summary>${names(["fill"], "Already on the list")}${names(["switch"], "Switches the list to this printing")}${names(["list", "relist"], "New on the list")}${names(["dup"], "Already in the deck box")}${names(["prox", "pnew"], "Proxies")}${names(["pdup"], "Proxies already in the deck")}</details>`;
 }
 
 /** "Add all new" / "Use all mine": one answer for every scanned card you already own in that printing. */
@@ -178,14 +193,14 @@ function scanAllOwn(cards, st, fresh) { st.fresh.clear(); if (fresh) for (const 
 /** Add the scans to the deck (and its box and the collection), then say what happened. */
 function scanDeckGo(cards, st) {
   const isNew = scanNew(), own = scanOwn(), was = SC.list, from = SC.from, fmt = scanFormat(st), cmd = scanCmd(cards, st), n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-  const P = own ? scanPlan(scanDeck()?.id, was, cards, st) : scanListPlan(was);
+  const P = own ? scanPlan(scanDeck()?.id, was, cards, st) : scanListPlan(was, scanDeck()?.id, cards);
   const d = isNew ? Store.save("decks", { name: scanName(cards, st), format: fmt, built: own }) : scanDeck();
   const r = scanRun(d.id, P, { own, fmt, cmd, cards: cards || new Map() }), lead = CMD_FMTS.includes(fmt) && !deckCards(d.id).some(c => c.board === "commander");
   ScanLog.close(was); SC.list = []; SC.from = ""; if (own) scanTell(from, true); SC.deck = d.id; if (isNew) SC.own = { ...SC.own, new: undefined, [d.id]: own }; snapValue();
   const left = scanLeave(from, "deck", d.id, "decks");
-  const need = own && !isNew ? buildLines(d.id, cards).reduce((t, l) => t + Math.max(0, l.short - proxOf(l.c)), 0) : 0, nothing = !r.added && !r.pulled && !r.listed;
-  sheet(`<h2 style="margin-top:0">${nothing ? "Nothing new to add" : isNew ? `${esc(d.name)} is ready` : `Added to ${esc(d.name)}`}</h2><p class="muted">${[!own ? `${n(r.listed, "card", "cards")} added to the deck list.` : "", r.added ? `${n(r.added, "new card", "new cards")} added to your collection, in the deck box.` : "", r.pulled ? `${n(r.pulled, "card", "cards")} you already had moved into the deck box.` : "", r.dup ? `${n(r.dup, "card was", "cards were")} already in the deck box.` : "",
-      cmd.length ? `Commander: ${cmd.map(esc).join(" & ")}.` : lead ? "No commander picked yet: open the deck, tap the card and move it to Commander." : "", need ? `${n(need, "card", "cards")} on the list ${need === 1 ? "isn't" : "aren't"} in the deck box yet.` : own && !isNew ? "Every card on the list is in the deck box." : ""].filter(Boolean).join(" ")}</p>
+  const need = own && !isNew ? buildLines(d.id, cards).reduce((t, l) => t + Math.max(0, l.short - proxOf(l.c)), 0) : 0, nothing = !r.added && !r.pulled && !r.listed && !r.prox;
+  sheet(`<h2 style="margin-top:0">${nothing ? "Nothing new to add" : isNew ? `${esc(d.name)} is ready` : `Added to ${esc(d.name)}`}</h2><p class="muted">${[!own && r.listed ? `${n(r.listed, "card", "cards")} added to the deck list.` : "", r.added ? `${n(r.added, "new card", "new cards")} added to your collection, in the deck box.` : "", r.pulled ? `${n(r.pulled, "card", "cards")} you already had moved into the deck box.` : "", r.dup ? `${n(r.dup, "card was", "cards were")} already in the deck box.` : "",
+      r.prox ? `${proxN(r.prox)} put in the deck, not in your collection.` : "", cmd.length ? `Commander: ${cmd.map(esc).join(" & ")}.` : lead ? "No commander picked yet: open the deck, tap the card and move it to Commander." : "", need ? `${n(need, "card", "cards")} on the list ${need === 1 ? "isn't" : "aren't"} in the deck box yet.` : own && !isNew ? "Every card on the list is in the deck box." : ""].filter(Boolean).join(" ")}</p>
     <div class="row wrap" style="justify-content:flex-end"><button class="btn text" data-a="undo">Undo</button>${own && !d.built ? `<button class="btn text" data-a="build">Mark as built</button>` : ""}${left ? "" : `<button class="btn text" data-a="deck">Open the deck</button>`}<button class="btn primary" data-a="ok">${left ? "Done" : "Keep scanning"}</button></div>`, e => {
     const a = e.target.closest("[data-a]")?.dataset.a; if (!a) return; closeSheet();
     if (a === "undo") { scanUndo(r.undo, isNew); if (isNew) { SC.deck = "new"; SC.own = { ...SC.own, new: own }; } SC.list = [...was, ...SC.list]; SC.from = from; if (own) scanTell(from, false); snapValue(); if (left) go("scan", null, false); else redraw(); toast("Undone: the cards are back on the scan list."); }

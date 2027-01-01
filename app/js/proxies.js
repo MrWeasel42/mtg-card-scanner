@@ -101,3 +101,18 @@ V.proxies = () => {
 V.proxies.title = () => "My proxies";
 V.proxies.after = () => { const i = $("#pxq"); if (i) { let t; i.oninput = () => { clearTimeout(t); t = setTimeout(() => { PX.q = i.value; redraw(); }, 200); }; } };
 function proxOpen() { go("proxies"); }
+
+// ------------------------------------------------------------------------------------------------ scanned cards marked as proxies (x.proxy on the scan list)
+const scanProxChip = `<span class="ownchip prox" title="It goes to My proxies, not your collection">${icon("copy", "s")} Proxy</span>`;
+const scanProxN = () => SC.list.reduce((t, x) => t + (x.proxy ? x.qty : 0), 0);
+const scanProxSay = (n, dest) => dest === "trade" ? `The ${n > 1 ? `${n} proxies stay` : "proxy stays"} on the scan list.` : dest === "wishlist" ? `That includes the real ${n > 1 ? `cards for your ${n} proxies` : "card for your proxy"}.` : n === 1 ? "1 is a proxy. It goes to My proxies, not your collection." : `${n} are proxies. They go to My proxies, not your collection.`;
+function scanProxAdd() { for (const x of SC.list) if (x.proxy) proxAdd(x.c, x.qty); }
+/** A card in the collection turns out to be a proxy: one copy goes off it and on this list. In a deck's box, it stays in that deck as a proxy. */
+function proxFromItem(i, n = 1) {
+  const d = boxDeck(i.folder_id), was = proxHave(i.name); n = Math.min(n, i.qty);
+  n < i.qty ? Store.save("items", { ...i, qty: i.qty - n }) : Store.remove("items", i.id); proxSet(i.name, was + n, i.card_id);
+  const rows = d ? deckCards(d.id).filter(c => c.name === i.name).sort((a, b) => (b.card_id === i.card_id) - (a.card_id === i.card_id)) : []; let left = n; for (const c of rows) if (left) left -= proxUse(c.id, left);
+  snapValue(); redraw();
+  toastAct(`${n > 1 ? `${n} copies` : "1 copy"} of ${i.name} moved to My proxies${d && left < n ? `, still in ${d.name}` : ""}.`, "Undo", () => { proxBack(rows); proxSet(i.name, was); const now = Store.get("items", i.id);
+    Store.save("items", now ? { ...now, qty: now.qty + n } : { ...i, qty: n, deleted: false }); snapValue(); redraw(); });
+}

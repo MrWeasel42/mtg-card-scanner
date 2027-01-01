@@ -58,7 +58,7 @@ async function scanResults(cards) {
     SC.list.unshift({ c, qty: 1, finish, condition: s.condition || SC.condition, lang: s.lang || SC.lang, sure: s.sure !== false, finSure: s.finSure ?? !!s.foil, ...(s.log ? { log: s.log } : {}) }); }
   if (route.v !== "scan") go("scan"); else redraw();
 }
-const scanTotal = () => SC.list.reduce((t, x) => { const p = copyPrice(x.c, x.finish, x.condition, x.lang) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
+const scanTotal = () => SC.list.reduce((t, x) => { const p = x.proxy ? 0 : copyPrice(x.c, x.finish, x.condition, x.lang) || 0; return t + (SC.opt.ignoreLow && p < 1 ? 0 : p * x.qty); }, 0);
 V.scan = arg => {
   if (arg && arg.startsWith("deck:") && !scanDeck()) { SC.dest = "deck"; SC.deck = arg.slice(5); }
   const n = SC.list.reduce((t, x) => t + x.qty, 0), box = SC.dest === "opened" && scanBox();
@@ -70,9 +70,9 @@ V.scan = arg => {
       ${box ? `<div class="row" style="margin:12px 2px 4px;gap:10px"><button class="btn text grow" style="justify-content:flex-start;text-align:left;padding:0" onclick="go('opened','${box.id}')" title="Open its page">${icon("box", "s")} Scanning into: ${esc(box.data.name)}</button><button class="ib" onclick="SC.box='';SC.dest='collection';redraw()" title="Stop scanning into it">${icon("close")}</button></div>` : ""}
       ${!n ? `<div class="bigc"><img src="img/logo-card.png" alt="" style="height:96px;width:auto;opacity:.9;margin-bottom:8px"><b>0 cards scanned</b></div>`
         : `<div class="row" style="margin:8px 2px"><div class="grow muted">${n} card${n === 1 ? "" : "s"} scanned</div><button class="btn text danger" onclick="scanClear()">Clear</button><button class="btn tonal small" onclick="scanCommitSheet()">${icon("check", "s")} Add all</button></div>
-          ${SC.list.map((x, i) => { const p = copyPrice(x.c, x.finish, x.condition, x.lang); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="scanPop(${i})">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
+          ${SC.list.map((x, i) => { const p = x.proxy ? null : copyPrice(x.c, x.finish, x.condition, x.lang); return `<div class="dline"><div class="art" style="background-image:url('${esc(artCrop(x.c.image))}')" onclick="scanPop(${i})">${p != null ? `<span class="badge p">${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}${moneyK(p)}</span>` : ""}</div>
             <div class="info" onclick="scanPop(${i})"><div class="n">${esc(x.c.name)}</div><div class="muted" style="margin-top:2px">${setIcon(x.c.setCode)} ${esc(x.c.setCode)} #${esc(x.c.number)} · ${COND_SHORT[x.condition] || ""}${x.lang !== "en" ? " · " + esc(x.lang.toUpperCase()) : ""}</div>
-              ${x.sure ? "" : `<span class="tag gold" style="margin-top:4px">check printing</span>`}${SC.opt.showOwned ? `<div style="margin-top:4px">${ownMark(x.c, x.finish)}</div>` : ""}</div>
+              ${x.sure ? "" : `<span class="tag gold" style="margin-top:4px">check printing</span>`}${x.proxy ? `<div style="margin-top:4px">${scanProxChip}</div>` : ""}${SC.opt.showOwned ? `<div style="margin-top:4px">${ownMark(x.c, x.finish)}</div>` : ""}</div>
             <div class="qc"><div class="q"><button class="ib" onclick="scanQty(${i},-1)" title="One less">${icon("remove")}</button><b>${x.qty}</b><button class="ib" onclick="scanQty(${i},1)" title="One more">${icon("add")}</button></div></div></div>`; }).join("")}`}
       <div style="height:30px"></div></div>`;
 };
@@ -171,7 +171,7 @@ function scanSwap(x, back = null) {
 const scanBox = () => { const l = openedLog(SC.box); return l && !l.data.done ? l : null; };
 function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, cards: new Map() }) {       // st: the choices for a deck (scan_deck.js)
   if (!SC.list.length) return toast("Nothing scanned yet.");
-  const n = SC.list.reduce((t, x) => t + x.qty, 0);
+  const n = SC.list.reduce((t, x) => t + x.qty, 0), px = scanProxN();
   const load = async () => { const dk = SC.dest === "deck" && scanDeck(); if (!dk || st.cards.has(dk.id)) return; st.cards.set(dk.id, null);
     const m = await Cards.getMany(deckCards(dk.id).map(c => c.card_id)).catch(() => new Map()); st.cards.set(dk.id, m); if (d.isConnected) show(); };
   const body = () => `<div class="shead" style="margin:-14px -18px 10px">Add ${n} card${n === 1 ? "" : "s"} to</div>
@@ -179,6 +179,7 @@ function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, car
     ${SC.dest === "deck" ? scanDeckHtml(st.cards.get(scanDeck()?.id), st)
       : ["collection", "opened"].includes(SC.dest) ? `${SC.dest === "opened" ? `<label class="f"><span>Came out of</span><select id="scb">${openedGoing().map(l => `<option value="${l.id}" ${SC.box === l.id ? "selected" : ""}>${esc(l.data.name)} · ${money(l.data.price)}</option>`).join("")}<option value="new" ${SC.box === "new" ? "selected" : ""}>＋ A pack or box I just opened…</option></select></label>` : ""}<label class="f"><span>Binder or box${SC.dest === "opened" ? " to keep them in" : ""}</span><select id="scf"><option value="">None (just the collection)</option>${folders().filter(f => !["wishlist", "deckfolder", "list"].includes(f.kind)).map(f => `<option value="${f.id}" ${SC.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>`
       : SC.dest === "trade" ? `<div class="seg">${TR.names.map((nm, k) => `<button class="${TR.active === k ? "on" : ""}" data-side="${k}">${esc(nm)}</button>`).join("")}</div>` : `<p class="muted">They go on your wishlist.</p>`}
+    ${px && SC.dest !== "deck" ? `<p class="muted small" id="scprox">${scanProxSay(px, SC.dest)}</p>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-x="1">Cancel</button>${SC.dest === "deck" ? (w => `<button class="btn primary" data-go="1" ${w ? "disabled" : ""}>${w || `${icon("check")} ${scanOwn() ? "Add to collection and deck" : "Add to deck list"}`}</button>`)(scanDeckWait(st.cards.get(scanDeck()?.id))) : `<button class="btn primary" data-go="1">${icon("check")} Add</button>`}</div>`;
   const d = sheet(body(), e => {
     const t = e.target.closest("[data-d],[data-side],[data-x],[data-go],[data-own],[data-again],[data-all],[data-mine],[data-fresh],[data-fix],[data-swap],[data-ok],[data-okall]"); if (!t || t.disabled) return;
@@ -208,18 +209,20 @@ function scanLeave(from, v, arg = null, up = "collection") {
   history_ = arg ? [{ v: up, arg: null }] : []; go(v, arg, false); return true;
 }
 async function scanCommit() {
-  const from = SC.from;
-  const n = SC.list.reduce((t, x) => t + x.qty, 0);
+  const from = SC.from, px = scanProxN();
+  const n = SC.list.reduce((t, x) => t + x.qty, 0) - (SC.dest === "wishlist" ? 0 : px);
+  if (px && !n && ["collection", "opened"].includes(SC.dest)) { scanProxAdd(); scanSent(); toast(`Added ${proxN(px)} to My proxies.`); return scanLeave(from, "proxies"); }
   if (SC.dest === "opened") {
     if (!scanBox()) { const id = await openedForm(); if (!id) { SC.box = ""; return; } SC.box = id; }
     const id = SC.box;
-    for (const x of SC.list) openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
+    scanProxAdd(); for (const x of SC.list) if (!x.proxy) openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
     scanSent(); openedSplit(id); snapValue(); scanLeave(from, "opened", id); return openedResult(id, n);
   }
-  if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); ScanLog.close(SC.list); SC.list = []; SC.from = ""; return go("trade"); }
+  if (SC.dest === "trade") { const keep = SC.list.filter(x => x.proxy), put = SC.list.filter(x => !x.proxy); if (!put.length) return toast("These are all proxies, so there's nothing to trade."); for (const x of put) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); ScanLog.close(put); SC.list = keep; if (!keep.length) SC.from = ""; return go("trade"); }
   { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
-    for (const x of SC.list) addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
-    toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
+    const real = SC.dest === "wishlist" ? SC.list : SC.list.filter(x => !x.proxy); if (SC.dest === "collection") scanProxAdd();
+    for (const x of real) addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
+    toast(`Added ${n} card${n === 1 ? "" : "s"}${fid ? " to " + folderName(fid) : ""}.${px && SC.dest === "collection" ? ` ${proxN(px)} went to My proxies.` : ""}`); }
   if (SC.dest === "collection") scanSent(); else { ScanLog.close(SC.list); SC.list = []; SC.from = ""; }
   const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder; scanLeave(from, fid ? "folder" : "collection", fid || null);
 }

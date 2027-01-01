@@ -214,14 +214,15 @@ function scanPop(k) {
     panel: key => { const x = SC.list[+key]; if (!x) return "";
       return `<div class="row" style="align-items:flex-start"><div class="grow" style="min-width:0"><div class="pk-n">${x.qty}× ${esc(x.c.name)} ${x.finish !== "nonfoil" ? `<span class="fbadge">F</span>` : ""}</div>
           <div class="pk-set">${setIcon(x.c.setCode)} ${esc(x.c.setName || x.c.setCode)} <span class="muted">#${esc(x.c.number || "")}</span></div></div>${popQty(x.qty)}</div>
-        <div class="pk-chips">${popChip(esc((x.lang || "en").toUpperCase()), "fix", "", "Language: click to edit")}${popChip(esc(COND_SHORT[x.condition] || "NM"), "cond", "", `Condition: ${x.condition || "Near Mint"}. Click to change`)}${popChip(FINISHES.find(f => f[0] === x.finish)?.[1] || "Normal", "fix", "", "Finish: click to edit")}${ownPop(x.c, x.finish)}${popChip(`${icon("edit", "s")} ${x.signed ? esc(signedText(x)) : "Signed?"}`, "signed", "", "Say if this copy is signed, and by who")}${x.sure ? "" : `<span class="tag gold">check printing</span>`}</div>
-        <div class="pk-s" style="margin-top:6px">${popMoney(copyPrice(x.c, x.finish, x.condition, x.lang), null)}</div>
+        <div class="pk-chips">${popChip(esc((x.lang || "en").toUpperCase()), "fix", "", "Language: click to edit")}${popChip(esc(COND_SHORT[x.condition] || "NM"), "cond", "", `Condition: ${x.condition || "Near Mint"}. Click to change`)}${popChip(FINISHES.find(f => f[0] === x.finish)?.[1] || "Normal", "fix", "", "Finish: click to edit")}${ownPop(x.c, x.finish)}${popChip(`${icon("edit", "s")} ${x.signed ? esc(signedText(x)) : "Signed?"}`, "signed", "", "Say if this copy is signed, and by who")}${popChip(`${icon("copy", "s")} ${x.proxy ? "Proxy" : "Proxy?"}`, "prox", "", x.proxy ? "This copy is a proxy: it goes to My proxies, not your collection. Click if it's the real card" : "Click if this copy is a proxy: it goes to My proxies, not your collection").replace("pchip", x.proxy ? "pchip prox" : "pchip")}${x.sure ? "" : `<span class="tag gold">check printing</span>`}</div>
+        <div class="pk-s" style="margin-top:6px">${x.proxy ? `<span class="muted">Goes to My proxies, not your collection</span>` : popMoney(copyPrice(x.c, x.finish, x.condition, x.lang), null)}</div>
         ${popActs([["fix", "edit", "Edit / change printing"], ["swap", "search", "Wrong card: search for the right one"], ["card", "info", "Card page: every version, rulings and prices"], ["del", "trash", "Remove from the scan list", "danger"]])}`; },
     act: async (a, v, key) => { const j = +key, x = SC.list[j]; if (!x) return;
       if (a === "qty") { x.qty += +v; if (x.qty <= 0) { SC.list.splice(j, 1); cardPopClose(); return; } }
       else if (a === "del") { SC.list.splice(j, 1); cardPopClose(); return; }
       else if (a === "cond") { const c = await pick("Condition", CONDITIONS.map(y => [y, y]), x.condition); if (c && c !== x.condition) return scanOne(j, { condition: c }); }
       else if (a === "signed") { const s = await signedAsk(x.c.id, x); if (s) return scanOne(j, s); }
+      else if (a === "prox") return scanOne(j, { proxy: !x.proxy });
       else if (a === "fix") { cardPopClose(true); return scanFix(j); }
       else if (a === "swap") { cardPopClose(true); return scanSwap(x); }
       else if (a === "card") { cardPopClose(true); return go("card", x.c.id); }
