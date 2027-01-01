@@ -4,9 +4,9 @@
    anything else is new. Everything ends up in the deck's box, and the whole thing can be undone. */
 "use strict";
 
-const BUILD_MODES = [["match", "Match by printing", "Uses your copy when it's the same printing and finish. Everything else goes in as a new card."],
+const BUILD_MODES = [["match", "Match by printing", "Uses your copy when it's the same printing and finish, or else a spare proxy. Everything else goes in as a new card."],
   ["new", "All new cards", "Adds a new copy of every card, even ones you already own."],
-  ["mine", "Only cards I own", "Uses your copies in any printing. Nothing new is added to your collection."]];
+  ["mine", "Only cards I own", "Uses your copies in any printing, then your spare proxies. Nothing new is added to your collection."]];
 
 /** The deck's lines that still need cards in its box: { c, card, fin, mine, short, srcs }. srcs: collection lines that could
     fill it, best first: { i, exact, deck } (deck = the other deck holding it). cards: looked up cards by id. */
@@ -29,6 +29,8 @@ function buildLines(id, cards, { side = true, basics = true } = {}) {
 function buildPlan(lines, mode = "match") {
   const P = new Map(lines.map(l => [l.c.id, { use: new Map(), none: 0, proxy: Math.min(l.short, proxOf(l.c)) }]));
   if (mode !== "new") for (const exact of mode === "mine" ? [true, false] : [true]) for (const l of lines) buildFill(lines, P, l, s => !s.deck && (!exact || s.exact));
+  const spare = new Map();                                                   // then a spare proxy, for cards you have no free copy of
+  if (mode !== "new") for (const l of lines) { const p = P.get(l.c.id), free = spare.get(l.c.name) ?? (window.proxFree?.(l.c.name) || 0), n = l.srcs.some(s => !s.deck && !p.use.has(s.i.id) && mode === "match") ? 0 : Math.min(free, buildNew(P, l)); p.proxy += n; spare.set(l.c.name, free - n); }
   for (const l of lines) if (mode === "mine" || !l.card || (mode === "match" && l.c.standin)) P.get(l.c.id).none = buildNew(P, l);              // a card that can't be looked up can't be added
   return P;
 }
@@ -84,7 +86,8 @@ function buildRun(id, lines, P, { condition = "Near Mint", acquired_at = null, w
   Store.save("decks", { ...Store.get("decks", id), built: true }); undo.wish = window.wishSince?.(at);
   return out;
 }
-function buildUndo(u) {
+function buildUndo(u) { return window.proxHold ? proxHold(() => buildUndoRun(u)) : buildUndoRun(u); }
+function buildUndoRun(u) {
   for (const n of u.names) for (const i of [...Store.byName(n)]) if (!u.rows.items.has(i.id)) Store.remove("items", i.id);
   for (const c of deckCards(u.deck.id)) if (!u.rows.deck_cards.has(c.id)) Store.remove("deck_cards", c.id);
   for (const t of ["items", "deck_cards"]) for (const [id, was] of u.rows[t]) if (Store.data[t].get(id) !== was) Store.save(t, { ...(t === "items" ? { prev_folder_id: null } : { proxies: null, standin: null }), ...was, deleted: false });
