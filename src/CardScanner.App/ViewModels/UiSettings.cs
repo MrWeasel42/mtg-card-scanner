@@ -24,6 +24,9 @@ public sealed class UiSettings
     /// those cards go to "Check finish" until the machine's camera can see the foil sheen.</summary>
     public bool AssumeNonFoil { get; set; }
 
+    /// <summary>Delete photos and card pictures after 30 days (see PictureCleanup).</summary>
+    public bool CleanPictures { get; set; } = true;
+
     /// <summary>Listen for the Android scanner app on the local network.</summary>
     public bool PhoneLink { get; set; }
 

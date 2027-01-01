@@ -59,6 +59,16 @@
         </StackPanel>
       </Border>
 
+      <!-- Pictures -->
+      <Border Classes="card">
+        <StackPanel Spacing="6">
+          <TextBlock Classes="section" Text="Pictures" />
+          <CheckBox IsChecked="{Binding CleanPictures, Mode=TwoWay}" Content="Delete photos and card pictures after 30 days" />
+          <TextBlock Classes="note" Margin="28,0,0,0"
+                     Text="Keeps the data folder from growing forever. Your collection, sessions and answers stay. Photos of a session you haven't finished stay too, until 30 days after you finish it. An older session still opens, but without its photos." />
+        </StackPanel>
+      </Border>
+
       <!-- Phone link -->
       <Border Classes="card">
         <StackPanel Spacing="6">
