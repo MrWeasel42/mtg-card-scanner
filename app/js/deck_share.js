@@ -80,34 +80,39 @@ async function shareLoad(id) {
   show(); if (!me.s) return;
   me.cards = await Cards.getMany(me.s.cards.map(c => c.card_id)).catch(() => new Map()); show();
 }
+/** Someone else's deck on a page. S: { s: from shareClean, cards: the looked-up cards }; label above the name; act: what can be done (html); tap: the function (by name) a card's number goes to. */
+function shareDeckHtml(S, label, act, tap) {
+  const { s, cards } = S, n = xs => xs.reduce((t, c) => t + c.qty, 0), fin = c => rowFin(c, cards.get(c.card_id)), price = c => (Cards.price(cards.get(c.card_id), fin(c)) || 0) * c.qty;
+  const main = s.cards.filter(c => c.board === "main"), at = b => s.cards.filter(c => c.board === b), full = [...at("commander"), ...main], worth = full.reduce((t, c) => t + price(c), 0);
+  const line = c => { const cd = cards.get(c.card_id), f = fin(c);
+    return `<div class="dline" onclick="${tap}(${s.cards.indexOf(c)})"><div class="art" style="background-image:url('${cardImg(c.card_id, "art_crop")}')">${price(c) ? `<span class="badge p">${moneyK(price(c))}</span>` : ""}</div>
+      <div class="info"><div class="n">${c.qty > 1 ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${finBadge(f)}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${cd ? ` <span class="muted small">${esc((cd.setCode || "").toUpperCase())} #${esc(cd.number)}</span>` : ""}</div>${Sync.user && !s.mine ? `<div class="omrow">${ownMark(cd || { id: c.card_id, name: c.name }, f)}</div>` : ""}</div></div>`; };
+  const group = (t, xs) => xs.length ? `<div class="grp"><i class="ms ms-${GROUP_ICON[t] || "multiple"}"></i><div class="t">${esc(t)}</div><div class="r">${n(xs)} card${n(xs) === 1 ? "" : "s"}</div></div>${[...xs].sort((a, b) => a.name.localeCompare(b.name)).map(line).join("")}` : "";
+  return `<div class="card-s"><div class="muted small">${label}</div><div style="font-size:24px;font-weight:700;overflow-wrap:anywhere">${esc(s.name)}</div>
+      <div class="muted" style="margin:4px 0 14px">${fmtLabel(s.format)} · ${n(full)} cards${worth ? ` · ${moneyK(worth)}` : ""}</div>${act}</div>
+    ${group("Commander", at("commander"))}${[...TYPE_ORDER, "Other"].map(t => group(TYPE_PLURAL[t], main.filter(c => typeOf(c.type_line) === t))).join("")}${group("Sideboard", at("side"))}${group("Considering", at("maybe"))}<div style="height:60px"></div>`;
+}
 V.shared = id => {
   if (SH.id !== id) shareLoad(id);
   if (SH.busy) return `<div class="empty"><span class="spinner"></span> Opening the deck…</div>`;
   const home = `<div style="margin-top:14px"><button class="btn tonal" onclick="go('home')">${Sync.user ? "Home" : "Sign in"}</button></div>`;
   if (SH.err === "gone") return `<div class="empty">${icon("decks")}This deck isn't shared anymore. Ask whoever sent it for a new link.${home}</div>`;
   if (SH.err) return `<div class="empty">${icon("sync")}${esc(SH.err)}<div style="margin-top:14px"><button class="btn primary" onclick="SH.id=null;redraw()">Try again</button></div></div>`;
-  const s = SH.s, cards = SH.cards, n = xs => xs.reduce((t, c) => t + c.qty, 0), fin = c => rowFin(c, cards.get(c.card_id)), price = c => (Cards.price(cards.get(c.card_id), fin(c)) || 0) * c.qty;
-  const main = s.cards.filter(c => c.board === "main"), at = b => s.cards.filter(c => c.board === b), full = [...at("commander"), ...main], worth = full.reduce((t, c) => t + price(c), 0);
-  const line = c => { const cd = cards.get(c.card_id), f = fin(c);
-    return `<div class="dline" onclick="shareCard(${s.cards.indexOf(c)})"><div class="art" style="background-image:url('${cardImg(c.card_id, "art_crop")}')">${price(c) ? `<span class="badge p">${moneyK(price(c))}</span>` : ""}</div>
-      <div class="info"><div class="n">${c.qty > 1 ? `<b class="qx">${c.qty}×</b>` : ""}${cd ? setIcon(cd.setCode) : ""}<span style="overflow:hidden;text-overflow:ellipsis">${esc(c.name)}</span>${finBadge(f)}</div><div style="margin-top:4px">${mana(cd?.manaCost)}${cd ? ` <span class="muted small">${esc((cd.setCode || "").toUpperCase())} #${esc(cd.number)}</span>` : ""}</div>${Sync.user && !s.mine ? `<div class="omrow">${ownMark(cd || { id: c.card_id, name: c.name }, f)}</div>` : ""}</div></div>`; };
-  const group = (t, xs) => xs.length ? `<div class="grp"><i class="ms ms-${GROUP_ICON[t] || "multiple"}"></i><div class="t">${esc(t)}</div><div class="r">${n(xs)} card${n(xs) === 1 ? "" : "s"}</div></div>${[...xs].sort((a, b) => a.name.localeCompare(b.name)).map(line).join("")}` : "";
+  const s = SH.s;
   const act = s.mine ? `<p style="margin:0 0 12px">This is your deck, as other people see it from your link.</p><button class="btn primary" style="width:100%" onclick="go('deck','${s.mine}')">Open my deck</button>`
     : Sync.user ? `<button class="btn primary" style="width:100%" onclick="shareSave()">${icon("libadd")} Save to my decks</button><p class="muted small" style="margin:10px 0 0">You get your own copy to change however you like. It doesn't add any cards to your collection.</p>`
     : `<button class="btn primary" style="width:100%" onclick="shareSignIn()">${icon("libadd")} Sign in to save this deck</button><p class="muted small" style="margin:10px 0 0">New here? You can make a free account on the next screen, then you come right back to this deck.</p>`;
-  return `<div class="card-s"><div class="muted small">Shared deck</div><div style="font-size:24px;font-weight:700;overflow-wrap:anywhere">${esc(s.name)}</div>
-      <div class="muted" style="margin:4px 0 14px">${fmtLabel(s.format)} · ${n(full)} cards${worth ? ` · ${moneyK(worth)}` : ""}</div>${act}</div>
-    ${group("Commander", at("commander"))}${[...TYPE_ORDER, "Other"].map(t => group(TYPE_PLURAL[t], main.filter(c => typeOf(c.type_line) === t))).join("")}${group("Sideboard", at("side"))}${group("Considering", at("maybe"))}<div style="height:60px"></div>`;
+  return shareDeckHtml(SH, "Shared deck", act, "shareCard");
 };
 V.shared.title = () => "Shared deck";
 /** Tapping a card: the usual popup, or just its picture for someone who isn't signed in (the popup's buttons need an account). */
-function shareCard(i) {
-  const c = SH.s?.cards[i], cd = c && SH.cards.get(c.card_id); if (!c) return;
+function shareCard(i, S = SH) {
+  const c = S.s?.cards[i], cd = c && S.cards.get(c.card_id); if (!c) return;
   if (Sync.user && cd) return viewCard(cd, rowFin(c, cd));
   sheet(`<img src="${cardImg(c.card_id)}" alt="${esc(c.name)}" style="display:block;width:min(100%,340px);margin:0 auto;border-radius:4.5%">`, () => closeSheet());
 }
-function shareSave() {
-  const s = SH.s; if (!s || !Sync.user) return;
+function shareSave(s = SH.s) {
+  if (!s || !Sync.user) return;
   const d = Store.save("decks", { name: s.name, format: s.format, folder_id: null, ...(s.cover ? { cover_card_id: s.cover } : {}) });
   shareInto(d.id, s); DL.tab = "ideas"; go("deck", d.id, false); toast(`${s.name} is in your decks.`);
 }
