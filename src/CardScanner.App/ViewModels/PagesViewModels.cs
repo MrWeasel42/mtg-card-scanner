@@ -242,10 +242,16 @@ public partial class SettingsViewModel : ObservableObject
         BinsSavedText = "";
         _shown = true;
         OnPropertyChanged(nameof(ShowCollection));
+        OnPropertyChanged(nameof(CleanPictures));
         OnPropertyChanged(nameof(Theme));
         OnPropertyChanged(nameof(LayoutChoice));
     }
 
+    public bool CleanPictures
+    {
+        get => Scan.Settings.CleanPictures;
+        set { Scan.Settings.CleanPictures = value; Scan.Settings.Save(); OnPropertyChanged(); }
+    }
     public bool ShowCollection
     {
         get => Scan.Settings.ShowCollection;

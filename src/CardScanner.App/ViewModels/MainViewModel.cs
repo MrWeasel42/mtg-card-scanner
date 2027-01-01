@@ -309,6 +309,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             PlannerPage = new PlannerViewModel(this, Scan);
             ChecksPage = new SystemsCheckViewModel(this, Scan);
             CollectionShownChanged();
+            _ = KeepPicturesCleanAsync();
             Ready = true;
             if (wasHome) GoHome(); else ShowScan();
         }
@@ -316,6 +317,24 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             Log.Error("Catalog load", ex);
             Setup.Fail("The card database on this computer looks damaged. Click Retry to download it again.\n\n" + ex.Message);
+        }
+    }
+
+    private bool _cleaning;
+    /// <summary>A few minutes after the start, and once a day while the app stays open.</summary>
+    private async Task KeepPicturesCleanAsync()
+    {
+        if (_cleaning) return;
+        _cleaning = true;
+        for (var wait = TimeSpan.FromMinutes(3); ; wait = TimeSpan.FromDays(1))
+        {
+            await Task.Delay(wait);
+            try
+            {
+                if (Scan is not { Settings.CleanPictures: true } scan) continue;
+                await Task.Run(() => PictureCleanup.Run(Paths, scan.IsOpenSession, DateTime.Now));
+            }
+            catch (Exception ex) { Log.Error("Picture cleanup", ex); }
         }
     }
 

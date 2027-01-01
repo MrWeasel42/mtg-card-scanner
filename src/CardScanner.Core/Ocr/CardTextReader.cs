@@ -68,9 +68,8 @@ public sealed class CardTextReader : IDisposable
 
         using var resized = new Mat();
         Cv2.Resize(bgr, resized, new Size(rw, rh));
-        int size = 3 * rh * rw;
-        using var space = Engine.Rent(size);                    // 13 MB or so, for every piece of every card: the same ones are used again
-        var input = new DenseTensor<float>(space.Memory[..size], [1, 3, rh, rw]);
+        using var room = Engine.Rent(3 * rh * rw);
+        var input = new DenseTensor<float>(room.Memory, [1, 3, rh, rw]);
         // Same channel order as the reference (image as loaded, i.e. B,G,R).
         Pixels.Fill(input.Buffer.Span, resized, rw, rh, rw, DetScale);
 
@@ -153,10 +152,9 @@ public sealed class CardTextReader : IDisposable
         int rw = Math.Min(imgW, (int)Math.Ceiling(48 * ratio));
         using var resized = new Mat();
         Cv2.Resize(line, resized, new Size(rw, 48));
-        int size = 3 * 48 * imgW;
-        using var space = Engine.Rent(size);
-        space.Memory.Span[..size].Clear();                      // zero-padded on the right
-        var input = new DenseTensor<float>(space.Memory[..size], [1, 3, 48, imgW]);
+        using var room = Engine.Rent(3 * 48 * imgW);
+        room.Memory.Span.Clear();                               // zero-padded on the right
+        var input = new DenseTensor<float>(room.Memory, [1, 3, 48, imgW]);
         Pixels.Fill(input.Buffer.Span, resized, rw, 48, imgW, RecScale);
 
         using var results = _rec.Run([NamedOnnxValue.CreateFromTensor(_recInput, input)]);

@@ -591,6 +591,14 @@ public class CardBorderTests
     }
 }
 
+public class WeakPcTests
+{
+    /// <summary>Basic laptops have 2 to 4 plain cores: all of them read cards. Bigger PCs count each core twice.</summary>
+    [Theory]
+    [InlineData(1, 1)] [InlineData(2, 2)] [InlineData(4, 4)] [InlineData(6, 4)] [InlineData(8, 4)] [InlineData(16, 8)]
+    public void Uses_the_cores_a_small_laptop_has(int processors, int threads) => Assert.Equal(threads, CardScanner.Core.Ocr.Engine.Threads(processors));
+}
+
 public class TextReaderTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     /// <summary>
@@ -610,7 +618,7 @@ public class TextReaderTests(Xunit.Abstractions.ITestOutputHelper output)
             File.ReadAllText(Path.Combine(dir, "expected.json")))![key];
         using var img = Cv2.ImRead(Path.Combine(dir, key + ".png"), ImreadModes.Color);
         using var reader = new CardScanner.Core.Ocr.CardTextReader(CardScanner.Core.Ocr.CardTextReader.DefaultModelDir);
-        var lines = reader.Read(img);
+        var lines = reader.Read(img, limit: 736);      // the reference's size; the app's own is smaller (see Detect)
         foreach (var l in lines) output.WriteLine($"'{l.Text}' {l.Confidence:0.000} at ({l.Left:0},{l.Top:0})");
         Assert.Equal(expected, lines.Select(l => l.Text).ToArray());
     }
