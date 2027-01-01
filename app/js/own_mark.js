@@ -65,11 +65,11 @@ function ownPlaceMarks(c, { fin = null, max = 99, cls = "ownchip", skip = null, 
 const OWN_ROW_MAX = 2;
 function ownMark(c, fin = null, swap = "") { const o = ownPrint(c);
   if (swap && o.state === "other") return `<span class="oms"><button class="ownchip om other tap" title="${esc(ownTip(o))}. Click to use one of yours in this deck" onclick="event.stopPropagation();${swap}">${icon(OWN_ICON.other, "s")} ${esc(ownWords(o))}</button></span>`;
-  return `<span class="oms">${o.state === "same" ? ownPlaceMarks(c, { fin, max: OWN_ROW_MAX }) : `<span class="ownchip om ${o.state}" title="${esc(ownTip(o))}">${icon(OWN_ICON[o.state], "s")} ${esc(ownWords(o))}</span>`}</span>`; }
+  return `<span class="oms">${o.state === "same" ? ownPlaceMarks(c, { fin, max: OWN_ROW_MAX }) : `<span class="ownchip om ${o.state}" title="${esc(ownTip(o))}">${icon(OWN_ICON[o.state], "s")} ${esc(ownWords(o))}</span>`}${swap ? "" : window.proxMark?.(c.name) || ""}</span>`; }
 /** The same markers for the card popup, with your copies in other printings counted too. skip: the item the popup is
     about, whose own place is already shown there. */
 function ownPop(c, fin = null, skip = null) { const o = ownPrint(c), chip = (st, words) => `<span class="pchip om ${st}" title="${esc(ownTip(o))}">${icon(OWN_ICON[st], "s")} ${esc(words)}</span>`;
-  return o.state === "same" ? ownPlaceMarks(c, { fin, max: 3, cls: "pchip", skip }) + (o.other ? chip("other", `Other printings ×${o.other}`) : "") : chip(o.state, ownWords(o)); }
+  return (o.state === "same" ? ownPlaceMarks(c, { fin, max: 3, cls: "pchip", skip }) + (o.other ? chip("other", `Other printings ×${o.other}`) : "") : chip(o.state, ownWords(o))) + (window.proxMark?.(c.name, "pchip") || ""); }
 /** Do the row markers already name this place (a folder id), with enough copies of the printing for the deck line? */
 const ownSays = (c, qty, fid) => ownPrint(c).here >= qty && ownPlaces(c).slice(0, OWN_ROW_MAX).some(e => e.fid === fid);
 /** Printings you own first, otherwise in the order given. */

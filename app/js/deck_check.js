@@ -162,7 +162,7 @@ async function deckEdit(dcId) {
   const draw = () => { d.querySelector(".box").innerHTML = body(); see(); }, again = () => { sheetAgain(d); draw(); }; see();
   const dirty = x => x.row ? x.out > 0 || (x.seen != null && JSON.stringify(x.st) !== x.seen) : x.st.qty > 0, changed = () => { cardFormRead(st); return es.some(dirty); };
   const save = async () => {
-    cardFormRead(st); closeSheet(); let gone = 0; const todo = es.filter(x => dirty(x) || (x === e && x.row));
+    cardFormRead(st); closeSheet(); const had = window.proxIn?.(c.name) || 0; let gone = 0; const todo = es.filter(x => dirty(x) || (x === e && x.row));
     const add = (s, n) => deckAdd(c.deck_id, info(s.card_id) || { id: s.card_id, name: c.name, manaValue: c.mana_value, typeLine: c.type_line, colors: c.colors }, n, s.board, s.finish), tag = (row, s) => { const v = s.tags.join(","); if (row && (row.category || "") !== v) Store.save("deck_cards", { ...Store.get("deck_cards", row.id), category: v }); };
     const prox = (row, by) => { const now = by && Store.get("deck_cards", row.id); if (now) Store.save("deck_cards", { ...now, proxies: Math.max(0, (now.proxies || 0) + by) }); };
     for (const x of todo.filter(x => !x.row && x.st.qty > 0)) { const s = x.st; let left = s.qty, line = null, moved = 0;
@@ -175,7 +175,9 @@ async function deckEdit(dcId) {
       if (n > 0 && to.board) { deckSet(Store.save("deck_cards", { ...was, qty: was.qty + n, ...px }), { ...to, ...(tagged ? { category: tags } : {}) }, n); continue; }      // more copies: only the new ones are different
       const row = n || tagged || px ? Store.save("deck_cards", { ...was, qty: was.qty + n, ...px, ...(tagged ? { category: tags } : {}) }) : was;      // the count, the proxies and the tags are the whole line's
       if (to.board) deckSet(row, to, x.all ? row.qty : 1); }
-    if (gone) toast(`Removed ${gone > 1 ? `${gone} copies of ` : ""}${c.name}`);
+    const kept = had && had - proxIn(c.name);
+    if (kept > 0 && proxFree(c.name) >= kept) toastAct(`${kept > 1 ? `${kept} proxies` : "The proxy"} of ${c.name} ${kept > 1 ? "are" : "is"} on your spare list now.`, "I don't have it", () => { proxSet(c.name, proxHave(c.name) - kept); redrawBehind(); });
+    else if (gone) toast(`Removed ${gone > 1 ? `${gone} copies of ` : ""}${c.name}`);
     afterDeckChange();
   };
 }

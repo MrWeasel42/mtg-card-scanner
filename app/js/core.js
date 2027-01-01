@@ -100,6 +100,7 @@ const Store = {
     const r = { ...old, ...row, id: row.id || old.id || uuid(), updated_at: nowIso(), _dirty: true };
     if (!r.user_id && Sync.user) r.user_id = Sync.user.id;
     if (t === "deck_cards" && r.proxies > r.qty) r.proxies = r.qty;                       // fewer copies: no more proxies than that
+    if (t === "deck_cards" && old.proxies && !old.deleted && (r.deleted || (r.proxies || 0) < old.proxies)) window.proxKeep?.(old);      // it left the deck, you still have it
     if (old.deleted && !r.deleted && RESTORES.includes(t)) r.restored_at = r.updated_at;     // Undo: without this the cloud keeps it deleted
     this.data[t].set(r.id, r); this._put(t, r.id, r); this._bump(t, old, r);
     Sync.soon();
