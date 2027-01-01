@@ -192,20 +192,27 @@ function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, car
     show(); load(); });
   load();
 }
+/** The scan list was just added somewhere. With nothing left to scan here (the cards came from the Windows app, or there's no
+    camera), show where they went, with Back going to `up`; otherwise stay, for the next cards. Returns whether it left. */
+function scanLeave(from, v, arg = null, up = "collection") {
+  if (!from && CANSCAN) { redraw(); return false; }
+  history_ = arg ? [{ v: up, arg: null }] : []; go(v, arg, false); return true;
+}
 async function scanCommit() {
+  const from = SC.from;
   const n = SC.list.reduce((t, x) => t + x.qty, 0);
   if (SC.dest === "opened") {
     if (!scanBox()) { const id = await openedForm(); if (!id) { SC.box = ""; return; } SC.box = id; }
     const id = SC.box;
     for (const x of SC.list) openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
-    scanSent(); openedSplit(id); snapValue(); redraw(); return openedResult(id, n);
+    scanSent(); openedSplit(id); snapValue(); scanLeave(from, "opened", id); return openedResult(id, n);
   }
   if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); ScanLog.close(SC.list); SC.list = []; SC.from = ""; return go("trade"); }
   { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
     for (const x of SC.list) addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
     toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
   if (SC.dest === "collection") scanSent(); else { ScanLog.close(SC.list); SC.list = []; SC.from = ""; }
-  redraw();
+  const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder; scanLeave(from, fid ? "folder" : "collection", fid || null);
 }
 /** Tells the Windows app that session's cards are in the collection now (or not any more), so it doesn't add them again. */
 function scanTell(from, added) { if (from) try { window.chrome?.webview?.postMessage({ scans: from, added }); } catch { /* not in the Windows app */ } }
