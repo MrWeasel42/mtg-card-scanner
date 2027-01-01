@@ -794,6 +794,7 @@ button.ownchip.tap:hover, button.ownchip.tap:focus-visible { box-shadow: 0 0 0 1
 .goalrow { display: flex; gap: 12px; margin-top: 12px; align-items: flex-start; } .goalrow .gl { flex: 0 0 92px; padding-top: 8px; font-size: 14.5px; }
 .chip.add { border-style: dashed; color: var(--teal); } .chip.off { color: var(--muted); text-decoration: line-through; }
 .goalsay { display: flex; gap: 10px; align-items: flex-end; margin-top: 16px; } .goalsay textarea { flex: 1; font-size: 16px; padding: 12px 14px; resize: vertical; }
+.gotrow { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; cursor: pointer; } .gotrow .tag { flex: 0 0 auto; margin: 0; justify-content: center; min-width: 46px; text-align: center; border-radius: 7px; padding: 1px 7px; font-size: 12.5px; font-weight: 600; background: var(--s1, #0003); color: var(--muted); } .gotrow .tag.main { background: var(--teal); color: #06201c; } .gotrow .tag.sub { color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); }
 .goalgot { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--s3); }
 @media (max-width: 640px) { .goalrow { flex-direction: column; gap: 4px; } .goalrow .gl { flex: none; padding: 0; } .goalsay { flex-direction: column; align-items: stretch; } .goalsay textarea { flex: none; height: 118px; } }
 /* what else you can do with the card, and the arrows to the next one */

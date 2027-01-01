@@ -3,7 +3,7 @@
 "use strict";
 const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 const JS = path.join(__dirname, "../../app/js");
-function app(nazgul = 9) {
+function app(nazgul = 9, deck = null) {
   const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : k === "querySelectorAll" ? () => [] : el, apply: () => el, set: () => true });
   const ls = new Map(), ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: k => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v) }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
@@ -18,6 +18,7 @@ function app(nazgul = 9) {
     ...[0, 1, 2, 3].map(k => [card(`Biter ${k}`, "Creature — Snake", 2, "Deathtouch"), 1, "main"]), [card("Arena", "Enchantment", 3, "Whenever a creature you control enters, it fights target creature."), 1, "main"],
     ...[0, 1, 2].map(k => [card(`Errand ${k}`, "Sorcery", 2, "Destroy target creature. The Ring tempts you."), 1, "main"]), [card("Wonder", "Creature — Incarnation", 4, "Flying"), 1, "main"],
     [card("Lord of the Nazgûl", "Legendary Creature — Wraith Noble", 5, "Flying\nWraiths you control have protection from Ring-bearers."), 1, "main"], [card("Swamp", "Basic Land — Swamp", 0, ""), 36, "main"]];
+  if (deck) rows.splice(0, rows.length, ...deck(card));
   ctx.ROWS = rows.map(([c, qty, board], i) => ({ id: "r" + i, deck_id: "D", card_id: c.id, name: c.name, qty, board, type_line: c.typeLine, _c: c }));
   run(`Store.data.decks.set("D", { id: "D", name: "Test", format: "commander" }); DV = { ...DV, id: "D", cards: new Map(ROWS.map(r => [r.card_id, r._c])) }; for (const r of ROWS) Store.data.deck_cards.set(r.id, r); Store.ver++;`);
   const say = text => { ctx.T = text; const o = json(`goalSay(T, goalRead(), { types: ["Goblin", "Elf", "Wall"], seen: ["Chandra's Ignition"] })`); return { ...o, set: Object.fromEntries(o.set) }; };
@@ -102,4 +103,35 @@ test("a picked playstyle the deck doesn't have yet brings in the cards that star
   const { run, json } = app(); run('goalSet("voltron", "main")');
   const s = json(`(P => [{ typeLine: "Artifact — Equipment", oracleText: "Equipped creature gets +2/+2 and has trample.\\nEquip {2}" }, { typeLine: "Sorcery", oracleText: "Draw a card." }].map(c => goalFit(P, cardT({ name: "X", ...c }), c)))(goalPicks(goalRead()))`);
   assert.ok(s[0].seed > 0.5 && s[0].s > 1); assert.equal(s[1].seed, 0); assert.equal(run("winPlan(goalRead()).how"), "combat damage");
+});
+
+/* ---------- plain talk: nobody has to say "main" or "sub" ---------- */
+const ELUGE = card => [[card("Eluge, the Shoreless Sea", "Legendary Creature — Elemental Fish", 4, "Eluge's power and toughness are each equal to the number of Islands you control.\nWhenever Eluge enters or attacks, put a flood counter on target land. It's an Island in addition to its other types for as long as it has a flood counter on it.\nThe first instant or sorcery spell you cast each turn costs {U} (or {1}) less to cast for each land you control with a flood counter on it."), 1, "commander"],
+  [card("Laboratory Maniac", "Creature — Human Wizard", 3, "If you would draw a card while your library has no cards in it, you win the game instead."), 1, "main"], [card("Omniscience", "Enchantment", 10, "You may cast spells from your hand without paying their mana costs."), 1, "main"],
+  ...[...Array(10).keys()].map(k => [card(`Nope ${k}`, "Instant", 3, "Counter target spell."), 1, "main"]), ...[...Array(8).keys()].map(k => [card(`Study ${k}`, "Sorcery", 5, "Draw three cards."), 1, "main"]),
+  [card("Whale", "Creature — Whale", 7, "Flying"), 1, "main"], [card("Runes", "Creature — Giant Wizard", 5, "Whenever you cast an instant or sorcery spell, draw a card."), 1, "main"], [card("Island", "Basic Land — Island", 0, ""), 35, "main"]];
+const told = async (a, text) => { const got = await a.tell(text), G = a.json(`Store.get("decks", "D").goals`); return { got, main: (G.main || []).slice().sort(), sub: (G.sub || []).slice().sort(), off: G.off || [], fix: G.fix || [], G }; };
+test("Eric's two descriptions of Eluge: how it wins, what gets it there, and the other way to win", async () => {
+  const a = await told(app(9, ELUGE), "The idea is to have eluge discount high CMC spells to control the game and wing with laboratory maniac or swing out with enough creatures during combat.");
+  assert.deepEqual(a.main, ["altwin", "bigspell", "control"]); assert.deepEqual(a.sub, ["card:Eluge, the Shoreless Sea", "combat"]); assert.deepEqual(a.got.missed, []);
+  const b = await told(app(9, ELUGE), "It's supposed to be a control deck (lots of counter spells) and then a lot of card draw so I can continue to find control pieces, and eventually lab man win with an empty deck. Or I can have eluge be big enough to swing for lethal commander damage in a couple turns");
+  assert.deepEqual(b.main, ["altwin", "control", "counter"]); assert.ok(b.sub.includes("draw") && b.sub.includes("voltron")); assert.deepEqual(b.got.missed, []);
+});
+test("plain talk gets a best guess, with the words it came from", async () => {
+  for (const [text, main, sub = [], off = [], fix = []] of [
+    ["its a control deck but it runs out of cards and people keep killing eluge", ["control"], [], [], ["draw", "protect"]],
+    ["no infinite combos please, I just like drawing cards and saying no", [], [], ["combo"]],
+    ["the lab man win is just a backup, mostly im beating face with a giant fish", ["combat"], ["altwin", "card:Eluge, the Shoreless Sea"]],
+    ["hold up counters til late game then win with lab man", ["altwin", "counter"]], ["I just want to cast omniscience", ["card:Omniscience"]], ["take extra turns. tokens arent important", ["turns"], [], ["tok"]]]) {
+    const r = await told(app(9, ELUGE), text); for (const id of main) assert.ok(r.main.includes(id), `${text} → main ${r.main}`); for (const id of sub) assert.ok(r.sub.includes(id), `${text} → sub ${r.sub}`); assert.deepEqual(r.off, off, text); assert.deepEqual([...r.fix].sort(), fix, text); }
+  const r = await told(app(), "swing nazguls with a bunch of +1/+1 counters on them and kill with combat damage. theres enough wraiths"); assert.deepEqual(r.main, ["card:Nazgûl", "combat", "p1"]); assert.ok(!r.sub.includes("type:Wraith"));
+  assert.ok(r.got.read.every(x => x.guess && x.why));
+});
+test("the text stays, an edited text is read afresh, and hand-made picks survive it", async () => {
+  const a = app(9, ELUGE); await told(a, "win with lab man. I run out of cards"); assert.equal(a.run("GOAL.draft"), "win with lab man. I run out of cards");
+  let r = await told(a, "win by attacking"); assert.deepEqual(r.main, ["combat"]); assert.deepEqual(r.fix, []);
+  a.run('goalSet("turns", "sub")'); r = await told(a, "win with lab man"); assert.deepEqual(r.main, ["altwin"]); assert.ok(r.sub.includes("turns"));
+  a.run('GOAL.deck = null; goalCard(Store.get("decks", "D"), goalRead())'); assert.equal(a.run("GOAL.draft"), "win with lab man");
+  const html = a.run(`GOAL.got = null; GOAL.draft = "win with lab man"; "x"`) && (await a.tell("win with lab man"), a.run('goalCard(Store.get("decks", "D"), goalRead())')); assert.ok(html.includes("gotrow") && html.includes("win with lab man</textarea>") && html.includes("Tap one to change it"));
+  await a.tell(""); assert.deepEqual(a.json('Store.get("decks", "D").goals'), { sub: ["turns"] });
 });
