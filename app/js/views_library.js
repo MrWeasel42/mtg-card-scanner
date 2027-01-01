@@ -20,7 +20,7 @@ async function doLogin(create) {
 
 // ------------------------------------------------------------------------------------------------ home
 V.home = () => {
-  const coll = Store.rows("items").filter(i => !isWant(i));
+  const coll = Store.rows("items").filter(i => !isWant(i) && !offBasic(i));
   const cards = coll.reduce((t, i) => t + i.qty, 0), value = coll.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
   const when = i => i.created_at || i.updated_at || "", recent = [...coll].sort((a, b) => { const x = when(a), y = when(b); return x < y ? 1 : x > y ? -1 : 0; }).slice(0, 12);
   const decks = Store.rows("decks").sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || "")).slice(0, 8);
@@ -58,7 +58,31 @@ const isWant = i => ["wishlist", "list"].includes(Store.get("folders", i.folder_
 /** Tokens, emblems, dungeons…: kept in their own Tokens section, out of the collection's totals unless Settings says otherwise. */
 const isToken = i => /\bToken\b|^Emblem|^Dungeon/.test(i.type_line || "");
 const tokensWithCards = () => lsGet("tokensInColl", "") === "1";
-const inColl = i => !isWant(i) && (!isToken(i) || tokensWithCards());
+const inColl = i => !isWant(i) && !offBasic(i) && (!isToken(i) || tokensWithCards());
+// ---- normal basic lands stay out of the collection (Eric, Jan 1 2027): not in its list, count or value, and a batch of scans leaves them out.
+// Full arts and other special printings (not in basics_list.js), foils, signed ones and anything worth $1 or more are cards like any other.
+// BasicLands.cs (Windows) and basics.py (sorter) go by the same rules: change them together. Cases: tools/app-check/basics_cases.json
+const BASIC_NAMES = new Set(["Plains", "Island", "Swamp", "Mountain", "Forest"]), BASIC_WORTH = 1, BASIC_NUMS = new Map();
+const basicsWithCards = () => lsGet("basicsInColl", "") === "1";
+/** Is this printing on the list of normal basics? */
+function basicListed(set, number) {
+  set = (set || "").toUpperCase(); let has = BASIC_NUMS.get(set);
+  if (!has) { has = new Set(); BASIC_NUMS.set(set, has);
+    for (const p of (window.BASIC_LIST?.[set] || "").split(",")) { const m = p.match(/^(\d+)-(\d+)$/); if (m) for (let n = +m[1]; n <= +m[2]; n++) has.add(String(n)); else if (p) has.add(p); } }
+  return has.has(String(number || "").toLowerCase());
+}
+/** A normal basic land (i: a collection line). */
+const plainBasic = i => BASIC_NAMES.has(i.name) && (i.finish || "nonfoil") === "nonfoil" && !isSpecial(i) && !((i.price || 0) >= BASIC_WORTH) && basicListed(i.set_code, i.number);
+/** ...that stays out of the collection, which is the default (Settings can count them). */
+const offBasic = i => BASIC_NAMES.has(i.name) && !basicsWithCards() && plainBasic(i);
+/** Cards going into folder fid by the batch: is this one left out? A deck's box, lists, and a binder for that very set take every card. */
+function skipBasic(c, { finish = "nonfoil", condition, lang, marks = {} } = {}, fid = null) {
+  if (!BASIC_NAMES.has(c.name)) return false;
+  const f = fid && Store.get("folders", fid), o = f?.page_opts;
+  if (f && (["deckbox", "wishlist", "list"].includes(f.kind) || (o?.layout === "set" && (o.set || "").toUpperCase() === (c.setCode || "").toUpperCase()))) return false;
+  return offBasic(itemFromCard(c, { finish, condition, ...(lang ? { lang } : {}), ...marksOf(marks), ...(marks.grade ? { grade: marks.grade } : {}) }));
+}
+const basicsText = n => `${n.toLocaleString()} basic land${n === 1 ? "" : "s"}`;
 function folderStats() {
   const by = {};
   for (const i of Store.rows("items")) { const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : ""; const e = by[k] || (by[k] = { n: 0, v: 0, move: 0 }); e.n += i.qty; e.v += (i.price || 0) * i.qty; e.move += dayMove(i); }
@@ -640,8 +664,10 @@ V.settings = () => {
       <button class="btn" onclick="checkAppUpdate(true)">${icon("sync", "s")} Check for an app update</button><div style="height:12px"></div>${updateCard()}</div>` : ""}
     ${gradedPanel()}
     ${Store.meta.scanOwner ? `<div class="panel"><h2 style="margin-top:0">Scan log</h2><p class="small" style="margin-top:0">Every card scanned in a phone's browser: the picture, what the scanner thought it was, and what it turned out to be. Only you can see it.</p><button class="btn" onclick="go('scanlog')">${icon("camera", "s")} Open the scan log</button></div>` : ""}
-    <div class="panel"><h2 style="margin-top:0">Tokens</h2><label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" ${tokensWithCards() ? "checked" : ""} onchange="try{localStorage.setItem('tokensInColl',this.checked?'1':'')}catch(e){};redraw()"> <span>Count tokens with my cards</span></label>
+    <div class="panel"><h2 style="margin-top:0">Tokens</h2><label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" style="width:auto" ${tokensWithCards() ? "checked" : ""} onchange="try{localStorage.setItem('tokensInColl',this.checked?'1':'')}catch(e){};redraw()"> <span>Count tokens with my cards</span></label>
       <p class="muted small" style="margin-bottom:0">Off: scanned tokens live in Collection → Tokens and stay out of your collection's card count and value. On: they're mixed in with everything else. Either way, each deck's Info tab shows which of its tokens you have.</p></div>
+    <div class="panel"><h2 style="margin-top:0">Basic lands</h2><label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" style="width:auto" ${basicsWithCards() ? "checked" : ""} onchange="lsSet('basicsInColl',this.checked?'1':'');Store.ver++;snapValue();redraw()"> <span>Count normal basic lands with my cards</span></label>
+      <p class="muted small" style="margin-bottom:0">Off: normal basics stay out of your collection's list, card count and value, and adding a batch of scans leaves them out. Full art, foil and other special basics, and any worth $1 or more, always count. Basics in a deck's box stay with the deck.</p></div>
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Display size</h2><div class="chips">${[["0.72", "Compact"], ["0.78", "Default"], ["0.85", "Large"], ["0.95", "Extra large"]].map(([v, l]) => `<button class="chip ${Math.abs((window.UI_SCALE || 1) - +v) < 0.01 ? "on" : ""}" onclick="try{localStorage.setItem('uiScale','${v}')}catch(e){};location.reload()">${l}</button>`).join("")}</div>
       <p class="muted small" style="margin-bottom:0">How big everything looks in the app. Default matches apps like ManaBox.</p></div>` : ""}
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Offline card data</h2>

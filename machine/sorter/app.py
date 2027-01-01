@@ -835,7 +835,7 @@ class Machine:
         except ValueError as e:
             return {"ok": False, "error": str(e)}
         self.cloud_soon()
-        self.say(f"Added {r['added']} cards to the collection" + (f" ({r['needsReview']} still need review)" if r["needsReview"] else "") + ".")
+        self.say(f"Added {r['added']} cards to the collection" + (f" (minus {r['basics']} basic lands)" if r["basics"] else "") + (f" ({r['needsReview']} still need review)" if r["needsReview"] else "") + ".")
         return {"ok": True, **r, "collection": self.collection.stats()}
 
     def systems_check(self) -> dict:

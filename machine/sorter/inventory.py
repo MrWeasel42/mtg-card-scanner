@@ -15,6 +15,7 @@ import sqlite3
 import threading
 import uuid
 
+import basics
 import exports
 import rules
 from namesearch import NOT_IN_NAME, alt_of, card_rank, close_names
@@ -61,6 +62,7 @@ class Inventory:
         self.con.row_factory = sqlite3.Row
         self.con.create_function("card_rank", 4, card_rank)       # not deterministic: a new catalog can bring new alternate names
         self.con.create_function("alt_name", 2, alt_of)
+        self.con.create_function("listed_basic", 2, lambda s, n: int(basics.listed(s, n)))
         self.con.executescript("""
             CREATE TABLE IF NOT EXISTS items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, card_id TEXT, name TEXT, set_code TEXT, set_name TEXT, number TEXT,
@@ -84,9 +86,11 @@ class Inventory:
     # ------------------------------------------------------------------ adding
     def commit_session(self, session, store: str = "", location: str = "", tags=None, opened: str = "") -> dict:
         """opened: the id of the pack or box they came out of (see opened). Adds the session's usable cards (not 'wrong', not 'printing not listed', not still waiting for review)
-        to the collection. Cards already added by an earlier commit are skipped, so it is safe to run twice."""
+        to the collection. Cards already added by an earlier commit are skipped, so it is safe to run twice. Normal basic lands aren't added
+        (see basics.py), unless they go in a deck's box; "basics" says how many."""
         tags = _tags(tags)
-        added = skipped = 0
+        added = skipped = lands = 0
+        deck_boxes = self._deck_boxes()
         wished: dict = {}
         box = next((b for b in self.opened() if b["id"] == opened), None) if opened else None
         if opened and not box:
@@ -101,6 +105,10 @@ class Inventory:
                     continue
                 tgt = rules.bin_target(getattr(session, "setup", None), c)       # the bin's binder/box, if it has one
                 place = tgt["name"] if tgt else location
+                if place.strip().lower() not in deck_boxes and basics.plain(card.get("name"), card.get("setCode"), card.get("number"), c.get("finish"), c.get("price"),
+                                                                            bool(c.get("signed") or c.get("altered") or c.get("misprint"))):
+                    lands += 1
+                    continue
                 self._add(card, c, store, place, tags, session, box)
                 w = {"name": card.get("name", ""), "set_code": (card.get("setCode") or "").upper(), "number": card.get("number", ""),
                      "finish": c.get("finish") or "nonfoil", "lang": card.get("lang") or "en"}
@@ -117,7 +125,15 @@ class Inventory:
                 session.d["committedAt"] = _now()
                 session.d["committedTo"] = {"store": store, "location": location, "tags": tags}
             session.save()
-        return {"added": added, "needsReview": skipped}
+        return {"added": added, "needsReview": skipped, "basics": lands}
+
+    def _deck_boxes(self) -> set:
+        """The names of the decks' boxes, lower case (none before the first sync)."""
+        with self.lock:
+            try:
+                return {r[0].strip().lower() for r in self.con.execute("SELECT name FROM cloud_folders WHERE kind = 'deckbox' AND deleted = 0") if r[0]}
+            except sqlite3.OperationalError:
+                return set()
 
     def _add(self, card: dict, c: dict, store: str, location: str, tags: list[str], session, box: dict | None = None) -> None:
         finish = c.get("finish") or "nonfoil"
@@ -164,6 +180,8 @@ class Inventory:
 
     def _where(self, f: dict) -> tuple[str, list]:
         sql, args = ["1=1"], []
+        if not f.get("location") and not f.get("ids"):       # a deck's box or a binder still shows the ones in it
+            sql.append("NOT " + basics.SQL)
         q = (f.get("q") or "").strip()
         if q:
             close = self._close(f)
@@ -441,7 +459,7 @@ class Inventory:
     def stats(self) -> dict:
         with self.lock:
             t = self.con.execute("SELECT COUNT(*) lines, COALESCE(SUM(qty),0) cards, COALESCE(SUM(price*qty),0) value "
-                                 "FROM items").fetchone()
+                                 f"FROM items WHERE NOT {basics.SQL}").fetchone()
         return {"lines": t["lines"], "cards": t["cards"], "value": round(t["value"], 2)}
 
 
@@ -467,7 +485,7 @@ def daily_value(inv: "Inventory", price_of=None) -> dict:
                 if r[4] is not None and abs(new - r[4]) >= max(0.25, 0.05 * r[4]):
                     con.execute("INSERT INTO price_moves VALUES (?,?,?,?,?,?,?)", (day, r[1], r[2], r[3], r[4], new, r[5]))
                     moved += 1
-        cards, value = con.execute("SELECT COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM items").fetchone()
+        cards, value = con.execute("SELECT COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM items WHERE NOT " + basics.SQL).fetchone()
         con.execute("INSERT OR REPLACE INTO value_history VALUES (?, ?, ?)", (day, cards, round(value, 2)))
         con.commit()
     return {"day": day, "cards": cards, "value": round(value, 2), "moved": moved}

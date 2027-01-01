@@ -1,0 +1,17 @@
+[
+  ["normal Dominaria United Island", "Island", "DMU", "265", "nonfoil", 0.15, false, true],
+  ["no price yet", "Forest", "dmu", "276", "nonfoil", null, false, true],
+  ["The List's number has letters", "Plains", "PLST", "AKH-256", "nonfoil", 0.2, false, true],
+  ["regular Lord of the Rings land", "Island", "LTR", "264", "nonfoil", 0.18, false, true],
+  ["full art Lord of the Rings land", "Island", "LTR", "274", "nonfoil", 0.52, false, false],
+  ["Eric's Unstable Islands", "Island", "UST", "213", "nonfoil", 4.35, false, false],
+  ["full art and cheap", "Island", "UST", "213", "nonfoil", 0.3, false, false],
+  ["foil", "Island", "DMU", "265", "foil", 0.3, false, false],
+  ["worth $1", "Mountain", "INR", "295", "nonfoil", 1.0, false, false],
+  ["worth 99 cents", "Mountain", "INR", "295", "nonfoil", 0.99, false, true],
+  ["signed", "Island", "DMU", "265", "nonfoil", 0.15, true, false],
+  ["a set nobody knows yet", "Island", "ZZZ", "1", "nonfoil", 0.1, false, false],
+  ["Wastes", "Wastes", "OGW", "184", "nonfoil", 0.4, false, false],
+  ["snow-covered", "Snow-Covered Island", "KHM", "279", "nonfoil", 0.5, false, false],
+  ["not a land", "Opt", "DMU", "265", "nonfoil", 0.1, false, false]
+]

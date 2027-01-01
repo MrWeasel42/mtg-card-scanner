@@ -245,12 +245,37 @@ def _session_with_cards(d, n_dupes=2):
     return sess
 
 
+def test_normal_basics_stay_out():
+    import basics
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "app-check", "basics_cases.json"), encoding="utf-8") as f:
+        for what, *c, want in json.load(f):
+            assert basics.plain(*c) == want, what
+    with tempfile.TemporaryDirectory() as d:
+        inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
+        def land(number, price, sid):
+            c = card("Island", price, "common", "DMU", "", cid=sid, typeline="Basic Land — Island"); c["number"] = number; return ident(c)
+        def scans():
+            s = _session_with_cards(d, 1)
+            for _ in range(3):
+                s.add_card(b"\xff\xd8x", land("265", 0.2, "isl"))
+            s.add_card(b"\xff\xd8x", land("9999", 0.2, "art"))           # not a normal one
+            return s
+        r = inv.commit_session(scans(), "", "", [])
+        assert (r["added"], r["basics"]) == (3, 3) and inv.stats()["cards"] == 3
+        inv.con.execute("CREATE TABLE IF NOT EXISTS cloud_folders (id TEXT PRIMARY KEY, name TEXT, kind TEXT, deleted INTEGER)")
+        inv.con.execute("INSERT INTO cloud_folders VALUES ('b', 'Eluge', 'deckbox', 0)")
+        r = inv.commit_session(scans(), "", "Eluge", [])
+        assert (r["added"], r["basics"]) == (6, 0)                         # a deck keeps its basics, and the collection doesn't count them
+        assert inv.query({"location": "Eluge"})["cards"] == 6 and inv.query({})["cards"] == inv.stats()["cards"] == 6
+        assert inventory.daily_value(inv)["cards"] == 6
+
+
 def test_collection_commit_filter_edit_export():
     with tempfile.TemporaryDirectory() as d:
         inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
         sess = _session_with_cards(d)
         r = inv.commit_session(sess, "Main shop", "Shelf A", ["bulk", "box1"])
-        assert r == {"added": 2 + 1, "needsReview": 1}                     # 2 bolts + sol ring; the unsure one waits
+        assert r == {"added": 2 + 1, "needsReview": 1, "basics": 0}                     # 2 bolts + sol ring; the unsure one waits
         assert inv.commit_session(sess, "Main shop", "Shelf A", [])["added"] == 0     # twice is safe
         q = inv.query({})
         assert q["lines"] == 2 and q["cards"] == 3 and q["value"] == 34.0

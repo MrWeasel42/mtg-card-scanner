@@ -45,10 +45,11 @@ async function deckToCollection(id) {
   if (lost.length === all.length) return toast("Couldn't look up the deck's cards. Check your connection and try again.");
   const st = { mode: "missing", side: true, basics: true, others: true, dest: "box", condition: "Near Mint", qty: new Map(), fin: new Map(), open: false };
   const has = { side: all.some(c => c.board === "side"), basics: all.some(isBasic), others: all.some(c => cardStatus(d, c).otherN) };
-  const plan = () => deckAddPlan(id, st).filter(p => cards.has(p.c.card_id));
+  const off = c => st.dest !== "box" && skipBasic(cards.get(c.card_id), { finish: st.fin.get(c.id) || rowFin(c, cards.get(c.card_id)), condition: st.condition }, st.dest);      // normal basics only go in the deck's box
+  const fits = o => deckAddPlan(id, o).filter(p => cards.has(p.c.card_id)), plan = () => fits(st).filter(p => !off(p.c));
   const qtyOf = p => st.qty.get(p.c.id) ?? p.add, finOf = p => st.fin.get(p.c.id) || rowFin(p.c, cards.get(p.c.card_id));
   const sum = xs => xs.reduce((t, p) => t + qtyOf(p), 0);
-  const count = mode => deckAddPlan(id, { ...st, mode }).filter(p => cards.has(p.c.card_id)).reduce((t, p) => t + p.add, 0);
+  const count = mode => fits({ ...st, mode }).filter(p => !off(p.c)).reduce((t, p) => t + p.add, 0);
   const row = p => { const c = cards.get(p.c.card_id), f = finOf(p), n = qtyOf(p), many = (c.finishes || []).length > 1;
     const own = (proxOf(p.c) ? `${proxOf(p.c) === p.c.qty ? "" : `${proxOf(p.c)} `}proxy${p.own ? " · " : ""}` : "") + (p.own ? `own ${p.own}${p.other.length ? ` · in ${p.other.map(x => esc(x.deck.name)).join(", ")}` : ""}` : "");
     return `<div class="row" style="padding:6px 0;gap:8px;${n ? "" : "opacity:.55"}"><div class="grow" style="min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.c.name)}</div>
@@ -57,7 +58,7 @@ async function deckToCollection(id) {
       <button class="ib" data-q="-1" data-id="${p.c.id}" aria-label="One less">${icon("remove")}</button><b style="min-width:20px;text-align:center">${n}</b><button class="ib" data-q="1" data-id="${p.c.id}" aria-label="One more">${icon("add")}</button></div>`; };
   const tog = (k, l, sub) => `<div class="togrow" style="font-weight:500;margin:10px 0"><span>${l}${sub ? `<br><small>${sub}</small>` : ""}</span><button class="cb ${st[k] ? "on" : ""}" data-tog="${k}" aria-pressed="${st[k]}"></button></div>`;
   const body = () => {
-    const ps = plan(), adding = ps.filter(p => p.add), owned = ps.filter(p => !p.add), n = sum(ps), value = ps.reduce((t, p) => t + (Cards.price(cards.get(p.c.card_id), finOf(p)) || 0) * qtyOf(p), 0);
+    const ps = plan(), adding = ps.filter(p => p.add), owned = ps.filter(p => !p.add), n = sum(ps), less = fits(st).filter(p => off(p.c)).reduce((t, p) => t + p.add, 0), value = ps.reduce((t, p) => t + (Cards.price(cards.get(p.c.card_id), finOf(p)) || 0) * qtyOf(p), 0);
     const bins = folders().filter(f => ["binder", "box", "trade"].includes(f.kind));
     return `<div class="shead" style="margin:-14px -18px 14px">Add ${esc(d.name)} to my collection</div>
     <div class="chips"><button class="chip ${st.mode === "missing" ? "on" : ""}" data-mode="missing">Only what I'm missing (${count("missing")})</button><button class="chip ${st.mode === "all" ? "on" : ""}" data-mode="all">The whole deck (${count("all")})</button></div>
@@ -65,6 +66,7 @@ async function deckToCollection(id) {
     <label class="f" style="margin-top:14px"><span>Put them in</span><select id="da_to"><option value="box" ${st.dest === "box" ? "selected" : ""}>This deck's box${d.built ? "" : " (marks the deck as built)"}</option><option value="" ${st.dest === "" ? "selected" : ""}>No binder (just the collection)</option>${bins.map(f => `<option value="${f.id}" ${st.dest === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}<option value="new" ${st.dest === "new" ? "selected" : ""}>＋ New binder…</option></select></label>
     <div class="chips">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div>
     ${has.basics ? tog("basics", "Basic lands") : ""}${has.side ? tog("side", "Sideboard") : ""}${has.others && st.mode === "missing" ? tog("others", "Count cards in my other decks as owned", "Off: this deck has its own copies of those") : ""}
+    ${less ? `<p class="small">Minus ${basicsText(less)}: normal basics stay out of your collection. In this deck's box they're kept with the deck.</p>` : ""}
     ${lost.length ? `<p class="warn small">Couldn't look up ${lost.map(c => esc(c.name)).join(", ")}, so ${lost.length === 1 ? "it won't" : "they won't"} be added.</p>` : ""}
     ${adding.length ? `<div class="hd">Adding</div><div class="divs">${adding.map(row).join("")}</div>` : `<p class="good">You already own every card in this deck.</p>`}
     ${owned.length ? `<details id="da_own" ${st.open ? "open" : ""} style="margin-top:10px"><summary class="muted">Already covered (${owned.reduce((t, p) => t + p.c.qty, 0)})</summary><div class="divs">${owned.map(row).join("")}</div></details>` : ""}
@@ -95,7 +97,7 @@ async function deckToCollection(id) {
     show();
   });
   const box = sh.querySelector(".box"), show = () => { const y = box.scrollTop; box.innerHTML = body(); box.scrollTop = y; };
-  sh.addEventListener("change", e => { if (e.target.id === "da_to") st.dest = e.target.value; });
+  sh.addEventListener("change", e => { if (e.target.id === "da_to") { st.dest = e.target.value; show(); } });
 }
 /** After the add: how many went where, Undo, and (cards you already owned are still in binders) finishing the deck box. */
 function deckAddDone(id, n, folder_id, k, undo) {

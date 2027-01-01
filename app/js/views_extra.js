@@ -11,7 +11,7 @@ const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* full */
 /** Once a day (and whenever it changes): the collection's total value, so the history chart has a point per day. */
 function snapValue() {
   if (Sync.partial()) return;                                       // a half-downloaded library would put a dip in the chart
-  const coll = Store.rows("items").filter(i => !isWant(i));
+  const coll = Store.rows("items").filter(i => !isWant(i) && !offBasic(i));
   const cards = coll.reduce((t, i) => t + i.qty, 0); if (!cards) return;
   const value = Math.round(coll.reduce((t, i) => t + (i.price || 0) * i.qty, 0) * 100) / 100;
   const day = localDay(), ex = logs("value").find(l => l.day === day);
@@ -30,7 +30,7 @@ const dayNum = d => Date.parse(d + "T00:00Z") / 864e5, dayOf = n => new Date(n *
     a day in the past, so it's an estimate: a straight line from what it was worth when you got it (gotWorth) to today's price. Those points have est: true. */
 function valueBackfill(s) {
   const today = localDay(), first = s.length ? s[0].day : today;
-  const own = Store.rows("items").filter(i => i.acquired_at && !isWant(i)).map(i => { const at = i.added_at || i.created_at, added = at ? localDay(new Date(at)) : today, now = i.price ?? i.purchase_price ?? 0;
+  const own = Store.rows("items").filter(i => i.acquired_at && !isWant(i) && !offBasic(i)).map(i => { const at = i.added_at || i.created_at, added = at ? localDay(new Date(at)) : today, now = i.price ?? i.purchase_price ?? 0;
     return { got: i.acquired_at, added, a: dayNum(i.acquired_at), b: dayNum(added), qty: i.qty, now, paid: gotWorth(i) }; });
   for (const t of logs("trade")) for (const x of t.data?.give || []) for (const o of x.lots || []) if (o.got)      // traded away since: you still had them back then
     own.push({ got: o.got, added: o.added, a: dayNum(o.got), b: dayNum(o.added), qty: o.qty, now: o.price ?? o.start ?? 0, paid: o.start ?? 0 });

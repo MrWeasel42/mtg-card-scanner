@@ -734,6 +734,7 @@ function addSheet(c, preset = {}) {
         if (line.grade) gradedRefresh([line.id]);
       }
       toast(`Added ${adds.map(x => `${x.grade && !wish ? `${gradeText(x.grade)} ` : `${x.qty}× `}${x.c.name}${adds.length > 1 ? ` (${ownFinName(x.finish)})` : ""}`).join(", ")}${fid ? " to " + folderName(fid) : ""}`);
+      if (!wish && adds.length === 1 && !fid && offBasic(line)) toast("Added, but normal basic lands don't show in your collection or count toward its value. Settings can change that.", 8000);
       preset.added?.(line);
     }
     if (preset.back) { preset.back(); return redrawBehind(!!preset.dock); }

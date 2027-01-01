@@ -163,15 +163,16 @@ async function scanFix(i, back = null) {
 const scanBox = () => { const l = openedLog(SC.box); return l && !l.data.done ? l : null; };
 function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, cards: new Map() }) {       // st: the choices for a deck (scan_deck.js)
   if (!SC.list.length) return toast("Nothing scanned yet.");
-  const n = SC.list.reduce((t, x) => t + x.qty, 0);
+  const all = SC.list.reduce((t, x) => t + x.qty, 0), less = () => scanBasics().reduce((t, x) => t + x.qty, 0);
   const load = async () => { const dk = SC.dest === "deck" && scanDeck(); if (!dk || st.cards.has(dk.id)) return; st.cards.set(dk.id, null);
     const m = await Cards.getMany(deckCards(dk.id).map(c => c.card_id)).catch(() => new Map()); st.cards.set(dk.id, m); if (d.isConnected) show(); };
-  const body = () => `<div class="shead" style="margin:-14px -18px 10px">Add ${n} card${n === 1 ? "" : "s"} to</div>
+  const body = () => `<div class="shead" style="margin:-14px -18px 10px">Add ${all - less()} card${all - less() === 1 ? "" : "s"} to</div>
     <div class="tabbar tight" style="margin:0 -18px 14px">${[["collection", "Collection"], ["wishlist", "Wishlist"], ["deck", "Deck"], ["trade", "Trade"], ["opened", "Opened"]].map(([k, l]) => `<button class="${SC.dest === k ? "on" : ""}" data-d="${k}">${l}</button>`).join("")}</div>
     ${SC.dest === "deck" ? scanDeckHtml(st.cards.get(scanDeck()?.id), st)
       : ["collection", "opened"].includes(SC.dest) ? `${SC.dest === "opened" ? `<label class="f"><span>Came out of</span><select id="scb">${openedGoing().map(l => `<option value="${l.id}" ${SC.box === l.id ? "selected" : ""}>${esc(l.data.name)} · ${money(l.data.price)}</option>`).join("")}<option value="new" ${SC.box === "new" ? "selected" : ""}>＋ A pack or box I just opened…</option></select></label>` : ""}<label class="f"><span>Binder or box${SC.dest === "opened" ? " to keep them in" : ""}</span><select id="scf"><option value="">None (just the collection)</option>${folders().filter(f => !["wishlist", "deckfolder", "list"].includes(f.kind)).map(f => `<option value="${f.id}" ${SC.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>`
       : SC.dest === "trade" ? `<div class="seg">${TR.names.map((nm, k) => `<button class="${TR.active === k ? "on" : ""}" data-side="${k}">${esc(nm)}</button>`).join("")}</div>` : `<p class="muted">They go on your wishlist.</p>`}
-    <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-x="1">Cancel</button>${SC.dest === "deck" ? (w => `<button class="btn primary" data-go="1" ${w ? "disabled" : ""}>${w || `${icon("check")} ${scanOwn() ? "Add to collection and deck" : "Add to deck list"}`}</button>`)(scanDeckWait(st.cards.get(scanDeck()?.id))) : `<button class="btn primary" data-go="1">${icon("check")} Add</button>`}</div>`;
+    ${less() ? `<p class="small" style="margin:12px 0 0"><b>Adding ${all - less()} of ${all} scanned card${all === 1 ? "" : "s"}</b> (minus ${basicsText(less())}). <span class="muted">Full art, foil and $1 or more basics are still added.</span></p>` : ""}
+    <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-x="1">Cancel</button>${SC.dest === "deck" ? (w => `<button class="btn primary" data-go="1" ${w ? "disabled" : ""}>${w || `${icon("check")} ${scanOwn() ? "Add to collection and deck" : "Add to deck list"}`}</button>`)(scanDeckWait(st.cards.get(scanDeck()?.id))) : `<button class="btn primary" data-go="1">${icon("check")} ${less() ? all > less() ? `Add ${all - less()}` : "Done, nothing to add" : "Add"}</button>`}</div>`;
   const d = sheet(body(), e => {
     const t = e.target.closest("[data-d],[data-side],[data-x],[data-go],[data-own],[data-again],[data-all],[data-mine],[data-fresh],[data-fix],[data-ok],[data-okall]"); if (!t || t.disabled) return;
     scanDeckRead(st); SC.folder = $("#scf")?.value ?? SC.folder; SC.box = $("#scb")?.value ?? SC.box;
@@ -187,7 +188,7 @@ function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, car
     show(); load();
   });
   const show = () => { const b = d.querySelector(".box"), y = b.scrollTop; st.more = !!$("#scmore")?.open; b.innerHTML = body(); b.scrollTop = y; };
-  d.addEventListener("change", e => { const id = e.target.id, v = e.target.value; if (!["scd", "scfmt", "sccmd", "sccmd2"].includes(id)) return; scanDeckRead(st);
+  d.addEventListener("change", e => { const id = e.target.id, v = e.target.value; if (id === "scf") { SC.folder = v; SC.box = $("#scb")?.value ?? SC.box; return show(); } if (!["scd", "scfmt", "sccmd", "sccmd2"].includes(id)) return; scanDeckRead(st);
     if (id === "scd") { SC.deck = v; st.fresh.clear(); st.again = false; st.fmt = st.cmd = st.cmd2 = null; } else if (id === "scfmt") st.fmt = v; else if (id === "sccmd") { st.cmd = v; st.cmd2 = null; } else st.cmd2 = v;
     show(); load(); });
   load();
@@ -198,19 +199,22 @@ function scanLeave(from, v, arg = null, up = "collection") {
   if (!from && CANSCAN) { redraw(); return false; }
   history_ = arg ? [{ v: up, arg: null }] : []; go(v, arg, false); return true;
 }
+/** The scans that won't go into the collection: normal basic lands (see offBasic). */
+const scanBasics = () => ["collection", "opened"].includes(SC.dest) ? SC.list.filter(x => skipBasic(x.c, { finish: x.finish, condition: x.condition || SC.condition, lang: x.lang, marks: x }, SC.folder)) : [];
 async function scanCommit() {
-  const from = SC.from;
-  const n = SC.list.reduce((t, x) => t + x.qty, 0);
+  const from = SC.from, out = new Set(scanBasics()), list = SC.list.filter(x => !out.has(x));
+  const n = list.reduce((t, x) => t + x.qty, 0), less = [...out].reduce((t, x) => t + x.qty, 0), minus = less ? ` (minus ${basicsText(less)})` : "";
+  if (!n && less) { scanSent(); toast(`Nothing added: ${less === 1 ? "that was a normal basic land" : `those were all normal basic lands (${less})`}.`); return redraw(); }
   if (SC.dest === "opened") {
     if (!scanBox()) { const id = await openedForm(); if (!id) { SC.box = ""; return; } SC.box = id; }
     const id = SC.box;
-    for (const x of SC.list) openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
-    scanSent(); openedSplit(id); snapValue(); scanLeave(from, "opened", id); return openedResult(id, n);
+    for (const x of list) openedAdd(id, x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: SC.folder || null, marks: x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
+    scanSent(); openedSplit(id); snapValue(); scanLeave(from, "opened", id); if (minus) toast(`Added ${n} card${n === 1 ? "" : "s"}${minus}.`); return openedResult(id, n);
   }
   if (SC.dest === "trade") { for (const x of SC.list) for (let k = 0; k < x.qty; k++) tradePush(TR.active, x.c, x.finish, false, x.condition); ScanLog.close(SC.list); SC.list = []; SC.from = ""; return go("trade"); }
   { const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder || null;
-    for (const x of SC.list) addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
-    toast(`Added ${n} cards${fid ? " to " + folderName(fid) : ""}.`); }
+    for (const x of list) addCopies(x.c, { qty: x.qty, finish: x.finish, condition: x.condition || SC.condition, folder_id: fid, marks: SC.dest === "wishlist" ? {} : x, lang: x.lang && x.lang !== "en" ? x.lang : "" });
+    toast(`Added ${n} card${n === 1 ? "" : "s"}${fid ? " to " + folderName(fid) : ""}${minus}.`); }
   if (SC.dest === "collection") scanSent(); else { ScanLog.close(SC.list); SC.list = []; SC.from = ""; }
   const fid = SC.dest === "wishlist" ? wishFolder() : SC.folder; scanLeave(from, fid ? "folder" : "collection", fid || null);
 }
