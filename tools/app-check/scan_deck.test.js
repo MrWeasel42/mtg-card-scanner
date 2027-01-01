@@ -3,9 +3,9 @@
 const test = require("node:test"), assert = require("node:assert"), vm = require("node:vm"), fs = require("node:fs"), path = require("node:path");
 const JS = path.join(__dirname, "../../app/js");
 /** deck: [name, "SET-1", qty, board, finish]; items: [name, print, qty, folder, finish] ("box" = this deck's box); scans: [name, print, qty, finish, more]. */
-function app(deck, items, scans) {
+function app(deck, items, scans, { camera = false } = {}) {
   const el = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => "" : k === "querySelectorAll" ? () => [] : el, apply: () => el, set: () => true });
-  const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
+  const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true, userAgent: camera ? "iPhone" : "" }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
   for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_decks", "deck_add", "deck_build", "cardpop", "views_game", "scan_deck", "scan_log"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
@@ -137,4 +137,12 @@ test("Scanned cards that aren't added yet are still there after a reload, and go
   run("SC.list = []; scanKeep()"); assert.equal(j("Store.meta.scans"), "");
   run(`Store.meta.scans = "{broken"; SC.back = false; scanBack()`); assert.equal(j("SC.list.length"), 0);
   run(`Store.meta.scans = kept; SC.back = false; SC.list = [{ c: card("New", "N-1"), qty: 1 }]; scanBack()`); assert.equal(j("SC.list.length"), 2);      // scanned while the page was still starting
+});
+test("Cards from the Windows app: the deck opens after adding, and undo goes back to the scan list; with a camera you stay", () => {
+  const at = a => a.j("[route.v, route.arg === SC.deck, history_.map(r => r.v)]"), prep = (a, from, cam) => { a.run(`draw = () => {}; closeViewer = () => {}; redraw = () => {}; SC.from = "${from}"; route = { v: "scan", arg: null }; history_ = [];`); assert.equal(a.run("CANSCAN"), cam); };
+  const a = dress(app([], [], [["Opt", "X-1"]])); prep(a, "S1", false); a.run("scanDeckGo(undefined, ST)");
+  assert.deepEqual(at(a), ["deck", true, ["decks"]]); assert.doesNotMatch(a.run("HTML"), /Open the deck|Keep scanning/); assert.match(a.run("HTML"), /data-a="undo"/);
+  a.run(`tap("undo")`); assert.deepEqual(a.j("[route.v, SC.list.length, SC.from, Store.rows('items').length]"), ["scan", 1, "S1", 0]);
+  const b = dress(app([], [], [["Opt", "X-1"]], { camera: true })); prep(b, "", true); b.run("scanDeckGo(undefined, ST)");
+  assert.equal(b.run("route.v"), "scan"); assert.match(b.run("HTML"), /Open the deck[^]*Keep scanning/);
 });
