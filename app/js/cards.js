@@ -37,6 +37,16 @@ const CATALOG_IS = { gamechanger: "game_changer = 1", reserved: "reserved = 1", 
   token: "layout IN ('token','double_faced_token')", funny: "set_type = 'funny'", nonfoil: "finishes LIKE '%nonfoil%'", etched: "finishes LIKE '%etched%'",
   promo: "(promo_types IS NOT NULL AND promo_types != '')", legal: "(legal IS NOT NULL AND legal != '')" };
 /** The database's promo_types also marks cards that aren't promos: Universes Beyond (all of Lord of the Rings) and Final Fantasy's game numbers. */
+/** What makes a printing special, in words people use: "Surge foil", "Borderless", "Showcase". Shown in lists of printings and searchable there. */
+const LOOKS = { surgefoil: "Surge foil", galaxyfoil: "Galaxy foil", silverfoil: "Silver foil", ripplefoil: "Ripple foil", doublerainbow: "Double rainbow foil", rainbowfoil: "Rainbow foil", halofoil: "Halo foil",
+  firstplacefoil: "First place foil", textured: "Textured foil", stepandcompleat: "Step-and-compleat foil", fracturefoil: "Fracture foil", raisedfoil: "Raised foil", manafoil: "Mana foil", gilded: "Gilded foil",
+  confettifoil: "Confetti foil", neonink: "Neon ink foil", oilslick: "Oil slick foil", chocobotrackfoil: "Chocobo track foil", facetfoil: "Facet foil", dazzlefoil: "Dazzle foil", dragonscalefoil: "Dragonscale foil",
+  cosmicfoil: "Cosmic foil", singularityfoil: "Singularity foil", invisibleink: "Invisible ink foil", embossed: "Embossed", serialized: "Serialized", prerelease: "Prerelease", promopack: "Promo pack", poster: "Poster",
+  scroll: "Scroll", silverscroll: "Silver scroll", japanshowcase: "Japan showcase", boxtopper: "Box topper", buyabox: "Buy-a-box", judgegift: "Judge promo", fnm: "FNM promo", magnified: "Magnified", thick: "Thick display card",
+  showcase: "Showcase", extendedart: "Extended art", etched: "Etched", shatteredglass: "Shattered glass" };
+const looksOf = o => looksAll(o).sort((a, b) => / foil$/.test(b) - / foil$/.test(a));      // the kind of foil first
+const looksAll = ({ promo = [], effects = [], border = "", full = false, frame = "", released = "" }) => [...new Set([...promo, ...effects].map(k => Object.hasOwn(LOOKS, k) ? LOOKS[k] : "").filter(Boolean)
+  .concat(border === "borderless" ? "Borderless" : border === "white" ? "White border" : [], full || effects.includes("fullart") ? "Full art" : [], ["1993", "1997"].includes(String(frame)) && released >= "2019" ? "Retro frame" : []))];
 const promoTypes = s => (s || "").split(",").some(x => x && !/^(universesbeyond|ff[ivx]+)$/.test(x));
 /** Which printing stands for a card found in the card database: the newest regular one, like Scryfall's prefer:default. The same
     printing for 86% of 657 cards tried; the rest are another regular printing. Lowest number wins; needs no window functions (old phones). */
@@ -89,7 +99,8 @@ const Cards = {
       prices: { usd: r.price_usd, usd_foil: r.price_usd_foil, usd_etched: r.price_usd_etched, eur: r.price_eur ?? null, eur_foil: r.price_eur_foil ?? null, tix: r.price_tix ?? null }, image,
       imageBack: DFC.includes(r.layout) && image.includes("/front/") ? image.replace("/front/", "/back/") : null,
       legal: [...list(r.legal), ...list(r.legal_more)], legalPart: r.legal_more === undefined, banned: list(r.banned), gameChanger: !!r.game_changer, tokens, released: r.released_at, finishes: list(r.finishes), lang: r.lang || "en",
-      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: promoTypes(r.promo_types), edhrecRank: r.edhrec_rank, artist: r.artist, at: this.dbAt(), altName: r.flavor_name || "" };
+      reserved: !!r.reserved, tcgplayerId: r.tcgplayer_id, promo: promoTypes(r.promo_types), edhrecRank: r.edhrec_rank, artist: r.artist, at: this.dbAt(), altName: r.flavor_name || "",
+      looks: looksOf({ promo: list(r.promo_types), effects: list(r.frame_effects), border: r.border_color, full: !!r.full_art, frame: r.frame, released: r.released_at }) };
   },
   /** The same card on both sides (the Lorwyn Eclipsed borderless shock lands, some Secret Lairs): Scryfall names it "Overgrown Tomb //
       Overgrown Tomb" and keeps its rules on the sides. Here it's Overgrown Tomb, a printing like any other. = one_card in catalog-builder. */
@@ -114,6 +125,7 @@ const Cards = {
       banned: Object.entries(c.legalities || {}).filter(([, v]) => v === "banned").map(([k]) => k), gameChanger: !!c.game_changer,
       tokens: (c.all_parts || []).filter(x => x.component === "token").map(x => ({ id: x.id, name: x.name })), released: c.released_at,
       finishes: c.finishes || [], lang: c.lang, reserved: !!c.reserved, tcgplayerId: c.tcgplayer_id, edhrecRank: c.edhrec_rank ?? null, artist: c.artist || "", promo: !!c.promo, at: Date.now(),
+      looks: looksOf({ promo: c.promo_types, effects: c.frame_effects, border: c.border_color, full: c.full_art, frame: c.frame, released: c.released_at }),
       altName: c.flavor_name || ((c.card_faces || []).some(f => f.flavor_name) ? [...new Set(c.card_faces.map(f => f.flavor_name || f.name))].join(" // ") : "") };
   },
   /** Scryfall allows 2 requests a second for searches and card lists, and shuts an app out for 30 seconds after a 429. */
@@ -720,14 +732,15 @@ async function bestMatches(q, res, { rest = "", fits = () => true, cut = false, 
   }
   return rankByName(q, res);
 }
-/** Printings that fit typed text: every word is a set code, the start of a word in the set's name or in its alternate name, or a collector number
-    ("ltr", "star trek", "trk 562", "#562"). Exact codes and numbers come first; otherwise the order stays. */
+/** Printings that fit typed text: every word is a set code, the start of a word in the set's name or in its alternate name, a collector number, or
+    how it looks ("ltr", "star trek", "trk 562", "#562", "ltr surge foil", "borderless"). Exact codes and numbers come first; otherwise the order stays. */
 function filterPrints(q, ps) {
   const words = normName(q).split(" ").filter(Boolean); if (!words.length) return ps;
   const num = s => normName(s).replace(/^0+(?=.)/, "");
   const score = p => { const code = normName(p.setCode), n = num(p.number), name = " " + normName(p.setName) + " " + normName(altOf(p)); let far = 0;
+      const look = " " + normName([...(p.looks || []), ...(p.finishes || []).filter(f => f !== "nonfoil"), p.finishes?.includes("nonfoil") ? "normal nonfoil" : ""].join(" ")), run = look.replace(/ /g, "");
     for (const w of words) { if (w === code || num(w) === n) continue;
-      if (!name.includes(" " + w) && !code.startsWith(w) && !(/^\d/.test(w) && n.startsWith(num(w)))) return -1; far++; }
+      if (!name.includes(" " + w) && !look.includes(" " + w) && !(w.length > 5 && run.includes(w)) && !code.startsWith(w) && !(/^\d/.test(w) && n.startsWith(num(w)))) return -1; far++; }
     return far; };
   return ps.map((p, i) => [score(p), i, p]).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
 }
@@ -750,12 +763,38 @@ const ASKED = new WeakSet();
 /** The printings meant by "island ltr" or "island trk 562", or [] when the text is only a name. */
 async function askedPrints(q, rest = "", live = null) {
   if (!/\S\s+\S/.test(q.trim())) return [];
+  const [text, look] = splitLook(q);
+  if (look && text) {                                                    // "mountain ltr surge foil"; without a set only the card database can tell
+    let res = await askedPrints(text, rest, live);
+    const name = !res.length && Cards.offline() && (await Cards.names().catch(() => [])).filter(n => nameRank(text, n) < 1).sort((a, b) => (normName(b) === normName(text)) - (normName(a) === normName(text)))[0];      // Lightning Bolt before Emeritus of Conflict // Lightning Bolt
+    if (name) res = (await Cards.printings(name).catch(() => [])).filter(c => !rest || cardMatches(c, rest));
+    res = filterPrints(look, res); if (res.length) { res.forEach(c => ASKED.add(c)); return res; }
+  }
   for (const r of setReadings(q, await Cards.sets().catch(() => [])).slice(0, 3)) {
     const codes = r.sets.map(s => s.toLowerCase()), set = !codes.length ? "" : Cards.local(rest) ? `set:${codes.join(",")}` : `(${codes.map(s => "set:" + s).join(" or ")})`;
     const res = await Cards.search([r.name, set, r.number && `cn:${r.number}`, rest].filter(Boolean).join(" "), { unique: false, sort: "set", limit: 175, live }).catch(() => []);
     if (res.length) { res.forEach(c => ASKED.add(c)); return rankByName(r.name, res); }
   }
-  return [];
+  const mid = /^(.*\S)\s+#?(\d+[a-z]?)\s+(\S.*)$/i.exec(q.trim());             // "island 715 ltr" = "island ltr 715"
+  return mid && !/\d$/.test(mid[3]) ? askedPrints(`${mid[1]} ${mid[3]} ${mid[2]}`, rest, live) : [];
+}
+/** "mountain surge foil" -> ["mountain", "surge foil"]: words at the end that say how a printing looks. */
+const LOOK_WORDS = new Set([...Object.values(LOOKS), "Borderless", "White border", "Full art", "Retro frame", "foil"].map(normName));
+function splitLook(q) {
+  let w = q.trim().split(/\s+/), look = "";
+  const is = t => t && (LOOK_WORDS.has(t) || LOOK_WORDS.has(t + " foil") || [...LOOK_WORDS].some(l => l.replace(/ /g, "") === t));
+  for (let i = 0; i < w.length; i++) { const t = normName(w.slice(i).join(" ")); if (is(t)) { look = `${t} ${look}`.trim(); w = w.slice(0, i); i = -1; } }      // "surge foil full art" is two
+  return [w.join(" "), look];
+}
+/** Every printing in one set that fits: part of a name, and/or a number, and/or how it looks ("mountain", "715", "mountain surge foil"). */
+async function setSearch(q, code, live = null) {
+  const [text, look] = plainText(q) ? splitLook(q) : [q.trim(), ""], num = plainText(text) && /^(.*?)\s*#?(\d+[a-z]?)$/i.exec(text), set = `set:${code.toLowerCase()}`;
+  let lost = false; const find = (name, more = "") => Cards.search([name, set, more].filter(Boolean).join(" "), { unique: false, sort: "set", limit: look ? 1000 : 175, live }).catch(() => { lost = true; return []; });
+  let res = num ? await find(num[1], `cn:${num[2]}`) : [], name = num?.[1] || "", close = false;
+  if (!res.length && !lost) { name = text; res = await find(text); }
+  if (look && !lost) { const some = filterPrints(look, res); res = some.length ? some : q.trim() === look ? [] : await find(q.trim()); }      // a card can be called that too
+  if (!res.length && !lost && plainText(text) && text) { res = await closeCards(text, set, { live, unique: false }).catch(() => []); close = res.length > 0; if (look) res = filterPrints(look, res); }
+  res = [...(close ? res : rankByName(name, res))]; res.forEach(c => ASKED.add(c)); res.close = close && res.length > 0; res.lost = lost && !res.length; return res;
 }
 /** Name search for pickers, ranked best match first. A set or number after the name finds that printing. fmt: only cards legal in that format (deck searches). */
 async function cardNameSearch(q, limit = 40, fmt = "", extra = "", live = null) {

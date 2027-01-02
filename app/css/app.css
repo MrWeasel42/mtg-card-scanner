@@ -673,6 +673,7 @@ html.winapp nav.tabs { display: none; } html.winapp body { padding-left: 0; padd
 .qadd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; } .qadd .muted { margin: 0 4px; }
 
 /* ---- card pictures in lists: bigger, and bigger again on a big screen (popups size their own) */
+.setpick { display: flex; margin: 10px 0 2px; } .setpick .ftag { max-width: 100%; } .setpick .fl { padding: 0 4px 0 12px; align-self: stretch; color: inherit; font: inherit; } #cpset { margin-bottom: 12px; } #cfr .t2 { white-space: normal; }
 .vers .thumb { width: 88px; } .vers .li .t1 { white-space: normal; } .vers .li { padding-right: 4px; }
 .rimg { flex: none; width: 104px; text-align: center; }
 @media (min-width: 900px) {
