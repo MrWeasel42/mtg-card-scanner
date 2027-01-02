@@ -120,3 +120,9 @@ test("Add-card search with a picked set: name, number and look", async () => {
   assert.deepEqual(plain(run(`[splitLook("mountain surge foil full art"), splitLook("surge foil"), splitLook("lightning bolt")]`)), [["mountain", "surge foil full art"], ["", "surge foil"], ["lightning bolt", ""]]);
   assert.equal((await run("setSearch('mountain 719', 'LTR').then(r => ASKED.has(r[0]))")), true);
 });
+test("Add-card search: 'sol ring borderless' is Sol Ring, 'island 715 ltr' works in any order", async () => {
+  const { run, ctx } = app(); ctx.RINGS = [{ id: "a", name: "Sol Ring", setCode: "CMM", number: "1", looks: [] }, { id: "b", name: "Sol Ring", setCode: "SLD", number: "2", looks: ["Borderless"] }];
+  ctx.FIND = q => /sol set:/.test(q) ? [{ id: "x", name: "Solemn", setCode: "LTR", number: "3" }] : /island .*ltr.* cn:715/.test(q) ? [{ id: "i", name: "Island", setCode: "LTR", number: "715" }] : [];
+  run("Cards.offline = () => true; Cards.local = () => true; Cards.names = async () => ['X // Sol Ring', 'Sol Ring']; Cards.printings = async n => RINGS.filter(c => c.name === n); Cards.sets = async () => [{ code: 'LTR', name: 'The Lord of the Rings' }]; Cards.search = async q => FIND(q);");
+  assert.deepEqual(plain(await run("askedPrints('sol ring borderless')")).map(c => c.id), ["b"]); assert.deepEqual(plain(await run("askedPrints('island 715 ltr')")).map(c => c.id), ["i"]);
+});

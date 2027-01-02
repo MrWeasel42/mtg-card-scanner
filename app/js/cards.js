@@ -765,9 +765,8 @@ async function askedPrints(q, rest = "", live = null) {
   if (!/\S\s+\S/.test(q.trim())) return [];
   const [text, look] = splitLook(q);
   if (look && text) {                                                    // "mountain ltr surge foil"; without a set only the card database can tell
-    let res = await askedPrints(text, rest, live);
-    const name = !res.length && Cards.offline() && (await Cards.names().catch(() => [])).filter(n => nameRank(text, n) < 1).sort((a, b) => (normName(b) === normName(text)) - (normName(a) === normName(text)))[0];      // Lightning Bolt before Emeritus of Conflict // Lightning Bolt
-    if (name) res = (await Cards.printings(name).catch(() => [])).filter(c => !rest || cardMatches(c, rest));
+    const name = Cards.offline() && (await Cards.names().catch(() => [])).filter(n => nameRank(text, n) < 1).sort((a, b) => (normName(b) === normName(text)) - (normName(a) === normName(text)))[0];      // Lightning Bolt before Emeritus of Conflict // Lightning Bolt
+    let res = name ? (await Cards.printings(name).catch(() => [])).filter(c => !rest || cardMatches(c, rest)) : await askedPrints(text, rest, live);      // a real name first: "sol ring" isn't Sol… from The Lord of the Rings
     res = filterPrints(look, res); if (res.length) { res.forEach(c => ASKED.add(c)); return res; }
   }
   for (const r of setReadings(q, await Cards.sets().catch(() => [])).slice(0, 3)) {
