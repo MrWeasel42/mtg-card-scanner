@@ -6,7 +6,7 @@
 
 let SR = { q: "", tab: "cards", res: null, busy: false, view: "grid", showRes: false, seq: 0, setq: "", open: {} };
 const FS_DEFAULT = () => ({ lang: "en", sort: "name", dir: "asc", unique: true, legalOnly: false, legal: [], moreFmt: false, cmode: "=", ident: false,
-  colors: [], ncol: [0, 5], type: "", artist: "", adv: "", advOpen: false, added: [], op: { price: "=", stat: "=" }, stat: "mv", rarity: "mythic", finish: "foil", layout: "normal", misc: "reserved", setop: "=" });
+  colors: [], ncol: [0, 5], adv: "", advOpen: false, added: [], join: {}, pend: {}, op: { price: "=", stat: "=" }, stat: "mv", rarity: "mythic", finish: "foil", layout: "normal", misc: "reserved", setop: "=" });
 let FS = FS_DEFAULT(), SEARCH_FS = FS;
 /** The filter page edits FS: the card search's filters, or the collection's while you're on "Filter collection". */
 function setFS(x) { FS = x; if (route.v === "cfilter") IB.fs = x; else if (route.v === "dsearch") DV.fs = x; else SEARCH_FS = x; }
@@ -32,14 +32,11 @@ function searchQuery(F = FS, text = SR.q) {
   if (FS.legalOnly) p.push("is:legal");
   for (const f of FS.legal) p.push(`f:${f}`);
   if (FS.colors.length) { const key = FS.ident || FS.cmode === "cmd" ? "id" : "c", op = FS.cmode === "cmd" ? "<=" : FS.cmode; p.push(`${key}${op}${FS.colors.join("").toLowerCase()}`); }
-  for (const w of FS.type.split(/[,\s]+/).filter(Boolean)) p.push(`t:${w.toLowerCase()}`);
-  if (FS.artist.trim()) p.push(`a:"${FS.artist.trim().replace(/"/g, "")}"`);
-  for (const f of FS.added) p.push(f.q);
+  const tags = tagQuery(FS); if (tags) p.push(tags);
   return p.join(" ");
 }
 const filtersActive = () => searchQuery().replace(SR.q.trim(), "").trim() || FS.ncol[0] > 0 || FS.ncol[1] < 5;
-function addFilter(sec, label, q) { FS.added = FS.added.filter(f => f.q !== q); FS.added.push({ sec, label, q }); redraw(); }
-const addedChips = sec => { const xs = FS.added.map((f, i) => [f, i]).filter(([f]) => f.sec === sec); return xs.length ? `<div class="added">${xs.map(([f, i]) => `<button class="chip on" onclick="FS.added.splice(${i},1);redraw()" title="Remove this filter">${esc(f.label)} <span class="x">✕</span></button>`).join("")}</div>` : ""; };
+function addFilter(sec, label, q) { tagPut(sec, label, q); redraw(); }
 
 V.search = () => {
   if (FS !== SEARCH_FS) FS = SEARCH_FS; if (typeof DSR !== "undefined" && SR === DSR && MAIN_SR) SR = MAIN_SR;
@@ -49,19 +46,19 @@ V.search = () => {
         ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;SR.qkeep=SR.q;redraw()" title="Filter by color, type, price…">${icon("filter")}</button><button class="ib" onclick="SR.view=SR.view==='grid'?'list':'grid';redraw()" title="${SR.view === "grid" ? "Show as a list" : "Show as a grid"}">${icon(SR.view === "grid" ? "list" : "grid")}</button>` : ""}</div>
       <div class="tabbar"><button class="${!sets ? "on" : ""}" onclick="SR.tab='cards';redraw()">${icon("decks")} Cards</button><button class="${sets ? "on" : ""}" onclick="SR.tab='sets';redraw()">${icon("box")} Sets</button></div></div>`;
   if (sets) return bar + setsTab() + `<div class="fabs"><button class="fab" onclick="$('#sq').focus()" title="Back to the search box">${icon("search")}</button></div>`;
-  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `<button class="fab wide" onclick="SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
+  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `<button class="fab wide" onclick="pendAll();SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
 };
 V.search.after = () => {
   const i = $("#sq"), T = V.search;                                      // one timer for the page: drawing it again makes a new box while the old one's timer runs
-  i.oninput = () => { clearTimeout(T.t); if (SR.tab === "sets") { SR.setq = i.value; T.t = setTimeout(redraw, 150); return; } SR.q = i.value; SR.seq++; T.t = setTimeout(() => { if (SR.q.trim() || SR.showRes) runSearch(); else { SR.res = null; redraw(); } }, typeWait()); };
-  i.onkeydown = e => { if (e.key === "Enter") { clearTimeout(T.t); i.blur(); SR.showRes = true; runSearch(); } };
+  i.oninput = () => { clearTimeout(T.t); if (SR.tab === "sets") { SR.setq = i.value; T.t = setTimeout(redraw, 150); return; } if (!SR.showRes) pendAll(); SR.q = i.value; SR.seq++; T.t = setTimeout(() => { if (SR.q.trim() || SR.showRes) runSearch(); else { SR.res = null; redraw(); } }, typeWait()); };
+  i.onkeydown = e => { if (e.key === "Enter") { clearTimeout(T.t); i.blur(); pendAll(); SR.showRes = true; runSearch(); } };
   if (SR.tab === "sets" && !SETS_LIST) Cards.sets().then(s => { SETS_LIST = s; redraw(); });
   fsWire();
 };
 function fsWire() { const r = $(".range2"); if (r) r.querySelectorAll("input").forEach(x => x.oninput = () => { const [a, b] = [...r.querySelectorAll("input")].map(y => +y.value); FS.ncol = [Math.min(a, b), Math.max(a, b)]; ncolPaint(); }); ncolPaint(); }
 function resultsBlock() {
   const r = SR.res;
-  const fl = FS.added.length || FS.legal.length || FS.colors.length ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...FS.added.map(f => f.label)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="setFS(FS_DEFAULT());runSearch()">Clear filters</button></div>` : "";
+  const fl = FS.added.length || FS.legal.length || FS.colors.length ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...tagWords(FS)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="setFS(FS_DEFAULT());runSearch()">Clear filters</button></div>` : "";
   if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
   const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>` + (SR.close && r.length ? closeNote(SR.close) : "") + (r.length && SR.view === "grid" ? ownKey() : "");
   if (!r.length && SR.lost) return fl + LOST.html("runSearch()");
@@ -121,7 +118,6 @@ async function runSearch() {
 function filterPage(coll = false) {
   const opPill = k => `<button class="opbtn" onclick="fsOp('${k}')" title="Equal, less than, more than…">${OPS2.find(o => o[0] === FS.op[k])[1]}</button>`;
   const addB = (fn, on = false, id = "") => `<button class="addbtn ${on ? "on" : ""}" ${id ? `id="${id}"` : ""} onclick="${fn}">Add</button>`;
-  const live = `oninput="this.closest('.line').querySelector('.addbtn').classList.toggle('on',!!this.value.trim())"`;
   const fmt = f => `<button class="${FS.legal.includes(f) ? "on" : ""}" onclick="fsToggle(FS.legal,'${f}')">${cap(f.replace("paupercommander", "pauper EDH").replace("standardbrawl", "std. brawl"))}</button>`;
   return `${coll ? "" : `<div class="row srow">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe"), tip: "Card language" })}
       ${dropBtn(SORTS_S.find(s => s[0] === FS.sort)[1], "fsSort()", { icon: icon(FS.dir === "asc" ? "up" : "down"), tip: "Sort the results by" })}<span class="grow"></span><button class="ib" onclick="syntaxHelp()" title="Search shortcuts you can type">${icon("book")}</button></div>
@@ -137,18 +133,18 @@ function filterPage(coll = false) {
     <div class="flt" style="margin-top:8px"><div class="lbl">Number of colors</div><div class="rangewrap"><b>0</b><div class="range2 grow" style="margin:0 10px"><div class="track"></div><div class="fill"></div>
         <input type="range" min="0" max="5" step="1" value="${FS.ncol[0]}"><input type="range" min="0" max="5" step="1" value="${FS.ncol[1]}"></div><b>5</b></div>
       <div class="hint center" id="ncolhint" style="text-align:center"></div></div>
-    <div class="flt"><div class="lbl">Type line</div><input placeholder="Legendary, Creature, Angel" value="${esc(FS.type)}" oninput="FS.type=this.value"></div>
-    <div class="flt"><div class="lbl">Oracle text</div><div class="line"><div class="plus-in"><input id="f_o" placeholder="Draw a card, Flying" ${live}><button class="pb" onclick="manaPad('f_o')" title="Insert a mana or tap symbol">${icon("add")}</button></div>${addB("fbText('f_o','o','oracle','Text')")}</div>${addedChips("oracle")}</div>
-    <div class="flt"><div class="lbl">Mana cost</div><div class="line"><div class="plus-in"><input id="f_m" placeholder="2{G}{W}" ${live}><button class="pb" onclick="manaPad('f_m')" title="Insert a mana symbol">${icon("add")}</button></div>${addB("fbMana()")}</div>${addedChips("mana")}</div>
-    <div class="flt"><div class="lbl">Sets</div><div class="line" style="align-items:flex-start">${dropBtn((SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[2], "void fsSetOp()", { tip: "Only these sets, or every set but these" })}<div class="grow">${setSug()}<div class="hint">${(SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[3]}</div></div></div>${addedChips("set")}</div>
-    <div class="flt"><div class="lbl">Rarity</div><div class="line">${dropBtn(RARITY.find(r => r[0] === FS.rarity)[1], "fsRarity()", { icon: star(RARITY.find(r => r[0] === FS.rarity)[2]) })}${addB("fbRarity()", true)}</div>${addedChips("rarity")}</div>
-    <div class="flt"><div class="lbl">Price</div><div class="line">${opPill("price")}<input id="f_p" class="grow" inputmode="decimal" placeholder="from 0 to ∞" ${live}>${addB("fbPrice()")}</div>${addedChips("price")}</div>
+    <div class="flt"><div class="lbl">Type line</div>${tagSug("type", "f_t", "Legendary, Creature, Angel")}${tagList("type")}</div>
+    <div class="flt"><div class="lbl">Oracle text</div><div class="line"><div class="plus-in">${pendBox("oracle", "f_o", "Draw a card, Flying")}<button class="pb" onclick="manaPad('f_o')" title="Insert a mana or tap symbol">${icon("add")}</button></div>${pendBtn("oracle")}</div>${tagList("oracle")}</div>
+    <div class="flt"><div class="lbl">Mana cost</div><div class="line"><div class="plus-in">${pendBox("mana", "f_m", "2{G}{W}")}<button class="pb" onclick="manaPad('f_m')" title="Insert a mana symbol">${icon("add")}</button></div>${pendBtn("mana")}</div>${tagList("mana")}</div>
+    <div class="flt"><div class="lbl">Sets</div><div class="line" style="align-items:flex-start">${dropBtn((SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[2], "void fsSetOp()", { tip: "Only these sets, or every set but these" })}<div class="grow">${setSug()}<div class="hint">${(SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[3]}</div></div></div>${tagList("set")}</div>
+    <div class="flt"><div class="lbl">Rarity</div><div class="line">${dropBtn(RARITY.find(r => r[0] === FS.rarity)[1], "fsRarity()", { icon: star(RARITY.find(r => r[0] === FS.rarity)[2]) })}${addB("fbRarity()", true)}</div>${tagList("rarity")}</div>
+    <div class="flt"><div class="lbl">Price</div><div class="line">${opPill("price")}${pendBox("price", "f_p", "from 0 to ∞", 'class="grow" inputmode="decimal"')}${pendBtn("price")}</div>${tagList("price")}</div>
     <div class="flt"><div class="lbl">Stats <small>(Power, Toughness...)</small></div>${dropBtn(STATS.find(s => s[0] === FS.stat)[1], "fsStat()")}
-      <div class="line" style="margin-top:14px">${opPill("stat")}<input id="f_sv" class="grow" inputmode="decimal" placeholder="from 0 to ∞" ${live}>${addB("fbStat()")}</div>${addedChips("stat")}</div>
-    <div class="flt"><div class="lbl">Available finishes</div><div class="line">${dropBtn(FINISHES.find(f => f[0] === FS.finish)[1], "fsFinish()")}${addB("fbFinish()", true)}</div>${addedChips("finish")}</div>
-    <div class="flt"><div class="lbl">Artist</div><input placeholder="Artist" value="${esc(FS.artist)}" oninput="FS.artist=this.value"></div>
-    <div class="flt"><div class="lbl">Layout</div><div class="line">${dropBtn(LAYOUTS.find(l => l[0] === FS.layout)[1], "fsLayout()")}${addB("fbLayout()", true)}</div>${addedChips("layout")}</div>
-    <div class="flt"><div class="lbl">Miscellaneous</div><div class="line">${dropBtn(MISC.find(m => m[0] === FS.misc)[1], "fsMisc()")}${addB("fbMisc()", true)}</div>${addedChips("misc")}</div>
+      <div class="line" style="margin-top:14px">${opPill("stat")}${pendBox("stat", "f_sv", "from 0 to ∞", 'class="grow" inputmode="decimal"')}${pendBtn("stat")}</div>${tagList("stat")}</div>
+    <div class="flt"><div class="lbl">Available finishes</div><div class="line">${dropBtn(FINISHES.find(f => f[0] === FS.finish)[1], "fsFinish()")}${addB("fbFinish()", true)}</div>${tagList("finish")}</div>
+    <div class="flt"><div class="lbl">Artist</div><div class="line">${pendBox("artist", "f_a", "Artist", 'class="grow"')}${pendBtn("artist")}</div>${tagList("artist")}</div>
+    <div class="flt"><div class="lbl">Layout</div><div class="line">${dropBtn(LAYOUTS.find(l => l[0] === FS.layout)[1], "fsLayout()")}${addB("fbLayout()", true)}</div>${tagList("layout")}</div>
+    <div class="flt"><div class="lbl">Miscellaneous</div><div class="line">${dropBtn(MISC.find(m => m[0] === FS.misc)[1], "fsMisc()")}${addB("fbMisc()", true)}</div>${tagList("misc")}</div>
     <div class="row" style="margin:26px 0 90px;gap:12px"><button class="btn outline grow" onclick="setFS(FS_DEFAULT());SR.res=null;redraw()">${icon("trash")} Clear</button><button class="btn tonal grow" onclick="saveFilter()">${icon("save")} Save filter</button></div>`;
 }
 function ncolPaint() {
@@ -169,19 +165,15 @@ async function fsFinish() { const v = await pick("Finish", FINISHES, FS.finish);
 async function fsLayout() { const v = await pick("Layout", LAYOUTS, FS.layout); if (v) { FS.layout = v; redraw(); } }
 async function fsMisc() { const v = await pick("Miscellaneous", MISC, FS.misc); if (v) { FS.misc = v; redraw(); } }
 async function fsOp(k) { const v = await pick("Compare", OPS2.map(([o, l]) => [o, { "=": "Equal to (or a range: 2-5)", "<": "Less than", ">": "More than", "<=": "At most", ">=": "At least", "!=": "Not equal to" }[o]]), FS.op[k]); if (v) { FS.op[k] = v; redraw(); } }
-function fbText(id, key, sec, label) { const v = $("#" + id).value.trim(); if (!v) return; addFilter(sec, `${label}: ${v}`, `${key}:${/[\s{}]/.test(v) ? `"${v.replace(/"/g, "")}"` : v}`); }
-function fbMana() { const v = $("#f_m").value.trim(); if (v) addFilter("mana", `Mana cost ${v}`, `m:${v.replace(/\s/g, "")}`); }
 function fbRarity() { const r = RARITY.find(x => x[0] === FS.rarity); addFilter("rarity", r[1], `r:${r[0]}`); }
 /** "5", "2-10" or "10+" with the chosen comparison. */
 function rangeFilter(sec, key, label, v, op, fmt = x => x) {
   v = v.trim().replace(/\$/g, ""); if (!v) return;
   const m = v.match(/^([\d.]+)\s*(?:-|to)\s*([\d.]+)$/);
-  if (m && op === "=") { addFilter(sec, `${label} ${fmt(m[1])}–${fmt(m[2])}`, `${key}>=${m[1]} ${key}<=${m[2]}`); return; }
+  if (m && op === "=") { tagPut(sec, `${label} ${fmt(m[1])}–${fmt(m[2])}`, `${key}>=${m[1]} ${key}<=${m[2]}`); return; }
   const n = v.replace(/\+$/, ""), o = v.endsWith("+") ? ">=" : op;
-  addFilter(sec, `${label} ${OPS2.find(x => x[0] === o)[1]} ${fmt(n)}`, `${key}${o}${n}`);
+  tagPut(sec, `${label} ${OPS2.find(x => x[0] === o)[1]} ${fmt(n)}`, `${key}${o}${n}`);
 }
-function fbPrice() { rangeFilter("price", "usd", "Price", $("#f_p").value, FS.op.price, x => "$" + x); }
-function fbStat() { rangeFilter("stat", FS.stat, STATS.find(s => s[0] === FS.stat)[1], $("#f_sv").value, FS.op.stat); }
 function fbFinish() { addFilter("finish", FINISHES.find(f => f[0] === FS.finish)[1], `is:${FS.finish}`); }
 function fbLayout() { addFilter("layout", LAYOUTS.find(l => l[0] === FS.layout)[1], `layout:${FS.layout}`); }
 function fbMisc() { addFilter("misc", MISC.find(m => m[0] === FS.misc)[1], `is:${FS.misc}`); }
@@ -195,7 +187,7 @@ async function saveFilter() {
 async function loadFilters() {
   const all = savedFilters(); if (!all.length) return toast("No saved filters yet: set some up, then Save filter.");
   const v = await pick("Load filters", all.map((f, i) => [String(i), esc(f.name), icon("filter")]), "");
-  if (v != null) { setFS({ ...FS_DEFAULT(), ...all[+v].fs }); redraw(); }
+  if (v != null) { setFS(oldFilters(all[+v].fs)); if (route.v !== "cfilter") FS.added = FS.added.filter(t => t.sec !== "mytag"); redraw(); }
 }
 function syntaxHelp() {
   sheet(`<div class="shead">Search syntax</div><div style="padding:6px 4px 10px;font-size:15.5px;line-height:1.6">Type these in the search bar, mixed with names:<br>
@@ -223,7 +215,7 @@ async function fsSetOp() {
 }
 function setPick(code) {
   const nm = (SETS_LIST || []).find(s => s.code === code)?.name || code, c = code.toLowerCase();
-  if (FS.setop === "!=") addFilter("set", `Not ${nm}`, `-s:${c}`);
+  if (FS.setop === "!=") { tagPut("set", nm, `s:${c}`, true); redraw(); }
   else if (FS.setop === "in") addFilter("set", `Any version: ${nm}`, `in:${c}`);
   else addFilter("set", nm, `s:${c}`);
 }

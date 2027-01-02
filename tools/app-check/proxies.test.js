@@ -8,7 +8,7 @@ function app(decks = {}, items = []) {
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_extra", "views_decks", "proxies", "deck_add", "deck_build", "cardpop"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "tags", "own_mark", "views_extra", "views_decks", "proxies", "deck_add", "deck_build", "cardpop"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx); Object.assign(ctx, { DECKS: decks, ITEMS: items });
   run(`Sync.soon = () => {}; Store._put = () => {}; redraw = redrawBehind = toast = () => {}; var undo, said; toastAct = (t, b, fn) => { said = t; undo = fn; };
     var CARDS = new Map(); DV.cards = CARDS;

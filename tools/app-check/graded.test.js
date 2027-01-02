@@ -45,7 +45,7 @@ function app() {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
     crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "binder", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print", "views_game", "graded", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "binder", "views_search", "tags", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "deck_print", "views_game", "graded", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   run(`redraw = redrawBehind = () => {}; Sync.soon = Sync.run = () => {}; Sync.partial = () => false; Sync.user = { id: "u" }; Store._put = () => {}; Store.cacheSetMany = () => {}; toast = () => {}; route = { v: "folder", arg: "graded" };
     var L = { id: "lum", name: "Lumra, Bellow of the Woods", setCode: "BLB", setName: "Bloomburrow", number: "343", finishes: ["foil"], prices: { usd: null, usd_foil: 250 } }, O = { ...L, id: "lum2", number: "183", finishes: ["nonfoil", "foil"], prices: { usd: 8, usd_foil: 10 } };

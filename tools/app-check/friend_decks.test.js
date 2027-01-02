@@ -8,7 +8,7 @@ function app() {
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "own_mark", "graded", "binder", "views_decks", "deck_share", "cardpop", "views_search", "views_game", "views_extra", "opened", "badges", "friends", "friend_decks", "friend_trades"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "own_mark", "graded", "binder", "views_decks", "deck_share", "cardpop", "views_search", "tags", "views_game", "views_extra", "opened", "badges", "friends", "friend_decks", "friend_trades"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   run(`Sync.soon = () => {}; Sync.settled = async () => { SYNCED++; }; SYNCED = 0; Store._put = () => {}; redraw = redrawBehind = () => {}; go = (v, a) => { WENT = [v, a]; }; SAID = []; toast = t => SAID.push(t); Sync.user = { id: "me" }; RPC = []; KNOWN = true;
     friendRpc = async (f, a) => { RPC.push([f, a]); return f === "friend_decks_choose" ? (KNOWN ? a.ids.length : 0) : f === "friend_list" ? FR.d : null; };

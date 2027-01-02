@@ -294,7 +294,7 @@ const COLOR_ORDER = { W: 0, U: 1, B: 2, R: 3, G: 4, M: 5, C: 6, L: 7 };
 const IB_GROUPS = [["none", "No group"], ["binder", "Binder"], ["set", "Set"], ["color", "Color"], ["rarity", "Rarity"], ["type", "Type"], ["finish", "Finish"], ["grade", "Grade"], ["how", "How I got it"]];
 const RANKR = { common: 0, uncommon: 1, rare: 2, mythic: 3, special: 4, bonus: 5 };
 const F_MARKS = [...MARKS, ["grade", "Graded"]];
-const IF_DEFAULT = () => ({ cond: [], finish: [], marks: [], how: [], lang: [], folder: [], tags: "", cmode: ">=", colors: [], type: "", rarity: [], pmin: "", pmax: "", mvmin: "", mvmax: "", set: "" });
+const IF_DEFAULT = () => ({ cond: [], finish: [], marks: [], how: [], lang: [], folder: [], cmode: ">=", colors: [], type: "", rarity: [], pmin: "", pmax: "", mvmin: "", mvmax: "", set: "" });
 let IB = { key: null, q: "", sort: "price", dir: "desc", group: "none", mode: "grid", f: IF_DEFAULT(), fs: null, limit: 150, all: false, loading: 0, failed: 0, fresh: [] };
 /** The card data behind collection lines (for the search-style filters and "date printed"), loaded in the background. */
 const IBC = new Map();
@@ -328,7 +328,7 @@ function ibKeep(m) {
   if (out.length && Cards.keeps()) Store.cacheSetMany(out);
 }
 /** "Reprint" set filters need to know which cards were in that set. */
-const ibInSets = () => [...ibQuery().matchAll(/(?:^|\s)-?in:(\S+)/g)].map(m => m[1].toLowerCase()).filter(s => !INSET.has(s));
+const ibInSets = () => [...ibQuery().matchAll(/(?:^|[\s(])-?in:([^\s)]+)/g)].map(m => m[1].toLowerCase()).filter(s => !INSET.has(s));
 /** Can this line match the color filter at all? Its own colors rule most of a big collection out before any lookup
     (a card's color identity always includes its colors). */
 function ibColorsFit(i) {
@@ -356,7 +356,7 @@ function ibRows(key) {
     if (f.how.length && !f.how.includes(i.acquired_how || "")) return false;
     if (f.lang.length && !f.lang.includes(i.lang || "en")) return false;
     if (f.folder.length && !f.folder.includes(i.folder_id || "")) return false;
-    if (f.tags && !(i.tags || []).some(t => t.toLowerCase().includes(f.tags.toLowerCase()))) return false;
+    if (!myTagsFit(IB.fs, i.tags || [])) return false;
     if (f.rarity.length && !f.rarity.includes(i.rarity)) return false;
     if (f.set && (i.set_code || "").toLowerCase() !== f.set.toLowerCase() && !(i.set_name || "").toLowerCase().includes(f.set.toLowerCase())) return false;
     if (pmin != null && (i.price ?? -1) < pmin) return false; if (pmax != null && (i.price ?? 0) > pmax) return false;
@@ -408,7 +408,7 @@ V.folder = key => {
     rows = [...top, ...rows.filter(i => !IB.fresh.includes(i.id))];
   }
   const cards = rows.reduce((t, i) => t + i.qty, 0), value = rows.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
-  const fon = JSON.stringify(IB.f) !== JSON.stringify(IF_DEFAULT());
+  const fon = JSON.stringify(IB.f) !== JSON.stringify(IF_DEFAULT()) || !!IB.fs?.added.length;
   const head = `<div class="sbar"><div class="searchbar">${icon("search")}<input id="ibq" placeholder="Search" value="${esc(IB.q)}" autocomplete="off">${IB.q ? `<button class="ib" onclick="IB.q='';redraw()" title="Clear the search">${icon("close")}</button>` : ""}
       <button class="ib f ${fon || ibQuery() || ibNcol() ? "on" : ""}" onclick="go('cfilter','${key}')" title="Filter by condition, color, price…">${icon("filter")}</button></div><button class="ib sq" onclick="ibMode()" title="Show as (now: ${{ pages: "Binder pages", grid: "Grid", list: "List", collector: "Set completion" }[IB.mode] || ""})">${icon("caret")}</button></div>`;
   let body;
@@ -425,9 +425,9 @@ V.folder = key => {
     if (!rows.length) body = IB.loading ? `<div class="empty"><span class="spinner"></span><br><br>Checking your cards…</div>` : IB.failed ? "" : `<div class="empty">${icon("inbox")}${IB.q || fon || ibQuery() || ibNcol() ? "No cards match." : key === "uptrade" ? "Nothing up for trade yet. Tap + and pick cards from your collection. They stay in the binder, box or deck they're in." : "Nothing here yet. Scan cards, search and add them, import a CSV, or sync from the sorter."}</div>`;
   }
   const fchips = [...(IB.fs ? [...IB.fs.legal.map(cap), ...(IB.fs.colors.length ? [COLOR_MODES.find(m => m[0] === IB.fs.cmode)[1] + " " + IB.fs.colors.join("") + (IB.fs.ident && IB.fs.cmode !== "cmd" ? " (identity)" : "")] : []),
-    ...(ibNcol() ? [IB.fs.ncol[0] === IB.fs.ncol[1] ? `${IB.fs.ncol[0]} colors` : `${IB.fs.ncol[0]} to ${IB.fs.ncol[1]} colors`] : []), ...(IB.fs.type ? ["Type: " + IB.fs.type] : []), ...(IB.fs.artist ? ["Artist: " + IB.fs.artist] : []), ...(IB.fs.adv.trim() ? [IB.fs.adv.trim()] : []), ...IB.fs.added.map(f => f.label)] : []),
+    ...(ibNcol() ? [IB.fs.ncol[0] === IB.fs.ncol[1] ? `${IB.fs.ncol[0]} colors` : `${IB.fs.ncol[0]} to ${IB.fs.ncol[1]} colors`] : []), ...(IB.fs.adv.trim() ? [IB.fs.adv.trim()] : []), ...tagWords(IB.fs)] : []),
     ...IB.f.cond.map(c => COND_SHORT[c]), ...IB.f.finish.map(f => (FINISHES.find(x => x[0] === f) || ["", f])[1]), ...F_MARKS.filter(([k]) => IB.f.marks.includes(k)).map(([, l]) => l), ...IB.f.how.map(k => HOWS.find(h => h[0] === k)?.[1] || "How I got it: not set"), ...IB.f.lang.map(l => l.toUpperCase()), ...IB.f.folder.map(id => folderName(id) || "Not in a binder"),
-    ...(IB.f.tags ? ["Tag: " + IB.f.tags] : []), ...(IB.f.pmin ? ["From $" + IB.f.pmin] : []), ...(IB.f.pmax ? ["Up to $" + IB.f.pmax] : [])];
+    ...(IB.f.pmin ? ["From $" + IB.f.pmin] : []), ...(IB.f.pmax ? ["Up to $" + IB.f.pmax] : [])];
   return `${ibSelHtml()}${head}${key === "uptrade" && !IB.sel ? extrasDoor() : ""}${fchips.length ? `<div class="chips" style="margin:6px 0">${fchips.map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="IB.fs=null;IB.f=IF_DEFAULT();redraw()">Clear filters</button></div>` : ""}
     <div class="${f?.pockets ? "bkbar" : ""}"><div class="count">${Sync.partial() ? partialNote() : `${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> checking your cards (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} card${cards === 1 ? "" : "s"}${IB.loading ? " so far" : ""} · ${moneyK(value)}`}</div>${f?.pockets ? `<div class="seg">${BK_MODES.map(([k, l, ic]) => `<button class="${IB.mode === k ? "on" : ""}" onclick="ibModeSet('${k}')" title="Show it as ${k === "pages" ? "binder pages" : "a " + l.toLowerCase()}">${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}</div>
     ${IB.failed ? `<div class="row" style="margin:8px 2px 14px;gap:12px"><span class="warn grow">Couldn't look up ${IB.failed.toLocaleString()} of your cards, so some may be missing here.</span><button class="btn tonal small" onclick="IB.failed=0;redraw()">Try again</button></div>` : ""}${close && IB.q ? closeNote(IB.q) : ""}${f?.kind === "wishlist" ? (window.wlNote?.() ?? "") + (window.ftrWishNote?.(f.id) ?? "") : ""}${body}<div style="height:90px"></div>
@@ -471,10 +471,10 @@ V.cfilter = key => {
     <div class="flt"><div class="lbl">How I got it</div>${chipset(f.how, [...HOWS, ["", "Not set"]], "how")}</div>
     ${langs.length > 1 ? `<div class="flt"><div class="lbl">Language</div>${chipset(f.lang, langs.map(l => [l, l.toUpperCase()]), "lang")}</div>` : ""}
     ${key === "all" ? `<div class="flt"><div class="lbl">Binder or box</div>${chipset(f.folder, [["", "Not in a binder"], ...folders().filter(x => !["wishlist", "deckfolder", "list"].includes(x.kind)).map(x => [x.id, esc(x.name)])], "folder")}</div>` : ""}
-    <div class="flt"><div class="lbl">Tag</div><input value="${esc(f.tags)}" placeholder="e.g. traded" oninput="IB.f.tags=this.value"></div>
+    <div class="flt"><div class="lbl">Your tags</div>${tagSug("mytag", "f_mt", "e.g. traded")}${tagList("mytag")}</div>
     <div class="flt"><div class="lbl">Price you see <small>(each)</small></div><div class="line"><input inputmode="decimal" placeholder="from $0" value="${esc(f.pmin)}" oninput="IB.f.pmin=this.value"><input inputmode="decimal" placeholder="to ∞" value="${esc(f.pmax)}" oninput="IB.f.pmax=this.value"></div></div>
     ${filterPage(true)}
-    <div class="fabs"><button class="fab wide" onclick="IB.limit=150;IB.failed=0;back()">${icon("check")} Apply filters</button></div>`;
+    <div class="fabs"><button class="fab wide" onclick="pendAll();IB.limit=150;IB.failed=0;back()">${icon("check")} Apply filters</button></div>`;
 };
 V.cfilter.title = key => `Filter ${key === "all" ? "collection" : esc(V.folder.title(key))}`;
 V.cfilter.after = () => fsWire();

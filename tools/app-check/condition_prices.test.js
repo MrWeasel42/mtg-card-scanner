@@ -8,7 +8,7 @@ function app(items = []) {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0, fetch: () => Promise.reject(new Error("no network in tests")) });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "tags", "own_mark", "views_decks", "bracket", "deck_check", "cardpop", "views_game", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   ctx.ITEMS = items;
   ctx.INVOKE = async (name, o) => { calls.push(JSON.parse(JSON.stringify(o.body))); if (net.down) return { data: null, error: new Error("down") }; if (net.off) return { data: { rows: {}, off: true } };
     const at = new Date().toISOString(); return { data: { rows: Object.fromEntries([...new Set([...o.body.ids, ...o.body.fill])].map(id => [id, { at, p: net.rows[id] || {} }])), asked: 1, left: 0 } }; };

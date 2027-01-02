@@ -10,6 +10,19 @@ const SCRY = "https://api.scryfall.com";
 const DFC = ["transform", "modal_dfc", "reversible_card", "double_faced_token", "art_series", "battle"];
 
 /** One word of a search: text, "quoted text", or key:value. */
+/** A search split into its words and its "(t:elf or t:goblin)" groups of filters. A group is a list of choices, each a list of filters that go together. */
+const Q_TERM = String.raw`-?\w+(?::|<=|>=|!=|=|<|>)(?:"[^"]*"|[^\s()"]+)`, Q_CHOICE = String.raw`(?:${Q_TERM}|\(${Q_TERM}(?: ${Q_TERM})*\))`;
+const Q_GROUP = new RegExp(String.raw`(^|\s)\((${Q_CHOICE}(?: or ${Q_CHOICE})*)\)(?=\s|$)`, "gi");
+let SPLIT = { q: null };                                                  // the collection filter asks for the same search once per card
+function splitQuery(q) {
+  if (SPLIT.q === q) return SPLIT;
+  const groups = [], texts = [];
+  const rest = q.replace(Q_GROUP, (all, sp, g) => { texts.push(all.trim()); groups.push(g.match(new RegExp(Q_CHOICE, "g")).map(c => c.match(new RegExp(Q_TERM, "g")))); return sp; });
+  return SPLIT = { q, words: rest.match(SEARCH_WORD) || [], groups, texts };
+}
+/** Card types match as whole words, like on Scryfall ("rat" isn't Pirate). Anything that isn't a card type matches part of a word. */
+let TYPE_WORDS = null;
+const isCardType = v => (TYPE_WORDS = TYPE_WORDS || new Set(Object.values(window.CARD_TYPES || {}).flat().map(t => t.toLowerCase()))).has(v.toLowerCase());
 const SEARCH_WORD = /-?\w+(?::|<=|>=|!=|=|<|>)"[^"]*"|-?\w+(?::|<=|>=|!=|=|<|>)\S+|"[^"]*"|\S+/g;
 /** The formats every card database has legality for. Newer ones have the rest too (legal_more). */
 const CATALOG_FMTS = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper"];
@@ -197,9 +210,10 @@ const Cards = {
   /** Can the card database do this search the way Scryfall would? If not, the PC asks Scryfall. */
   understood(q) {
     const num = /^\d+(\.\d+)?$/, col = c => !!this._pc?.has(c);
-    return (q.match(SEARCH_WORD) || []).every((w, i, all) => {
+    const { words, groups } = splitQuery(q), filter = /^-?\w+[:<>=!]/;
+    return [...words, ...groups.flat(2)].every((w, i, all) => {
       const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
-      if (!m) return !/^[-(!]|\)$/.test(w) && !(/^(or|and)$/i.test(w) && /^-?\w+[:<>=!]/.test(all[i - 1] || ""));      // "fire and ice" is a name, "t:elf or t:goblin" isn't
+      if (!m) return !/^[-(!]|\)$/.test(w) && !(/^(or|and)$/i.test(w) && filter.test(all[i - 1] || ""));      // "fire and ice" is a name, "t:elf or t:goblin" isn't
       const k = m[2].toLowerCase(), v = m[4].replace(/"/g, "").toLowerCase(), plain = m[3] === ":" || m[3] === "=";
       if (["mv", "cmc", "pow", "power", "tou", "toughness", "loy", "usd"].includes(k)) return num.test(v);
       if (["c", "color", "id", "ci", "identity"].includes(k)) return m[3] !== "!=" && m[3] !== "<" && m[3] !== ">" && /^([wubrg]+|c)$/.test(v);
@@ -227,14 +241,14 @@ const Cards = {
   /** Cards that came out after the PC's card database was made: names Scryfall has and the database doesn't. Only when the
       typed text fits one of those is Scryfall asked, once for each. */
   async withNewer(q, res, live = null) {
-    const words = q.match(SEARCH_WORD) || [], txt = words.filter(w => !/^-?\w+(:|<=|>=|!=|=|<|>)/.test(w)).join(" "); if (normName(txt).length < 3) return res;
+    const { words, texts } = splitQuery(q), txt = words.filter(w => !/^-?\w+(:|<=|>=|!=|=|<|>)/.test(w)).join(" "); if (normName(txt).length < 3) return res;
     if (!this._newer) { this.loadNewer(); return res; }                     // this search doesn't wait for the list
     const names = this._newer.filter(n => nameHas(n, txt)).slice(0, 40), ask = names.filter(n => !this._new.has(n));
     if (ask.length) {
       const got = await this.online(`(${ask.map(n => `!"${n.replace(/"/g, "")}"`).join(" or ")})`, { live }).catch(() => null);
       if (got) for (const n of ask) this._new.set(n, got.find(c => c.name === n) || null);
     }
-    const rest = words.filter(w => /^-?\w+(:|<=|>=|!=|=|<|>)/.test(w)).join(" "), more = names.map(n => this._new.get(n)).filter(c => c && cardMatches(c, rest));
+    const rest = [...words.filter(w => /^-?\w+(:|<=|>=|!=|=|<|>)/.test(w)), ...texts].join(" "), more = names.map(n => this._new.get(n)).filter(c => c && cardMatches(c, rest));
     return more.length ? [...res, ...more] : res;
   },
   /** The cards with these exact names that also pass the other filters in the query (rest). */
@@ -284,26 +298,26 @@ const Cards = {
   },
   searchOffline(q, unique, limit, sort = "name", dir = "asc", names = null, ids = null) {
     const where = ["(layout IS NULL OR layout NOT IN ('token_back','art_series'))", "lang = 'en'"], args = [];
-    const words = q.match(SEARCH_WORD) || [];
+    const { words, groups } = splitQuery(q);
     const CMP = { ":": "=", "=": "=", "<": "<", ">": ">", "<=": "<=", ">=": ">=", "!=": "!=" };
     const RANK = "(CASE rarity WHEN 'common' THEN 0 WHEN 'uncommon' THEN 1 WHEN 'rare' THEN 2 WHEN 'mythic' THEN 3 ELSE 4 END)";
-    for (let w of words) {
+    const add = (w, where, args) => {
       const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
-      if (!m) { w = w.replace(/"/g, ""); where.push(NAMES_LIKE); args.push(`%${w}%`, `%${w.replace(/['\u2018\u2019]/g, "")}%`); continue; }
+      if (!m) { w = w.replace(/"/g, ""); where.push(NAMES_LIKE); args.push(`%${w}%`, `%${w.replace(/['\u2018\u2019]/g, "")}%`); return; }
       let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
       const n = neg ? "NOT " : "", cmp = CMP[op];
       const numcol = { mv: "cmc", cmc: "cmc", pow: "CAST(power AS REAL)", power: "CAST(power AS REAL)", tou: "CAST(toughness AS REAL)", toughness: "CAST(toughness AS REAL)", loy: "CAST(loyalty AS REAL)", usd: "price_usd" }[k];
-      if (k === "t" || k === "type") { where.push(`${n}type_line LIKE ?`); args.push(`%${v}%`); }
+      if (k === "t" || k === "type") { if (isCardType(v)) { where.push(`${n}(' ' || type_line || ' ' LIKE ?)`); args.push(`% ${v} %`); } else { where.push(`${n}type_line LIKE ?`); args.push(`%${v}%`); } }
       else if (k === "name" && v.startsWith("/^")) { where.push(`${n}name LIKE ?`); args.push(v.slice(2, -1).replaceAll("[^a-z0-9]+", "%") + "%"); }
-      else if (k === "o" || k === "oracle") { where.push(`${n}oracle_text LIKE ?`); args.push(`%${v.replace(/~/g, "%")}%`); }
-      else if (k === "m" || k === "mana") { where.push(`${n}mana_cost LIKE ?`); args.push(`%${v}%`); }
+      else if (k === "o" || k === "oracle") { where.push(`${n}coalesce(oracle_text, '') LIKE ?`); args.push(`%${v.replace(/~/g, "%")}%`); }
+      else if (k === "m" || k === "mana") { where.push(`${n}coalesce(mana_cost, '') LIKE ?`); args.push(`%${v}%`); }
       else if (k === "s" || k === "set" || k === "e") { const vs = v.toLowerCase().split(","); where.push(`${n}(set_code IN (${vs.map(() => "?").join(",")}))`); args.push(...vs); }
       else if (k === "cn" || k === "number") { where.push(`${n}(ltrim(collector_number,'0') = ?)`); args.push(v.replace(/^0+/, "")); }
       else if (k === "r" || k === "rarity") {
         const rv = { c: 0, u: 1, r: 2, m: 3, s: 4 }[v[0]] ?? 4;
         where.push(`${n}(${RANK} ${cmp === "=" ? "=" : cmp} ?)`); args.push(rv);
       }
-      else if (numcol) { where.push(`${n}(${numcol} ${cmp} ?)`); args.push(Number(v)); }
+      else if (numcol) { where.push(neg ? `NOT coalesce(${numcol} ${cmp} ?, 0)` : `(${numcol} ${cmp} ?)`); args.push(Number(v)); }
       else if (k === "c" || k === "color" || k === "id" || k === "ci" || k === "identity") {
         const col = (k === "id" || k === "ci" || k === "identity") ? "color_identity" : "colors";
         const cs = v.toUpperCase().replace(/[^WUBRGC]/g, ""), others = ["W", "U", "B", "R", "G"].filter(x => !cs.includes(x));
@@ -325,9 +339,11 @@ const Cards = {
       }
       else if (k === "lang" || k === "language") { where[1] = v === "any" ? "1" : "lang = ?"; if (v !== "any") args.unshift(v); }
       else if (k === "layout") { where.push(`${n}(layout = ?)`); args.push(v); }
-      else if (k === "a" || k === "artist") { if (this._pc?.has("artist")) { where.push(`${n}(artist LIKE ?)`); args.push(`%${v}%`); } /* else: not in this catalog */ }
+      else if (k === "a" || k === "artist") { if (this._pc?.has("artist")) { where.push(`${n}(coalesce(artist, '') LIKE ?)`); args.push(`%${v}%`); } /* else: not in this catalog */ }
       else { where.push("name LIKE ?"); args.push(`%${w}%`); }
-    }
+    };
+    for (const w of words) add(w, where, args);
+    for (const g of groups) where.push(`(${g.map(c => { const cw = []; for (const w of c) add(w, cw, args); return `(${cw.join(" AND ") || "1"})`; }).join(" OR ")})`);
     if (PCCAT && !unique) where[1] = "1";                                // every printing, with the few that never came out in English (NEO's Japanese basics), like Scryfall
     if (ids) { where[1] = "1"; where.push(`id IN (${ids.map(() => "?").join(",")})`); args.push(...ids); }      // some only exist in Japanese
     if (names) { where.push(`name IN (${names.map(() => "?,?").join(",")})`); args.push(...names.flatMap(n => [n, bothSides(n)])); }
@@ -512,18 +528,18 @@ const INSET = new Map();
     collection can use the search filter page. Words without a key match the name. */
 function cardMatches(c, q, item = null) {
   if (!c) return false;
-  const words = q.match(/-?\w+(?::|<=|>=|!=|=|<|>)"[^"]*"|-?\w+(?::|<=|>=|!=|=|<|>)\S+|"[^"]*"|\S+/g) || [];
+  const { words, groups } = splitQuery(q);
   const RANK = { common: 0, uncommon: 1, rare: 2, mythic: 3, special: 4, bonus: 5 };
   const cmp = (a, op, b) => a == null || isNaN(a) ? false : op === ":" || op === "=" ? a === b : op === "!=" ? a !== b : op === "<" ? a < b : op === ">" ? a > b : op === "<=" ? a <= b : a >= b;
   const has = (s, v) => (s || "").toLowerCase().includes(v.toLowerCase());
-  for (const w of words) {
+  const fits = w => {
     const m = w.match(/^(-?)(\w+)(:|<=|>=|!=|=|<|>)(.*)$/);
     let ok;
     if (!m) ok = has(c.name, w.replace(/"/g, "")) || (w[0] !== "-" && (nameHas(c.name, w) || nameHas(altOf(c), w)));
     else {
       let [, neg, k, op, v] = m; v = v.replace(/"/g, ""); k = k.toLowerCase();
       const num = { mv: c.manaValue, cmc: c.manaValue, pow: parseFloat(c.power), power: parseFloat(c.power), tou: parseFloat(c.toughness), toughness: parseFloat(c.toughness), loy: parseFloat(c.loyalty), usd: item?.price ?? Cards.price(c, item?.finish || "nonfoil") }[k];
-      if (k === "t" || k === "type") ok = has(c.typeLine, v);
+      if (k === "t" || k === "type") ok = isCardType(v) ? ` ${c.typeLine || ""} `.toLowerCase().includes(` ${v.toLowerCase()} `) : has(c.typeLine, v);
       else if (k === "o" || k === "oracle") ok = v.split("~").every(part => has((c.oracleText || "").replaceAll(c.name, "~"), part) || has(c.oracleText, part));
       else if (k === "m" || k === "mana") { const want = v.toUpperCase().replace(/(\d+|[WUBRGCXS])(?![^{]*\})/g, "{$1}"); ok = (c.manaCost || "").toUpperCase().includes(want) || (c.manaCost || "").toUpperCase().includes(v.toUpperCase()); }
       else if (k === "s" || k === "set" || k === "e" || (k === "in" && !INSET.has(v.toLowerCase()))) ok = (c.setCode || "").toLowerCase() === v.toLowerCase();
@@ -549,9 +565,9 @@ function cardMatches(c, q, item = null) {
       else ok = true;   // artist and anything else the card data here doesn't have
       if (neg) ok = !ok;
     }
-    if (!ok) return false;
-  }
-  return true;
+    return ok;
+  };
+  return words.every(fits) && groups.every(g => g.some(c => c.every(fits)));
 }
 
 /* ------------------------------------------------------------------------------------------------ best-match ranking

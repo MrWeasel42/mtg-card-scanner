@@ -11,7 +11,7 @@ function app({ known = true, signal = true } = {}) {
   const ctx = vm.createContext({ console: { ...console, warn() {} }, document: doc, navigator: { onLine: true }, location: { hash: "", origin: "" }, localStorage: { getItem: () => null, setItem() {} },
     crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "cardpop", "views_library", "graded", "binder", "views_search", "own_mark", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "cardpop", "views_library", "graded", "binder", "views_search", "tags", "own_mark", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx);
   Object.assign(ctx, { LEAF, signal, box: {}, FIELDS: { "#ei_f": "", "#ei_t": "", "#ei_n": "", "#ei_l": "en", "#ei_pp": "154.26" } });
   run(`redraw = draw = () => {}; Sync.soon = () => {}; Store._put = () => {}; Store.cacheSetMany = () => {}; closeSheet = () => {}; marksRead = () => {};

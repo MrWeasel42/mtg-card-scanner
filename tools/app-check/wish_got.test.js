@@ -8,7 +8,7 @@ function app(wish = []) {
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el, createTextNode: () => el }, navigator: { onLine: true }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout: () => 0, clearTimeout() {}, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "wish_got", "import", "graded", "binder", "views_search", "own_mark", "views_decks", "deck_add", "deck_build", "cardpop", "views_game", "scan_deck", "scan_log", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "wish_got", "import", "graded", "binder", "views_search", "tags", "own_mark", "views_decks", "deck_add", "deck_build", "cardpop", "views_game", "scan_deck", "scan_log", "views_extra", "opened"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => { const v = vm.runInContext(code, ctx); return v === undefined ? v : JSON.parse(JSON.stringify(v)); };
   ctx.WISH = wish;
   run(`var SAID = []; toast = t => { SAID.push(t); }; toastAct = (t, l, f) => { SAID.push(t); UNDO = f; }; var UNDO = null; redraw = redrawBehind = () => {}; wlBar = () => {}; Sync.soon = () => {}; Sync.run = async () => {}; Store._put = () => {}; snapValue = () => {};

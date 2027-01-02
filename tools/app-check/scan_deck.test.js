@@ -8,7 +8,7 @@ function app(deck, items, scans, { camera = false } = {}) {
   const ctx = vm.createContext({ console, document: { addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], documentElement: el, body: el, createElement: () => el }, navigator: { onLine: true, userAgent: camera ? "iPhone" : "" }, location: { hash: "", origin: "" },
     localStorage: { getItem: () => null, setItem() {} }, crypto: globalThis.crypto, setTimeout, clearTimeout, setInterval() {}, fetch: () => Promise.reject(new Error("no network in tests")), addEventListener() {}, scrollTo() {}, innerWidth: 1200, scrollY: 0 });
   ctx.window = ctx;
-  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "own_mark", "views_extra", "views_decks", "proxies", "deck_add", "deck_build", "cardpop", "opened", "views_game", "scan_deck", "scan_log"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
+  for (const f of ["core", "cards", "ui", "views_library", "graded", "binder", "views_search", "tags", "own_mark", "views_extra", "views_decks", "proxies", "deck_add", "deck_build", "cardpop", "opened", "views_game", "scan_deck", "scan_log"]) vm.runInContext(fs.readFileSync(path.join(JS, f + ".js"), "utf8"), ctx, { filename: f + ".js" });
   const run = code => vm.runInContext(code, ctx); Object.assign(ctx, { DECK: deck, ITEMS: items, SCANS: scans });
   run(`Sync.soon = () => {}; Store._put = () => {};
     for (const [id, name, kind] of [["box", "Sauron", "deckbox"], ["obox", "Other", "deckbox"], ["land", "Land box", "box"], ["wish", "Wishlist", "wishlist"]]) Store.save("folders", { id, name, kind });
