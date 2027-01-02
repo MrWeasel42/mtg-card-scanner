@@ -587,10 +587,10 @@ function ownShare(d, c, skip) {
       if (p.at) { const m = p.at === 1 ? g.free : g.other, e = m.get(p.fid) || m.set(p.fid, { fid: p.fid, qty: 0, deck: p.deck, label: p.fid ? folderName(p.fid) : LOOSE }).get(p.fid); e.qty += n; } } }
   const g = got.get(c.id); return g ? { mine: g.by[0], freeN: g.by[1], otherN: g.by[2], free: [...g.free.values()], other: [...g.other.values()], need: c.qty } : null;
 }
-/** A normal basic on a deck list. The collection doesn't keep those, so a deck never says you're missing them. */
+/** A cheap basic on a deck list (or a normal one with no known price). The collection doesn't keep those, so a deck never says you're missing them. */
 function deckBasic(c) {
-  if (!BASIC_NAMES.has(c.name) || basicsWithCards()) return false;
-  const cd = DV.cards?.get(c.card_id); return !cd?.setCode || offBasic({ name: c.name, set_code: cd.setCode, number: cd.number, finish: rowFin(c, cd), price: rowPrice(c) });
+  if (!BASIC_NAMES.has(c.name)) return false;
+  const cd = DV.cards?.get(c.card_id); return cd?.setCode ? offBasic({ name: c.name, set_code: cd.setCode, number: cd.number, price: rowPrice(c) ?? (basicListed(cd.setCode, cd.number) ? 0 : null) }) : basicRule().over > 0;
 }
 /** How many copies of a deck line you own, up to the number it needs. */
 function lineOwn(d, c) { if (c.board !== "maybe" && deckBasic(c)) return c.qty; const s = ownShare(d, c, isWant); return Math.min(c.qty, s ? s.mine + s.freeN + s.otherN : ownedCount(c.name)); }

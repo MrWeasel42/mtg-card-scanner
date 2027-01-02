@@ -100,8 +100,11 @@ public partial class HistoryViewModel : ObservableObject
         Filter();
     }
 
+    private BasicRule _basics = BasicRule.Usual;
+
     private void ShowBoxes(Inventory inv)
     {
+        _basics = inv.Basics;
         var was = CameFrom?.Box?.Id;
         List<FromChoice> now = [NoBox, .. inv.Opened().Select(b => new FromChoice(b))];
         if (now.SequenceEqual(Boxes)) return;
@@ -195,7 +198,7 @@ public partial class HistoryViewModel : ObservableObject
             lines.Add($"{pinned} pinned not marked yet · {waiting} to review · {inCollection} already in the collection");
             var ready = cards.Where(c => c.Card is not null && !c.Committed && !c.LeftOut && !c.WaitsForReview && !c.Proxy).ToList();
             if (cards.Count(c => c.Proxy && c.Card is not null && !c.LeftOut) is > 0 and var proxies) lines.Add(proxies == 1 ? "1 is a proxy: it goes to My proxies, not the collection" : $"{proxies:N0} are proxies: they go to My proxies, not the collection");
-            if (s.Record.Catalog && s.Record.Friend is null && ready.Count(BasicLands.IsPlain) is > 0 and var lands)
+            if (s.Record.Catalog && s.Record.Friend is null && ready.Count(c => BasicLands.StaysOut(c, _basics)) is > 0 and var lands)
                 lines.Add($"{ready.Count - lands:N0} cards to add to the collection (minus {BasicLands.Text(lands)}; a deck's box takes those too)");
         }
         Details = string.Join("\n", lines);

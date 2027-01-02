@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CardScanner.Core.Catalog;
 using CardScanner.Core.Collection;
 using Xunit;
@@ -16,8 +17,8 @@ public class BasicLandTests
     public void Same_cases_as_the_web_app()
     {
         foreach (var c in Cases().EnumerateArray())
-            Assert.True(c[7].GetBoolean() == BasicLands.IsPlain(c[1].GetString()!, c[2].GetString(), c[3].GetString(), c[4].GetString(),
-                c[5].ValueKind == JsonValueKind.Null ? null : c[5].GetDecimal(), c[6].GetBoolean()), c[0].GetString());
+            Assert.True(c[8].GetBoolean() == BasicLands.StaysOut(c[1].GetString()!, c[2].GetString(), c[3].GetString(),
+                c[4].ValueKind == JsonValueKind.Null ? null : c[4].GetDecimal(), c[5].GetBoolean(), new(c[6].GetDecimal(), c[7].GetDecimal())), c[0].GetString());
     }
 
     [Fact]
@@ -37,6 +38,12 @@ public class BasicLandTests
             Assert.Equal(new CommitResult(4, 0), inv.Commit(Scans(), "t", "T", location: "Eluge"));
             Assert.Equal(4, inv.Query(new() { Location = "Eluge" }).Cards);
             Assert.Equal(4, inv.Query(new()).Cards);
+            void Rule(string data) => inv.SaveOpened([new() { ["id"] = "r", ["kind"] = "basicsrule", ["data"] = JsonNode.Parse(data) }]);
+            Rule("""{ "over": 0.1, "art": 0 }"""); Assert.Equal(new BasicRule(0.1m, 0), inv.Basics); Assert.Equal(6, inv.Query(new()).Cards);
+            Rule("""{ "over": 0, "art": 0.2 }"""); Assert.Equal(4, inv.Query(new()).Cards);
+            Rule("""{ "over": 3, "art": 0.2 }"""); Assert.Equal(0, inv.Query(new()).Cards);
+            Rule("""{ "over": "x" }"""); Assert.Equal(BasicRule.Usual, inv.Basics);
+            Assert.Empty(inv.Opened());
         }
         finally { File.Delete(file); }
     }

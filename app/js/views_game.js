@@ -181,7 +181,7 @@ function scanCommitSheet(st = { fresh: new Set(), again: false, more: false, car
       : ["collection", "opened"].includes(SC.dest) ? `${SC.dest === "opened" ? `<label class="f"><span>Came out of</span><select id="scb">${openedGoing().map(l => `<option value="${l.id}" ${SC.box === l.id ? "selected" : ""}>${esc(l.data.name)} · ${money(l.data.price)}</option>`).join("")}<option value="new" ${SC.box === "new" ? "selected" : ""}>＋ A pack or box I just opened…</option></select></label>` : ""}<label class="f"><span>Binder or box${SC.dest === "opened" ? " to keep them in" : ""}</span><select id="scf"><option value="">None (just the collection)</option>${folders().filter(f => !["wishlist", "deckfolder", "list"].includes(f.kind)).map(f => `<option value="${f.id}" ${SC.folder === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}</select></label>`
       : SC.dest === "trade" ? `<div class="seg">${TR.names.map((nm, k) => `<button class="${TR.active === k ? "on" : ""}" data-side="${k}">${esc(nm)}</button>`).join("")}</div>` : `<p class="muted">They go on your wishlist.</p>`}
     ${px && SC.dest !== "deck" ? `<p class="muted small" id="scprox">${scanProxSay(px, SC.dest)}</p>` : ""}
-    ${less() ? `<p class="small" style="margin:12px 0 0"><b>Adding ${all - out() - less()} of ${all} scanned card${all === 1 ? "" : "s"}</b> (minus ${basicsText(less())}). <span class="muted">Full art, foil and $1 or more basics are still added.</span></p>` : ""}
+    ${less() ? `<p class="small" style="margin:12px 0 0"><b>Adding ${all - out() - less()} of ${all} scanned card${all === 1 ? "" : "s"}</b> (minus ${basicsText(less())}). <span class="muted">${basicsRuleText()}</span></p>` : ""}
     <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn text" data-x="1">Cancel</button>${SC.dest === "deck" ? (w => `<button class="btn primary" data-go="1" ${w ? "disabled" : ""}>${w || `${icon("check")} ${scanOwn() ? "Add to collection and deck" : "Add to deck list"}`}</button>`)(scanDeckWait(st.cards.get(scanDeck()?.id))) : `<button class="btn primary" data-go="1">${icon("check")} ${less() ? all - out() > less() ? `Add ${all - out() - less()}` : px ? "Add" : "Done, nothing to add" : "Add"}</button>`}</div>`;
   const d = sheet(body(), e => {
     const t = e.target.closest("[data-d],[data-side],[data-x],[data-go],[data-own],[data-again],[data-all],[data-mine],[data-fresh],[data-fix],[data-swap],[data-ok],[data-okall]"); if (!t || t.disabled) return;
@@ -210,13 +210,13 @@ function scanLeave(from, v, arg = null, up = "collection") {
   if (!from && CANSCAN) { redraw(); return false; }
   history_ = arg ? [{ v: up, arg: null }] : []; go(v, arg, false); return true;
 }
-/** The scans that won't go into the collection: normal basic lands (see offBasic). */
+/** The scans that won't go into the collection: cheap basic lands (see offBasic). */
 const scanBasics = () => ["collection", "opened"].includes(SC.dest) ? SC.list.filter(x => !x.proxy && skipBasic(x.c, { finish: x.finish, condition: x.condition || SC.condition, lang: x.lang, marks: x }, SC.folder)) : [];
 async function scanCommit() {
   const from = SC.from, out = new Set(scanBasics()), px = scanProxN(), inColl = ["collection", "opened"].includes(SC.dest), list = SC.list.filter(x => !out.has(x) && !(x.proxy && inColl));
   const n = list.reduce((t, x) => t + x.qty, 0), less = [...out].reduce((t, x) => t + x.qty, 0), minus = less ? ` (minus ${basicsText(less)})` : "", went = px && inColl ? ` ${proxN(px)} went to My proxies.` : "";
   if (px && !n && inColl) { scanProxAdd(); scanSent(); toast(`Added ${proxN(px)} to My proxies.${less ? ` ${basicsText(less)} left out.` : ""}`); return scanLeave(from, "proxies"); }
-  if (!n && less) { scanSent(); toast(`Nothing added: ${less === 1 ? "that was a normal basic land" : `those were all normal basic lands (${less})`}.`); return redraw(); }
+  if (!n && less) { scanSent(); toast(`Nothing added: ${less === 1 ? "that was a basic land" : `those were all basic lands (${less})`}. ${basicsRuleText()}`); return redraw(); }
   if (SC.dest === "opened") {
     if (!scanBox()) { const id = await openedForm(); if (!id) { SC.box = ""; return; } SC.box = id; }
     const id = SC.box;

@@ -45,7 +45,7 @@ async function deckToCollection(id) {
   if (lost.length === all.length) return toast("Couldn't look up the deck's cards. Check your connection and try again.");
   const st = { mode: "missing", side: true, basics: true, others: true, dest: "box", condition: "Near Mint", qty: new Map(), fin: new Map(), open: false };
   const has = { side: all.some(c => c.board === "side"), basics: all.some(isBasic), others: all.some(c => cardStatus(d, c).otherN) };
-  const off = c => st.dest !== "box" && skipBasic(cards.get(c.card_id), { finish: st.fin.get(c.id) || rowFin(c, cards.get(c.card_id)), condition: st.condition }, st.dest);      // normal basics only go in the deck's box
+  const off = c => st.dest !== "box" && skipBasic(cards.get(c.card_id), { finish: st.fin.get(c.id) || rowFin(c, cards.get(c.card_id)), condition: st.condition }, st.dest);      // cheap basics only go in the deck's box
   const fits = o => deckAddPlan(id, o).filter(p => cards.has(p.c.card_id)), plan = () => fits(st).filter(p => !off(p.c));
   const qtyOf = p => st.qty.get(p.c.id) ?? p.add, finOf = p => st.fin.get(p.c.id) || rowFin(p.c, cards.get(p.c.card_id));
   const sum = xs => xs.reduce((t, p) => t + qtyOf(p), 0);
@@ -66,7 +66,7 @@ async function deckToCollection(id) {
     <label class="f" style="margin-top:14px"><span>Put them in</span><select id="da_to"><option value="box" ${st.dest === "box" ? "selected" : ""}>This deck's box${d.built ? "" : " (marks the deck as built)"}</option><option value="" ${st.dest === "" ? "selected" : ""}>No binder (just the collection)</option>${bins.map(f => `<option value="${f.id}" ${st.dest === f.id ? "selected" : ""}>${esc(f.name)}</option>`).join("")}<option value="new" ${st.dest === "new" ? "selected" : ""}>＋ New binder…</option></select></label>
     <div class="chips">${CONDITIONS.map(x => `<button class="chip ${st.condition === x ? "on" : ""}" data-cond="${x}">${COND_SHORT[x]}</button>`).join("")}</div>
     ${has.basics ? tog("basics", "Basic lands") : ""}${has.side ? tog("side", "Sideboard") : ""}${has.others && st.mode === "missing" ? tog("others", "Count cards in my other decks as owned", "Off: this deck has its own copies of those") : ""}
-    ${less ? `<p class="small">Minus ${basicsText(less)}: normal basics stay out of your collection. In this deck's box they're kept with the deck.</p>` : ""}
+    ${less ? `<p class="small">Minus ${basicsText(less)}: ${basicsRuleText()} In this deck's box they're kept with the deck.</p>` : ""}
     ${lost.length ? `<p class="warn small">Couldn't look up ${lost.map(c => esc(c.name)).join(", ")}, so ${lost.length === 1 ? "it won't" : "they won't"} be added.</p>` : ""}
     ${adding.length ? `<div class="hd">Adding</div><div class="divs">${adding.map(row).join("")}</div>` : `<p class="good">You already own every card in this deck.</p>`}
     ${owned.length ? `<details id="da_own" ${st.open ? "open" : ""} style="margin-top:10px"><summary class="muted">Already covered (${owned.reduce((t, p) => t + p.c.qty, 0)})</summary><div class="divs">${owned.map(row).join("")}</div></details>` : ""}

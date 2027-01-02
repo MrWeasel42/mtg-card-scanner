@@ -17,6 +17,7 @@ public sealed partial class Inventory
         using var tx = _con.BeginTransaction();
         foreach (var o in rows)
         {
+            if ((string?)o["kind"] == "basicsrule") { Run("INSERT OR REPLACE INTO cloud_state VALUES ('basics', $1)", [(((bool?)o["deleted"] ?? false) ? BasicRule.Usual : BasicRule.From(o["data"] as JsonObject)).Save()], tx); continue; }
             var id = (string)o["id"]!;
             if (((bool?)o["deleted"] ?? false) || o["data"] is not JsonObject d) { Run("DELETE FROM cloud_opened WHERE id = $1", [id], tx); continue; }
             Run("INSERT OR REPLACE INTO cloud_opened VALUES ($1, $2, $3, $4, $5)",

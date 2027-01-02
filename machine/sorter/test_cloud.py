@@ -214,13 +214,16 @@ def test_cards_out_of_a_box_keep_their_own_line_and_say_which_box():
     with tempfile.TemporaryDirectory() as d:
         inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
         c = cloud.Cloud({}, lambda: None, log=lambda t: None)
-        assert inv.opened() == []                                          # never signed in
+        assert inv.opened() == [] and inv.basic_rule(known=True) is None  # never signed in
         c.sign_in("e@x", "pw"); c.relink(inv)
         for i, done in (("b1", False), ("b2", True)):
             srv.tables["logs"][i] = {"id": i, "kind": "opened", "day": "2026-12-29", "deleted": False, "updated_at": srv.stamp(),
                                      "data": {"name": "Foundations box", "price": 120, "done": done}}
         inv.commit_session(_session_with_cards(d), "Home", "Box 1", [])
         c.push(inv)
+        assert inv.basic_rule(known=True) == (0.5, 0.0)                     # the amounts for basic lands come along
+        srv.tables["logs"]["r"] = {"id": "r", "kind": "basicsrule", "deleted": False, "updated_at": srv.stamp(), "data": {"over": 1.25, "art": 0.3}}
+        c.push(inv); assert inv.basic_rule() == (1.25, 0.3)
         assert [b["id"] for b in inv.facets()["opened"]] == ["b1"]          # a finished one can't be picked
         try:
             inv.commit_session(_session_with_cards(d), "Home", "Box 1", [], "b2"); assert False

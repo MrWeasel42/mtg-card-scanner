@@ -23,6 +23,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+import basics
+
 URL = "https://unfevuftxztcaaiwlimq.supabase.co"
 KEY = "sb_publishable_WT9YAReH6kzkFFRUsQz4Gw_LZmgqo2e"      # the public key the apps use; rows are locked to their owner
 KEEP_DAYS = 30            # the cloud purges deleted rows this many days after the delete (supabase/migrations)
@@ -94,6 +96,7 @@ class Cloud:
             inv.con.execute("DELETE FROM cloud_decks")
             inv.con.execute("DELETE FROM cloud_deck_cards")
             inv.con.execute("DELETE FROM cloud_opened")
+            inv.set_basic_rule(None)
             inv.con.execute("DELETE FROM wish_queue")
             inv.con.execute("DELETE FROM proxy_queue")
             inv.con.execute("UPDATE items SET dirty = 1")
@@ -172,7 +175,8 @@ class Cloud:
             self._resync(inv, tok)
         marks = self._marks(tok)
         # the newest change of each table is the same as after the last whole pull: nothing to ask for (one small request instead of five)
-        settled = bool(marks) and marks == self.s.get("cloudMarks") and self.s.get("cloudPullV") == PULL_V and bool(self.s.get("cloudPullSince"))
+        settled = bool(marks) and marks == self.s.get("cloudMarks") and self.s.get("cloudPullV") == PULL_V and bool(self.s.get("cloudPullSince")) \
+            and inv.basic_rule(known=True) is not None
         if not settled:
             self._pull_folders(inv, tok)      # first: a location that is already a binder in the apps must not become a second one
         with inv.lock:
@@ -405,10 +409,13 @@ class Cloud:
         self.s["cloudDecksSince"] = marks
 
     def _pull_opened(self, inv, tok) -> None:
-        """Packs and boxes from the "Opened packs and boxes" page. They only come in, and there are never many: all of them."""
-        rows = _call("GET", "/rest/v1/logs?select=id,day,data,deleted,updated_at&kind=eq.opened&deleted=is.false"
+        """Packs and boxes from the "Opened packs and boxes" page, and the amounts that decide which basic lands count (see basics.py). They only come in, and there are never many: all of them."""
+        rows = _call("GET", "/rest/v1/logs?select=id,kind,day,data,deleted,updated_at&kind=in.(opened,basicsrule)&deleted=is.false"
                             "&updated_at=gt.1970-01-01T00%3A00%3A00%2B00%3A00&order=updated_at.desc&limit=1000", None, tok) or []
+        rule = max((r for r in rows if r["kind"] == "basicsrule" and not r.get("deleted")), key=lambda r: r["updated_at"], default=None)
+        rows = [r for r in rows if r["kind"] == "opened"]
         with inv.lock:
+            inv.set_basic_rule(basics.rule_of(rule and rule["data"]))
             inv.con.execute("DELETE FROM cloud_opened")
             inv.con.executemany("INSERT OR REPLACE INTO cloud_opened VALUES (?, ?, ?, ?, ?)",
                                 [(r["id"], (r["data"] or {}).get("name") or "", r.get("day") or "", (r["data"] or {}).get("price") or 0,

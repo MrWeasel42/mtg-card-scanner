@@ -1,5 +1,5 @@
-"""Which printings are normal basic lands, for app/js/basics_list.js. The apps keep those out of the collection (Eric, Jan 1 2027); full arts
-and other special ones are tracked like any card. A printing that isn't on the list counts as special, so nothing gets lost by mistake.
+"""Which printings are normal basic lands, for app/js/basics_list.js. The apps go by the art: these follow the amount for normal
+basics, any other printing the one for full arts (see offBasic in app/js/views_library.js).
     {"DMU": "262-276", ...}     set code: its normal basics' numbers
 Run weekly by the Rules workflow. Read by app/js/views_library.js, src/CardScanner.Core/Collection/BasicLands.cs and machine/sorter/basics.py.
 

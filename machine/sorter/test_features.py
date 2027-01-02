@@ -245,11 +245,11 @@ def _session_with_cards(d, n_dupes=2):
     return sess
 
 
-def test_normal_basics_stay_out():
+def test_cheap_basics_stay_out():
     import basics
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools", "app-check", "basics_cases.json"), encoding="utf-8") as f:
-        for what, *c, want in json.load(f):
-            assert basics.plain(*c) == want, what
+        for what, *c, over, art, want in json.load(f):
+            assert basics.stays_out(*c, (over, art)) == want, what
     with tempfile.TemporaryDirectory() as d:
         inv = inventory.Inventory(os.path.join(d, "inv.sqlite"))
         def land(number, price, sid):
@@ -268,6 +268,9 @@ def test_normal_basics_stay_out():
         assert (r["added"], r["basics"]) == (6, 0)                         # a deck keeps its basics, and the collection doesn't count them
         assert inv.query({"location": "Eluge"})["cards"] == 6 and inv.query({})["cards"] == inv.stats()["cards"] == 6
         assert inventory.daily_value(inv)["cards"] == 6
+        for rule, n in (((0.1, 0), 9), ((0, 0.2), 7), ((0.5, 0.2), 4)):      # 3 cheap Islands, 2 cheap special ones, 4 other cards
+            inv.set_basic_rule(rule); assert (inv.query({})["cards"], inv.stats()["cards"]) == (n, n), rule
+        assert basics.rule_of({"over": 1, "art": "x"}) == (1.0, 0.0) and basics.rule_of(None) == basics.RULE
 
 
 def test_collection_commit_filter_edit_export():

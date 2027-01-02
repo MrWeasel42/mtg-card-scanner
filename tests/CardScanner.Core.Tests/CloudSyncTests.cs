@@ -264,6 +264,18 @@ public class CloudSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task The_amounts_for_basic_lands_come_in()
+    {
+        Assert.Equal(BasicRule.Usual, _inv.Basics);
+        _cloud.Put("logs", new JsonObject { ["id"] = "r", ["kind"] = "basicsrule", ["deleted"] = false, ["data"] = new JsonObject { ["over"] = 1.25, ["art"] = 0.3 } });
+        Add("Opt"); await SignIn(); await _sync.RunAsync();
+        Assert.Equal(new BasicRule(1.25m, 0.3m), _inv.Basics);
+        _cloud.Put("logs", new JsonObject { ["id"] = "r", ["data"] = new JsonObject { ["over"] = 0, ["art"] = 0 } });
+        await _sync.RunAsync();
+        Assert.Equal(new BasicRule(0, 0), _inv.Basics);
+    }
+
+    [Fact]
     public async Task Cards_out_of_a_box_keep_their_own_line_and_say_which_box()
     {
         void Box(string id, bool done) => _cloud.Put("logs", new JsonObject { ["id"] = id, ["kind"] = "opened", ["day"] = "2026-12-29", ["deleted"] = false,

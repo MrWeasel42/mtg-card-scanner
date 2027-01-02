@@ -72,7 +72,7 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         finally { _one.Release(); }
     }
 
-    private static bool Settled(Inventory inv) => new[] { "folders", "items", "decks", "deck_cards", "opened" }
+    private static bool Settled(Inventory inv) => new[] { "folders", "items", "decks", "deck_cards", "logs" }
         .All(k => inv.CloudState(k + "_since") is { Length: > 0 } since && inv.CloudState(k + "_seen") == "ok|" + since);
 
     /// <summary>The newest change in each of the cloud's tables, in one small request instead of a question to every table each
@@ -167,20 +167,20 @@ public sealed class CloudSync(CloudAccount account, string inventoryPath)
         }
     }
 
-    /// <summary>The packs and boxes from the "Opened packs and boxes" page. They only come in, like the decks.</summary>
+    /// <summary>The packs and boxes from the "Opened packs and boxes" page, and the amounts that decide which basic lands count. They only come in, like the decks.</summary>
     private async Task PullOpenedAsync(Inventory inv, CancellationToken ct)
     {
-        var since = inv.CloudState("opened_since");
+        var since = inv.CloudState("logs_since");
         var began = Now();
-        var (from, newest) = (Uri.EscapeDataString(From(inv, "opened", since)), since);
+        var (from, newest) = (Uri.EscapeDataString(From(inv, "logs", since)), since);
         for (int off = 0; ; off += Page)
         {
-            var rows = await GetAsync($"logs?select=id,day,data,deleted,updated_at&kind=eq.opened&updated_at=gt.{from}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
+            var rows = await GetAsync($"logs?select=id,kind,day,data,deleted,updated_at&kind=in.(opened,basicsrule)&updated_at=gt.{from}&order=updated_at.asc,id.asc&offset={off}&limit={Page}", ct);
             inv.SaveOpened(rows);
             foreach (var r in rows) newest = Newest(newest, (string)r["updated_at"]!);
             if (rows.Count < Page) break;
         }
-        Pulled(inv, "opened", since, newest.Length > 0 ? newest : Epoch, began);
+        Pulled(inv, "logs", since, newest.Length > 0 ? newest : Epoch, began);
     }
 
     private async Task<int> PushAsync(Inventory inv, string user, CancellationToken ct)

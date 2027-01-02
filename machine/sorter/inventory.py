@@ -73,6 +73,7 @@ class Inventory:
             CREATE INDEX IF NOT EXISTS idx_items_name ON items(name);
             CREATE INDEX IF NOT EXISTS idx_items_card ON items(card_id);
             CREATE TABLE IF NOT EXISTS lists (kind TEXT, name TEXT, PRIMARY KEY (kind, name));
+            CREATE TABLE IF NOT EXISTS basic_rule (over REAL, art REAL);
         """)
         have = {r[1] for r in self.con.execute("PRAGMA table_info(items)")}      # collections from before signed cards
         for col, kind in (("signed", "INTEGER DEFAULT 0"), ("signed_by", "TEXT DEFAULT ''"),
@@ -82,6 +83,18 @@ class Inventory:
             if col not in have:
                 self.con.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
         self.con.commit()
+
+    def basic_rule(self, known: bool = False):
+        """Which basic lands stay out: (over, art), see basics.py. known: None when the cloud hasn't been asked yet."""
+        with self.lock:
+            r = self.con.execute("SELECT over, art FROM basic_rule").fetchone()
+        return tuple(r) if r else None if known else basics.RULE
+
+    def set_basic_rule(self, rule) -> None:
+        """Inside the caller's transaction. None: forget it (another account)."""
+        self.con.execute("DELETE FROM basic_rule")
+        if rule:
+            self.con.execute("INSERT INTO basic_rule VALUES (?, ?)", tuple(rule))
 
     # ------------------------------------------------------------------ adding
     def commit_session(self, session, store: str = "", location: str = "", tags=None, opened: str = "") -> dict:
@@ -97,6 +110,7 @@ class Inventory:
         if opened and not box:
             raise ValueError("That pack or box is finished or gone. Pick another one.")
         with self.lock, session.lock:
+            rule = self.basic_rule()
             for c in session.cards:
                 card = c.get("card")
                 if c.get("committed") or not card or c.get("noCard") or c.get("verdict") in exports.LEFT_OUT:
@@ -111,8 +125,8 @@ class Inventory:
                     continue
                 tgt = rules.bin_target(getattr(session, "setup", None), c)       # the bin's binder/box, if it has one
                 place = tgt["name"] if tgt else location
-                if place.strip().lower() not in deck_boxes and basics.plain(card.get("name"), card.get("setCode"), card.get("number"), c.get("finish"), c.get("price"),
-                                                                            bool(c.get("signed") or c.get("altered") or c.get("misprint"))):
+                if place.strip().lower() not in deck_boxes and basics.stays_out(card.get("name"), card.get("setCode"), card.get("number"), c.get("price"),
+                                                                                bool(c.get("signed") or c.get("altered") or c.get("misprint")), rule):
                     lands += 1
                     continue
                 self._add(card, c, store, place, tags, session, box)
@@ -190,7 +204,7 @@ class Inventory:
     def _where(self, f: dict) -> tuple[str, list]:
         sql, args = ["1=1"], []
         if not f.get("location") and not f.get("ids"):       # a deck's box or a binder still shows the ones in it
-            sql.append("NOT " + basics.SQL)
+            sql.append("NOT " + basics.sql(self.basic_rule()))
         q = (f.get("q") or "").strip()
         if q:
             close = self._close(f)
@@ -468,7 +482,7 @@ class Inventory:
     def stats(self) -> dict:
         with self.lock:
             t = self.con.execute("SELECT COUNT(*) lines, COALESCE(SUM(qty),0) cards, COALESCE(SUM(price*qty),0) value "
-                                 f"FROM items WHERE NOT {basics.SQL}").fetchone()
+                                 f"FROM items WHERE NOT {basics.sql(self.basic_rule())}").fetchone()
         return {"lines": t["lines"], "cards": t["cards"], "value": round(t["value"], 2)}
 
 
@@ -494,7 +508,7 @@ def daily_value(inv: "Inventory", price_of=None) -> dict:
                 if r[4] is not None and abs(new - r[4]) >= max(0.25, 0.05 * r[4]):
                     con.execute("INSERT INTO price_moves VALUES (?,?,?,?,?,?,?)", (day, r[1], r[2], r[3], r[4], new, r[5]))
                     moved += 1
-        cards, value = con.execute("SELECT COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM items WHERE NOT " + basics.SQL).fetchone()
+        cards, value = con.execute("SELECT COALESCE(SUM(qty), 0), COALESCE(SUM(qty * price), 0) FROM items WHERE NOT " + basics.sql(inv.basic_rule())).fetchone()
         con.execute("INSERT OR REPLACE INTO value_history VALUES (?, ?, ?)", (day, cards, round(value, 2)))
         con.commit()
     return {"day": day, "cards": cards, "value": round(value, 2), "moved": moved}

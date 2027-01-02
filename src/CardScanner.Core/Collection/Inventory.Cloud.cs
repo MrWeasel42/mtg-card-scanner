@@ -70,13 +70,17 @@ public sealed partial class Inventory
     }
 
     // ---------------------------------------------------------------- state
-    internal string CloudState(string key)
+    internal string CloudState(string key, SqliteTransaction? tx = null)
     {
-        using var c = Command("SELECT value FROM cloud_state WHERE key = $1", [key]);
+        using var c = Command("SELECT value FROM cloud_state WHERE key = $1", [key], tx);
         return c.ExecuteScalar() as string ?? "";
     }
 
     internal void SetCloudState(string key, string value) => Run("INSERT OR REPLACE INTO cloud_state VALUES ($1, $2)", [key, value]);
+
+    /// <summary>The amounts that decide which basic lands count (see BasicLands).</summary>
+    public BasicRule Basics => BasicsNow(null);
+    private BasicRule BasicsNow(SqliteTransaction? tx) => BasicRule.Load(CloudState("basics", tx));
 
     /// <summary>Another account: nothing here is in its library yet, so every line is new to it.</summary>
     internal void StartCloudOver(string user)

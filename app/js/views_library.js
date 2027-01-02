@@ -59,11 +59,27 @@ const isWant = i => ["wishlist", "list"].includes(Store.get("folders", i.folder_
 const isToken = i => /\bToken\b|^Emblem|^Dungeon/.test(i.type_line || "");
 const tokensWithCards = () => lsGet("tokensInColl", "") === "1";
 const inColl = i => !isWant(i) && !offBasic(i) && (!isToken(i) || tokensWithCards());
-// ---- normal basic lands stay out of the collection (Eric, Jan 1 2027): not in its list, count or value, and a batch of scans leaves them out.
-// Full arts and other special printings (not in basics_list.js), foils, signed ones and anything worth $1 or more are cards like any other.
+// ---- cheap basic lands stay out of the collection: not in its list, count or value, and a batch of scans leaves them out.
+// Two amounts (Eric, Jan 2 2027): a normal basic counts when it's worth more than one, a full art when it's worth more than the other; 0 counts them all.
+// The art alone picks the amount (a foil normal basic is a normal basic); the price is that very copy's own. Normal ones are in basics_list.js, any other
+// printing goes by the full art amount. No price known, signed, altered, misprint, graded, Wastes and snow-covered: cards like any other.
+// The amounts are your row in logs (kind "basicsrule", data { over, art }), so they're the same on every device.
 // BasicLands.cs (Windows) and basics.py (sorter) go by the same rules: change them together. Cases: tools/app-check/basics_cases.json
-const BASIC_NAMES = new Set(["Plains", "Island", "Swamp", "Mountain", "Forest"]), BASIC_WORTH = 1, BASIC_NUMS = new Map();
-const basicsWithCards = () => lsGet("basicsInColl", "") === "1";
+const BASIC_NAMES = new Set(["Plains", "Island", "Swamp", "Mountain", "Forest"]), BASIC_RULE = { over: 0.5, art: 0 }, BASIC_NUMS = new Map();
+let BR = { ver: -1 };
+const basicRuleRow = () => Store.rows("logs").filter(l => l.kind === "basicsrule").sort((a, b) => a.updated_at < b.updated_at ? 1 : -1)[0] || null;
+const basicRule = () => { if (BR.ver !== Store.ver) BR = { ver: Store.ver, r: { ...BASIC_RULE, ...basicRuleRow()?.data } }; return BR.r; };
+/** Settings changed an amount. to: { over } or { art }, as typed. */
+function basicRuleSave(to) {
+  const r = { ...basicRule() }; for (const k in to) { const v = Math.round(parseFloat(String(to[k]).replace(/[$,\s]/g, "") || 0) * 100) / 100; if (!(v >= 0)) { toast("Type an amount like 0.50."); return redraw(); } r[k] = v; }
+  Store.save("logs", { ...(basicRuleRow() || {}), kind: "basicsrule", day: localDay(), data: r }); Store.ver++; snapValue(); redraw();
+  toast(`Saved. ${basicsRuleText() || "Every basic land counts now."}`);
+}
+/** Which basics stay out, in a sentence ("" when none do). */
+function basicsRuleText() {
+  const { over, art } = basicRule(), n = over > 0 && `ormal basics worth ${money(over)} or less`, a = art > 0 && `ull art basics worth ${money(art)} or less`;
+  return n || a ? `${n ? "N" + n : ""}${n && a ? " and f" : a ? "F" : ""}${a || ""} stay out of your collection.` : "";
+}
 /** Is this printing on the list of normal basics? */
 function basicListed(set, number) {
   set = (set || "").toUpperCase(); let has = BASIC_NUMS.get(set);
@@ -71,10 +87,11 @@ function basicListed(set, number) {
     for (const p of (window.BASIC_LIST?.[set] || "").split(",")) { const m = p.match(/^(\d+)-(\d+)$/); if (m) for (let n = +m[1]; n <= +m[2]; n++) has.add(String(n)); else if (p) has.add(p); } }
   return has.has(String(number || "").toLowerCase());
 }
-/** A normal basic land (i: a collection line). */
-const plainBasic = i => BASIC_NAMES.has(i.name) && (i.finish || "nonfoil") === "nonfoil" && !isSpecial(i) && !((i.price || 0) >= BASIC_WORTH) && basicListed(i.set_code, i.number);
-/** ...that stays out of the collection, which is the default (Settings can count them). */
-const offBasic = i => BASIC_NAMES.has(i.name) && !basicsWithCards() && plainBasic(i);
+/** A basic land that's too cheap to count (i: a collection line). */
+function offBasic(i) {
+  if (!BASIC_NAMES.has(i.name) || i.price == null || isSpecial(i)) return false;
+  const r = basicRule(), max = basicListed(i.set_code, i.number) ? r.over : r.art; return max > 0 && i.price <= max;
+}
 /** Cards going into folder fid by the batch: is this one left out? A deck's box, lists, and a binder for that very set take every card. */
 function skipBasic(c, { finish = "nonfoil", condition, lang, marks = {} } = {}, fid = null) {
   if (!BASIC_NAMES.has(c.name)) return false;
@@ -83,6 +100,16 @@ function skipBasic(c, { finish = "nonfoil", condition, lang, marks = {} } = {}, 
   return offBasic(itemFromCard(c, { finish, condition, ...(lang ? { lang } : {}), ...marksOf(marks), ...(marks.grade ? { grade: marks.grade } : {}) }));
 }
 const basicsText = n => `${n.toLocaleString()} basic land${n === 1 ? "" : "s"}`;
+/** Settings: the two amounts, and how many of your basics each one keeps out right now. */
+function basicsPanel() {
+  const r = basicRule(), out = { over: 0, art: 0 }, all = { over: 0, art: 0 };
+  for (const i of Store.rows("items")) if (BASIC_NAMES.has(i.name) && !isWant(i)) { const k = basicListed(i.set_code, i.number) ? "over" : "art"; all[k] += i.qty; if (offBasic(i)) out[k] += i.qty; }
+  const line = (k, what, title) => `<label class="row wrap" style="gap:8px;margin-top:10px"><span class="grow">${what} worth more than</span><span class="row" style="gap:4px">$<input id="bas_${k}" type="number" inputmode="decimal" min="0" step="0.05" title="${title}" value="${r[k].toFixed(2)}" style="width:90px" onchange="basicRuleSave({ ${k}: this.value })"></span></label>
+      <p class="muted small" style="margin:4px 0 0">${all[k] ? `${out[k].toLocaleString()} of your ${all[k].toLocaleString()} left out` : "You don't have any yet"}</p>`;
+  return `<div class="panel"><h2 style="margin-top:0">Basic lands</h2><p class="small" style="margin:0">Only count:</p>
+    ${line("over", "Normal basics", "Normal basics worth this or less stay out. 0 counts them all.")}${line("art", "Full art basics", "Full art basics worth this or less stay out. 0 counts them all.")}
+      <p class="muted small" style="margin-bottom:0">0 counts them all. The rest stay out of your collection's list, card count and value, and adding a batch of scans leaves them out. It goes by the price of that exact copy, so a foil by its foil price. Signed, altered, misprinted and graded ones, Wastes, snow-covered lands, and any with no known price always count. Basics in a deck's box stay with the deck. Nothing is deleted, and these amounts are the same on all your devices.</p></div>`;
+}
 function folderStats() {
   const by = {};
   for (const i of Store.rows("items")) { const k = i.folder_id && Store.get("folders", i.folder_id) ? i.folder_id : ""; const e = by[k] || (by[k] = { n: 0, v: 0, move: 0 }); e.n += i.qty; e.v += (i.price || 0) * i.qty; e.move += dayMove(i); }
@@ -673,8 +700,7 @@ V.settings = () => {
     ${Store.meta.scanOwner ? `<div class="panel"><h2 style="margin-top:0">Scan log</h2><p class="small" style="margin-top:0">Every card scanned in a phone's browser: the picture, what the scanner thought it was, and what it turned out to be. Only you can see it.</p><button class="btn" onclick="go('scanlog')">${icon("camera", "s")} Open the scan log</button></div>` : ""}
     <div class="panel"><h2 style="margin-top:0">Tokens</h2><label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" style="width:auto" ${tokensWithCards() ? "checked" : ""} onchange="try{localStorage.setItem('tokensInColl',this.checked?'1':'')}catch(e){};redraw()"> <span>Count tokens with my cards</span></label>
       <p class="muted small" style="margin-bottom:0">Off: scanned tokens live in Collection → Tokens and stay out of your collection's card count and value. On: they're mixed in with everything else. Either way, each deck's Info tab shows which of its tokens you have.</p></div>
-    <div class="panel"><h2 style="margin-top:0">Basic lands</h2><label class="row" style="gap:10px;cursor:pointer"><input type="checkbox" style="width:auto" ${basicsWithCards() ? "checked" : ""} onchange="lsSet('basicsInColl',this.checked?'1':'');Store.ver++;snapValue();redraw()"> <span>Count normal basic lands with my cards</span></label>
-      <p class="muted small" style="margin-bottom:0">Off: normal basics stay out of your collection's list, card count and value, and adding a batch of scans leaves them out. Full art, foil and other special basics, and any worth $1 or more, always count. Basics in a deck's box stay with the deck.</p></div>
+    ${basicsPanel()}
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Display size</h2><div class="chips">${[["0.72", "Compact"], ["0.78", "Default"], ["0.85", "Large"], ["0.95", "Extra large"]].map(([v, l]) => `<button class="chip ${Math.abs((window.UI_SCALE || 1) - +v) < 0.01 ? "on" : ""}" onclick="try{localStorage.setItem('uiScale','${v}')}catch(e){};location.reload()">${l}</button>`).join("")}</div>
       <p class="muted small" style="margin-bottom:0">How big everything looks in the app. Default matches apps like ManaBox.</p></div>` : ""}
     ${PHONE ? `<div class="panel"><h2 style="margin-top:0">Offline card data</h2>
