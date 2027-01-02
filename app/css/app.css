@@ -916,3 +916,5 @@ nav.tabs .pill { position: relative; } .nb { position: absolute; top: 0; right: 
 .fjoin { height: 40px; padding: 0 4px; color: var(--gold); font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; flex: none; }
 button.fjoin { text-decoration: underline dotted; text-underline-offset: 5px; min-width: 36px; justify-content: center; } span.fjoin { color: var(--muted); }
 @media (hover: hover) { .ftag button:hover, button.fjoin:hover { background: var(--s3); } button.fjoin { border-radius: 10px; } }
+.fab.wide.clear { background: var(--s3); color: var(--text); } .fab.wide.clear svg { width: 20px; height: 20px; } .fab[hidden] { display: none; }
+@media (max-width: 480px) { .fabs:has(.clear) { right: calc(12px + var(--sar)); justify-content: flex-end; gap: 8px; } .fabs:has(.clear) .fab.wide { padding: 0 14px; gap: 8px; font-size: 16px; height: 56px; white-space: nowrap; } }

@@ -84,6 +84,12 @@ test("Reprint sets inside a group are looked up for the collection", () => {
   const { run } = app(); run("IB.fs = FS = FS_DEFAULT(); addFilter('set', 'A', 'in:aaa'); addFilter('set', 'B', 'in:bbb'); tagJoinFlip('set:in')");
   assert.equal(run("ibQuery()"), "(in:aaa or in:bbb)"); assert.deepEqual(plain(run("ibInSets()")), ["aaa", "bbb"]);
 });
+test("Clear filters empties everything but the sort", () => {
+  const { run } = app(); run("route = { v: 'search' }; FS = FS_DEFAULT()"); assert.equal(run("anyFilters()"), false);
+  for (const set of ["FS.pend.oracle = 'fly'", "FS.ncol = [2, 5]", "FS.legal = ['modern']", "FS.adv = 'otag:ramp'", "addFilter('rarity', 'Rare', 'r:rare')"]) {
+    run(`FS.sort = 'usd'; FS.dir = 'desc'; ${set}`); assert.equal(run("anyFilters()"), true, set); run("clearFilters()"); assert.equal(run("anyFilters()"), false, set); assert.equal(run("searchQuery(FS, '') + FS.sort + FS.dir"), "usddesc"); }
+  run("route = { v: 'cfilter' }; IB.f.cond = ['Damaged']"); assert.equal(run("anyFilters()"), true); run("clearFilters()"); assert.equal(run("anyFilters() || IB.f.cond.length > 0"), false);
+});
 test("The real database: counts add up", { skip: !process.env.CATALOG && "no CATALOG" }, () => {
   const { run } = app(process.env.CATALOG), n = q => run(`Cards.searchOffline(${JSON.stringify(q)}, true, 99999).length`);
   const [f, o, both, any, not] = ["t:frog", "t:noble", "t:frog t:noble", "(t:frog or t:noble)", "t:frog -t:noble"].map(n); console.log({ f, o, both, any, not });

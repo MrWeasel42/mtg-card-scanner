@@ -23,6 +23,17 @@ const LAYOUTS = [["normal", "Normal"], ["transform", "Transform"], ["modal_dfc",
 const MISC = [["reserved", "Reserved list"], ["gamechanger", "Game Changer"], ["commander", "Can be your commander"], ["dfc", "Double-faced"], ["promo", "Promo"], ["token", "Token"]];
 const COLOR_MODES = [["=", "Exactly these"], ["<=", "At most these"], [">=", "Including these"], ["cmd", "Commander colors"]];
 
+/** Is anything on this filter page set? Typed but not added yet counts too, and so do the collection's own filters. */
+const anyFilters = () => { const d = FS_DEFAULT(), on = k => JSON.stringify(FS[k]) !== JSON.stringify(d[k]);
+  return ["lang", "legalOnly", "legal", "colors", "ncol", "added"].some(on) || !!FS.adv.trim() || Object.values(FS.pend || {}).some(v => v.trim()) || (route.v === "cfilter" && JSON.stringify(IB.f) !== JSON.stringify(IF_DEFAULT())); };
+/** Back to no filters. The sort and "Group printings" stay: they aren't filters. */
+function clearFilters() {
+  const { sort, dir, unique } = FS; setFS({ ...FS_DEFAULT(), sort, dir, unique }); SR.res = null; if (route.v === "cfilter") IB.f = IF_DEFAULT();
+  document.querySelectorAll("main input").forEach(i => { if (i.id !== "sq" && !/^(range|checkbox)$/.test(i.type)) i.value = ""; });      // redraw puts back what was in the box you were typing in
+}
+/** Next to Apply, there as soon as something is set. */
+const clearFab = () => `<button class="fab wide clear" id="fclear" onclick="clearFilters();redraw()" title="Remove every filter" ${anyFilters() ? "" : "hidden"}>${icon("close")} Clear filters</button>`;
+document.addEventListener("input", () => setTimeout(() => { const b = $("#fclear"); if (b) b.hidden = !anyFilters(); }, 0));
 /** The whole filter page as one Scryfall query. */
 function searchQuery(F = FS, text = SR.q) {
   const FS = F; const p = [];
@@ -46,7 +57,7 @@ V.search = () => {
         ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;SR.qkeep=SR.q;redraw()" title="Filter by color, type, price…">${icon("filter")}</button><button class="ib" onclick="SR.view=SR.view==='grid'?'list':'grid';redraw()" title="${SR.view === "grid" ? "Show as a list" : "Show as a grid"}">${icon(SR.view === "grid" ? "list" : "grid")}</button>` : ""}</div>
       <div class="tabbar"><button class="${!sets ? "on" : ""}" onclick="SR.tab='cards';redraw()">${icon("decks")} Cards</button><button class="${sets ? "on" : ""}" onclick="SR.tab='sets';redraw()">${icon("box")} Sets</button></div></div>`;
   if (sets) return bar + setsTab() + `<div class="fabs"><button class="fab" onclick="$('#sq').focus()" title="Back to the search box">${icon("search")}</button></div>`;
-  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `<button class="fab wide" onclick="pendAll();SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
+  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `${clearFab()}<button class="fab wide" onclick="pendAll();SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
 };
 V.search.after = () => {
   const i = $("#sq"), T = V.search;                                      // one timer for the page: drawing it again makes a new box while the old one's timer runs
@@ -58,7 +69,7 @@ V.search.after = () => {
 function fsWire() { const r = $(".range2"); if (r) r.querySelectorAll("input").forEach(x => x.oninput = () => { const [a, b] = [...r.querySelectorAll("input")].map(y => +y.value); FS.ncol = [Math.min(a, b), Math.max(a, b)]; ncolPaint(); }); ncolPaint(); }
 function resultsBlock() {
   const r = SR.res;
-  const fl = FS.added.length || FS.legal.length || FS.colors.length ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...tagWords(FS)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="setFS(FS_DEFAULT());runSearch()">Clear filters</button></div>` : "";
+  const fl = anyFilters() ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...tagWords(FS)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="clearFilters();runSearch()">Clear filters</button></div>` : "";
   if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
   const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>` + (SR.close && r.length ? closeNote(SR.close) : "") + (r.length && SR.view === "grid" ? ownKey() : "");
   if (!r.length && SR.lost) return fl + LOST.html("runSearch()");
@@ -145,7 +156,7 @@ function filterPage(coll = false) {
     <div class="flt"><div class="lbl">Artist</div><div class="line">${pendBox("artist", "f_a", "Artist", 'class="grow"')}${pendBtn("artist")}</div>${tagList("artist")}</div>
     <div class="flt"><div class="lbl">Layout</div><div class="line">${dropBtn(LAYOUTS.find(l => l[0] === FS.layout)[1], "fsLayout()")}${addB("fbLayout()", true)}</div>${tagList("layout")}</div>
     <div class="flt"><div class="lbl">Miscellaneous</div><div class="line">${dropBtn(MISC.find(m => m[0] === FS.misc)[1], "fsMisc()")}${addB("fbMisc()", true)}</div>${tagList("misc")}</div>
-    <div class="row" style="margin:26px 0 90px;gap:12px"><button class="btn outline grow" onclick="setFS(FS_DEFAULT());SR.res=null;redraw()">${icon("trash")} Clear</button><button class="btn tonal grow" onclick="saveFilter()">${icon("save")} Save filter</button></div>`;
+    <div class="row" style="margin:26px 0 90px;gap:12px"><button class="btn outline grow" onclick="clearFilters();redraw()">${icon("trash")} Clear filters</button><button class="btn tonal grow" onclick="saveFilter()">${icon("save")} Save filter</button></div>`;
 }
 function ncolPaint() {
   const r = $(".range2"); if (!r) return; const [a, b] = FS.ncol;

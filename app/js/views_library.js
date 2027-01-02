@@ -474,7 +474,7 @@ V.cfilter = key => {
     <div class="flt"><div class="lbl">Your tags</div>${tagSug("mytag", "f_mt", "e.g. traded")}${tagList("mytag")}</div>
     <div class="flt"><div class="lbl">Price you see <small>(each)</small></div><div class="line"><input inputmode="decimal" placeholder="from $0" value="${esc(f.pmin)}" oninput="IB.f.pmin=this.value"><input inputmode="decimal" placeholder="to ∞" value="${esc(f.pmax)}" oninput="IB.f.pmax=this.value"></div></div>
     ${filterPage(true)}
-    <div class="fabs"><button class="fab wide" onclick="pendAll();IB.limit=150;IB.failed=0;back()">${icon("check")} Apply filters</button></div>`;
+    <div class="fabs">${clearFab()}<button class="fab wide" onclick="pendAll();IB.limit=150;IB.failed=0;back()">${icon("check")} Apply filters</button></div>`;
 };
 V.cfilter.title = key => `Filter ${key === "all" ? "collection" : esc(V.folder.title(key))}`;
 V.cfilter.after = () => fsWire();
