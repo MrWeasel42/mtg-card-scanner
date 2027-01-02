@@ -321,7 +321,7 @@ async function ibLoadCards(items) {
   finally { ibLoadCards.busy = false; IB.loading = 0; show(); }
 }
 /** Keep what the filters look at, in memory and on the device, so filtering the collection is instant next time. */
-const IB_KEEP = ["name", "typeLine", "oracleText", "manaCost", "manaValue", "power", "toughness", "loyalty", "prices", "setCode", "rarity", "colors", "colorIdentity", "legal", "banned", "lang", "layout", "gameChanger", "reserved", "imageBack", "finishes", "released", "artist", "promo", "edhrecRank"];
+const IB_KEEP = ["name", "typeLine", "oracleText", "manaCost", "manaValue", "power", "toughness", "loyalty", "prices", "setCode", "rarity", "colors", "colorIdentity", "legal", "legalPart", "banned", "lang", "layout", "gameChanger", "reserved", "imageBack", "finishes", "released", "artist", "promo", "edhrecRank"];
 function ibKeep(m) {
   const out = [];
   for (const [id, c] of m) { const s = {}; for (const k of IB_KEEP) s[k] = c[k]; IBC.set(id, s); out.push(["cd:" + id, { t: Date.now(), c: s }]); }
@@ -336,7 +336,16 @@ function ibColorsFit(i) {
   return [...i.colors.replace(/[^WUBRG]/g, "")].every(c => F.colors.includes(c));
 }
 const ibQuery = () => IB.fs ? searchQuery(IB.fs, "") : "";
-const ibNcol = () => IB.fs && (IB.fs.ncol[0] > 0 || IB.fs.ncol[1] < 5);
+/** Everything the collection is filtered by, for the chips above it: [words, how to take it off]. */
+function ibWords() {
+  const f = IB.f, list = (k, word) => f[k].map(v => [word(v), () => f[k] = f[k].filter(x => x !== v)]);
+  return [...filterWords(IB.fs), ...list("cond", c => COND_SHORT[c]), ...list("finish", v => (FINISHES.find(x => x[0] === v) || ["", v])[1]), ...list("marks", k => (F_MARKS.find(m => m[0] === k) || ["", k])[1]),
+    ...list("how", k => HOWS.find(h => h[0] === k)?.[1] || "How I got it: not set"), ...list("lang", l => l.toUpperCase()), ...list("folder", id => folderName(id) || "Not in a binder"),
+    ...(f.pmin ? [["From $" + f.pmin, () => f.pmin = ""]] : []), ...(f.pmax ? [["Up to $" + f.pmax, () => f.pmax = ""]] : [])];
+}
+function ibChipOff(i) { ibWords()[i]?.[1](); redraw(); }
+/** Apply on the collection's filter page. */
+function ibApply(key) { if (!pendAll()) return redraw(); IB.limit = 150; IB.page = 0; IB.failed = 0; history_.length ? back() : go("folder", key, false); }
 function ibRows(key) {
   const q = IB.q.trim().toLowerCase(), f = IB.f;
   const num = x => x === "" || x == null ? null : Number(x);
@@ -369,13 +378,12 @@ function ibRows(key) {
       else if (f.cmode === "<=" && ![...cs].every(c => want.includes(c))) return false; }
     return true;
   });
-  const cq = ibQuery(), needCards = cq || ibNcol() || IB.sort === "printed";
+  const cq = ibQuery(), needCards = cq || IB.sort === "printed";
   if (needCards) { if (cq) rows = rows.filter(ibColorsFit);
     const all = rows, need = all.some(i => i.card_id && !IBC.has(i.card_id)) || ibInSets().length;
     if (need && !IB.failed && !ibLoadCards.busy) { IB.loading = IB.loading || new Set(all.map(i => i.card_id).filter(id => id && !IBC.has(id))).size || 1; setTimeout(() => ibLoadCards(all), 0); }
-    if (cq || ibNcol()) rows = rows.filter(i => { const c = IBC.get(i.card_id); if (!c) return false;
-      if (ibNcol()) { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; if (n < IB.fs.ncol[0] || n > IB.fs.ncol[1]) return false; }
-      return !cq || cardMatches(c, cq, i); }); }
+    if (cq) rows = rows.filter(i => { const c = IBC.get(i.card_id); if (!c) return false;
+      return cardMatches(c, cq, i); }); }
   const d = IB.dir === "asc" ? 1 : -1;
   const by = { printed: i => IBC.get(i.card_id)?.released || "", color: i => COLOR_ORDER[colorKey(i)] + (i.colors || ""), change: i => dayMove(i), created: i => i.created_at || i.added_at || "", acquired: i => i.acquired_at || "", edited: i => i.updated_at || "", name: i => i.name, number: i => String(parseInt(i.number) || 0).padStart(5, "0") + (i.set_code || ""), price: i => i.price ?? -1, purchase: i => i.purchase_price ?? -1,
     value: i => (i.price || 0) * i.qty, qty: i => i.qty, mv: i => i.mana_value ?? 99, set: i => (i.set_code || "") + String(parseInt(i.number) || 0).padStart(5, "0"), rarity: i => RANKR[i.rarity] ?? 9 }[IB.sort] || (i => i.name);
@@ -410,7 +418,7 @@ V.folder = key => {
   const cards = rows.reduce((t, i) => t + i.qty, 0), value = rows.reduce((t, i) => t + (i.price || 0) * i.qty, 0);
   const fon = JSON.stringify(IB.f) !== JSON.stringify(IF_DEFAULT()) || !!IB.fs?.added.length;
   const head = `<div class="sbar"><div class="searchbar">${icon("search")}<input id="ibq" placeholder="Search" value="${esc(IB.q)}" autocomplete="off">${IB.q ? `<button class="ib" onclick="IB.q='';redraw()" title="Clear the search">${icon("close")}</button>` : ""}
-      <button class="ib f ${fon || ibQuery() || ibNcol() ? "on" : ""}" onclick="go('cfilter','${key}')" title="Filter by condition, color, price…">${icon("filter")}</button></div><button class="ib sq" onclick="ibMode()" title="Show as (now: ${{ pages: "Binder pages", grid: "Grid", list: "List", collector: "Set completion" }[IB.mode] || ""})">${icon("caret")}</button></div>`;
+      <button class="ib f ${fon || ibQuery() ? "on" : ""}" onclick="go('cfilter','${key}')" title="Filter by condition, color, price…">${icon("filter")}</button></div><button class="ib sq" onclick="ibMode()" title="Show as (now: ${{ pages: "Binder pages", grid: "Grid", list: "List", collector: "Set completion" }[IB.mode] || ""})">${icon("caret")}</button></div>`;
   let body;
   if (IB.mode === "pages" && f?.pockets) body = pagesView(key, f, rows);
   else if (IB.mode === "collector") body = collectorView(rows);
@@ -422,13 +430,9 @@ V.folder = key => {
     else { const g = new Map(); for (const i of lim) { const k = groupKey(i); (g.get(k) || g.set(k, []).get(k)).push(i); }
       body = [...g.entries()].map(([k, xs]) => `<div class="grp" style="margin-top:10px;margin-bottom:10px"><div class="t" style="text-transform:none">${esc(k)}</div><div class="r">${xs.reduce((t, i) => t + i.qty, 0)} cards<br>${moneyK(xs.reduce((t, i) => t + (i.price || 0) * i.qty, 0))}</div></div>${render(xs)}`).join(""); }
     if (rows.length > IB.limit) body += `<div class="row center" style="margin:16px 0"><button class="btn tonal" onclick="IB.limit+=300;redraw()">Show more (${(rows.length - IB.limit).toLocaleString()} more)</button></div>`;
-    if (!rows.length) body = IB.loading ? `<div class="empty"><span class="spinner"></span><br><br>Checking your cards…</div>` : IB.failed ? "" : `<div class="empty">${icon("inbox")}${IB.q || fon || ibQuery() || ibNcol() ? "No cards match." : key === "uptrade" ? "Nothing up for trade yet. Tap + and pick cards from your collection. They stay in the binder, box or deck they're in." : "Nothing here yet. Scan cards, search and add them, import a CSV, or sync from the sorter."}</div>`;
+    if (!rows.length) body = IB.loading ? `<div class="empty"><span class="spinner"></span><br><br>Checking your cards…</div>` : IB.failed ? "" : `<div class="empty">${icon("inbox")}${IB.q || fon || ibQuery() ? "No cards match." : key === "uptrade" ? "Nothing up for trade yet. Tap + and pick cards from your collection. They stay in the binder, box or deck they're in." : "Nothing here yet. Scan cards, search and add them, import a CSV, or sync from the sorter."}</div>`;
   }
-  const fchips = [...(IB.fs ? [...IB.fs.legal.map(cap), ...(IB.fs.colors.length ? [COLOR_MODES.find(m => m[0] === IB.fs.cmode)[1] + " " + IB.fs.colors.join("") + (IB.fs.ident && IB.fs.cmode !== "cmd" ? " (identity)" : "")] : []),
-    ...(ibNcol() ? [IB.fs.ncol[0] === IB.fs.ncol[1] ? `${IB.fs.ncol[0]} colors` : `${IB.fs.ncol[0]} to ${IB.fs.ncol[1]} colors`] : []), ...(IB.fs.adv.trim() ? [IB.fs.adv.trim()] : []), ...tagWords(IB.fs)] : []),
-    ...IB.f.cond.map(c => COND_SHORT[c]), ...IB.f.finish.map(f => (FINISHES.find(x => x[0] === f) || ["", f])[1]), ...F_MARKS.filter(([k]) => IB.f.marks.includes(k)).map(([, l]) => l), ...IB.f.how.map(k => HOWS.find(h => h[0] === k)?.[1] || "How I got it: not set"), ...IB.f.lang.map(l => l.toUpperCase()), ...IB.f.folder.map(id => folderName(id) || "Not in a binder"),
-    ...(IB.f.pmin ? ["From $" + IB.f.pmin] : []), ...(IB.f.pmax ? ["Up to $" + IB.f.pmax] : [])];
-  return `${ibSelHtml()}${head}${key === "uptrade" && !IB.sel ? extrasDoor() : ""}${fchips.length ? `<div class="chips" style="margin:6px 0">${fchips.map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="IB.fs=null;IB.f=IF_DEFAULT();redraw()">Clear filters</button></div>` : ""}
+  return `${ibSelHtml()}${head}${key === "uptrade" && !IB.sel ? extrasDoor() : ""}${chipRow(ibWords(), "ibChipOff", "IB.fs=null;IB.f=IF_DEFAULT();redraw()")}
     <div class="${f?.pockets ? "bkbar" : ""}"><div class="count">${Sync.partial() ? partialNote() : `${IB.loading ? `<span class="spinner" style="width:15px;height:15px;border-width:2px"></span> checking your cards (${IB.loading.toLocaleString()} left) · ` : ""}${cards.toLocaleString()} card${cards === 1 ? "" : "s"}${IB.loading ? " so far" : ""} · ${moneyK(value)}`}</div>${f?.pockets ? `<div class="seg">${BK_MODES.map(([k, l, ic]) => `<button class="${IB.mode === k ? "on" : ""}" onclick="ibModeSet('${k}')" title="Show it as ${k === "pages" ? "binder pages" : "a " + l.toLowerCase()}">${icon(ic, "s")} ${l}</button>`).join("")}</div>` : ""}</div>
     ${IB.failed ? `<div class="row" style="margin:8px 2px 14px;gap:12px"><span class="warn grow">Couldn't look up ${IB.failed.toLocaleString()} of your cards, so some may be missing here.</span><button class="btn tonal small" onclick="IB.failed=0;redraw()">Try again</button></div>` : ""}${close && IB.q ? closeNote(IB.q) : ""}${f?.kind === "wishlist" ? (window.wlNote?.() ?? "") + (window.ftrWishNote?.(f.id) ?? "") : ""}${body}<div style="height:90px"></div>
     <div class="fabs" ${IB.sel ? `style="display:none"` : ""}><button class="fab wide ${IB.mode === "collector" ? "" : "mini"}" style="${IB.mode === "collector" ? "" : "width:auto;padding:0 18px;margin-bottom:9px"}" onclick="ibModeSet(IB.mode==='collector'?'${f?.pockets ? "pages" : "grid"}':'collector')">${IB.mode === "collector" ? icon("check") : ""} Collector</button><button class="fab mini" onclick="${f?.pockets && IB.mode === "pages" ? `bkLayout()" title="Binder pages: which pocket cards go in` : `ibSort()" title="Sort and group (now: ${IB_SORTS.find(s => s[0] === IB.sort)?.[1] || ""}, ${IB.dir === "asc" ? "low to high" : "high to low"})`}">${icon("sort")}</button>${f ? `<button class="fab" onclick="folderAddAsk()" title="Add a card here">${icon("add")}</button>` : key === "uptrade" ? `<button class="fab" onclick="tradePickCards()" title="Pick cards to put up for trade">${icon("add")}</button>` : key === "graded" ? `<button class="fab" onclick="slabAdd()" title="Add a graded card">${icon("add")}</button>` : ""}</div>`;
@@ -474,7 +478,7 @@ V.cfilter = key => {
     <div class="flt"><div class="lbl">Your tags</div>${tagSug("mytag", "f_mt", "e.g. traded")}${tagList("mytag")}</div>
     <div class="flt"><div class="lbl">Price you see <small>(each)</small></div><div class="line"><input inputmode="decimal" placeholder="from $0" value="${esc(f.pmin)}" oninput="IB.f.pmin=this.value"><input inputmode="decimal" placeholder="to ∞" value="${esc(f.pmax)}" oninput="IB.f.pmax=this.value"></div></div>
     ${filterPage(true)}
-    <div class="fabs">${clearFab()}<button class="fab wide" onclick="pendAll();IB.limit=150;IB.failed=0;back()">${icon("check")} Apply filters</button></div>`;
+    <div class="fabs">${clearFab()}<button class="fab wide" onclick="ibApply('${key}')">${icon("check")} Apply filters</button></div>`;
 };
 V.cfilter.title = key => `Filter ${key === "all" ? "collection" : esc(V.folder.title(key))}`;
 V.cfilter.after = () => fsWire();

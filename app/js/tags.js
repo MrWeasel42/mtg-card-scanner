@@ -69,7 +69,6 @@ function tagPut(sec, label, q, not = false, more = {}) {
 // ------------------------------------------------------------------------------------------------ the text boxes
 /* What's typed but not added yet is in FS.pend, so drawing the page again keeps it, and Apply counts it too. */
 const qv = v => /[^\w'./+*-]/.test(v) ? `"${v.replace(/"/g, "")}"` : v;
-const braces = v => v.toUpperCase().replace(/\s/g, "").replace(/(\d+|[WUBRGCXS])(?![^{]*\})/g, "{$1}");
 const TAG_ADD = {
   type: v => { for (const [label, grp] of typeWords(v)) tagPut("type", label, `t:${qv(label.toLowerCase())}`, false, { grp }); },
   oracle: v => tagPut("oracle", v, `o:"${v.replace(/"/g, "")}"`),
@@ -77,14 +76,22 @@ const TAG_ADD = {
   price: v => rangeFilter("price", "usd", "Price", v, FS.op.price, x => "$" + x),
   stat: v => rangeFilter("stat", FS.stat, STATS.find(s => s[0] === FS.stat)[1], v, FS.op.stat),
   artist: v => tagPut("artist", v, `a:"${v.replace(/"/g, "")}"`),
+  set: v => {
+    const hit = setHits(v)[0] || (!SETS_LIST && /^\w{2,6}$/.test(v) ? { code: v.toUpperCase() } : null);
+    if (!hit) { toast(`No set called "${v}".`); return false; } setPut(hit.code);
+  },
   mytag: v => { for (const t of v.split(",").map(x => x.trim()).filter(Boolean)) tagPut("mytag", t, t.toLowerCase()); }
 };
 const pendText = k => (FS.pend?.[k] || "").trim();
-/** Turn what's in one box into tags. */
-function pendTake(k) { const v = pendText(k); if (v) { FS.pend[k] = ""; const i = $(`[data-pend="${k}"]`); if (i) i.value = ""; TAG_ADD[k](v); } return !!v; }
-function pendAdd(k) { if (pendTake(k)) redraw(); }
+/** Turn what's in one box into tags. false: it can't be read (a toast says why), and it stays in the box. */
+function pendTake(k) {
+  const v = pendText(k); if (!v) return true;
+  if (TAG_ADD[k](v) === false) return false;
+  FS.pend[k] = ""; const i = $(`[data-pend="${k}"]`); if (i) i.value = ""; return true;
+}
+function pendAdd(k) { if (pendText(k) && pendTake(k)) redraw(); }
 /** Before searching: nothing typed gets left behind. */
-function pendAll() { for (const k of Object.keys(FS.pend || {})) pendTake(k); }
+function pendAll() { return Object.keys(FS.pend || {}).every(pendTake); }
 function pendBox(k, id, placeholder, more = "") {
   return `<input id="${id}" data-pend="${k}" autocomplete="off" placeholder="${esc(placeholder)}" value="${esc(FS.pend?.[k] || "")}" ${more}>`;
 }
@@ -127,8 +134,8 @@ document.addEventListener("input", e => {
 });
 document.addEventListener("keydown", e => {
   const inp = e.target.closest?.("[data-pend]"); if (!inp || e.key !== "Enter" || !inp.value.trim()) return; e.preventDefault();
-  const k = inp.dataset.pend, first = TAG_HITS[k] && inp.parentElement.querySelector(".drop:not([hidden]) [data-pick]");
-  if (first) { inp.value = ""; window[k + "TagPick"](first.dataset.pick); } else pendAdd(k);
+  const box = inp.closest(".sug"), first = box?.querySelector(".drop:not([hidden]) [data-pick]");
+  if (first) { inp.value = ""; window[box.dataset.onpick](first.dataset.pick); } else pendAdd(inp.dataset.pend);
 });
 
 /** Filters saved before there were tags: plain text for the type line and artist, and "Not" as part of a set's name. */

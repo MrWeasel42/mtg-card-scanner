@@ -6,7 +6,7 @@
 
 let SR = { q: "", tab: "cards", res: null, busy: false, view: "grid", showRes: false, seq: 0, setq: "", open: {} };
 const FS_DEFAULT = () => ({ lang: "en", sort: "name", dir: "asc", unique: true, legalOnly: false, legal: [], moreFmt: false, cmode: "=", ident: false,
-  colors: [], ncol: [0, 5], adv: "", advOpen: false, added: [], join: {}, pend: {}, op: { price: "=", stat: "=" }, stat: "mv", rarity: "mythic", finish: "foil", layout: "normal", misc: "reserved", setop: "=" });
+  colors: [], ncol: [0, 5], adv: "", advOpen: false, added: [], join: {}, pend: {}, op: { price: "=", stat: "=" }, stat: "mv", setop: "=" });
 let FS = FS_DEFAULT(), SEARCH_FS = FS;
 /** The filter page edits FS: the card search's filters, or the collection's while you're on "Filter collection". */
 function setFS(x) { FS = x; if (route.v === "cfilter") IB.fs = x; else if (route.v === "dsearch") DV.fs = x; else SEARCH_FS = x; }
@@ -19,7 +19,7 @@ const RARITY = [["common", "Common", "#ffffff"], ["uncommon", "Uncommon", "#6fa7
 const star = c => `<svg class="i" viewBox="0 0 24 24" style="color:${c}"><path d="${IC.star}"/></svg>`;
 const OPS2 = [["=", "="], ["<", "<"], [">", ">"], ["<=", "≤"], [">=", "≥"], ["!=", "≠"]];
 const STATS = [["mv", "Mana value"], ["pow", "Power"], ["tou", "Toughness"], ["loy", "Loyalty"]];
-const LAYOUTS = [["normal", "Normal"], ["transform", "Transform"], ["modal_dfc", "Modal double-faced"], ["split", "Split"], ["flip", "Flip"], ["adventure", "Adventure"], ["saga", "Saga"], ["class", "Class"], ["meld", "Meld"], ["leveler", "Leveler"], ["prototype", "Prototype"], ["token", "Token"], ["emblem", "Emblem"]];
+const LAYOUTS = [["normal", "Normal"], ["transform", "Transform"], ["modal_dfc", "Modal double-faced"], ["split", "Split"], ["flip", "Flip"], ["adventure", "Adventure"], ["saga", "Saga"], ["class", "Class"], ["meld", "Meld"], ["leveler", "Leveler"], ["prepare", "Prepare"], ["case", "Case"], ["mutate", "Mutate"], ["prototype", "Prototype"], ["token", "Token"], ["emblem", "Emblem"]];
 const MISC = [["reserved", "Reserved list"], ["gamechanger", "Game Changer"], ["commander", "Can be your commander"], ["dfc", "Double-faced"], ["promo", "Promo"], ["token", "Token"]];
 const COLOR_MODES = [["=", "Exactly these"], ["<=", "At most these"], [">=", "Including these"], ["cmd", "Commander colors"]];
 
@@ -42,40 +42,46 @@ function searchQuery(F = FS, text = SR.q) {
   if (FS.lang !== "en") p.push(`lang:${FS.lang}`);
   if (FS.legalOnly) p.push("is:legal");
   for (const f of FS.legal) p.push(`f:${f}`);
-  if (FS.colors.length) { const key = FS.ident || FS.cmode === "cmd" ? "id" : "c", op = FS.cmode === "cmd" ? "<=" : FS.cmode; p.push(`${key}${op}${FS.colors.join("").toLowerCase()}`); }
+  if (FS.colors.length) { const key = FS.ident || FS.cmode === "cmd" ? "id" : "c", op = FS.cmode === "cmd" ? "<=" : FS.cmode; const cs = FS.colors.filter(c => c !== "C"); p.push(cs.length ? `${key}${op}${cs.join("").toLowerCase()}` : `${key}=c`); }      // colorless
+  const [lo, hi] = FS.ncol; if (lo === hi) p.push(`c=${lo}`); else { if (lo > 0) p.push(`c>=${lo}`); if (hi < 5) p.push(`c<=${hi}`); }
   const tags = tagQuery(FS); if (tags) p.push(tags);
   return p.join(" ");
 }
-const filtersActive = () => searchQuery().replace(SR.q.trim(), "").trim() || FS.ncol[0] > 0 || FS.ncol[1] < 5;
 function addFilter(sec, label, q) { tagPut(sec, label, q); redraw(); }
 
 V.search = () => {
   if (FS !== SEARCH_FS) FS = SEARCH_FS; if (typeof DSR !== "undefined" && SR === DSR && MAIN_SR) SR = MAIN_SR;
-  const sets = SR.tab === "sets", val = sets ? SR.setq : SR.q, res = !sets && (SR.showRes || SR.q.trim());
+  const sets = SR.tab === "sets", val = sets ? SR.setq : SR.q, res = !sets && showingResults();
   const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${sets ? "Search sets" : "Search cards"}" value="${esc(val)}" autocomplete="off" enterkeyhint="search">
-        ${val ? `<button class="ib" onclick="${sets ? "SR.setq=''" : "SR.q='';SR.res=null;SR.showRes=false"};redraw()" title="Clear the search">${icon("close")}</button>` : ""}</div>
-        ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;SR.qkeep=SR.q;redraw()" title="Filter by color, type, price…">${icon("filter")}</button><button class="ib" onclick="SR.view=SR.view==='grid'?'list':'grid';redraw()" title="${SR.view === "grid" ? "Show as a list" : "Show as a grid"}">${icon(SR.view === "grid" ? "list" : "grid")}</button>` : ""}</div>
+        ${val ? `<button class="ib" onclick="${sets ? "$('#sq').value=SR.setq='';redraw()" : "clearName()"}" title="Clear the search">${icon("close")}</button>` : ""}</div>
+        ${sets ? "" : filterBtn()}${res ? `<button class="ib" onclick="SR.view=SR.view==='grid'?'list':'grid';redraw()" title="${SR.view === "grid" ? "Show as a list" : "Show as a grid"}">${icon(SR.view === "grid" ? "list" : "grid")}</button>` : ""}</div>
       <div class="tabbar"><button class="${!sets ? "on" : ""}" onclick="SR.tab='cards';redraw()">${icon("decks")} Cards</button><button class="${sets ? "on" : ""}" onclick="SR.tab='sets';redraw()">${icon("box")} Sets</button></div></div>`;
   if (sets) return bar + setsTab() + `<div class="fabs"><button class="fab" onclick="$('#sq').focus()" title="Back to the search box">${icon("search")}</button></div>`;
-  return bar + (res ? resultsBlock() : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `${clearFab()}<button class="fab wide" onclick="pendAll();SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
+  return bar + (res ? resultsBlock() : filterPage()) + searchFabs();
 };
 V.search.after = () => {
   const i = $("#sq"), T = V.search;                                      // one timer for the page: drawing it again makes a new box while the old one's timer runs
-  i.oninput = () => { clearTimeout(T.t); if (SR.tab === "sets") { SR.setq = i.value; T.t = setTimeout(redraw, 150); return; } if (!SR.showRes) pendAll(); SR.q = i.value; SR.seq++; T.t = setTimeout(() => { if (SR.q.trim() || SR.showRes) runSearch(); else { SR.res = null; redraw(); } }, typeWait()); };
-  i.onkeydown = e => { if (e.key === "Enter") { clearTimeout(T.t); i.blur(); pendAll(); SR.showRes = true; runSearch(); } };
+  i.oninput = () => { clearTimeout(T.t); if (SR.tab === "sets") { SR.setq = i.value; T.t = setTimeout(redraw, 150); return; } SR.q = i.value; SR.seq++; T.t = setTimeout(() => { if (!showingResults() && !pendAll()) return; if (SR.q.trim()) SR.filt = false; if (SR.q.trim() || (SR.showRes && !SR.filt)) runSearch(); else { SR.res = null; redraw(); } }, typeWait()); };
+  i.onkeydown = e => { if (e.key === "Enter") { clearTimeout(T.t); i.blur(); if (SR.tab !== "sets") applyFilters(); } };
   if (SR.tab === "sets" && !SETS_LIST) Cards.sets().then(s => { SETS_LIST = s; redraw(); });
   fsWire();
 };
 function fsWire() { const r = $(".range2"); if (r) r.querySelectorAll("input").forEach(x => x.oninput = () => { const [a, b] = [...r.querySelectorAll("input")].map(y => +y.value); FS.ncol = [Math.min(a, b), Math.max(a, b)]; ncolPaint(); }); ncolPaint(); }
 function resultsBlock() {
-  const r = SR.res;
-  const fl = anyFilters() ? `<div class="chips" style="margin:8px 0">${[...FS.legal.map(f => cap(f)), ...(FS.colors.length ? [COLOR_MODES.find(m => m[0] === FS.cmode)[1] + " " + FS.colors.join("")] : []), ...tagWords(FS)].map(l => `<span class="chip on">${esc(l)}</span>`).join("")}<button class="chip" onclick="clearFilters();runSearch()">Clear filters</button></div>` : "";
+  const r = SR.res, fl = searchChips();
   if (!r) return fl + `<div class="empty"><span class="spinner"></span></div>`;
-  const head = `<div class="count">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${r.length >= 175 ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>` + (SR.close && r.length ? closeNote(SR.close) : "") + (r.length && SR.view === "grid" ? ownKey() : "");
+  const head = `<div class="row rhead"><div class="count grow">${SR.busy ? `<span class="spinner" style="width:16px;height:16px;border-width:2px"></span> ` : ""}${r.length}${SR.cut ? "+" : ""} card${r.length === 1 ? "" : "s"}</div>${r.length && !plainText(SR.q.trim()) ? sortChip() : ""}</div>` + (SR.close && r.length ? closeNote(SR.close) : "") + (r.length && SR.view === "grid" ? ownKey() : "");
   if (!r.length && SR.lost) return fl + LOST.html("runSearch()");
   if (SR.lost) return fl + LOST.note(SR.q) + resCards(r);
-  if (!r.length) return fl + head + `<div class="empty">${icon("search")}No cards found.</div>`;
-  return fl + head + resCards(r);
+  if (!r.length) return fl + noneFound();
+  return fl + head + resCards(r) + moreBtn();
+}
+/** Sorting right from the results. Not shown for a typed name: there the best match always comes first. */
+const sortChip = () => `<button class="chip" onclick="fsSort()" title="Sort the results by">${icon(FS.dir === "asc" ? "up" : "down", "s")} ${SORTS_S.find(s => s[0] === FS.sort)[1]}</button>`;
+/** No results: is it the name, or the filters? */
+function noneFound() {
+  const clear = `<div class="row center" style="margin-top:16px;gap:10px"><button class="btn tonal" onclick="toggleFilters()">Change filters</button><button class="btn outline" onclick="clearFilters();runSearch()">Clear filters</button></div>`;
+  return `<div class="empty">${icon("search")}${SR.misfit ? `There are cards named "${esc(SR.misfit)}", but none of them fit your filters.` : anyFilters() ? "No cards fit your filters." : "No cards found."}${anyFilters() ? clear : ""}</div>`;
 }
 function resCards(r) {
   return (SR.view === "grid" ? `<div class="grid">${r.map(c => cardTile(c, { own: true })).join("")}</div>`
@@ -105,30 +111,67 @@ function ownedBySet() {
 /** Set completion: 100% only when it's really complete, and never 0% once there's a card. */
 const setPct = (n, of) => !of || !n ? 0 : n >= of ? 100 : Math.max(1, Math.min(99, Math.round(n / of * 100)));
 const pctText = (n, of) => (n && of && n / of < 0.01 ? "<1" : setPct(n, of)) + "%";
-async function runSearch() {
-  const q = searchQuery(); if (!q && !(FS.ncol[0] > 0 || FS.ncol[1] < 5)) { SR.res = null; SR.showRes = false; redraw(); return; }
-  const seq = ++SR.seq, sr0 = SR, live = () => seq === sr0.seq; SR.busy = true; if (!SR.res) redraw();
-  let res = [], lost = false, close = false;
-  try { res = await Cards.search(q || "mv>=0", { unique: FS.unique, sort: FS.sort, dir: FS.dir, limit: 175, live }); } catch { lost = true; }
+const SEARCH_PAGE = 175;
+/** more: the next 175 of the search on screen. */
+async function runSearch(more = false) {
+  const q = searchQuery(); if (!q) { SR.res = null; SR.showRes = false; redraw(); return; }
+  const limit = SR.limit = more === true ? (SR.limit || SEARCH_PAGE) + SEARCH_PAGE : SEARCH_PAGE;
+  const seq = ++SR.seq, sr0 = SR, live = () => seq === sr0.seq; SR.busy = true; if (!SR.res || more === true) redraw();
+  let res = [], lost = false, close = false, misfit = false;
+  const F = { ...FS }, opts = { unique: F.unique, sort: F.sort, dir: F.dir, live };
+  try { res = await Cards.search(q, { ...opts, limit }); } catch { lost = true; }
   if (seq !== SR.seq) return;
-  const cut = res.length >= 175, [lo, hi] = FS.ncol, ncolOk = c => { const n = (c.colors || "").replace(/[^WUBRG]/g, "").length; return n >= lo && n <= hi; };
-  res = res.filter(ncolOk);
-  const txt = (SR.q || "").trim();
+  const cut = res.length >= limit, txt = (SR.q || "").trim();
   if (plainText(txt)) {                                                 // best match first, whatever the sort: it orders equal matches
-    const F = { ...FS }, rest = searchQuery(F, "");
-    res = await bestMatches(txt, res, { rest, cut, fits: c => !rest && ncolOk(c), opts: { unique: F.unique, sort: F.sort, dir: F.dir, live } }); if (seq !== SR.seq) return;
-    res = res.filter(ncolOk);
-    if (!res.length && !lost) { res = (await closeCards(txt, rest, { unique: F.unique, sort: F.sort, dir: F.dir, live })).filter(ncolOk); if (seq !== SR.seq) return; close = res.length > 0; }
+    const rest = searchQuery(F, "");
+    res = await bestMatches(txt, res, { rest, cut, fits: () => !rest, opts }); if (seq !== SR.seq) return;
+    if (!res.length && !lost) {
+      misfit = !!rest && (await Cards.names().catch(() => [])).some(n => nameHas(n, txt)); if (seq !== SR.seq) return;      // spelled right, but the filters leave them all out
+      if (!misfit) { res = await closeCards(txt, rest, opts); if (seq !== SR.seq) return; close = res.length > 0; }
+    }
   }
   SR.lost = lost && !res.length; const at = route.v, sr = SR; LOST.is(SR.lost, () => { if (SR === sr && seq === SR.seq && route.v === at) runSearch(); });
-  if (!SR.lost || !SR.res?.length) { SR.close = close ? txt : ""; SR.res = res; } SR.busy = false;      // couldn't look it up: what was on screen stays
+  if (!SR.lost || !SR.res?.length) { SR.close = close ? txt : ""; SR.misfit = misfit ? txt : ""; SR.cut = cut; SR.res = res; } SR.busy = false;      // couldn't look it up: what was on screen stays
   redraw();
 }
+/** Are results showing, or the filter page? SR.filt: the filter page was asked for, also with a name typed. */
+const showingResults = () => !SR.filt && !!(SR.showRes || SR.q.trim());
+/** The filter button: open the filters for what's typed, or go back to the results. */
+function toggleFilters() { if (SR.filt) return applyFilters(); SR.filt = true; redraw(); window.scrollTo(0, 0); }
+function applyFilters() {
+  if (!pendAll()) return redraw();
+  if (!searchQuery()) return toast("Pick a filter or type a card name first.");
+  SR.filt = false; SR.showRes = anyFilters(); SR.res = null; runSearch(); window.scrollTo(0, 0);
+}
+/** The phone's back button: filters -> the results behind them, filtered results -> their filters. */
+function searchBack() { const res = SR.filt && (SR.q.trim() || SR.showRes); SR.filt = false; if (!res) { SR.showRes = false; SR.res = null; } redraw(); window.scrollTo(0, 0); }
+/** The X in the search box. With filters on, the results stay: everything that fits them. */
+function clearName() {
+  const i = $("#sq"); if (i) i.value = ""; clearTimeout(V.search.t); SR.seq++; SR.q = ""; SR.busy = false;
+  if (!SR.filt && anyFilters()) { SR.showRes = true; runSearch(); } else { SR.res = null; SR.showRes = false; redraw(); }
+}
+const filterBtn = () => SR.q.trim() || SR.showRes ? `<button class="ib ${anyFilters() ? "on" : ""}" onclick="toggleFilters()" title="${SR.filt ? "Back to the results" : "Filter by color, type, price…"}">${icon("filter")}</button>` : "";
+const searchFabs = () => `<div class="fabs">${showingResults() ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `${clearFab()}<button class="fab wide" onclick="applyFilters()">${icon("check")} Apply filters</button>`}</div>`;
+const moreBtn = () => SR.cut && SR.res?.length ? `<div class="row center" style="margin:16px 0">${SR.busy ? `<span class="spinner"></span>` : `<button class="btn tonal" onclick="runSearch(true)">Show more</button>`}</div>` : "";
+
+/** What's set on a filter page, as [words, how to take it off], for the chips above the results. */
+function filterWords(F) {
+  if (!F) return []; const d = FS_DEFAULT(), [lo, hi] = F.ncol;
+  return [...(F.lang !== "en" ? [[LANGS.find(l => l[0] === F.lang)?.[1] || F.lang, () => F.lang = "en"]] : []),
+    ...(F.legalOnly ? [["Legal cards only", () => F.legalOnly = false]] : []),
+    ...F.legal.map(f => [cap(f), () => F.legal = F.legal.filter(x => x !== f)]),
+    ...(F.colors.length ? [[`${COLOR_MODES.find(m => m[0] === F.cmode)[1]} ${F.colors.join("")}${F.ident && F.cmode !== "cmd" ? " (identity)" : ""}`, () => { F.colors = []; F.autoColors = false; }]] : []),
+    ...(lo > 0 || hi < 5 ? [[lo === hi ? `${lo} color${lo === 1 ? "" : "s"}` : `${lo} to ${hi} colors`, () => F.ncol = d.ncol]] : []),
+    ...(F.adv.trim() ? [[F.adv.trim(), () => F.adv = ""]] : []),
+    ...[...tagGroups(F)].map(([, tags], i) => [tagWords(F)[i], () => F.added = F.added.filter(t => !tags.includes(t))])];
+}
+const chipRow = (words, drop, clear) => words.length ? `<div class="chips fchips">${words.map(([l], i) => `<button class="chip on" onclick="${drop}(${i})" title="Take this filter off">${esc(l)} <span class="x">✕</span></button>`).join("")}<button class="chip" onclick="${clear}">Clear filters</button></div>` : "";
+const searchChips = () => chipRow(filterWords(FS), "chipOff", "clearFilters();runSearch()");
+function chipOff(i) { filterWords(FS)[i]?.[1](); SR.showRes = anyFilters(); runSearch(); }
 
 // ------------------------------------------------------------------------------------------------ the filter page
 function filterPage(coll = false) {
   const opPill = k => `<button class="opbtn" onclick="fsOp('${k}')" title="Equal, less than, more than…">${OPS2.find(o => o[0] === FS.op[k])[1]}</button>`;
-  const addB = (fn, on = false, id = "") => `<button class="addbtn ${on ? "on" : ""}" ${id ? `id="${id}"` : ""} onclick="${fn}">Add</button>`;
   const fmt = f => `<button class="${FS.legal.includes(f) ? "on" : ""}" onclick="fsToggle(FS.legal,'${f}')">${cap(f.replace("paupercommander", "pauper EDH").replace("standardbrawl", "std. brawl"))}</button>`;
   return `${coll ? "" : `<div class="row srow">${dropBtn(LANGS.find(l => l[0] === FS.lang)[1], "fsLang()", { icon: icon("globe"), tip: "Card language" })}
       ${dropBtn(SORTS_S.find(s => s[0] === FS.sort)[1], "fsSort()", { icon: icon(FS.dir === "asc" ? "up" : "down"), tip: "Sort the results by" })}<span class="grow"></span><button class="ib" onclick="syntaxHelp()" title="Search shortcuts you can type">${icon("book")}</button></div>
@@ -140,7 +183,7 @@ function filterPage(coll = false) {
     <div class="flt"><div class="lbl">Legalities</div><div class="legal-grid">${FMTS_MAIN.map(fmt).join("")}<button class="more" onclick="FS.moreFmt=!FS.moreFmt;redraw()">${FS.moreFmt ? "▴ Less" : "▾ More"}</button>${FS.moreFmt ? FMTS_MORE.map(fmt).join("") : ""}</div></div>
     <div class="flt"><div class="lbl">Colors</div><div class="row" style="gap:20px">${dropBtn(COLOR_MODES.find(m => m[0] === FS.cmode)[1], "fsColorMode()")}
         <label class="row" style="font-size:18px;gap:14px">Color identity: ${cb(FS.ident, "FS.ident=!FS.ident;redraw()")}</label></div>
-      <div class="pips6">${["W", "U", "B", "R", "G", "C"].map(k => `<button class="${FS.colors.includes(k) ? "on" : ""}" onclick="fsToggle(FS.colors,'${k}')" title="${COLOR_NAMES[k][0]}"><i class="ms ms-${k.toLowerCase()} ms-cost"></i></button>`).join("")}</div></div>
+      <div class="pips6">${["W", "U", "B", "R", "G", "C"].map(k => `<button class="${FS.colors.includes(k) ? "on" : ""}" onclick="fsColor('${k}')" title="${COLOR_NAMES[k][0]}"><i class="ms ms-${k.toLowerCase()} ms-cost"></i></button>`).join("")}</div></div>
     <div class="flt" style="margin-top:8px"><div class="lbl">Number of colors</div><div class="rangewrap"><b>0</b><div class="range2 grow" style="margin:0 10px"><div class="track"></div><div class="fill"></div>
         <input type="range" min="0" max="5" step="1" value="${FS.ncol[0]}"><input type="range" min="0" max="5" step="1" value="${FS.ncol[1]}"></div><b>5</b></div>
       <div class="hint center" id="ncolhint" style="text-align:center"></div></div>
@@ -148,14 +191,14 @@ function filterPage(coll = false) {
     <div class="flt"><div class="lbl">Oracle text</div><div class="line"><div class="plus-in">${pendBox("oracle", "f_o", "Draw a card, Flying")}<button class="pb" onclick="manaPad('f_o')" title="Insert a mana or tap symbol">${icon("add")}</button></div>${pendBtn("oracle")}</div>${tagList("oracle")}</div>
     <div class="flt"><div class="lbl">Mana cost</div><div class="line"><div class="plus-in">${pendBox("mana", "f_m", "2{G}{W}")}<button class="pb" onclick="manaPad('f_m')" title="Insert a mana symbol">${icon("add")}</button></div>${pendBtn("mana")}</div>${tagList("mana")}</div>
     <div class="flt"><div class="lbl">Sets</div><div class="line" style="align-items:flex-start">${dropBtn((SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[2], "void fsSetOp()", { tip: "Only these sets, or every set but these" })}<div class="grow">${setSug()}<div class="hint">${(SET_OPS.find(o => o[0] === FS.setop) || SET_OPS[0])[3]}</div></div></div>${tagList("set")}</div>
-    <div class="flt"><div class="lbl">Rarity</div><div class="line">${dropBtn(RARITY.find(r => r[0] === FS.rarity)[1], "fsRarity()", { icon: star(RARITY.find(r => r[0] === FS.rarity)[2]) })}${addB("fbRarity()", true)}</div>${tagList("rarity")}</div>
+    <div class="flt"><div class="lbl">Rarity</div><div class="line">${pickAdd("rarity")}</div>${tagList("rarity")}</div>
     <div class="flt"><div class="lbl">Price</div><div class="line">${opPill("price")}${pendBox("price", "f_p", "from 0 to ∞", 'class="grow" inputmode="decimal"')}${pendBtn("price")}</div>${tagList("price")}</div>
     <div class="flt"><div class="lbl">Stats <small>(Power, Toughness...)</small></div>${dropBtn(STATS.find(s => s[0] === FS.stat)[1], "fsStat()")}
       <div class="line" style="margin-top:14px">${opPill("stat")}${pendBox("stat", "f_sv", "from 0 to ∞", 'class="grow" inputmode="decimal"')}${pendBtn("stat")}</div>${tagList("stat")}</div>
-    <div class="flt"><div class="lbl">Available finishes</div><div class="line">${dropBtn(FINISHES.find(f => f[0] === FS.finish)[1], "fsFinish()")}${addB("fbFinish()", true)}</div>${tagList("finish")}</div>
+    <div class="flt"><div class="lbl">Available finishes</div><div class="line">${pickAdd("finish")}</div>${tagList("finish")}</div>
     <div class="flt"><div class="lbl">Artist</div><div class="line">${pendBox("artist", "f_a", "Artist", 'class="grow"')}${pendBtn("artist")}</div>${tagList("artist")}</div>
-    <div class="flt"><div class="lbl">Layout</div><div class="line">${dropBtn(LAYOUTS.find(l => l[0] === FS.layout)[1], "fsLayout()")}${addB("fbLayout()", true)}</div>${tagList("layout")}</div>
-    <div class="flt"><div class="lbl">Miscellaneous</div><div class="line">${dropBtn(MISC.find(m => m[0] === FS.misc)[1], "fsMisc()")}${addB("fbMisc()", true)}</div>${tagList("misc")}</div>
+    <div class="flt"><div class="lbl">Layout</div><div class="line">${pickAdd("layout")}</div>${tagList("layout")}</div>
+    <div class="flt"><div class="lbl">Miscellaneous</div><div class="line">${pickAdd("misc")}</div>${tagList("misc")}</div>
     <div class="row" style="margin:26px 0 90px;gap:12px"><button class="btn outline grow" onclick="clearFilters();redraw()">${icon("trash")} Clear filters</button><button class="btn tonal grow" onclick="saveFilter()">${icon("save")} Save filter</button></div>`;
 }
 function ncolPaint() {
@@ -163,42 +206,58 @@ function ncolPaint() {
   r.querySelector(".fill").style.left = a / 5 * 100 + "%"; r.querySelector(".fill").style.width = (b - a) / 5 * 100 + "%";
   const h = $("#ncolhint"); if (h) h.textContent = a === 0 && b === 5 ? "Any combination of colors" : a === b ? `Exactly ${a} color${a === 1 ? "" : "s"}` : `${a} to ${b} colors`;
 }
+/** Colorless goes alone: a card can't be white and colorless. */
+function fsColor(k) { const on = FS.colors.includes(k); FS.colors = on ? FS.colors.filter(c => c !== k) : k === "C" ? ["C"] : [...FS.colors.filter(c => c !== "C"), k]; FS.autoColors = false; redraw(); }
 function fsToggle(arr, v) { const i = arr.indexOf(v); i >= 0 ? arr.splice(i, 1) : arr.push(v); redraw(); }
 async function fsLang() { const v = await pick("Language", LANGS, FS.lang); if (v) { FS.lang = v; redraw(); } }
 async function fsSort() {
   const v = await pick("Sort by", [["__dir", FS.dir === "asc" ? "Ascending ↑ (tap for descending)" : "Descending ↓ (tap for ascending)", icon(FS.dir === "asc" ? "up" : "down")], ...SORTS_S], FS.sort);
-  if (!v) return; if (v === "__dir") FS.dir = FS.dir === "asc" ? "desc" : "asc"; else { FS.sort = v; FS.dir = v === "usd" || v === "released" ? "desc" : "asc"; } redraw();
+  if (!v) return; if (v === "__dir") FS.dir = FS.dir === "asc" ? "desc" : "asc"; else { FS.sort = v; FS.dir = v === "usd" || v === "released" ? "desc" : "asc"; } if (route.v !== "cfilter" && showingResults()) runSearch(); else redraw();
 }
 async function fsColorMode() { const v = await pick("Colors", COLOR_MODES, FS.cmode); if (v) { FS.cmode = v; redraw(); } }
-async function fsRarity() { const v = await pick("Rarity", RARITY.map(([k, l, c]) => [k, l, star(c)]), FS.rarity); if (v) { FS.rarity = v; redraw(); } }
 async function fsStat() { const v = await pick("Stats", STATS, FS.stat); if (v) { FS.stat = v; redraw(); } }
-async function fsFinish() { const v = await pick("Finish", FINISHES, FS.finish); if (v) { FS.finish = v; redraw(); } }
-async function fsLayout() { const v = await pick("Layout", LAYOUTS, FS.layout); if (v) { FS.layout = v; redraw(); } }
-async function fsMisc() { const v = await pick("Miscellaneous", MISC, FS.misc); if (v) { FS.misc = v; redraw(); } }
 async function fsOp(k) { const v = await pick("Compare", OPS2.map(([o, l]) => [o, { "=": "Equal to (or a range: 2-5)", "<": "Less than", ">": "More than", "<=": "At most", ">=": "At least", "!=": "Not equal to" }[o]]), FS.op[k]); if (v) { FS.op[k] = v; redraw(); } }
-function fbRarity() { const r = RARITY.find(x => x[0] === FS.rarity); addFilter("rarity", r[1], `r:${r[0]}`); }
-/** "5", "2-10" or "10+" with the chosen comparison. */
+/** "5", "2-10", "10+" or ">=4" with the chosen comparison. false when it isn't a number. */
 function rangeFilter(sec, key, label, v, op, fmt = x => x) {
-  v = v.trim().replace(/\$/g, ""); if (!v) return;
-  const m = v.match(/^([\d.]+)\s*(?:-|to)\s*([\d.]+)$/);
-  if (m && op === "=") { tagPut(sec, `${label} ${fmt(m[1])}–${fmt(m[2])}`, `${key}>=${m[1]} ${key}<=${m[2]}`); return; }
+  v = v.trim().replace(/[$\s]|,(?=\d{3})/g, "").replace(/≤/g, "<=").replace(/≥/g, ">="); const N = "(\\d+(?:\\.\\d+)?|\\.\\d+)";
+  const typed = v.match(/^(<=|>=|!=|<|>|=)(.*)$/); if (typed) [, op, v] = typed;
+  const m = v.match(new RegExp(`^${N}(?:-|–|to)${N}$`, "i"));
+  if (m) { const [a, b] = [m[1], m[2]].sort((x, y) => x - y); tagPut(sec, `${label} ${fmt(a)}–${fmt(b)}`, `${key}>=${a} ${key}<=${b}`, op === "!="); return true; }
   const n = v.replace(/\+$/, ""), o = v.endsWith("+") ? ">=" : op;
-  tagPut(sec, `${label} ${OPS2.find(x => x[0] === o)[1]} ${fmt(n)}`, `${key}${o}${n}`);
+  if (!new RegExp(`^${N}$`).test(n)) { toast(`${label}: type a number, like 5, 2-10 or 10+.`); return false; }
+  tagPut(sec, `${label} ${OPS2.find(x => x[0] === o)[1]} ${fmt(n)}`, `${key}${o}${n}`); return true;
 }
-function fbFinish() { addFilter("finish", FINISHES.find(f => f[0] === FS.finish)[1], `is:${FS.finish}`); }
-function fbLayout() { addFilter("layout", LAYOUTS.find(l => l[0] === FS.layout)[1], `layout:${FS.layout}`); }
-function fbMisc() { addFilter("misc", MISC.find(m => m[0] === FS.misc)[1], `is:${FS.misc}`); }
+/** Filters with a fixed list of values: picking one adds it. */
+const PICK_ADD = {
+  rarity: ["Add a rarity", () => RARITY.map(([k, l, c]) => [`r:${k}`, l, star(c)])], finish: ["Add a finish", () => FINISHES.map(([k, l]) => [`is:${k}`, l])],
+  layout: ["Add a layout", () => LAYOUTS.map(([k, l]) => [`layout:${k}`, l])], misc: ["Add one of these", () => MISC.map(([k, l]) => [`is:${k}`, l])] };
+const pickAdd = sec => dropBtn(PICK_ADD[sec][0], `fsAdd('${sec}')`);
+async function fsAdd(sec) {
+  const [title, list] = PICK_ADD[sec], items = list(), have = q => FS.added.some(t => t.sec === sec && t.q === q);
+  const q = await pick(title, items.map(([q, l, ic]) => [q, l + (have(q) ? ` <small class="muted">added</small>` : ""), ic]), ""); if (q) addFilter(sec, items.find(x => x[0] === q)[1], q);
+}
 // saved filters (kept on this device)
 const savedFilters = () => { try { return JSON.parse(localStorage.getItem("savedFilters") || "[]"); } catch { return []; } };
+function keepFilters(all) { try { localStorage.setItem("savedFilters", JSON.stringify(all)); return true; } catch { toast("Couldn't save on this device."); return false; } }
 async function saveFilter() {
-  const n = await ask("Save these filters as", "", "e.g. Cheap green ramp"); if (!n) return;
-  const all = savedFilters().filter(f => f.name !== n); all.push({ name: n, fs: { ...FS, advOpen: false } });
-  try { localStorage.setItem("savedFilters", JSON.stringify(all)); toast("Saved."); } catch { toast("Couldn't save on this device."); }
+  if (!pendAll()) return; redraw(); if (!anyFilters()) return toast("Nothing to save yet: pick some filters first.");
+  const n = (await ask("Save these filters as", "", "e.g. Cheap green ramp"))?.trim(); if (!n) return;
+  const all = savedFilters().filter(f => f.name !== n); all.push({ name: n, fs: { ...FS, advOpen: false }, ...(route.v === "cfilter" ? { own: IB.f } : {}) });
+  if (keepFilters(all)) toast("Saved. Load brings them back.");
 }
-async function loadFilters() {
-  const all = savedFilters(); if (!all.length) return toast("No saved filters yet: set some up, then Save filter.");
-  const v = await pick("Load filters", all.map((f, i) => [String(i), esc(f.name), icon("filter")]), "");
-  if (v != null) { setFS(oldFilters(all[+v].fs)); if (route.v !== "cfilter") FS.added = FS.added.filter(t => t.sec !== "mytag"); redraw(); }
+function loadFilters() {
+  if (!savedFilters().length) return toast("No saved filters yet: set some up, then Save filter.");
+  const body = () => `<div class="shead">Load filters</div><div class="pick" style="padding:8px 0">${savedFilters().map((f, i) => `<div class="pi" data-load="${i}">${icon("filter")}<span class="grow">${esc(f.name)}</span><button class="ib" data-del="${i}" title="Delete ${esc(f.name)}">${icon("trash", "s")}</button></div>`).join("")}</div>`;
+  const d = sheet(body(), e => {
+    const del = e.target.closest("[data-del]"), load = e.target.closest("[data-load]");
+    if (del) { const all = savedFilters(), [f] = all.splice(+del.dataset.del, 1); keepFilters(all); toast(`Deleted "${f.name}".`); if (all.length) d.querySelector(".box").innerHTML = body(); else closeSheet(); return; }
+    if (load) { closeSheet(); useSaved(savedFilters()[+load.dataset.load]); }
+  });
+}
+function useSaved(f) {
+  const coll = route.v === "cfilter", F = oldFilters(f.fs);
+  if (coll) { F.lang = "en"; F.legalOnly = false; if (f.own) IB.f = { ...IF_DEFAULT(), ...structuredClone(f.own) }; } else F.added = F.added.filter(t => t.sec !== "mytag");      // what this page has no switch for stays out
+  setFS(F); redraw();
 }
 function syntaxHelp() {
   sheet(`<div class="shead">Search syntax</div><div style="padding:6px 4px 10px;font-size:15.5px;line-height:1.6">Type these in the search bar, mixed with names:<br>
@@ -206,15 +265,16 @@ function syntaxHelp() {
     Put <b>-</b> in front to exclude (<b>-t:legendary</b>), and quotes around phrases.</div>`);
 }
 let SETS_LIST = null;
-function setSug() {
-  return `<div class="sug" data-onpick="setPick"><input id="f_s" data-setin autocomplete="off" placeholder="Set"><div class="drop" hidden></div></div>`;
+function setSug() { return `<div class="sug" data-onpick="setPick">${pendBox("set", "f_s", "Set name or code", "data-setin")}<div class="drop" hidden></div></div>`; }
+/** Sets that fit typed text: the exact code, then the exact name, then names starting with it. */
+function setHits(text, sets = SETS_LIST || []) {
+  const q = text.trim().toLowerCase(); if (!q) return []; const at = s => s.code.toLowerCase() === q ? 0 : s.name.toLowerCase() === q ? 1 : s.name.toLowerCase().startsWith(q) ? 2 : 3;
+  return sets.filter(s => s.code.toLowerCase().startsWith(q) || s.name.toLowerCase().includes(q) || nameHas(s.name, q)).sort((a, b) => at(a) - at(b) || (at(a) === 2 ? a.name.length - b.name.length : 0)).slice(0, 10);      // Bloomburrow before Bloomburrow Promos
 }
 document.addEventListener("input", async e => {
   const inp = e.target.closest?.("[data-setin]"); if (!inp) return;
-  const sets = SETS_LIST || (SETS_LIST = await Cards.sets().catch(() => []));
-  const q = inp.value.trim().toLowerCase(), drop = inp.parentElement.querySelector(".drop");
-  const hits = q ? sets.filter(s => s.code.toLowerCase().startsWith(q) || s.name.toLowerCase().includes(q) || nameHas(s.name, q))
-    .sort((a, b) => (b.code.toLowerCase() === q) - (a.code.toLowerCase() === q)).slice(0, 10) : [];
+  if (!SETS_LIST) { const list = await Cards.sets().catch(() => []); SETS_LIST = SETS_LIST || (list.length ? list : null); }
+  const drop = inp.parentElement.querySelector(".drop"), hits = setHits(inp.value);
   drop.innerHTML = hits.map(s => `<div data-pick="${esc(s.code)}">${setIcon(s.code)}<span>${esc(s.name)} <span class="code">(${esc(s.code)})</span></span></div>`).join("");
   drop.hidden = !hits.length;
 });
@@ -224,12 +284,11 @@ async function fsSetOp() {
   const v = await pick("Sets", SET_OPS.map(([k, l, sym, h]) => [k, `${l}<br><small class="muted">${h}</small>`, `<b style="font-size:20px;width:24px;text-align:center;display:inline-block">${sym}</b>`]), FS.setop);
   if (v) { FS.setop = v; redraw(); }
 }
-function setPick(code) {
+function setPut(code) {
   const nm = (SETS_LIST || []).find(s => s.code === code)?.name || code, c = code.toLowerCase();
-  if (FS.setop === "!=") { tagPut("set", nm, `s:${c}`, true); redraw(); }
-  else if (FS.setop === "in") addFilter("set", `Any version: ${nm}`, `in:${c}`);
-  else addFilter("set", nm, `s:${c}`);
+  if (FS.setop === "in") tagPut("set", `Any version: ${nm}`, `in:${c}`); else tagPut("set", nm, `s:${c}`, FS.setop === "!=");
 }
+function setPick(code) { FS.pend.set = ""; setPut(code); redraw(); $("#f_s")?.focus(); }
 /** ManaBox's symbol picker: tap symbols to type them into the field. */
 function manaPad(target) {
   const syms = ["W", "U", "B", "R", "G", "C", "X", "T", "Q", "W/U", "W/B", "B/R", "B/G", "U/B", "U/R", "R/G", "R/W", "G/W", "G/U", "2/W", "2/U", "2/B", "2/R", "2/G",

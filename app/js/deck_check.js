@@ -201,24 +201,24 @@ function deckFilterOpen(id) {
     const ci = deckIdent();                                       // the 99: only cards in your commander's colors
     if (ci != null && (!DV.fs.colors.length || DV.fs.autoColors)) { DV.fs.colors = ci ? ci.split("") : ["C"]; DV.fs.cmode = "cmd"; DV.fs.ident = true; DV.fs.autoColors = true; }
   }
-  DSR.q = DV.q || ""; DSR.res = null; DSR.showRes = !!DSR.q.trim();
+  DSR.q = DV.q || ""; DSR.res = null; DSR.showRes = !!DSR.q.trim(); DSR.filt = false;
   go("dsearch", id); if (DSR.showRes) runSearch();
 }
 V.dsearch = id => {
   const d = Store.get("decks", id); if (!d) return `<div class="empty">Deck deleted.</div>`;
   if (SR !== DSR) { MAIN_SR = SR; SR = DSR; } if (!DV.fs) DV.fs = FS_DEFAULT(); if (FS !== DV.fs) { MAIN_FS = FS; FS = DV.fs; }
-  const res = SR.showRes || SR.q.trim();
+  const res = showingResults();
   const bar = `<div class="sticky"><div class="sbar"><div class="searchbar">${icon("search")}<input id="sq" placeholder="${DV.board === "commander" ? "Search for your commander" : "Search cards to add"}" value="${esc(SR.q)}" autocomplete="off" enterkeyhint="search">
-      ${SR.q ? `<button class="ib" onclick="SR.q='';SR.res=null;SR.showRes=false;redraw()" title="Clear the search">${icon("close")}</button>` : ""}</div>
-      ${res ? `<button class="ib ${filtersActive() ? "on" : ""}" onclick="SR.showRes=false;redraw()" title="Filter by color, type, price…">${icon("filter")}</button>` : ""}</div>
-    <div class="row center" style="margin:6px 0 4px;gap:10px"><span class="muted grow">${res && SR.res ? SR.lost ? "" : SR.res.length + " cards" : res ? "" : "Set filters, then tap Apply"}</span><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div></div>`;
-  return bar + (res ? deckResults(d) : filterPage()) + `<div class="fabs">${res ? `<button class="fab" onclick="window.scrollTo(0,0);$('#sq').focus()" title="Back to the search box">${icon("search")}</button>` : `${clearFab()}<button class="fab wide" onclick="pendAll();SR.showRes=true;runSearch();window.scrollTo(0,0)">${icon("check")} Apply filters</button>`}</div>`;
+      ${SR.q ? `<button class="ib" onclick="clearName()" title="Clear the search">${icon("close")}</button>` : ""}</div>
+      ${filterBtn()}</div>
+    <div class="row center" style="margin:6px 0 4px;gap:10px"><span class="muted grow">${res && SR.res ? SR.lost ? "" : `${SR.res.length}${SR.cut ? "+" : ""} card${SR.res.length === 1 ? "" : "s"}` : res ? "" : "Set filters, then tap Apply"}</span><button class="chip" onclick="deckBoard()" title="Which part of the deck cards are added to">${BOARDS.find(b => b[0] === DV.board)[1]} ${icon("unfold", "s")}</button></div></div>`;
+  return bar + (res ? searchChips() + deckResults(d) + moreBtn() : filterPage()) + searchFabs();
 };
 V.dsearch.title = id => `Add to ${esc(Store.get("decks", id)?.name || "deck")}`;
 V.dsearch.after = () => V.search.after();
 function deckResults(d) {
   const r = SR.res; if (!r) return `<div class="empty"><span class="spinner"></span></div>`;
-  if (!r.length) return SR.lost ? LOST.html("runSearch()") : `<div class="empty">${icon("search")}No cards found.</div>`;
+  if (!r.length) return SR.lost ? LOST.html("runSearch()") : noneFound();
   const inDeck = new Map(); for (const c of deckCards(d.id)) inDeck.set(c.name, (inDeck.get(c.name) || 0) + c.qty);
   return (SR.lost ? LOST.note(SR.q) : "") + r.map(c => { const n = inDeck.get(c.name);
     return `<div class="dline" onclick="resView('${c.id}')">${resArt(c, c.legal?.length && !c.legal.includes(d.format) && !["casual", "cube"].includes(d.format))}

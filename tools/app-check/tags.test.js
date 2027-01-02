@@ -90,8 +90,34 @@ test("Clear filters empties everything but the sort", () => {
     run(`FS.sort = 'usd'; FS.dir = 'desc'; ${set}`); assert.equal(run("anyFilters()"), true, set); run("clearFilters()"); assert.equal(run("anyFilters()"), false, set); assert.equal(run("searchQuery(FS, '') + FS.sort + FS.dir"), "usddesc"); }
   run("route = { v: 'cfilter' }; IB.f.cond = ['Damaged']"); assert.equal(run("anyFilters()"), true); run("clearFilters()"); assert.equal(run("anyFilters() || IB.f.cond.length > 0"), false);
 });
+test("The filter button works with a name typed, and the name and filters go together", async () => {
+  const { run } = app(); run("route = { v: 'search' }; FS = SEARCH_FS = FS_DEFAULT(); SR.q = 'noble'; var toasts = []; toast = t => toasts.push(t); Cards.named = async () => null"); await run("runSearch()");
+  const names = () => plain(run("SR.res.map(c => c.name)")).sort(); assert.deepEqual(names(), ["Frog Noble", "Human Noble"]); assert.equal(run("showingResults()"), true);
+  run("toggleFilters()"); assert.equal(run("showingResults()"), false); assert.match(run("V.search()"), /Type line/);
+  run("FS.pend.type = 'frog'; applyFilters()"); await new Promise(r => setTimeout(r, 30)); assert.deepEqual(names(), ["Frog Noble"]); assert.equal(run("showingResults()"), true); assert.match(run("V.search()"), /Frog <span class="x">/);
+  run("toggleFilters(); SR.q = ''; clearFilters(); applyFilters()"); assert.match(run("toasts.pop()"), /Pick a filter/); assert.equal(run("showingResults()"), false);
+  run("SR.q = 'noble'; FS.pend.type = 'rat'; applyFilters()"); await new Promise(r => setTimeout(r, 30)); assert.match(run("V.search()"), /none of them fit your filters/);
+  run("chipOff(0)"); await new Promise(r => setTimeout(r, 30)); assert.deepEqual(names(), ["Frog Noble", "Human Noble"]);
+  run("FS.pend.type = 'frog'; pendAll(); clearName()"); await new Promise(r => setTimeout(r, 30)); assert.deepEqual(names(), ["Frog Noble", "Plain Frog"]);      // the X leaves the filters on
+});
+test("Numbers that can't be read stay in the box, and ranges can be typed any way round", () => {
+  const { run } = app(); run("toast = () => {}; FS = FS_DEFAULT(); FS.pend.price = 'cheap'"); assert.equal(run("pendAll()"), false); assert.equal(run("FS.pend.price + FS.added.length"), "cheap0");
+  const q = (v, op = "=") => run(`FS = FS_DEFAULT(); FS.op.price = "${op}"; FS.pend.price = "${v}"; pendAll(); searchQuery(FS, "")`);
+  assert.deepEqual([q("$2 - $10"), q("10-2"), q("2 to 10", "<"), q("5+"), q("<=3"), q("1,000"), q("2-10", "!=")], ["usd>=2 usd<=10", "usd>=2 usd<=10", "usd>=2 usd<=10", "usd>=5", "usd<=3", "usd=1000", "(-usd>=2 or -usd<=10)"]);
+});
+test("Mana costs: any order, and at least that much generic mana; number of colors is part of the search", () => {
+  const { run } = app(), fits = (cost, v) => run(`cardMatches({ manaCost: "${cost}" }, "m:${v}")`);
+  assert.deepEqual([fits("{3}{G}{W}", "{W}{G}"), fits("{3}{G}{W}", "{2}{G}"), fits("{1}{G}", "{2}"), fits("{G}", "{G}{G}"), fits("{G}{G}", "2GG")], [true, true, false, false, false]);
+  assert.deepEqual(found(run, "FS.pend.mana = '{G}{1}'"), ["Frog Noble"]);
+  assert.equal(run("FS = FS_DEFAULT(); FS.ncol = [2, 5]; searchQuery(FS, '')"), "c>=2"); assert.equal(run("FS.ncol = [1, 1]; fsColor('W'); fsColor('C'); searchQuery(FS, '')"), "c=c c=1");
+  assert.equal(found(run, "FS.ncol = [0, 0]").length, 6); assert.equal(found(run, "FS.ncol = [1, 5]").length, 0);
+  assert.deepEqual(plain(run("Cards.searchOffline('in:bbb', true, 9).map(c => c.name)")).sort(), ["Old Box", "Plain Frog"]);
+});
 test("The real database: counts add up", { skip: !process.env.CATALOG && "no CATALOG" }, () => {
   const { run } = app(process.env.CATALOG), n = q => run(`Cards.searchOffline(${JSON.stringify(q)}, true, 99999).length`);
   const [f, o, both, any, not] = ["t:frog", "t:noble", "t:frog t:noble", "(t:frog or t:noble)", "t:frog -t:noble"].map(n); console.log({ f, o, both, any, not });
+  // Scryfall's own counts for finished sets, Jan 2 2027
+  const sets = Object.fromEntries(["s:blb c>=2", "s:blb c=2", "s:blb c<=1", "s:blb m:{1}{G}", "s:blb m:{W}{G}", "s:blb pow=0", "s:blb c=c", "s:blb o:flying"].map(q => [q, n(q)])); console.log(sets);
+  assert.deepEqual(Object.values(sets), [41, 38, 238, 41, 5, 4, 27, 32]);
   assert.equal(any, f + o - both); assert.equal(not, f - both); assert.ok(n("t:rat") < n("t:pirat") + n("t:rat"));
 });
