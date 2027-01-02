@@ -97,3 +97,26 @@ test("A card that shares its name with half of a two-part card (Wheel of Fortune
   assert.deepEqual(plain(await run("Cards.printings('Wheel of Fortune')")).map(c => c.id), ["3ed", "lea"]);      // only a name to go by
   assert.equal(run(`rankByName("wheel of fortune", [{ name: "Naktamun Lorespinner // Wheel of Fortune" }, { name: "Wheel of Fortune" }])[0].name`), "Wheel of Fortune");
 });
+test("Choose a printing: narrows by how it looks (surge foil, borderless)", () => {
+  const { run, ctx } = app(); const P = (id, set, name, number, o = {}) => ({ id, name: "Island", set, set_name: name, collector_number: number, finishes: ["nonfoil", "foil"], ...o });
+  const LTR = "The Lord of the Rings: Tales of Middle-earth";
+  ctx.RAW = [P("a", "ltr", LTR, "264"), P("b", "ltr", LTR, "274", { full_art: true }), P("c", "ltr", LTR, "715", { finishes: ["foil"], full_art: true, promo_types: ["scroll", "surgefoil", "universesbeyond"] }),
+    P("d", "who", "Doctor Who", "715", { finishes: ["foil"], promo_types: ["surgefoil"] }), P("e", "unf", "Unfinity", "235", { finishes: ["nonfoil"], border_color: "borderless" })];
+  run("PS = RAW.map(c => Cards.fromScryfall(c))"); const f = q => { ctx.Q = q; return plain(run("filterPrints(Q, PS).map(p => p.id)")).join(""); };
+  assert.equal(f("lord of the rings surge foil"), "c"); assert.equal(f("ltr surge"), "c"); assert.equal(f("surgefoil"), "cd"); assert.equal(f("ltr 715"), "c"); assert.equal(f("715"), "cd");
+  assert.equal(f("ltr full art"), "bc"); assert.equal(f("borderless"), "e"); assert.equal(f("ltr foil"), "abc"); assert.equal(f("galaxy"), "");
+  assert.equal(run("printLooks(PS[2])"), " · Surge foil · Scroll · Full art");
+  const row = { id: "x", name: "Island", set_code: "ltr", collector_number: "715", finishes: "foil", promo_types: "scroll,surgefoil,universesbeyond", full_art: 1, frame: "2015", released_at: "2023-06-23" }; ctx.ROW = row;
+  assert.deepEqual(plain(run("Cards.fromRow(ROW).looks")), plain(run("PS[2].looks")));
+});
+test("Add-card search with a picked set: name, number and look", async () => {
+  const { run, ctx } = app(); const P = (name, number, o = {}) => ({ id: name + number, name, setCode: "LTR", setName: "LTR", number, finishes: ["nonfoil", "foil"], looks: [], ...o }), asked = [];
+  const all = [P("Mountain", "268"), P("Mountain", "719", { finishes: ["foil"], looks: ["Surge foil"] }), P("Swamp", "717", { finishes: ["foil"], looks: ["Surge foil"] })];
+  ctx.FIND = q => { asked.push(q); assert.match(q, /set:ltr/); const cn = /cn:(\w+)/.exec(q)?.[1], name = q.replace(/\w+:\w+/g, "").trim().toLowerCase(); return all.filter(c => (!cn || c.number === cn) && c.name.toLowerCase().includes(name)); };
+  run("Cards.search = async q => FIND(q); Cards.names = async () => ['Mountain', 'Swamp']; Cards.alts = async () => [];");
+  const f = async q => { ctx.Q = q; return plain(await run("setSearch(Q, 'LTR')")).map(c => c.id); };
+  assert.deepEqual(await f("mountain"), ["Mountain268", "Mountain719"]); assert.deepEqual(await f("mountain surge foil"), ["Mountain719"]); assert.deepEqual(await f("717"), ["Swamp717"]);
+  assert.deepEqual(await f("surge foil"), ["Mountain719", "Swamp717"]); assert.deepEqual(await f("island"), []);
+  assert.deepEqual(plain(run(`[splitLook("mountain surge foil full art"), splitLook("surge foil"), splitLook("lightning bolt")]`)), [["mountain", "surge foil full art"], ["", "surge foil"], ["lightning bolt", ""]]);
+  assert.equal((await run("setSearch('mountain 719', 'LTR').then(r => ASKED.has(r[0]))")), true);
+});

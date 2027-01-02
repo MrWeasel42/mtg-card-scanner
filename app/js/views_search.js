@@ -356,20 +356,49 @@ V.set.after = () => { const i = $("#svq"); if (i) { let t; i.oninput = () => { c
 async function setSort() { const v = await pick("Sort by", [["set", "Set number"], ["name", "Name"], ["usd", "Price"]], SV.sort); if (v) { SV.sort = v; redraw(); } }
 
 // ------------------------------------------------------------------------------------------------ card page
-let CP = { id: null, c: null, prints: null, rulings: null, tab: "versions" };
+let CP = { id: null, c: null, prints: null, rulings: null, tab: "versions", q: "", set: null };
+let CP_LOAD = null;
+const cpChip = () => setChip(CP.set?.code, CP.set?.name, `onclick="cpSet()"`, `onclick="cpSet('')"`);
+/** Only one set's versions: picked from the sets this card is in. */
+async function cpSet(code) {
+  if (code === "") CP.set = null;
+  else {
+    const ps = CP.prints, sets = async () => { cpMore(); if (ps.busy) await CP_LOAD; const m = new Map(); for (const p of ps) { const s = m.get(p.setCode) || { code: p.setCode, name: p.setName || p.setCode, n: 0 }; s.n++; m.set(s.code, s); } return [...m.values()]; };
+    if (!ps) return; const s = await pickSet(sets(), CP.set?.code, { count: n => `${n} version${n === 1 ? "" : "s"}` }); if (!s || CP.prints !== ps) return; CP.set = s;
+  }
+  const el = $("#cpset"); if (el) el.innerHTML = cpChip(); cpShow(); cpMore(true);
+}
+/** The Versions list, narrowed to what's typed above it. */
+function cpVersions() {
+  const ps = CP.prints, q = CP.q.trim(); if (!ps) return `<div class="empty"><span class="spinner"></span></div>`;
+  const hits = filterPrints(q, CP.set ? ps.filter(p => p.setCode === CP.set.code) : ps), narrow = q || CP.set, more = Cards._more.has(ps);
+  const row = p => `<div class="li" onclick="go('card','${p.id}')"><div class="thumb" style="background-image:url('${esc(p.image)}')"></div>
+        <div class="grow"><div class="t1">${setIcon(p.setCode)} ${esc(p.setName || p.setCode)}</div><div class="t2">${esc(p.setCode)} · #${esc(p.number)} · ${esc(p.rarity)}${printLooks(p)}${p.lang && p.lang !== "en" ? " · " + esc(p.lang) : ""}</div>${ownPrint(p).here ? `<div style="margin-top:4px">${ownMark(p)}</div>` : ""}</div>
+        <div class="end"><div class="price">${money(p.prices.usd)}</div>${p.prices.usd_foil ? `<div class="price f small">${money(p.prices.usd_foil)}</div>` : ""}</div><button class="ib" title="Add this printing to…" aria-label="Add this printing to…" onclick="event.stopPropagation();quickMenu(CP.prints.find(x=>x.id==='${p.id}'))">${icon("more")}</button></div>`;
+  return (narrow && hits.length ? `<div class="count">Showing ${hits.length} of ${ps.length}${more ? "+" : ""} versions</div>` : "") + (hits.length ? `<div class="list vers">${hits.map(row).join("")}</div>` : "")
+    + (more ? CP.lost ? `<div class="empty">Couldn't load every version. <button class="btn tonal small" onclick="cpMore()">Try again</button></div>` : narrow ? `<div class="empty"><span class="spinner"></span> Checking every version…</div>` : `<div class="row center" style="margin:12px 0"><button class="btn tonal small" onclick="cpMore()">Load more versions</button></div>`
+      : hits.length ? "" : `<div class="empty">${narrow ? `No version matches${q ? ` "${esc(q)}"` : ""}${CP.set ? ` in ${esc(CP.set.name)}` : ""}.` : "No versions found."}</div>`);
+}
+const cpShow = () => { const el = $("#cpv"); if (el) el.innerHTML = cpVersions(); };
+function cpFind(q) { CP.q = q; const i = $("#cpq"), x = $("#cpx"); if (i && i.value !== q) i.value = q; if (x) x.hidden = !q; cpShow(); cpMore(true); }
+/** Without the card database a basic land's versions come 175 at a time: get the rest once someone searches them. */
+function cpMore(auto = false) {
+  const ps = CP.prints; if (!ps || ps.busy || !Cards._more.has(ps) || (auto && (CP.lost || !(CP.q.trim() || CP.set)))) return;
+  ps.busy = true; CP.lost = false; cpShow();
+  return CP_LOAD = Cards.morePrintings(ps, () => { if (route.v !== "card" || CP.prints !== ps) return false; redraw(); }).catch(() => { if (CP.prints === ps) CP.lost = true; }).then(() => { ps.busy = false; if (route.v === "card" && CP.prints === ps) cpShow(); });
+}
 V.card = id => {
   if (CP.id !== id) {
-    CP = { id, c: null, prints: null, rulings: null, tab: CP.tab || "versions" };
-    Cards.get(id).then(c => { CP.c = c; redraw(); if (c) { Cards.printings(c).then(p => { CP.prints = p; if (route.v === "card") redraw(); }); Cards.rulings(c).then(r => { CP.rulings = r; if (route.v === "card") redraw(); }); } });
+    // another version of the card that was open: its list of versions and what was typed there stay
+    const ps = CP.prints?.some(p => p.id === id) ? CP.prints : null, now = CP = { id, c: null, prints: ps, rulings: null, tab: CP.tab || "versions", q: ps ? CP.q : "", set: ps ? CP.set : null };
+    Cards.get(id).then(c => { if (CP !== now) return; CP.c = c; redraw(); if (c) { if (!ps) Cards.printings(c).then(p => { now.prints = p; if (route.v === "card" && CP === now) redraw(); }); Cards.rulings(c).then(r => { now.rulings = r; if (route.v === "card" && CP === now) redraw(); }); } });
   }
   const c = CP.c; if (!c) return `<div class="empty" style="padding-top:120px"><span class="spinner"></span></div>`;
   const own = Store.rows("items").filter(i => i.name === c.name);
   const ownC = own.filter(i => Store.get("folders", i.folder_id)?.kind !== "wishlist"), wish = own.filter(i => Store.get("folders", i.folder_id)?.kind === "wishlist");
   const inDecks = Store.rows("deck_cards").filter(d => d.name === c.name && Store.get("decks", d.deck_id));
   const fm = ["standard", "pioneer", "modern", "legacy", "vintage", "commander", "pauper", "brawl", "historic", "timeless", "oathbreaker", "premodern"];
-  const tabBody = CP.tab === "versions" ? `<div class="list vers">${(CP.prints || []).map(p => `<div class="li" onclick="go('card','${p.id}')"><div class="thumb" style="background-image:url('${esc(p.image)}')"></div>
-        <div class="grow"><div class="t1">${setIcon(p.setCode)} ${esc(p.setName || p.setCode)}</div><div class="t2">${esc(p.setCode)} · #${esc(p.number)} · ${esc(p.rarity)}${p.lang && p.lang !== "en" ? " · " + esc(p.lang) : ""}</div>${ownPrint(p).here ? `<div style="margin-top:4px">${ownMark(p)}</div>` : ""}</div>
-        <div class="end"><div class="price">${money(p.prices.usd)}</div>${p.prices.usd_foil ? `<div class="price f small">${money(p.prices.usd_foil)}</div>` : ""}</div><button class="ib" title="Add this printing to…" aria-label="Add this printing to…" onclick="event.stopPropagation();quickMenu(CP.prints.find(x=>x.id==='${p.id}'))">${icon("more")}</button></div>`).join("") || `<div class="empty"><span class="spinner"></span></div>`}</div>`
+  const tabBody = CP.tab === "versions" ? `${!CP.prints || CP.prints.length > 5 ? `<div class="searchbar">${icon("search")}<input id="cpq" value="${esc(CP.q)}" placeholder="Set, number or surge foil…" aria-label="Search the versions" autocomplete="off" enterkeyhint="search"><button class="ib" id="cpx" title="Clear" onclick="cpFind('');$('#cpq')?.focus()" ${CP.q ? "" : "hidden"}>${icon("close")}</button></div><div id="cpset">${cpChip()}</div>` : ""}<div id="cpv">${cpVersions()}</div>`
     : CP.tab === "rulings" ? (CP.rulings ? (CP.rulings.length ? `<div class="list divs" style="padding:4px 14px">${CP.rulings.map(r => `<p><span class="muted small">${esc(r.date)}</span><br>${mana(r.text)}</p>`).join("")}</div>` : `<div class="empty">No rulings.</div>`) : `<div class="empty"><span class="spinner"></span></div>`)
     : `<div class="card-s legal">${fm.filter(f => !c.legalPart || CATALOG_FMTS.includes(f)).map(f => { const s = c.legal.includes(f) ? ["Legal", "good"] : c.banned.includes(f) ? ["Banned", "bad"] : ["Not legal", "muted"]; return `<div><span>${f[0].toUpperCase() + f.slice(1)}</span><span class="${s[1]}">${s[0]}</span></div>`; }).join("")}</div>`;
   const face = CP.flip && c.imageBack || c.image || "";                  // the side being shown
@@ -387,9 +416,14 @@ V.card = id => {
       ${wish.map(i => `<div class="li" data-item="${i.id}" onclick="itemTap(this)" oncontextmenu="return itemHold(this,event)"><span class="qty">${i.qty}</span><div class="grow"><div class="t1">${icon("wish", "s")} ${esc(folderName(i.folder_id))}</div></div></div>`).join("")}
       ${inDecks.map(dc => `<div class="li" onclick="go('deck','${dc.deck_id}')"><span class="qty">${dc.qty}</span><div class="grow"><div class="t1">${icon("decks", "s")} ${esc(Store.get("decks", dc.deck_id).name)}</div></div></div>`).join("")}</div>` : ""}
     ${c.tokens.length ? `<div class="section">Makes tokens</div><div class="chips">${c.tokens.map(t => `<button class="chip" onclick="go('card','${t.id}')">${esc(t.name)}</button>`).join("")}</div>` : ""}
-    <div class="tabbar" style="margin-top:14px">${[["versions", `Versions${CP.prints ? ` (${CP.prints.length})` : ""}`], ["rulings", "Rulings"], ["legality", "Legality"]].map(([k, l]) => `<button class="${CP.tab === k ? "on" : ""}" onclick="CP.tab='${k}';redraw()">${l}</button>`).join("")}</div>
+    <div class="tabbar" style="margin-top:14px">${[["versions", `Versions${CP.prints ? ` (${CP.prints.length}${Cards._more.has(CP.prints) ? "+" : ""})` : ""}`], ["rulings", "Rulings"], ["legality", "Legality"]].map(([k, l]) => `<button class="${CP.tab === k ? "on" : ""}" onclick="CP.tab='${k}';redraw()">${l}</button>`).join("")}</div>
     <div style="margin-top:12px">${tabBody}</div>
     <div class="fabs"><button class="fab" onclick="cardMenu()" title="Add to…, trade, share">${icon("menu")}</button></div>`;
+};
+V.card.after = () => {
+  const i = $("#cpq"); if (!i) return; let t; cpMore(true);
+  i.oninput = () => { clearTimeout(t); CP.q = i.value; t = setTimeout(() => cpFind(i.value), 150); };
+  i.onkeydown = e => { if (e.key !== "Enter") return; clearTimeout(t); cpFind(i.value); const rows = $("#cpv").querySelectorAll(".li"); if (rows.length === 1) rows[0].click(); else i.blur(); };
 };
 async function cardMenu() {
   const c = CP.c; if (!c) return;

@@ -235,7 +235,7 @@ function pkDraw() {
   const w = bkWhere(f, PF.s), wish = isWish({ folder_id: f.id });
   box.innerHTML = `<div class="pfh"><div class="row" style="gap:4px"><button class="ib" data-step="-1" ${PF.s ? "" : "disabled"} title="The pocket before this one"><span class="flipx">${icon("chev")}</span></button><b class="grow" style="text-align:center">${w[0].toUpperCase() + w.slice(1)}</b><button class="ib" data-step="1" title="The next pocket">${icon("chev")}</button></div>
       <div id="pfin"></div>
-      ${PF.prints ? `<div class="row" style="gap:6px;margin-top:8px"><button class="ib" data-unprint="1" title="Back to the search">${icon("back")}</button><b class="grow">${esc(PF.prints.c.name)}</b></div><div class="searchbar"><input id="pfp" placeholder="Set name, code or number" autocomplete="off" value="${esc(PF.prints.q)}"></div>`
+      ${PF.prints ? `<div class="row" style="gap:6px;margin-top:8px"><button class="ib" data-unprint="1" title="Back to the search">${icon("back")}</button><b class="grow">${esc(PF.prints.c.name)}</b></div><div class="searchbar"><input id="pfp" placeholder="Set, number or surge foil…" autocomplete="off" value="${esc(PF.prints.q)}"></div>`
         : `${wish ? "" : `<div class="seg pfs"><button class="${PF.src === "new" ? "on" : ""}" data-src="new">Add new cards</button><button class="${PF.src === "own" ? "on" : ""}" data-src="own">Move cards I own</button></div>`}
       <div class="searchbar">${icon("search")}<input id="pfq" placeholder="Card name" autocomplete="off" enterkeyhint="search" value="${esc(PF.q)}"><button class="ib" data-clear="1" title="Clear">${icon("close")}</button></div>`}</div>
     <div id="pfr"></div>

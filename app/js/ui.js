@@ -189,15 +189,37 @@ function pick(title, items, current, { back = false, dock = false } = {}) {
     d.querySelector(".box").classList.add("list0");
   });
 }
+/** " · Surge foil · Full art": what sets a printing apart, after its set and number. */
+const printLooks = p => { const ls = [...(p.looks || [])]; if (p.finishes?.length && !p.finishes.includes("nonfoil") && !ls.some(l => / foil$|^Etched$/.test(l))) ls.push("Foil only"); return ls.map(l => " · " + esc(l)).join(""); };
+/** The set picked for a search: a button to pick one, or its name with an × to drop it. */
+const setChip = (code, name, onPick, onDrop) => `<div class="setpick">${code ? `<span class="ftag"><button class="fl" ${onPick} title="Pick another set">${setIcon(code)} ${esc(name)}</button><button class="fx" ${onDrop} title="Any set">${icon("close", "s")}</button></span>` : `<button class="chip" ${onPick} title="Only show cards from one set">${icon("filter", "s")} Pick a set</button>`}</div>`;
+/** Pick a set by typing its name or code. sets: [{ code, name, n }] or a promise of it. Resolves { code, name }, or null when backed out. */
+function pickSet(sets, current = "", { dock = false, count = n => `${n} cards` } = {}) {
+  return new Promise(ok => {
+    let all = null, bad = false; const done = v => { closeSheet(); ok(v); };
+    const d = sheet(`<div class="pphead"><div class="shead">${backBtn()}Pick a set</div><div class="searchbar">${icon("search")}<input id="psq" placeholder="Set name or code" autocomplete="off" enterkeyhint="search"></div></div><div class="pick" id="psr"></div>`,
+      e => { const m = e.target.closest("[data-v]"); if (m) done(all.find(s => s.code === m.dataset.v)); }, { dock, back: () => done(null) });
+    d.querySelector(".box").classList.add("list0", "prints"); const inp = d.querySelector("#psq"), list = d.querySelector("#psr");
+    const draw = () => {
+      if (!all) return list.innerHTML = `<div class="empty"><span class="spinner"></span></div>`;
+      const q = normName(inp.value), at = s => { const c = normName(s.code), n = normName(s.name); return !q ? 0 : c === q ? 0 : n.startsWith(q) ? 1 : c.startsWith(q) ? 2 : q.split(" ").every(w => (" " + n).includes(" " + w)) ? 3 : -1; };
+      const hits = all.map((s, i) => [at(s), i, s]).filter(x => x[0] >= 0).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      list.innerHTML = hits.slice(0, 150).map(([, , s]) => `<div class="pi ${s.code === current ? "on" : ""}" data-v="${esc(s.code)}">${setIcon(s.code)}<span class="grow">${esc(s.name)} <span class="muted small">${esc(s.code)}</span></span>${s.n ? `<span class="muted small">${count(s.n)}</span>` : ""}</div>`).join("") || `<div class="empty">${bad ? "Couldn't load the sets. Try again in a moment." : "No set matches that."}</div>`;
+    };
+    inp.oninput = draw; inp.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); if (inp.value.trim()) list.querySelector("[data-v]")?.click(); } };
+    draw(); setTimeout(() => inp.focus(), 60);
+    Promise.resolve(sets).catch(() => []).then(s => { all = s || []; bad = !all.length; if (d.isConnected) draw(); });
+  });
+}
 /** "Choose a printing" with a card thumbnail, set and number, price, and where your copies are, for each printing (add
     screen, decks, trade). mine: the printings you own come first (decks). */
 function pickPrinting(ps, current, price = p => money(Cards.price(p)), { dock = false, mine = false } = {}) {
-  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${p.finishes?.length && !p.finishes.includes("nonfoil") ? " · foil only" : ""}</span>${ownPrint(p).here ? `<span class="po">${ownPlaceMarks(p)}</span>` : ""}${altTag(p)}</span><span class="ppr">${price(p)}</span></span></div>`;
+  const row = p => `<div class="pi ${p.id === current ? "on" : ""}" data-v="${esc(p.id)}"><span class="pthumb" style="background-image:url('${esc(p.image || cardImg(p.id))}')"></span><span><span class="pp"><span class="pt">${esc(p.setName || p.setCode)}</span><span class="ps">${setIcon(p.setCode)} ${esc((p.setCode || "").toUpperCase())} #${esc(p.number)}${printLooks(p)}</span>${ownPrint(p).here ? `<span class="po">${ownPlaceMarks(p)}</span>` : ""}${altTag(p)}</span><span class="ppr">${price(p)}</span></span></div>`;
   return new Promise(ok => {
     let shown = 60, loading = Cards._more.has(ps), failed = false;
     const done = v => { closeSheet(); ok(v); };
     const d = sheet(`<div class="pphead"><div class="shead">${backBtn()}Choose a printing</div>
-      ${ps.length > 5 ? `<div class="searchbar">${icon("search")}<input id="ppq" placeholder="Set name, code or number" autocomplete="off" enterkeyhint="search"><button class="ib" id="ppx" title="Clear" hidden>${icon("close")}</button></div>` : ""}</div>
+      ${ps.length > 5 ? `<div class="searchbar">${icon("search")}<input id="ppq" placeholder="Set, number or surge foil…" autocomplete="off" enterkeyhint="search"><button class="ib" id="ppx" title="Clear" hidden>${icon("close")}</button></div>` : ""}</div>
       <div class="pick" id="ppr"></div>`, e => {
       if (e.target.closest("#ppx")) { inp.value = ""; typed(); return inp.focus(); }
       if (e.target.closest("#ppagain")) { load(); return draw(); }
@@ -829,14 +851,19 @@ function parseCsv(text, sep = ",") {
    more(c, back) (the "⋯" on a row: printing, finish and quantity; back() reopens this search as it was),
    price(c) (price text, default market), dock (keep the page visible beside the search while cards are added to it). */
 function cardFind(opts = {}) {
-  const { title = "Add a card", onPick, keepOpen = false, more = null, price = c => money(Cards.price(c)), placeholder = "Card name", value = "", dock = false, was = null } = opts;
-  const hint = `<div class="muted small" style="padding:16px 4px">Type at least 2 letters of a card name. Add a set or number for one printing, like <b>island ltr</b> or <b>island trk 562</b>.</div>`;
+  const { title = "Add a card", onPick, keepOpen = false, more = null, price = c => money(Cards.price(c)), placeholder = "Card name", value = "", dock = false, was = null, set = null } = opts;
+  const hint = `<div class="muted small" style="padding:16px 4px">${set ? `Type a card name, a number or a look, like <b>island</b>, <b>715</b> or <b>island surge foil</b>.` : `Type at least 2 letters of a card name. Add a set, number or look for one printing, like <b>island ltr</b>, <b>island trk 562</b> or <b>island ltr surge foil</b>. Or pick a set first.`}</div>`;
+  const find = (q, live) => set ? setSearch(q, set.code, live) : cardNameSearch(q, 40, "", "", live), least = set ? 1 : 2;
   const d = sheet(`<div class="shead" style="margin:-14px -18px 12px">${esc(title)}</div>
     <div class="searchbar">${icon("search")}<input id="cfq" placeholder="${esc(placeholder)}" autocomplete="off" enterkeyhint="search" value="${esc(value)}"><button class="ib" id="cfx" title="Clear" ${value ? "" : "hidden"}>${icon("close")}</button></div>
+    ${setChip(set?.code, set?.name, `data-set="pick"`, `data-set="any"`)}
     <div id="cfr" class="divs" style="margin-top:8px;min-height:220px">${hint}</div>
     ${keepOpen ? `<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-x="1">Done</button></div>` : ""}`, e => {
     if (e.target.closest("[data-x]")) { closeSheet(); return redraw(); }
     if (e.target.closest("#cfx")) { inp.value = ""; run(); return inp.focus(); }
+    const sb = e.target.closest("[data-set]");
+    if (sb) { const again = s => cardFind({ ...opts, value: inp.value, was: null, set: s });
+      return sb.dataset.set === "any" ? again(null) : pickSet(Cards.sets(), set?.code, { dock }).then(s => again(s || set)); }
     const r = e.target.closest("[data-id]"); if (!r) return;
     const c0 = (d._res || []).find(x => x.id === r.dataset.id); if (!c0) return;
     const isMore = !!e.target.closest("[data-more]");
@@ -851,16 +878,16 @@ function cardFind(opts = {}) {
   d.querySelector(".box").classList.add("find");
   const inp = d.querySelector("#cfq"); let t, seq = 0;
   const row = c => `<div class="li" data-id="${c.id}"><div class="thumb" style="background-image:url('${esc(c.image || cardImg(c.id))}')"></div>
-    <div class="grow"><div class="t1">${esc(c.name)}</div>${altTag(c)}<div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())}${c.number ? ` #${esc(c.number)}` : ""} · ${price(c)} ${mana(c.manaCost)}</div></div>
+    <div class="grow"><div class="t1">${esc(c.name)}</div>${altTag(c)}<div class="t2">${setIcon(c.setCode)} ${esc((c.setCode || "").toUpperCase())}${c.number ? ` #${esc(c.number)}` : ""} · ${price(c)}${ASKED.has(c) ? printLooks(c) : ""} ${mana(c.manaCost)}</div></div>
     ${more ? `<button class="ib" data-more="1" title="Printing, finish and quantity">${icon("more")}</button>` : ""}<div class="end ad">${icon("add")}</div></div>`;
   const first = () => { if (d._enter && d._for === inp.value.trim()) { d._enter = false; if (d._res?.[0]) d.querySelector(`[data-id="${d._res[0].id}"]`)?.click(); } };   // Enter waits for the results of what was typed
   function run(now = false) {
     clearTimeout(t); seq++; d._enter = false; d.querySelector("#cfx").hidden = !inp.value;
     t = setTimeout(async () => { t = null;
       const q = inp.value.trim(), my = ++seq, box = d.querySelector("#cfr"); if (!box) return;
-      if (q.length < 2) { d._res = []; box.innerHTML = hint; return; }
+      if (q.length < least) { d._res = []; box.innerHTML = hint; return; }
       if (!d._res?.length) box.innerHTML = `<div class="empty"><span class="spinner"></span></div>`;
-      const res = await cardNameSearch(q, 40, "", "", () => my === seq && box.isConnected); if (my !== seq || !box.isConnected) return;
+      const res = await find(q, () => my === seq && box.isConnected); if (my !== seq || !box.isConnected) return;
       LOST.is(res.lost, () => { if (my === seq && box.isConnected) run(); });
       if (res.lost && d._res?.length) { if (!box.querySelector(".closenote")) box.insertAdjacentHTML("afterbegin", LOST.note(q)); return; }      // couldn't look it up: what was on screen stays
       d._res = res; box.innerHTML = (res.close ? closeNote(q) : "") + res.map(row).join("") || (res.lost ? LOST.html("document.querySelector('#cfq').oninput()") : `<div class="empty">No cards found.</div>`); d._for = q; first();

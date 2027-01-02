@@ -443,7 +443,7 @@ function folderAddAsk() {
   const f = Store.get("folders", route.arg), fid = f?.id || "", wish = isWish({ folder_id: fid });
   const added = i => { IB.show = i.id; IB.fresh = [i.id, ...IB.fresh.filter(x => x !== i.id)]; };
   cardFind({ title: wish ? "Add to the wishlist" : `Add to ${f ? f.name : "the collection"}`, keepOpen: true, dock: true,
-    onPick: c => { added(addCopies(c, { qty: 1, folder_id: fid || null })); redrawBehind(true); },      // it shows up behind the popup right away
+    onPick: c => { added(addCopies(c, { qty: 1, finish: quickFinish(c), folder_id: fid || null })); redrawBehind(true); },      // it shows up behind the popup right away
     more: (c, back) => addSheet(c, { dest: wish ? "wishlist" : "collection", folder: fid, dock: true, back, added }) });
 }
 V.folder.title = key => key === "all" ? "All collection" : key === "tokens" ? "Tokens" : key === "graded" ? "Graded cards" : key === "uptrade" ? "Up for trade" : key === "none" ? "Not in a binder" : esc(Store.get("folders", key)?.name || "");
