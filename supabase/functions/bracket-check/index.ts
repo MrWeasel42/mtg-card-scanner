@@ -46,6 +46,31 @@ const shape = (v: any) => ({ id: v.id, cards: (v.uses || []).map(name), needs: (
   tag: v.bracket >= 5 ? "R" : v.bracket === 4 ? "P" : null,      // competitive / powerful, for the app's combo suggestions
   salt: typeof v.salt === "number" ? Math.round(v.salt * 100) / 100 : null });
 
+/* Some combos need more than their named cards: "a permanent castable for {C}", "a creature with persist". Find My Combos
+   lists them whether or not the deck has one, so each need is looked up on Scryfall among the deck's own cards.
+   lacks = the needs nothing else in the deck fills. A need that can't be looked up is left out of lacks (the app then
+   shows the combo with what it needs, as before). */
+async function addLacks(combos: Any[], variants: Any[], names: string[]) {
+  const q = new Map<string, string>(), wants = new Map<string, Any[]>();
+  for (const v of variants) { const rs = (v.requires || []).filter((r: Any) => r?.template?.name); if (rs.length) wants.set(v.id, rs);
+    for (const r of rs) if (r.template.scryfallQuery && q.size < 10) q.set(r.template.name, r.template.scryfallQuery); }
+  const uniq = [...new Set(names)], fits = new Map<string, string[]>(), stop = AbortSignal.timeout(8000);
+  for (const [tpl, query] of q) try {
+    const found: string[] = [];
+    for (let i = 0; i < uniq.length;) {
+      let any = "";      // Scryfall takes 1,000 characters at most
+      for (; i < uniq.length && (!any || query.length + any.length + uniq[i].length < 950); i++) any += `${any ? " or " : ""}!"${uniq[i].replace(/"/g, "")}"`;
+      const r = await fetch(`https://api.scryfall.com/cards/search?q=${encodeURIComponent(`(${query}) (${any})`)}`, { signal: stop, headers: { Accept: "application/json", "User-Agent": "deck-check/1.0" } });
+      if (r.status !== 404 && !r.ok) throw new Error(String(r.status));
+      const d = await r.json(); if (r.ok) found.push(...d.data.map((c: Any) => c.name));
+      await new Promise(z => setTimeout(z, 100));
+    }
+    fits.set(tpl, found);
+  } catch { /* not known: say nothing about it */ }
+  for (const c of combos) { const own = new Set(c.cards.map((n: string) => n.split(" // ")[0]));
+    c.lacks = (wants.get(c.id) || []).filter((r: Any) => fits.has(r.template.name) && fits.get(r.template.name)!.filter(n => !own.has(n.split(" // ")[0])).length < (r.quantity || 1)).map((r: Any) => r.template.name); }
+}
+
 const NO_FLAGS = { twoCard: false, arguablyTwoCard: false, speed: null, mld: false, maybeMld: false, extraTurn: false, lock: false, skipTurns: false };
 /* The estimator answers with reasons: { rule, notAllowed: [brackets], judgementCall: [brackets], cards: [names], variants: [combo ids] }.
    (Until the end of December 2026 it sent every card and combo with its own yes/no flags. When that changed, the app read
@@ -79,9 +104,11 @@ Deno.serve(async (req: Request) => {
     const { cards, combos } = judge(est, fmc?.results?.included || []);
     // a combo the estimator flags that Find My Combos didn't return (or that search failed): look it up
     const have0 = new Set(combos.map((x: any) => x.id)), flags = comboFlags(est);
+    const all: Any[] = [...(fmc?.results?.included || [])];
     const lost = [...flags.keys()].filter(id => !have0.has(id)).slice(0, 12);
     for (const v of await Promise.all(lost.map(id => fetch(`${BASE}/variants/${encodeURIComponent(id)}/`, { headers: { Accept: "application/json" } }).then(r => r.ok ? r.json() : null).catch(() => null))))
-      if (v?.uses) combos.push({ ...shape(v), ...NO_FLAGS, ...flags.get(v.id) });
+      if (v?.uses) { combos.push({ ...shape(v), ...NO_FLAGS, ...flags.get(v.id) }); all.push(v); }
+    await addLacks(combos, all, m.concat(c));
     // combos one card away (inside the deck's colors), most played first, for the app's suggestions
     const have = new Set(m.concat(c).map(n => n.toLowerCase()));
     const almost = (fmc?.results?.almostIncluded || []).slice().sort((a: any, b: any) => (b.popularity || 0) - (a.popularity || 0)).slice(0, 60)

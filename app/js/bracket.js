@@ -29,7 +29,7 @@ const gcCategory = name => GC_OF.get((name || "").toLowerCase()) || GC_OF.get((n
 
 /** Spellbook results per deck, kept until the deck's card list changes. */
 const BK = { cache: (() => { try { return JSON.parse(localStorage.getItem("bracketCache") || "{}"); } catch { return {}; } })(), busy: new Set() };
-const deckSig = cs => "v6|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v6: combo and land denial flags work again
+const deckSig = cs => "v7|" + cs.map(c => `${c.board === "commander" ? "C:" : ""}${c.name}`).sort().join("|");     // v7: combos say which piece the deck lacks
 async function bracketCheck(d, cs, force = false) {
   const sig = deckSig(cs), hit = BK.cache[d.id];
   if (!force && hit && hit.sig === sig) return hit;
@@ -44,6 +44,10 @@ async function bracketCheck(d, cs, force = false) {
   } catch (e) { return { sig, error: String(e.message || e) }; }
   finally { BK.busy.delete(d.id); if (route.v === "deck" && route.arg === d.id && ["info", "suggest"].includes(DV.tab)) redrawBehind(); }
 }
+/** The combos the deck can really do. Some need more than their named cards ("a permanent castable for {C}"), and Commander
+    Spellbook lists them whether or not the deck has such a card; lacks = the ones nothing in this deck fills. */
+const bkCombos = sb => sb && !sb.error ? (sb.combos || []).filter(c => !c.lacks?.length) : [];
+const bkLacking = sb => sb && !sb.error ? (sb.combos || []).filter(c => c.lacks?.length) : [];
 /* The chart: no two-card combos "that create a loop, lock, or win" in Brackets 1–3, however late they come together (the old
    "before turn six" wording is gone). So what the combo does decides, not only whether Commander Spellbook calls it a clear
    two-card combo: it marks Exquisite Blood + Sanguine Bond as a judgment call. */
@@ -69,7 +73,7 @@ function bracketEstimate(d, cs, sb) {
   // extra turns: Commander Spellbook only speaks up from the second card on, so the cards' own text is read too
   const extra = uniq(counted.filter(c => { const t = DV.cards?.get(c.card_id)?.oracleText || "", mine = t.replace(BK_THEIR_TURN, "");
     return BK_TURNS.test(mine) || (mine === t && flagged.some(f => f.extraTurn && (f.name === c.name || f.name === c.name.split(" // ")[0]))); }).map(c => c.name));
-  const combos = sb && !sb.error ? sb.combos || [] : [], is = new Map(combos.map(c => [c, bkTwoCard(c)]));
+  const combos = bkCombos(sb), is = new Map(combos.map(c => [c, bkTwoCard(c)]));
   const two = combos.filter(c => is.get(c) === "yes"), maybeTwo = combos.filter(c => is.get(c) === "maybe"), mldCombos = combos.filter(c => c.mld), turnLoops = combos.filter(c => c.extraTurn || (c.results || []).some(r => /infinite (extra )?turns/i.test(r)));
   const rest = combos.filter(c => !is.get(c)), otherTwo = rest.filter(c => c.cards.length <= 2),
     three = rest.filter(c => c.cards.length === 3), four = rest.filter(c => c.cards.length >= 4);
@@ -113,7 +117,7 @@ function comboNear(sb, cds = []) {
   return [...by.values()].filter(x => x.worth >= 0.6).sort((a, b) => (b.own > 0) - (a.own > 0) || b.worth - a.worth || b.pop - a.pop);
 }
 function comboNoneCard(d, cs, sb) {
-  if (!sb || sb.error || sb.comboSearch === "failed" || sb.combos?.length || (typeof cpWins === "function" && cpWins(d, cs).wins.length)) return "";
+  if (!sb || sb.error || sb.comboSearch === "failed" || bkCombos(sb).length || (typeof cpWins === "function" && cpWins(d, cs).wins.length)) return "";
   const near = comboNear(sb, cs.map(c => DV.cards.get(c.card_id)).filter(Boolean)).slice(0, 5);
   return `<div class="bsec gray">Combos <span class="bn">0</span><div class="bsub">No complete infinite combo in this list.${near.length ? " One card would finish these:" : ""}</div></div>${near.map(x => `<div class="li" style="padding:8px 0;align-items:flex-start"><div class="grow"><div class="t1" style="white-space:normal">Add ${esc(x.name)}${x.own ? ` <span class="tag" style="margin:0">you own ${x.own}</span>` : ""}</div>
       <div class="t2" style="white-space:normal">with ${x.with.map(esc).join(" + ")}: ${x.results.slice(0, 2).map(esc).join(" · ")}</div></div>${x.id ? `<a class="ib" href="https://commanderspellbook.com/combo/${encodeURIComponent(x.id)}/" target="_blank" rel="noopener" title="How this combo works">${icon("info")}</a>` : ""}</div>`).join("")}`;
@@ -138,6 +142,7 @@ function bracketCard(d, cs) {
     ${e.three.length ? `<div class="bsec teal">3-card combos <span class="bn">${e.three.length}</span><div class="bsub">don't change the bracket, but they count in the power level below</div></div>${e.three.map(comboLine).join("")}` : ""}
     ${e.four.length ? `<div class="bsec blue">4+ card combos <span class="bn">${e.four.length}</span><div class="bsub">don't change the bracket, but they count in the power level below</div></div>${e.four.map(comboLine).join("")}` : ""}
     ${e.otherTwo.length ? `<div class="bsec gray">Other 2-card combos <span class="bn">${e.otherTwo.length}</span><div class="bsub">they don't loop, lock or win, so they don't change the bracket</div></div>${e.otherTwo.map(comboLine).join("")}` : ""}
+    ${bkLacking(sb).length ? `<div class="bsec gray">Combos missing a piece <span class="bn">${bkLacking(sb).length}</span><div class="bsub">they need one more kind of card, and nothing else in this deck is one, so they don't count</div></div>${bkLacking(sb).map(comboLine).join("")}` : ""}
     ${comboNoneCard(d, cs, sb)}
     ${sb && !sb.error && sb.comboSearch === "failed" ? `<div class="small warn" style="margin-top:8px">Couldn't search for 3+ card combos this time. Tap ⟳ to try again.</div>` : ""}
     ${e.mldCards.length || e.mldCombos.length ? `<div class="bsec red">Mass land denial</div><div class="small warn">${list([...e.mldCards, ...e.mldCombos.map(c => c.cards.join(" + "))])}</div><div class="small muted">Cards that destroy, tap down or change the mana of lots of lands.</div>` : ""}

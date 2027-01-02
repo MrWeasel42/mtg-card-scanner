@@ -132,3 +132,14 @@ test("Read from the text: one-sided wipes, tribe-only cost cuts, mana filters, c
   const relic = w(...[T.relic[1], T.relic[2], T.relic[3]]); assert.ok(relic.ramp > 1 && relic.draw > 0.6);
   assert.ok(w("Instant", 2, "Choose one —\n• Counter target noncreature spell unless its controller pays {2}.\n• X deals 2 damage to target creature.\n• Draw two cards, then discard two cards.").removal < 0.5);
 });
+
+test("A card with several modes gets credit for each one (Season of Weaving), and mass counterspells count as counterspells", () => {
+  const { run, ctx } = app(); ctx.SW1 = card("Season of Trying", "Sorcery", 6, "Choose up to five {P} worth of modes. You may choose the same mode more than once.\n{P} — Draw a card.\n{P}{P} — Choose an artifact or creature you control. Create a token that's a copy of it.\n{P}{P}{P} — Return each nonland, nontoken permanent to its owner's hand.");
+  ctx.WD = card("Whirl", "Instant", 3, "For each spell and ability your opponents control, counter it unless its controller pays {4}."); ctx.HH = card("Horde", "Creature", 4, "Whenever you draw your second card each turn, create a token that's a copy of this creature."); ctx.PC = card("Grower", "Instant", 1, "Put a +1/+1 counter on target creature. It gains trample. Remove a counter that it has.");
+  const jobs = plain(run(`balJobs(SW1)`)), w = plain(run(`cardWork(SW1)`)); assert.deepEqual(jobs, ["draw", "wipe"]); assert.ok(w.draw >= 0.9 && w.wipe >= 0.9 && w.copy >= 0.9, JSON.stringify(w));
+  assert.ok(run(`balJobs(WD)`).includes("counter")); assert.ok(!run(`balJobs(PC)`).includes("counter")); assert.ok(!run(`cardWork(HH).copy`));
+});
+test("How it plays counts ramp, draw and the rest the same way the balance table does", () => {
+  const { run, ctx } = app(); deck(run, ctx, [...DRAW, ...KILL, ...WIPE, rock(1), card("Saver", "Creature", 2, "Instant and sorcery spells you cast cost {1} less to cast.")], []);
+  for (const k of ["ramp", "draw", "removal", "wipe", "counter"]) assert.equal(run(`R.roles.${k}.length`), run(`BAL.n.${k} - R.cmdRows.filter(r => balJobs(r.cd).includes("${k}")).length`), k);
+});

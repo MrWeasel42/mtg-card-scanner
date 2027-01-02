@@ -30,7 +30,7 @@ function look(commander, extra, combos = []) {
   ctx.COMBOS = combos;
   return JSON.parse(vm.runInContext(`SALT.map = {}; var d = { id: "D" }, cs = CARDS.map(([c, q, b]) => { DV.cards.set(c.id, c); return { name: c.name, card_id: c.id, qty: q, board: b }; });
     BK.cache.D = { sig: deckSig(cs), cards: [], combos: COMBOS };
-    var P = deckPower(d, cs); JSON.stringify({ P, own: P.odds.own, plan: comboPlan(d, cs), html: powerCard(d, cs) + cpCard(d, cs) })`, ctx));
+    var P = deckPower(d, cs); JSON.stringify({ P, own: P.odds.own, plan: comboPlan(d, cs), ways: winWays(deckRead(cs), comboPlan(d, cs)).map(w => w.k), plays: deckPlan(deckRead(cs), goalPicks(deckRead(cs)), comboPlan(d, cs)).lines.find(l => l.k === "Wins by").v, html: powerCard(d, cs) + cpCard(d, cs) })`, ctx));
 }
 const combo = (cards, results) => ({ id: "x", cards, needs: [], results, twoCard: false, arguablyTwoCard: false, speed: null, salt: null });
 
@@ -90,4 +90,13 @@ test("Junk Diver can't return itself: with Marionette Apprentice, Ironworks and 
   const a = look(boss, [MARIO(), DIVER(), ASSIST(), IRON(), INSPECT()]).own;
   assert.ok(a.some(x => x.hard && /Infinite life loss/.test(x.results[0]))); assert.ok(!a.some(x => x.results.includes("Infinite colorless mana")), "breaks even with the discount");
   assert.ok(look(boss, [DIVER(), ASSIST(), IRON(), ROBOTS()]).own.some(x => x.results.includes("Infinite colorless mana")));
+});
+
+test("How it wins and How it plays name the same wins in the same order; a stray combo is the backup, a frequent one leads", () => {
+  const boss = () => card("Tide, the Sea", "Legendary Creature — Fish", 4, "Tide's power and toughness are each equal to the number of Islands you control."), man = card("Laboratory Maniac", "Creature — Human", 3, "If you would draw a card while your library has no cards in it, you win the game instead.");
+  const xs = [bear("a"), bear("b"), bear("c")], r = look({ ...boss(), power: "*" }, [man, ...xs], [combo(xs.map(x => x.name), ["Infinite damage"])]);
+  assert.deepEqual(r.ways.slice(0, 2), ["cmd", "altwin"]); assert.equal(r.ways.at(-1), "combo");
+  assert.match(r.html, /Main win:<\/b> Commander damage with Tide[\s\S]*Also:<\/b> Drawing your whole library with Laboratory Maniac/); assert.match(r.html, /Backup combo:<\/b> Bear a/); assert.match(r.plays, /^commander damage with Tide \(its power is the number of Islands you control\); drawing your whole library with Laboratory Maniac/); assert.match(r.plays, /as a backup, the combo Bear a/);
+  const l = look(boss(), [man, xs[0]], [combo(["Tide, the Sea", "Bear a"], ["Infinite damage"])]);
+  assert.equal(l.ways[0], "combo"); assert.match(l.html, /Main win:<\/b> Tide \+ Bear a|Main win:<\/b> Bear a \+ Tide/); assert.match(l.plays, /^the combo /);
 });

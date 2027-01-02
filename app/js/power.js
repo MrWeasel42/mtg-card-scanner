@@ -61,7 +61,7 @@ function deckPower(d, cs) {
   if (!play.length) return null;
   const missing = play.filter(c => !get(c)).length; if (missing) return { loading: missing };
   const sb = BK.cache[d.id]?.sig === deckSig(cs) ? BK.cache[d.id] : null;
-  const combos = sb && !sb.error ? sb.combos || [] : [];
+  const combos = bkCombos(sb);
   const n = { fast: 0, tutor: 0, ramp: 0, draw: 0, removal: 0, wipe: 0, counter: 0, life: 0, stax: 0, free: 0, gc: 0, cheapInt: 0, lands: 0 };
   let mvTotal = 0, nonland = 0;
   const lists = { fast: [], tutor: [], stax: [], free: [] };

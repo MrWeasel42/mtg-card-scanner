@@ -277,7 +277,7 @@ async function siRun(d, cs) {
 async function siCombos(d, cs) {
   const m = new Map(), put = x => { for (const n of x.cards) if (!m.has(n) || m.get(n).length > x.cards.length) m.set(n, x.cards); };
   try { (typeof cpWins === "function" ? cpWins(d, cs).wins : []).forEach(put); } catch {}
-  SI.combos = m; const sb = await swCombos(d, cs); if (sb && !sb.error) for (const x of sb.combos || []) put(x);
+  SI.combos = m; const sb = await swCombos(d, cs); if (sb && !sb.error) for (const x of bkCombos(sb)) put(x);
   if (SI.deck === d.id && m.size && route.v === "deck" && DV.tab === "suggest" && SYN.mode === "own") redrawBehind();
 }
 /** The stand-in on show for a line: the saved one, or the suggestion you're looking at. */

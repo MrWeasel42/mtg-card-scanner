@@ -216,20 +216,22 @@ function deckRead(cs) {
   if (ty && tn >= (COMMON.test(ty) ? 16 : 8)) typal.add(ty);
   for (const x of typal) add(typalTheme(x));
   themes.sort((a, b) => b.score - a.score);
-  const roles = {}; for (const ro of ROLES) roles[ro.id] = main.concat(ro.id === "ramp" ? [] : lands).filter(r => ro.test(r.t, r.cd)).sort((a, b) => pop(a) - pop(b));
+  // counted the same way as the balance table in Fine tune and Swaps, so the numbers agree
+  const roles = {}, jobs = new Map(main.map(r => [r, balJobs(r.cd)])); for (const ro of ROLES) roles[ro.id] = (ro.id === "protect" ? main.concat(lands) : main).filter(r => ro.id === "protect" ? ro.test(r.t, r.cd) : jobs.get(r).includes(ro.id)).sort((a, b) => pop(a) - pop(b));
   const creatures = main.filter(r => isType(r.cd, /Creature/));
-  const evasive = creatures.filter(r => /\b(flying|trample|menace|can't be blocked|shadow|horsemanship)\b/.test(r.t)).sort((a, b) => (+b.cd.power || 0) - (+a.cd.power || 0));
+  const bite = r => /^\d/.test(r.cd.power || "") ? +r.cd.power || 0 : 4;      // a * grows with the game: a real threat, not a zero
+  const evasive = creatures.filter(r => /\b(flying|trample|menace|can't be blocked|shadow|horsemanship)\b/.test(r.t)).sort((a, b) => bite(b) - bite(a));
   const avg = main.length ? main.reduce((s, r) => s + (r.cd.manaValue || 0), 0) / main.length : 0;
   return Object.assign(R, { roles, creatures, evasive, avg, wins: main.filter(r => DO.win(r.t)).concat(cmdRows.filter(r => DO.win(r.t))) });
 }
 
 /** How the deck plays, in short lines: early turns, the engine, how it wins, without the commander, gaps. */
-function deckPlan(R, P) {
+function deckPlan(R, P, C = null) {
   const pick = [...P.main, ...P.sub];
   const short = r => r.c.name.split(" // ")[0].split(",")[0];
   const nm = rs => gUniq(rs).slice(0, 3).map(r => R.copies.get(r.c.name) > 1 ? `${R.copies.get(r.c.name)} ${short(r)}` : short(r)).join(", ");
   const cmd = R.cmdRows.map(short).join(" & ");
-  const lines = [], ramp = R.roles.ramp, inter = R.roles.removal.length + R.roles.counter.length;
+  const lines = [], ramp = R.roles.ramp, inter = new Set([...R.roles.removal, ...R.roles.counter, ...R.roles.wipe]).size;
   lines.push({ k: "Early", v: `${ramp.length} ramp pieces${ramp.length ? ` (${nm(ramp)})` : ""}, average mana value ${R.avg.toFixed(1)}. ${inter} pieces of interaction (${R.roles.removal.length} removal, ${R.roles.counter.length} counterspells, ${R.roles.wipe.length} wipes).` });
   const F = R.focus, cardOf = P.main.concat(P.sub).find(e => e.th.card)?.th;
   if (F || cardOf) { const n = cardOf ? cardOf.card : F.name, k = cardOf ? cardOf.reads : cardTheme(F.row, R).reads, c = R.copies.get(n);
@@ -248,12 +250,7 @@ function deckPlan(R, P) {
     lines.push({ k: `Without ${cmd}`, v: solid ? `The engine runs on ${top.n} cards in the 99${helps ? `. ${cmd} adds to it, but the deck still does its thing if ${cmd} is dead` : ""}.`
       : `Only ${top.n} cards in the 99 do this${helps ? `, so it leans on ${cmd}` : ""}. More pieces below make it work without the commander.` });
   }
-  const wins = [];
-  if (R.wins.length) wins.push(`${nm(R.wins)} (win-the-game cards)`);
-  if (pick.some(p => p.th.id === "steal")) wins.push("beating down with the opponents' own creatures");
-  if (pick.some(p => p.th.id === "tok")) wins.push("a wide board of tokens and a pump effect");
-  if (R.evasive.length) wins.push(`combat with ${R.evasive.length} evasive creatures (${nm(R.evasive)})`);
-  lines.push({ k: "Wins by", v: wins.length ? wins.join("; ") + "." : `combat with ${R.creatures.length} creatures. No clear finisher: consider adding one.` });
+  const ways = winWays(R, C).map(w => w.text); lines.push({ k: "Wins by", v: ways.join("; ") + "." });
   const gaps = ROLES.filter(ro => ro.want && R.roles[ro.id].length < ro.want * 0.75 && !(ro.id === "removal" && R.roles.counter.length >= 8));
   lines.push({ k: "Gaps", v: gaps.length ? gaps.map(ro => `${ro.label} (${R.roles[ro.id].length}, want ~${ro.want})`).join(", ") : "None obvious: ramp, draw, removal and wipes all look fine." });
   return { lines, gaps };
@@ -329,8 +326,8 @@ function deckSuggestTab(d, cs) {
 function synRough(d, cs) {
   synRun(d, cs);
   const R = deckRead(cs), head = goalCard(d, R, budgetChips("SYN.groups=null;"));
-  const planHtml = SYN.plan && !SYN.busy ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">How it plays</div><div class="divs">${SYN.plan.lines.map(l => `<div style="padding:7px 0"><b>${esc(l.k)}:</b> <span class="small">${esc(l.v)}</span></div>`).join("")}</div></div>` : "";
   const CPh = typeof cpCard === "function" ? cpCard(d, cs) : "", CPx = typeof comboPlan === "function" ? comboPlan(d, cs) : null;
+  const planHtml = SYN.plan && !SYN.busy ? `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">How it plays</div><div class="divs">${deckPlan(R, goalPicks(R), CPx).lines.map(l => `<div style="padding:7px 0"><b>${esc(l.k)}:</b> <span class="small">${esc(l.v)}</span></div>`).join("")}</div></div>` : "";
   const cedhNote = CPx?.verdict === "cedh" ? `<div class="muted small" style="margin-top:8px">This deck wins with its combo, so the themes below are side notes. Fine tune has the combo suggestions.</div>` : "";
   if (SYN.busy || SYN.groups == null) return CPh + head + `<div class="empty"><span class="spinner"></span> Reading every card and how they work together…</div>`;
   if (SYN.err) return CPh + head + `<div class="empty">Couldn't search right now: ${esc(SYN.err)}</div>`;

@@ -54,7 +54,7 @@ function swFeed(fed, count = I => Math.max(0, I.n - 1)) {
   return s;
 }
 /** Never offered as cuts, whatever the deck: Eric's calls (they do more than their text reads like). */
-const SW_STAY = new Set(["Thrumming Stone", "Narset's Reversal", "Forge Anew"]);
+const SW_STAY = new Set(["Thrumming Stone", "Narset's Reversal", "Forge Anew", "Season of Weaving"]);
 /** Cards that win or take over the game by themselves: big creatures, free spells, extra turns. Slow to call these weak. */
 const swBomb = r => (isType(r.cd, /Creature/) && (ftNum(r.cd.power) >= 6 || (ftNum(r.cd.power) >= 5 && /(^|\n|, )flying\b/.test(r.t)))) || /cast spells from your hand without paying|take an extra turn/.test(r.t);
 
@@ -166,9 +166,10 @@ function swPlan({ R, F, G, BAL, pool, target, combo, kept, basic = null }) {
     if (full) return `one of your ${rows[full].v} ${SW_JOB[full]} cards (most run ${rows[full].lo}–${rows[full].hi})`;
     const does = Object.entries(x.w || {}).filter(([k, v]) => v >= 0.5 && WP_SAY[k]).sort((a, b) => b[1] - a[1]).map(([k]) => WP_SAY[k]);
     if (!x.fed.length && x.starve.length) return `wants ${x.starve[0].label}, and ${x.starve[0].n ? `only ${x.starve[0].n} of your cards do` : "none of your cards do"} that`;
-    if (does.length) return `gives you ${does.slice(0, 2).join(" and ")}, and that's all it adds here`;
+    if (does.length) return `gives you ${does.slice(0, 3).join(" and ")}, and that's all it adds here`;
     const big = x.fed.find(I => I.n > 15), sh = x.fed.map(I => I.label);
-    return big ? `only helps with ${big.label}, and ${big.n - 1} other cards already do that` : sh.length ? `only feeds ${sh[0]}${x.mv >= 6 ? `, and costs ${x.mv}` : ""}` : `doesn't feed any of your payoffs${x.mv >= 6 ? `, and costs ${x.mv}` : ""}`; };
+    const bit = Object.values(x.w || {}).some(v => v > 0) ? "mostly" : "only";      // it does a little of something else too
+    return big ? `${bit} helps with ${big.label}, and ${big.n - 1} other cards already do that` : sh.length ? `${bit} feeds ${sh[0]}${x.mv >= 6 ? `, and costs ${x.mv}` : ""}` : `doesn't feed any of your payoffs${x.mv >= 6 ? `, and costs ${x.mv}` : ""}`; };
   const cutLand = () => ({ r: { c: { name: basic.name, qty: 99 }, cd: basic.cd, t: "" }, c: basic.cd, t: "", w: {}, jobs: ["lands"], fed: [], pays: [], pay: 0, fit: 0, starve: [], mv: 0 });
 
   // 1. over the size: plain cuts. Too many lands counts as the first thing to trim.
@@ -251,7 +252,7 @@ async function swRun(d, cs) {
     for (const [k, q] of qs.entries()) { swSay(`Looking for better fits: ${k + 1} of ${qs.length}…`); const r = await ftSearch(q, base); if (!r) missed++; else for (const c of r.cards) add(c, {}); }
     const cards = [...pool.values()]; await swRanks(cards);
     const cards0 = cs.filter(c => c.board === "main" && isBasic(c)).sort((a, b) => b.qty - a.qty)[0];
-    const plan = swPlan({ R, F, G, BAL, pool: cards, target: deckTarget(d), combo: new Set([...(combosOk ? sb.combos || [] : []), ...(typeof cpWins === "function" ? cpWins(d, cs).wins : [])].flatMap(c => c.cards)), kept: swKept(d.id), basic: cards0 && { name: cards0.name, cd: DV.cards.get(cards0.card_id) } });
+    const plan = swPlan({ R, F, G, BAL, pool: cards, target: deckTarget(d), combo: new Set([...(combosOk ? bkCombos(sb) : []), ...(typeof cpWins === "function" ? cpWins(d, cs).wins : [])].flatMap(c => c.cards)), kept: swKept(d.id), basic: cards0 && { name: cards0.name, cd: DV.cards.get(cards0.card_id) } });
     // full card details (set, number, prices) for the ones that can show up
     const full = await Cards.getMany(plan.list.flatMap(s => s.alts.filter(a => a.own).map(a => a.c.id)));
     for (const s of plan.list) for (const a of s.alts) { const c = full.get(a.c.id); if (c) a.c = { ...a.c, ...c }; const co = twoCard.get(a.c.name); if (co) a.combo = co.cards.filter(n => n !== a.c.name).map(cpShort).join(" + "); }
@@ -351,7 +352,7 @@ function swTab(d, cs) {
   const now = ftBalance(d, cs, SW.G, SW.BAL.B), R = deckRead(cs), W = winPlan(R, SW.G); now.plan = workCount(R.main.concat(R.cmdRows));
   const tile = (k, v, label, note, st = "") => `<button class="swb ${st}" onclick="swWho('${k}')" title="See which cards">${`<b>${v}</b><span>${esc(label)}</span>${note ? `<small>${note}</small>` : ""}`}</button>`;
   const bal = `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">Your balance <span class="muted small">vs. Bracket ${now.B === 5 ? "5 (cEDH)" : now.B} decks</span></div><div class="swbal">${now.rows.filter(r => r.k !== "tutor" && (r.k !== "counter" || r.v)).map(r => r.k === "lands" ? `<div class="swb ${r.st}"><b>${r.v}</b><span>${esc(r.label)}</span><small>${r.st === "low" ? "low · " : r.st === "high" ? "high · " : ""}${r.lo}–${r.hi}</small></div>` : tile(r.k, r.v, r.label, `${r.st === "low" ? "low · " : r.st === "high" ? "high · " : ""}${r.lo}–${r.hi}`, r.st)).join("")}</div>
-    ${SW.G.cedh ? "" : `<div class="t" style="text-align:left;margin-top:16px">How it wins <span class="muted small">by ${esc(W.how)}${W.world ? ` · theme: ${esc(W.world.label)}` : ""}</span></div><div class="swbal">${Object.keys(WP_LABEL).filter(k => W.fight >= 0.5 || ["finish", "clear", "protect"].includes(k)).map(k => tile(k, now.plan[k] || 0, WP_LABEL[k])).join("")}</div>`}
+    ${SW.G.cedh ? "" : `<div class="t" style="text-align:left;margin-top:16px">How it wins <span class="muted small">by ${esc(winWays(R, SW.G.C)[0]?.short || W.how)}${W.world ? ` · theme: ${esc(W.world.label)}` : ""}</span></div><div class="swbal">${Object.keys(WP_LABEL).filter(k => W.fight >= 0.5 || ["finish", "clear", "protect"].includes(k) || (k === "copy" && now.plan.copy)).map(k => tile(k, now.plan[k] || 0, WP_LABEL[k])).join("")}</div>`}
     <div class="muted small" style="margin-top:10px">Tap a number to see the cards. One card can count in several.</div></div>`;
   const notes = [!SW.combosOk && "The combo check didn't answer, so look out for combo pieces before you cut.", Sync.partial() && "Your library is still downloading, so some cards you own may be missing here.",
     SW.unread && `${SW.unread.toLocaleString()} of your cards couldn't be looked up this time.`, SW.missed && "Some searches didn't go through, so there may be better cards than these.",

@@ -300,7 +300,9 @@ function balJobs(cd) {
   const t = jobText((cd.oracleText || "").toLowerCase()), r = cardRoles({ ...cd, oracleText: t });
   if (/spells you cast cost \{[12]\} less/.test(t)) r.ramp = true;                                                  // Medallions, Baral
   if (/return all (attacking|tapped|nontoken) creatures/.test(t) || (r.removal && /\boverload\b/.test(t))) r.wipe = true;     // Aetherize, Cyclonic Rift
-  r.draw = /draws? (two|three|four|five|six|seven|x|that many|\d+) cards|draw cards equal|draws? a card for each|(whenever|at the beginning of)[^.]*draws? a card|\{t\}[^.]*: draw a card|exile the top [^.]*you may (play|cast)/.test(t);
+  r.draw = /draws? (two|three|four|five|six|seven|x|that many|\d+) cards|draw cards equal|draws? a card for each|(whenever|at the beginning of)[^.]*draws? a card|\{t\}[^.]*: draw a card|exile the top [^.]*you may (play|cast)/.test(t) || (/worth of modes/.test(t) && /\{p\} — draw a card/.test(t));      // Season of Weaving: the same mode up to five times
+  if (/return (all|each) [^.]*(permanent|creature)s?[^.]* to (its|their) owners?'?s? hands?/.test(t)) r.wipe = true;
+  if (/\bcounter (it|them|each|all|any number|that spell|those spells)\b|exile (any number of )?target spells?\b/.test(t)) r.counter = true;      // Whirlwind Denial, Mindbreak Trap
   r.life = lifeOf(t) >= 0.5;
   if (/owner of target [^.]*(shuffles|puts) it/.test(t)) r.removal = true;                                                    // Chaos Warp
   if (isType(cd, /Aura/) && /enchanted (creature|permanent) (can't attack or block|loses all|doesn't untap|is a[^.]*land)/.test(t)) r.removal = true;      // Darksteel Mutation, Song of the Dryads: that creature is dealt with
@@ -400,7 +402,7 @@ async function ftRun(d, cs) {
 
 async function ftCombos(d, cs) {
   let sb = BK.cache[d.id]; if (!sb || sb.sig !== deckSig(cs)) sb = await bracketCheck(d, cs);
-  if (!sb || sb.error || !sb.almost) { FT.combos = { list: [], hidden: 0, have: sb?.combos?.length || 0, err: sb?.error || (sb && !sb.almost ? "old" : "") }; return ftRedraw(); }
+  if (!sb || sb.error || !sb.almost) { FT.combos = { list: [], hidden: 0, have: bkCombos(sb).length, err: sb?.error || (sb && !sb.almost ? "old" : "") }; return ftRedraw(); }
   const G = ftGoal(d, cs), Bk = ftBracket(d, cs, G), ok = x => G.tags.includes(x.tag || "E") && !(Bk <= 3 && x.cards.length <= 2 && bkTwoCard(x) === "yes");
   const fits = sb.almost.filter(ok), hidden = sb.almost.length - fits.length;
   fits.sort((a, b) => (G.tags.indexOf(a.tag || "E") - G.tags.indexOf(b.tag || "E")) * (G.combo ? 3 : 0.5) + Math.log10((b.popularity || 1) + 1) - Math.log10((a.popularity || 1) + 1));
@@ -416,7 +418,7 @@ async function ftCombos(d, cs) {
   }).filter(x => !isGimmick(x.card)).sort((a, b) => b.rank - a.rank).filter((x, i, arr) => {          // one line per card: its other combos join that line
     const first = arr.findIndex(y => y.missing[0] === x.missing[0]); if (first === i) return true;
     const f = arr[first]; f.also = (f.also || []).concat(x.cards.filter(n => n !== x.missing[0]).map(n => n.split(",")[0]).join(" + ")); return false; });
-  FT.combos = { list, hidden, have: (sb.combos || []).length, mine: (sb.combos || []).slice().sort((a, b) => a.cards.length - b.cards.length).slice(0, 6) };
+  FT.combos = { list, hidden, have: bkCombos(sb).length, mine: bkCombos(sb).sort((a, b) => a.cards.length - b.cards.length).slice(0, 6) };
   ftRedraw();
 }
 function ftRedraw() { if (route.v === "deck" && DV.tab === "suggest" && SYN.mode === "fine") redraw(); }

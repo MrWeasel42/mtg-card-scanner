@@ -32,6 +32,10 @@ test("A third piece, or a small loop that needs extra setup, is shown as borderl
   for (const c of [combo(A, ["Infinite storm count"], { needs: ["Permanent castable for {C}"] }), combo(G, ["Infinite self-mill"], { arguablyTwoCard: true, setup: "More cards in hand than your maximum hand size." })]) { const r = look(c.cards, { combos: [c] }); assert.equal(r.e.b, 1); assert.equal(r.e.maybeTwo.length, 1); assert.match(r.html, /Borderline/); }
   assert.equal(b(A, { combos: [combo([...A, "Third"], ["Win the game"])] }), 1);
 });
+test("A combo whose extra piece isn't in the deck doesn't count anywhere, and the page says it's missing", () => {
+  const A = ["Hullbreaker", "Sol Ring"], need = "Permanent Castable for {C}", short = look(A, { combos: [combo(A, ["Infinite colorless mana"], { needs: [need], lacks: [need] })] }), none = look(A);
+  assert.equal(short.e.b, 1); assert.equal(short.e.maybeTwo.length, 0); assert.equal(short.P.power, none.P.power); assert.match(short.html, /Combos missing a piece/); assert.doesNotMatch(short.html, /Borderline/);
+});
 test("Extra turns: one is fine, two aren't, and a turn for the opponent isn't yours", () => {
   const X = n => ({ name: n, extraTurn: true });
   assert.equal(b(["Time Warp"]), 1); assert.equal(b(["Time Warp", "Nexus of Fate"]), 4);
@@ -52,9 +56,9 @@ test("A two-card lock raises the power score", () => {
   assert.ok(y.P.power >= x.P.power + 1, `${x.P.power} -> ${y.P.power}`);
 });
 
-const FN = (() => { let h; return (est, fmc) => { const src = mod.stripTypeScriptTypes(read("supabase/functions/bracket-check/index.ts").replace(/^import .*$/m, ""));
+const FN = (() => { let h; return (est, fmc, found) => { const src = mod.stripTypeScriptTypes(read("supabase/functions/bracket-check/index.ts").replace(/^import .*$/m, ""));
   const res = (x, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => x, text: async () => "" });
-  new Function("Deno", "fetch", src)({ serve: f => h = f }, async u => u.includes("estimate") ? res(est) : u.includes("find-my") ? (fmc ? res({ results: { included: fmc, almostIncluded: [] } }) : res({}, false)) : res(V(u.match(/variants\/([^/]+)/)[1])));
+  new Function("Deno", "fetch", src)({ serve: f => h = f }, async u => u.includes("scryfall") ? (found ? { ...res({ data: found.map(name => ({ name })) }, found.length > 0), status: found.length ? 200 : 404 } : res({}, false)) : u.includes("estimate") ? res(est) : u.includes("find-my") ? (fmc ? res({ results: { included: fmc, almostIncluded: [] } }) : res({}, false)) : res(V(u.match(/variants\/([^/]+)/)[1])));
   return h(new Request("http://x/", { method: "POST", body: JSON.stringify({ main: ["A", "B"], commanders: [] }) })).then(r => r.json()); }; })();
 const V = id => ({ id, uses: [{ card: { name: "A" } }, { card: { name: "B" } }], requires: [], produces: [{ feature: { name: "Lock" } }], notablePrerequisites: "", bracket: 4 });
 const why = (rule, x) => ({ rule, notAllowed: [1], judgementCall: [], cards: [], variants: [], ...x });
@@ -64,3 +68,11 @@ test("The server function reads Spellbook's reasons", async () => {
     assert.equal(c.twoCard, true); assert.equal(c.lock, true); assert.deepEqual(r.cards.map(c => [c.name, c.mld, c.extraTurn]), [["A", true, false], ["B", false, true]]); assert.equal(r.comboSearch, fmc ? "ok" : "failed"); }
 });
 test("An answer it can't read is an error, never 'no combos'", async () => { assert.match((await FN({ cards: [], combos: [] }, [])).error, /changed how it answers/); });
+
+test("The server function checks a combo's extra piece against the deck's own cards", async () => {
+  const v = { ...V("1-2"), requires: [{ quantity: 1, template: { name: "One-drop", scryfallQuery: "mv<=1" } }] }, used = "A";
+  const run = async found => (await FN({ bracket: 2, reasons: [] }, [v], found)).combos[0].lacks;
+  assert.deepEqual(await run([used]), ["One-drop"]);               // the combo's own card can't be its own extra piece
+  assert.deepEqual(await run([used, "Other"]), []); assert.deepEqual(await run([]), ["One-drop"]);
+  assert.deepEqual(await run(null), []);                           // couldn't look it up: no claim either way
+});

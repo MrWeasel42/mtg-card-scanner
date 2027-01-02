@@ -106,7 +106,7 @@ function cpWins(d, cs) {
   for (const r of rows) { deckNames.set(r.c.name, r); deckNames.set(r.c.name.split(" // ")[0], r); }
   const ping = rows.find(r => cpLandPing(r.cd)), back = new Set(rows.filter(r => CP_LANDS_BACK.test(cpText(r.cd))).map(r => r.c.name));
   const landSac = new Set(rows.filter(r => /(^|\| )sacrifice a land: |sacrifice any number of (other )?lands/.test(cpText(r.cd))).map(r => r.c.name));
-  for (const x of ok ? sb.combos || [] : []) {
+  for (const x of ok ? bkCombos(sb) : []) {
     if (!x.cards?.length || !x.results?.length) continue;
     let results = x.results, hard = results.some(r => CP_HARD_WIN.test(r));
     // returning every land over and over, with a land that hurts someone when it enters, is a kill
@@ -188,11 +188,12 @@ function comboPlan(d, cs) {
     const g = groups.find(g => !g.own && g.size === set.length && g.combos.some(o => o.filter(n => set.includes(n)).length >= set.length - 1));
     if (g) g.combos.push(set), g.hard ||= w.hard, g.results.push(...w.results);
     else groups.push({ size: set.length, combos: [set], hard: w.hard, results: [...w.results] });
+    const at = g || groups[groups.length - 1], nd = w.needs || []; at.needs = at.needs ? at.needs.filter(n => nd.includes(n)) : nd.slice();      // what every version of it needs besides its named cards
   }
   for (const g of groups) {
     const all = [...new Set(g.combos.flat())], core = all.filter(n => g.combos.every(c => c.includes(n))), alt = all.filter(n => !core.includes(n));
     g.core = core; g.alt = alt; g.pieces = all;
-    g.text = g.slots ? g.slots.map(s => s.map(cpShort).join(" or ")).join(" + ") : core.map(cpShort).join(" + ") + (alt.length ? ` + ${alt.map(cpShort).join(" or ")}` : "");
+    g.text = g.slots ? g.slots.map(s => s.map(cpShort).join(" or ")).join(" + ") : core.map(cpShort).join(" + ") + (alt.length ? ` + ${alt.map(cpShort).join(" or ")}` : "") + (g.needs || []).map(n => ` + ${n.toLowerCase().replace(/\{\w\}/g, m => m.toUpperCase())}`).join("");
     const need = core.filter(n => !cmdNames.has(n));
     g.ways = need.length ? Math.min(...need.map(waysTo)) : 99;                              // the hardest core piece to find
     g.findAny = finders.filter(x => g.pieces.some(n => { const r = byName.get(n) || byName.get(n.split(" // ")[0]); return r && r !== x.r && !cmdNames.has(r.c.name) && x.f(r.cd); })).length;
@@ -237,14 +238,14 @@ function cpEnsure(d, cs) {
   bracketCheck(d, cs).finally(() => { cpEnsure.busy = null; });
 }
 
-/** The "How it wins" card for combo decks. */
+/** The "How it wins" card: a combo deck's lines, or for every other deck its ways to win (the same list "Wins by" reads). */
 function cpCard(d, cs) {
-  const C = comboPlan(d, cs); if (!C || !C.lines.length) return "";
-  const head = C.verdict === "cedh" ? `<b>cEDH combo deck.</b> ${C.dense && C.need.length ? `It has ${C.have} winning combinations, and so many cards fill the same slots that one is ready by turn 6 in about ${Math.round(C.m.any * 100)}% of games.` : `It's built to assemble a win on the spot: everything else finds the combo, speeds it up, or stops other players.`}`
-    : C.verdict === "combo" ? `<b>High-power combo deck.</b> It has a compact win, but isn't fully built to assemble it every game yet: ${esc(C.need.slice(0, 3).join(", "))}.`
-    : `<b>Has ${C.have === 1 ? "a combo" : "combos"}, but isn't a combo deck.</b> ${esc(C.need.slice(0, 3).join(", "))}. That's fine: it's a backup win, not the plan.`;
-  const line = (g, i) => `<div style="padding:7px 0"><b>${i === 0 ? "Main win" : "Backup"}:</b> ${esc(g.text)} <span class="muted small">· ${g.size} cards${g.lands ? ` and about ${g.lands} lands` : ""} · ${g.findAny} tutor${g.findAny === 1 ? "" : "s"} can find a piece · ${esc(g.results.slice(0, 2).join(", "))}</span></div>`;
-  const show = C.verdict === "has" ? C.lines.slice(0, 1) : C.lines.slice(0, 3);
-  return `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">How it wins</div><div class="small">${head}</div><div class="divs">${show.map(line).join("")}</div>
-    <div class="muted small" style="margin-top:8px">A combo is ready by turn 6 in about ${pctOdds(C.m.any)} of games · ${C.m.tutors} tutors · ${C.m.fast} fast mana · ${C.m.cheapInt} cheap/free interaction · average mana value ${C.m.avgMV}${C.m.power != null ? ` · power ${C.m.power.toFixed(1)}` : ""}</div></div>`;
+  if (cs.some(c => c.board !== "maybe" && !DV.cards?.get(c.card_id))) return "";
+  const C = comboPlan(d, cs), isCombo = C?.verdict === "cedh" || C?.verdict === "combo", row = (k, v, note = "") => `<div style="padding:7px 0"><b>${k}:</b> ${esc(v)}${note ? ` <span class="muted small">· ${esc(note)}</span>` : ""}</div>`;
+  const line = (g, k) => row(k, g.text, `${g.size} cards${g.lands ? ` and about ${g.lands} lands` : ""} · ${g.findAny} tutor${g.findAny === 1 ? "" : "s"} can find a piece · ${g.results.slice(0, 2).join(", ")}`);
+  const foot = C?.lines.length ? `<div class="muted small" style="margin-top:8px">A combo is ready by turn 6 in about ${pctOdds(C.m.any)} of games · ${C.m.tutors} tutors · ${C.m.fast} fast mana · ${C.m.cheapInt} cheap/free interaction · average mana value ${C.m.avgMV}${C.m.power != null ? ` · power ${C.m.power.toFixed(1)}` : ""}</div>` : "";
+  const card = (head, rows) => `<div class="card-s" style="margin-top:10px"><div class="t" style="text-align:left">How it wins</div>${head ? `<div class="small">${head}</div>` : ""}<div class="divs">${rows.join("")}</div>${foot}</div>`, cap = s => s[0].toUpperCase() + s.slice(1);
+  if (isCombo) return card(C.verdict === "cedh" ? `<b>cEDH combo deck.</b> ${C.dense && C.need.length ? `It has ${C.have} winning combinations, and so many cards fill the same slots that one is ready by turn 6 in about ${Math.round(C.m.any * 100)}% of games.` : `It's built to assemble a win on the spot: everything else finds the combo, speeds it up, or stops other players.`}`
+    : `<b>High-power combo deck.</b> It has a compact win, but isn't fully built to assemble it every game yet: ${esc(C.need.slice(0, 3).join(", "))}.`, C.lines.slice(0, 3).map((g, i) => line(g, i ? "Backup" : "Main win")));
+  return card("", winWays(deckRead(cs), C).map((w, i) => w.k === "combo" ? line(C.lines[0], i ? "Backup combo" : "Main win") : row(i ? "Also" : "Main win", cap(w.text))));
 }

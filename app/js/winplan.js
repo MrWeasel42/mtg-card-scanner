@@ -9,14 +9,15 @@
      protect  keeps your board or you safe
      threat   a scary body: big, evasive or growing
      life     lifegain
+     copy     token copies of your own best creature or artifact
    A card gets credit for everything it does, by how well it does it (1 = a normal card for that job).
    deckValue adds all of it up for a whole deck, so a swap is judged as deck after minus deck before. Each job is worth a lot
    while the deck is short on it and little once there's plenty. The amounts are rules of thumb, not measured. */
 "use strict";
 
-const WP_LABEL = { finish: "Finishers", combat: "Extra combats", evade: "Hard to block", speed: "Faster creatures", clear: "One-sided wipes", protect: "Protection", threat: "Scary creatures" };
+const WP_LABEL = { finish: "Finishers", combat: "Extra combats", evade: "Hard to block", speed: "Faster creatures", clear: "One-sided wipes", protect: "Protection", threat: "Scary creatures", copy: "Copies" };
 const WP_SAY = { ramp: "ramp", draw: "card draw", removal: "removal", wipe: "a board wipe", counter: "a counterspell", tutor: "a tutor", life: "lifegain", lands: "land",
-  finish: "a finisher", combat: "an extra combat", evade: "evasion", speed: "faster creatures", clear: "a one-sided wipe", protect: "protection", threat: "a scary creature" };
+  finish: "a finisher", combat: "an extra combat", evade: "evasion", speed: "faster creatures", clear: "a one-sided wipe", protect: "protection", threat: "a scary creature", copy: "copies of your best cards" };
 const noReminder = t => t.replace(/\([^)]*\)/g, " ");
 const EVADE = "(flying|trample|menace|shadow|horsemanship|fear|intimidate|skulk|\\w+walk)";
 const RE_EVADE_TEAM = new RegExp(`(creatures|[a-zà-ÿ'-]+s|nazgûl)( and [a-zà-ÿ'-]+s)? you control( that [^.]*?| of the chosen type)? (have|gain|get [^.]*and (have|gain))[^.]*\\b${EVADE}\\b|creatures you control[^.]*can't be blocked|(creatures|each creature) (your opponents control|you don't control|target (player|opponent) controls|without flying)? ?can't block`);
@@ -44,7 +45,8 @@ function cardWork(cd, t = cardT(cd)) {
   if (w.ramp) { const two = /add (two|three|\{\w\}\{\w\})|add x mana/.test(t); w.ramp = (two ? 1.5 : 1) * (mv <= 2 ? 1.2 : mv >= 5 ? 0.7 : 0.9) * (/spend this mana only/.test(t) ? 0.7 : 1);
     if (/(instant|sorcery|noncreature|artifact|enchantment)( and \w+| or \w+)? spells you cast[^.]*cost \{\d\} less/.test(t)) w.ramp = 0.4;          // only helps some of the deck
     if (/\{\d\}(, [^:]*)?: add/.test(t) && !/\{t\}: add|treasure|search/.test(t)) w.ramp = 0.2; }                                          // pays mana to change its color
-  if (w.draw) w.draw = /draws? (three|four|five|six|seven|x|that many)|draw cards equal|whenever|at the beginning|\{t\}[^.]*: draw|: draw/.test(t) ? (/draw a card, then discard/.test(t) ? 0.5 : 1.2) : 0.9; else if (/draws? a card/.test(t)) put("draw", 0.3);
+  const modes = /worth of modes/.test(t);      // the Seasons: pick modes until the budget is spent, the same one as often as you like
+  if (w.draw) w.draw = modes ? 1 : /draws? a card for each/.test(t) ? 1.5 : /draws? (three|four|five|six|seven|x|that many)|draw cards equal|whenever|at the beginning|\{t\}[^.]*: draw|: draw/.test(t) ? (/draw a card, then discard/.test(t) ? 0.5 : 1.2) : 0.9; else if (/draws? a card/.test(t)) put("draw", 0.3);
   if (/draw (two|three) cards, then discard (two|three|a) card/.test(t) || /discards? (two|three) cards?[^.]*draws?/.test(t)) w.draw = Math.min(w.draw || 0, 0.7);
   if (/put (all|any number of) [^.]*cards? [^.]*(revealed this way|from among them) into your hand/.test(t)) put("draw", 1);                          // Goblin Ringleader
   if (w.tutor && !/search your library for (a|two|up to two) cards?\b/.test(t)) w.tutor = 0.7;
@@ -69,6 +71,7 @@ function cardWork(cd, t = cardT(cd)) {
   else if (DO.rean(t)) put("speed", 0.6);
   if (/(creature|chosen type|[a-zà-ÿ'-]+)( creature)? spells you cast[^.]*cost \{\d\} less|spells you cast of the chosen type cost/.test(t) && !/(instant|sorcery|artifact|enchantment|noncreature)[^.]*cost \{\d\} less/.test(t)) put("speed", 0.8);
   { const m = t.match(/create (two|three|four|five|x|that many|a number of|\d+) [^.]*creature tokens?/); if (m) put("speed", Math.min(1.1, 0.3 * (NUM[m[1]] || 4))); }
+  if (/create (a|an) [^.]*creature tokens? for each/.test(t)) { put("speed", 1); put("finish", 0.7); }      // Rise from the Tides: an army at once
   if (/(whenever|at the beginning|\bi, ii)[^.]*(create a[^.]*creature token|amass)/.test(t)) put("speed", 0.6); else if (/create a[^.]*creature token|\bamass\b/.test(t)) put("speed", 0.3);
   // ---- their board, not yours
   const foe = "(you don't control|your opponents control|an opponent controls|opponents control|that player controls|they control|target (player|opponent) controls)";
@@ -80,6 +83,10 @@ function cardWork(cd, t = cardT(cd)) {
   if (/(creatures|permanents|[a-zà-ÿ'-]+s) you control (have|gain|phase out)[^.]*(hexproof|shroud|indestructible|protection from|phase)|creatures you control phase out/.test(t)) put("protect", 1.2);
   else if (/(has|have|gains?) [^.]*(hexproof|shroud|indestructible|protection from)|phases? out/.test(t)) put("protect", 0.7);
   if (/can't attack you|prevent all (combat )?damage|creatures [^.]*attack(ing)? you[^.]*(unless|get|loses)|you gain protection from everything|you have (hexproof|protection)/.test(t)) put("protect", 1);
+  if (/creatures your opponents control have base power|tap all creatures (your opponents|target (player|opponent)) controls?/.test(t)) put("protect", 0.6);      // Flatline: their attack does nothing
+  // ---- another one of your best card. "A copy of this" only makes more of itself
+  { const m = t.match(/tokens? that(?:'s| is|'re| are) (?:a )?cop(?:y|ies) of (?!this\b|that card|a card|the exiled)([^.,]*)/);
+    if (m && /you control|equipped creature/.test(t)) put("copy", /whenever|at the beginning|\{t\}[^.]*:/.test(t) ? 1.2 : 0.9); }
   // ---- scary
   if (creature) { const ev = new RegExp(`(^|\\n|, )${EVADE}\\b`).test(t) || /this can't be blocked/.test(t), grow = /(whenever|at the beginning)[^.]*\+1\/\+1 counters? on (this|it|each)/.test(t);
     const s = Math.max(0, pow - 2) * 0.22 + (ev ? 0.3 : 0) + (grow ? 0.5 : 0) + (pow >= 3 && /haste|double strike|\bmyriad\b/.test(t) ? 0.2 : 0) - Math.max(0, mv - pow - 1) * 0.15; if (s >= 0.3) put("threat", Math.min(1.3, s)); }
@@ -114,11 +121,36 @@ function winPlan(R, G = {}) {
   if (goal.main?.includes("combat") || (goal.fix || []).includes("evade")) fight = 1;
   fight = Math.min(1, fight);
   const how = G.cedh || G.combo ? "a combo" : fight >= 0.5 ? "combat damage" : ids.includes("altwin") ? "an alternate win" : "value and finishers";
-  return { fight, how, world: deckWorld(R) };
+  const trig = R.cmdRows.some(r => /when(ever)? this (enters|attacks)|whenever this or/.test(r.t));      // a copied commander does its thing again
+  return { fight, how, trig, world: deckWorld(R) };
+}
+/** Every way this deck wins, the main one first: [{ k, short, text }]. "How it wins", "Wins by" and Swaps all read this one list.
+    C = comboPlan(), or null while the combo check isn't in. A combo leads only in a deck built for it; otherwise it's the backup. */
+function winWays(R, C = null) {
+  const P = goalPicks(R), on = [...P.main, ...P.sub].map(e => e.th.id), asked = id => P.steer && !P.auto && P.main.some(e => e.th.id === id), isCombo = C?.verdict === "cedh" || C?.verdict === "combo";
+  const W = winPlan(R, { combo: isCombo, cedh: C?.verdict === "cedh" }), fights = W.fight >= 0.5, out = [], add = (k, s, short, text) => out.push({ k, s, short, text });
+  const nm = rs => gUniq(rs).slice(0, 3).map(r => `${R.copies.get(r.c.name) > 1 ? `${R.copies.get(r.c.name)} ` : ""}${cpShort(r.c.name)}`).join(", ");
+  const often = C?.m.any >= 0.12;      // shows up often enough to be the plan, even in a deck that isn't a combo deck by the numbers (Lumra)
+  if (C?.lines.length) add("combo", isCombo ? 100 : often ? 92 : 10, "a combo", `${isCombo || often ? "" : "as a backup, "}the combo ${C.lines[0].text}`);
+  const inCombo = isCombo || often ? C.lines[0]?.pieces || [] : [], wins = R.wins.filter(r => !inCombo.includes(r.c.name));      // Thassa's Oracle is already in the combo
+  if (wins.length) { const lib = wins.filter(r => /no cards in (it|your library)|cards in your library/.test(r.t));
+    add("altwin", asked("altwin") ? 95 : 70, lib.length ? "drawing your whole library" : "an alternate win", lib.length ? `drawing your whole library with ${nm(lib)}${wins.length > lib.length ? `, or ${nm(wins.filter(r => !lib.includes(r)))}` : ""}` : `${nm(wins)} (says you win the game)`); }
+  // a commander that gets big enough to kill someone alone (21 commander damage)
+  for (const r of R.cmdRows.filter(r => isType(r.cd, /Creature/))) {
+    const own = (r.cd.oracleText || "").match(/power (?:and toughness are each|is) equal to (the number of [^.]*)/i), pow = ftNum(r.cd.power) ?? 0, volt = on.includes("voltron") || on.includes("eq");
+    if (own || volt || (pow >= 5 && new RegExp(`(^|\\n|, )${EVADE}\\b`).test(r.t))) add("cmd", asked("voltron") ? 95 : fights || volt ? 80 : 60, `commander damage with ${cpShort(r.c.name)}`, `commander damage with ${cpShort(r.c.name)}${own ? ` (its power is ${own[1]})` : ""}`);
+  }
+  if (on.includes("steal")) add("steal", fights ? 85 : 50, "the opponents' own creatures", "beating down with the opponents' own creatures");
+  if (on.includes("tok")) add("tok", fights ? 85 : 50, "a wide board of tokens", "a wide board of tokens and a pump effect");
+  const drain = R.main.concat(R.cmdRows).filter(r => /whenever [^.]*, [^.]*each opponent loses (\d+|x|that much) life/.test(r.t));
+  if (drain.length) add("drain", 45, "draining the table", `draining the table with ${nm(drain)}`);
+  const air = R.evasive.filter(r => (ftNum(r.cd.power) ?? 4) >= 2);      // Birds of Paradise doesn't beat anyone down
+  if (fights || air.length || !out.length) add("combat", fights && air.length >= 4 ? 90 : 40, "combat damage", air.length ? `combat with ${air.length} evasive creature${air.length === 1 ? "" : "s"} (${nm(air)})` : `combat with ${R.creatures.length} creatures${out.length ? "" : ". No clear finisher: consider adding one"}`);
+  return out.sort((a, b) => b.s - a.s);
 }
 /** What each job is worth: [value of one card, low end, usual, plenty]. The first five and tutors use the bracket's own numbers. */
 function workWorth(BAL, W, fix = [], G = {}) {
-  const f = W.fight, T = { finish: [1.8 + 2.2 * f, 2, 4, 6], combat: [4 * f, 3, 4, 6], evade: [0.4 + 3 * f, 4, 6, 8], speed: [0.3 + 2.2 * f, 5, 9, 12], clear: [1.4 + 1.8 * f, 2, 3, 5], protect: [1.4 + 1.2 * f, 3, 5, 7], threat: [0.1 + 2.5 * f, 6, 12, 18] };
+  const f = W.fight, T = { finish: [1.8 + 2.2 * f, 2, 4, 6], combat: [4 * f, 3, 4, 6], evade: [0.4 + 3 * f, 4, 6, 8], speed: [0.3 + 2.2 * f, 5, 9, 12], clear: [1.4 + 1.8 * f, 2, 3, 5], protect: [1.4 + 1.2 * f, 3, 5, 7], threat: [0.1 + 2.5 * f, 6, 12, 18], copy: [W.trig ? 2.4 : 1.2, 1, 3, 5] };
   if (G.combo) T.finish[0] *= 0.4;                                                                          // the combo is the finisher
   const base = { ramp: 2.6, draw: 2.8, removal: 2.8 + 0.8 * f, wipe: 2.4 - f, counter: 2, tutor: 1.6, life: 2 };
   for (const r of BAL.rows) if (base[r.k]) T[r.k] = [base[r.k], r.lo, r.med, r.hi];
